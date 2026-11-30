@@ -6,6 +6,10 @@ const test = require('node:test');
 const { incompatibleReason, validateCatalog } = require('../username-rules');
 const { probeWithDeadline, usernamePreflight, classify, planUsernameScan } = require('../server');
 const catalog = require('../sites.json');
+const { setTestHostAllowlist } = require('../lib/net-guard');
+// Fixtures serve on 127.0.0.1; the engine's SSRF guard refuses private
+// hosts unless a test allowlists them (see lib/net-guard.js).
+setTestHostAllowlist(['127.0.0.1']);
 
 const source = {
   name: 'Example',

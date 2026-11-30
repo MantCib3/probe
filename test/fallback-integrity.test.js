@@ -5,6 +5,10 @@ const { test } = require('node:test');
 const http = require('node:http');
 const https = require('node:https');
 const { hasIntegrityAbstention, probeWithDeadline } = require('../server');
+const { setTestHostAllowlist } = require('../lib/net-guard');
+// Fixtures serve on 127.0.0.1; the engine's SSRF guard refuses private
+// hosts unless a test allowlists them (see lib/net-guard.js).
+setTestHostAllowlist(['127.0.0.1']);
 
 test('strict redirect, challenge, authentication, and predicate ambiguity is not fallback evidence', () => {
   const integrityReasons = [

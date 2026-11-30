@@ -6,6 +6,10 @@ const { test } = require('node:test');
 const metadata = require('../profile-metadata');
 const { probeWithDeadline } = require('../server');
 const { PROBE_DEADLINE_MS } = require('../lib/config');
+const { setTestHostAllowlist } = require('../lib/net-guard');
+// Fixtures serve on 127.0.0.1; the engine's SSRF guard refuses private
+// hosts unless a test allowlists them (see lib/net-guard.js).
+setTestHostAllowlist(['127.0.0.1']);
 
 const SITE = { name: 'Example', category: 'test', url: 'https://example.com/u/{}' };
 const ogPage = tags => `<html><head><title>alice</title>${tags}</head><body>alice</body></html>`;
