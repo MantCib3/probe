@@ -69,7 +69,8 @@ const server = http.createServer((req, res) => {
     return;
   }
 
-  if (pathname === '/lab' || pathname === '/api/staging-lab-report') {
+  if (pathname === '/lab' || pathname.startsWith('/lab/') ||
+      ['/api/staging-lab-report', '/api/staging-lab-review-sync', '/api/staging-lab-review-export'].includes(pathname)) {
     handleLabView(pathname, req, res).catch(error => {
       console.error(`[lab-view] handler failed (${error.code || error.name || 'Error'})`);
       if (!res.destroyed && !res.writableEnded) {
@@ -78,6 +79,11 @@ const server = http.createServer((req, res) => {
       }
     });
     return;
+  }
+
+  if (['/lab-review.html', '/lab-review.js', '/lab-review.css'].includes(pathname)) {
+    res.writeHead(404, { 'Cache-Control': 'no-store', 'X-Robots-Tag': 'noindex, nofollow' });
+    return res.end('Not found');
   }
 
   const canonicalPath = LEGACY_PAGE_REDIRECTS.get(pathname);
