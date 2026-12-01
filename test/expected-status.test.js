@@ -10,6 +10,7 @@ const assert = require('node:assert/strict');
 const http = require('node:http');
 const { test } = require('node:test');
 const { probe } = require('../server');
+const netGuard = require('../lib/net-guard');
 
 test('scan path honours expectedStatus, checkMethod and the unknown-by-default flip', async t => {
   const upstream = http.createServer((req, res) => {
@@ -43,6 +44,9 @@ test('scan path honours expectedStatus, checkMethod and the unknown-by-default f
   await new Promise(resolve => upstream.listen(0, '127.0.0.1', resolve));
   t.after(() => new Promise(resolve => upstream.close(resolve)));
 
+  // The SSRF guard (PR #4) refuses loopback; exempt only this fixture host.
+  netGuard.setTestHostAllowlist(['127.0.0.1']);
+  t.after(() => netGuard.setTestHostAllowlist([]));
   const baseUrl = `http://127.0.0.1:${upstream.address().port}`;
   const check = (path, overrides = {}) => probe({
     name: path,
