@@ -11,8 +11,8 @@ function site(overrides = {}) {
   return { name: 'Example', category: 'social', ...overrides };
 }
 
-function classifyCase({ source = site(), statusCode = 200, headers = {}, body = '', method = 'http', bodyIncomplete = false }) {
-  return classify(source, username, url, statusCode, headers, body, method, bodyIncomplete);
+function classifyCase({ source = site(), statusCode = 200, headers = {}, body = '', method = 'http', bodyIncomplete = false, expectedStatus = 0 }) {
+  return classify(source, username, url, statusCode, headers, body, method, bodyIncomplete, expectedStatus);
 }
 
 describe('classify', () => {
@@ -92,9 +92,19 @@ describe('classify', () => {
       input: { source: site({ positiveMsg: 'Profile owner' }), body: '<p>Profile owner: alice</p>' },
       expected: ['found', 'site_positive_message', 0.9],
     },
+    // Task 1 (P0-3): the default for a missing positive message flipped from
+    // a confident not_found at 0.90 to unknown at 0.3. A missing marker on a
+    // complete body is evidence of nothing — the site may have redesigned —
+    // so the old expectation below is the failure being fixed, not a
+    // regression. A site opts back into not_found explicitly (next case).
     {
-      name: 'treats a missing configured positive message as not found',
+      name: 'treats a missing configured positive message as unknown by default',
       input: { source: site({ positiveMsg: 'Profile owner' }), body: '<p>Directory</p>' },
+      expected: ['unknown', 'site_positive_message_missing', 0.3],
+    },
+    {
+      name: 'honors an explicit not_found default for a missing positive message',
+      input: { source: site({ positiveMsg: 'Profile owner', positiveMissingStatus: 'not_found' }), body: '<p>Directory</p>' },
       expected: ['not_found', 'site_positive_message', 0.9],
     },
     {
@@ -219,6 +229,72 @@ describe('classify', () => {
       name: 'abstains on an unhandled status',
       input: { statusCode: 418 },
       expected: ['unknown', 'unhandled_status_418', 0.3],
+    },
+    {
+      name: 'honors a matching expected status over the generic ladder',
+      input: { source: site({ expectedStatus: 201 }), statusCode: 201, body: 'created', expectedStatus: 201 },
+      expected: ['found', 'site_expected_status', 0.9],
+    },
+    {
+      name: 'abstains when the status is not the expected status',
+      input: { source: site({ expectedStatus: 201 }), statusCode: 200, body: '<p>alice</p>', expectedStatus: 201 },
+      expected: ['unknown', 'site_expected_status_missing', 0.3],
+    },
+    {
+      name: 'abstains when the status is not the expected status and the body is silent',
+      input: { source: site({ expectedStatus: 201 }), statusCode: 200, body: '<p>Welcome</p>', expectedStatus: 201 },
+      expected: ['unknown', 'site_expected_status_missing', 0.3],
+    },
+    {
+      name: 'lets a definitive 404 win over an expected status',
+      input: { source: site({ expectedStatus: 200 }), statusCode: 404, expectedStatus: 200 },
+      expected: ['not_found', 'http_404', 0.98],
+    },
+    {
+      name: 'abstains when a matching expected status lacks the positive marker',
+      input: { source: site({ expectedStatus: 200, positiveMsg: 'Profile owner' }), body: '<p>Directory</p>', expectedStatus: 200 },
+      expected: ['unknown', 'site_positive_message_missing', 0.3],
+    },
+    {
+      name: 'treats a 200 as found for a status_code source with no body evidence',
+      input: { source: site({ checkMethod: 'status_code' }), body: '<p>Welcome to the site</p>' },
+      expected: ['found', 'site_status_code_200', 0.68],
+    },
+    {
+      name: 'lets a configured error message win for a status_code source',
+      input: { source: site({ checkMethod: 'status_code', errorMsg: 'No such member' }), body: '<p>No such member</p>' },
+      expected: ['not_found', 'site_error_message', 0.92],
+    },
+    {
+      name: 'lets a challenge title win for a status_code source',
+      input: { source: site({ checkMethod: 'status_code' }), body: '<title>Just a moment</title>' },
+      expected: ['blocked', 'title_blocked_pattern', 0.9],
+    },
+    {
+      name: 'lets an explicit 200 abstention win for a status_code source',
+      input: { source: site({ checkMethod: 'status_code', abstainOn200: true }), body: '<p>alice</p>' },
+      expected: ['unknown', 'site_200_abstention', 0.3],
+    },
+    {
+      name: 'lets a username-presence requirement win for a status_code source',
+      input: { source: site({ checkMethod: 'status_code', usernameInBody: true }), body: '<p>Welcome</p>' },
+      expected: ['not_found', 'username_missing_in_body', 0.85],
+    },
+    {
+      name: 'lets JSON adapter evidence win over a matching expected status',
+      input: {
+        source: site({
+          expectedStatus: 200,
+          requestAdapter: {
+            method: 'GET',
+            headers: { Accept: 'application/json' },
+            response: { json: { negative: { path: '/archived_snapshots', op: 'empty' } } },
+          },
+        }),
+        body: '{"url": "https://www.fotolog.com/alice", "archived_snapshots": {}}',
+        expectedStatus: 200,
+      },
+      expected: ['not_found', 'adapter_json_negative', 0.92],
     },
   ];
 

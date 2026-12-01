@@ -1,0 +1,89 @@
+'use strict';
+
+// Task 1 (P0-3): the scan path must honour the catalog's expectedStatus and
+// checkMethod, and a missing positive marker must abstain instead of
+// confidently reporting not_found. These tests drive the real probe() path
+// against a local fixture server — the classifier alone cannot prove the
+// engine passes expectedStatus through.
+
+const assert = require('node:assert/strict');
+const http = require('node:http');
+const { test } = require('node:test');
+const { probe } = require('../server');
+
+test('scan path honours expectedStatus, checkMethod and the unknown-by-default flip', async t => {
+  const upstream = http.createServer((req, res) => {
+    if (req.url === '/expected/alice') {
+      // 201 is the catalog expected status (Fiverr's shape); the body carries
+      // no username and no marker, so the generic ladder would say unknown.
+      res.writeHead(201, { 'Content-Type': 'text/plain' });
+      return res.end('created');
+    }
+    if (req.url === '/mismatch/alice') {
+      // 200 against an expected 201, with the username in the body: the
+      // generic ladder would call this found; expectedStatus must overrule it.
+      res.writeHead(200, { 'Content-Type': 'text/html' });
+      return res.end('<p>alice</p>');
+    }
+    if (req.url === '/missing-marker/alice') {
+      res.writeHead(200, { 'Content-Type': 'text/html' });
+      return res.end('<p>Directory</p>');
+    }
+    if (req.url === '/status-code/alice') {
+      res.writeHead(200, { 'Content-Type': 'text/html' });
+      return res.end('<p>Welcome to the site</p>');
+    }
+    if (req.url === '/status-code-error/alice') {
+      res.writeHead(200, { 'Content-Type': 'text/html' });
+      return res.end('<p>No such member</p>');
+    }
+    res.writeHead(404);
+    res.end();
+  });
+  await new Promise(resolve => upstream.listen(0, '127.0.0.1', resolve));
+  t.after(() => new Promise(resolve => upstream.close(resolve)));
+
+  const baseUrl = `http://127.0.0.1:${upstream.address().port}`;
+  const check = (path, overrides = {}) => probe({
+    name: path,
+    category: 'test',
+    url: `${baseUrl}${path}`,
+    ...overrides,
+  }, 'alice');
+
+  const matched = await check('/expected/alice', { expectedStatus: 201 });
+  assert.equal(matched.status, 'found');
+  assert.deepEqual(matched.reasonCodes, ['site_expected_status']);
+  assert.equal(matched.confidence, 0.9);
+
+  const mismatched = await check('/mismatch/alice', { expectedStatus: 201 });
+  assert.equal(mismatched.status, 'unknown');
+  assert.deepEqual(mismatched.reasonCodes, ['site_expected_status_missing']);
+  assert.equal(mismatched.confidence, 0.3);
+
+  const missing = await check('/missing-marker/alice', { positiveMsg: 'Profile owner' });
+  assert.equal(missing.status, 'unknown');
+  assert.deepEqual(missing.reasonCodes, ['site_positive_message_missing']);
+  assert.equal(missing.confidence, 0.3);
+
+  const optedOut = await check('/missing-marker/alice', {
+    positiveMsg: 'Profile owner',
+    positiveMissingStatus: 'not_found',
+  });
+  assert.equal(optedOut.status, 'not_found');
+  assert.deepEqual(optedOut.reasonCodes, ['site_positive_message']);
+  assert.equal(optedOut.confidence, 0.9);
+
+  const statusCode = await check('/status-code/alice', { checkMethod: 'status_code' });
+  assert.equal(statusCode.status, 'found');
+  assert.deepEqual(statusCode.reasonCodes, ['site_status_code_200']);
+  assert.equal(statusCode.confidence, 0.68);
+
+  const statusCodeError = await check('/status-code-error/alice', {
+    checkMethod: 'status_code',
+    errorMsg: 'No such member',
+  });
+  assert.equal(statusCodeError.status, 'not_found');
+  assert.deepEqual(statusCodeError.reasonCodes, ['site_error_message']);
+  assert.equal(statusCodeError.confidence, 0.92);
+});
