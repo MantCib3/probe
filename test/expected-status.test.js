@@ -11,6 +11,54 @@ const http = require('node:http');
 const { test } = require('node:test');
 const { probe } = require('../server');
 const netGuard = require('../lib/net-guard');
+const { classify } = require('../lib/classifier');
+
+const expectedMarkerCases = [
+  {
+    name: 'opted-in missing marker',
+    site: { positiveMissingStatus: 'not_found' },
+    body: '<p>Directory</p>',
+    status: 'not_found',
+    confidence: 0.9,
+    reason: 'site_positive_message',
+  },
+  {
+    name: 'default missing marker',
+    site: {},
+    body: '<p>Directory</p>',
+    status: 'unknown',
+    confidence: 0.3,
+    reason: 'site_positive_message_missing',
+  },
+  {
+    name: 'opted-in incomplete body',
+    site: { positiveMissingStatus: 'not_found' },
+    body: '<p>Directory</p>',
+    bodyIncomplete: true,
+    status: 'unknown',
+    confidence: 0.3,
+    reason: 'site_positive_message_missing_incomplete_body',
+  },
+  {
+    name: 'present marker',
+    site: { positiveMissingStatus: 'not_found' },
+    body: '<p>Profile owner</p>',
+    status: 'found',
+    confidence: 0.9,
+    reason: 'site_expected_status',
+  },
+];
+
+for (const fixture of expectedMarkerCases) {
+  test(`expected status with ${fixture.name}`, () => {
+    const site = { name: 'fixture', category: 'test', positiveMsg: 'Profile owner', ...fixture.site };
+    const result = classify(site, 'alice', 'https://example.com/alice', 200, {}, fixture.body,
+      'http', fixture.bodyIncomplete || false, 200);
+    assert.equal(result.status, fixture.status);
+    assert.equal(result.confidence, fixture.confidence);
+    assert.deepEqual(result.reasonCodes, [fixture.reason]);
+  });
+}
 
 test('scan path honours expectedStatus, checkMethod and the unknown-by-default flip', async t => {
   const upstream = http.createServer((req, res) => {
@@ -77,6 +125,15 @@ test('scan path honours expectedStatus, checkMethod and the unknown-by-default f
   assert.equal(optedOut.status, 'not_found');
   assert.deepEqual(optedOut.reasonCodes, ['site_positive_message']);
   assert.equal(optedOut.confidence, 0.9);
+
+  const expectedOptedOut = await check('/missing-marker/alice', {
+    expectedStatus: 200,
+    positiveMsg: 'Profile owner',
+    positiveMissingStatus: 'not_found',
+  });
+  assert.equal(expectedOptedOut.status, 'not_found');
+  assert.deepEqual(expectedOptedOut.reasonCodes, ['site_positive_message']);
+  assert.equal(expectedOptedOut.confidence, 0.9);
 
   const statusCode = await check('/status-code/alice', { checkMethod: 'status_code' });
   assert.equal(statusCode.status, 'found');
