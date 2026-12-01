@@ -59,6 +59,17 @@ test('engine refuses a direct probe of a private IP literal without connecting',
   assert.deepEqual(hits, [], 'the internal listener must never be contacted');
 });
 
+test('engine refuses the well-known NAT64 prefix without connecting', async () => {
+  const result = await probeWithDeadline({
+    name: 'Nat64Private',
+    category: 'test',
+    url: 'http://[64:ff9b::a9fe:a9fe]/users/{}',
+  }, 'alice', 5000).promise;
+  assert.equal(result.status, 'error');
+  assert.equal(result.statusCode, 0);
+  assert.deepEqual(result.reasonCodes, ['private_address_blocked']);
+});
+
 test('engine refuses a redirect to a private IP literal without connecting', async t => {
   allowLocalhost(t);
   const target = await listener(t, '127.0.0.2');
