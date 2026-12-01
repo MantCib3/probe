@@ -8,6 +8,10 @@ const test = require('node:test');
 const server = require('../server');
 const adapter = require('../source-request-adapter');
 const { applyVariant } = require('../staging-probe');
+const { setTestHostAllowlist } = require('../lib/net-guard');
+// Fixtures serve on 127.0.0.1; the engine's SSRF guard refuses private
+// hosts unless a test allowlists them (see lib/net-guard.js).
+setTestHostAllowlist(['127.0.0.1']);
 
 test('scan slots are reserved synchronously, capped, and refundable', () => {
   const ip = `203.0.113.${Math.floor(Math.random() * 200)}`;

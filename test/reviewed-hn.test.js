@@ -5,6 +5,10 @@ const http = require('node:http');
 const test = require('node:test');
 const { probeWithDeadline } = require('../server');
 const catalog = require('../sites.json');
+const { setTestHostAllowlist } = require('../lib/net-guard');
+// Fixtures serve on 127.0.0.1; the engine's SSRF guard refuses private
+// hosts unless a test allowlists them (see lib/net-guard.js).
+setTestHostAllowlist(['127.0.0.1']);
 
 test('HN query selects bounded profile keys and preserves three positive and three missing decisions', async t => {
   const site = catalog.find(candidate => candidate.name === 'Hacker News');

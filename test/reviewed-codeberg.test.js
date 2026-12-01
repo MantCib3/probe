@@ -6,6 +6,10 @@ const test = require('node:test');
 const { probeWithDeadline } = require('../server');
 const catalog = require('../sites.json');
 const adapter = require('../source-request-adapter');
+const { setTestHostAllowlist } = require('../lib/net-guard');
+// Fixtures serve on 127.0.0.1; the engine's SSRF guard refuses private
+// hosts unless a test allowlists them (see lib/net-guard.js).
+setTestHostAllowlist(['127.0.0.1']);
 
 test('Codeberg identifies PROBE honestly while preserving positive, missing and challenge handling', async t => {
   const site = catalog.find(candidate => candidate.name === 'Codeberg');

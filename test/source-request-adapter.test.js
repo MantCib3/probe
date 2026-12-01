@@ -11,6 +11,10 @@ const {
   validateCatalog,
 } = require('../source-request-adapter');
 const { classify } = require('../server');
+const { setTestHostAllowlist } = require('../lib/net-guard');
+// Fixtures serve on 127.0.0.1; the engine's SSRF guard refuses private
+// hosts unless a test allowlists them (see lib/net-guard.js).
+setTestHostAllowlist(['127.0.0.1']);
 
 function source(requestAdapter) {
   return { name: 'Adapter fixture', requestAdapter };

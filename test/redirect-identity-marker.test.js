@@ -6,6 +6,10 @@ const { test } = require('node:test');
 const { probeWithDeadline } = require('../server');
 const { validateCatalog } = require('../source-request-adapter');
 const { MAX_BODY, PROBE_DEADLINE_MS } = require('../lib/config');
+const { setTestHostAllowlist } = require('../lib/net-guard');
+// Fixtures serve on 127.0.0.1; the engine's SSRF guard refuses private
+// hosts unless a test allowlists them (see lib/net-guard.js).
+setTestHostAllowlist(['127.0.0.1']);
 
 // /u/<name> redirects to an ID-based page whose markup names its owner.
 async function idRedirectServer(t, pages) {
