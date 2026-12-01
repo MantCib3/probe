@@ -217,6 +217,7 @@
     "checkMethod": "body",
     "apiUrl": "https://gitlab.com/api/v4/users?username={}",
     "positiveMsg": "\"id\":",
+    "positiveMissingStatus": "not_found",
     "cors": true,
     "expectedStatus": 200
   },
@@ -268,6 +269,7 @@
     "checkMethod": "body",
     "apiUrl": "https://hacker-news.firebaseio.com/v0/user/{}.json?orderBy=%22%24key%22&startAt=%22about%22&endAt=%22id%22",
     "positiveMsg": "\"id\":",
+    "positiveMissingStatus": "not_found",
     "cors": true,
     "expectedStatus": 200
   },
