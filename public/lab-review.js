@@ -10,6 +10,33 @@ let fieldVerdicts = {};
 let shownId = null;
 const history = [];
 
+// Draft marks (field toggles + note) kept in localStorage so a browser-back
+// reload never loses in-progress work. Keyed per candidate id. The server
+// review, when present, is the source of truth; the draft only fills in
+// what the server does not already have, so a reloaded page shows the
+// saved marks instead of forgetting them.
+const DRAFT_PREFIX = 'probe-review-draft:';
+function draftKey(id) { return DRAFT_PREFIX + id; }
+function loadDraft(id) {
+  try { return JSON.parse(localStorage.getItem(draftKey(id)) || 'null'); } catch (_) { return null; }
+}
+function saveDraft() {
+  const item = items[index];
+  if (!item) return;
+  const draft = { fields: fieldVerdicts, note: $('note').value };
+  try {
+    if (Object.keys(draft.fields).length || draft.note) localStorage.setItem(draftKey(item.id), JSON.stringify(draft));
+    else localStorage.removeItem(draftKey(item.id));
+  } catch (_) { /* storage unavailable; in-memory state still works */ }
+}
+function clearDraft(id) { try { localStorage.removeItem(draftKey(id)); } catch (_) {} }
+function hasUnsavedDraft() {
+  const item = items[index];
+  if (!item) return false;
+  const draft = loadDraft(item.id);
+  return Boolean(draft && (Object.keys(draft.fields || {}).length || draft.note));
+}
+
 function text(node, value) { node.textContent = value == null ? '' : String(value); }
 
 function safeHttpUrl(value) {
@@ -46,9 +73,10 @@ function render() {
   $('back').disabled = history.length === 0;
   if (!item) return;
   if (item.id !== shownId) {
-    fieldVerdicts = { ...(item.review?.fields || {}) };
+    const draft = loadDraft(item.id);
+    fieldVerdicts = { ...(item.review?.fields || {}), ...(draft?.fields || {}) };
     shownId = item.id;
-    $('note').value = item.review?.note || '';
+    $('note').value = draft?.note ?? item.review?.note ?? '';
   }
   text($('site'), item.site);
   text($('username'), item.username);
@@ -84,6 +112,7 @@ function render() {
       button.addEventListener('click', () => {
         fieldVerdicts[field] = fieldVerdicts[field] === verdict ? undefined : verdict;
         if (!fieldVerdicts[field]) delete fieldVerdicts[field];
+        saveDraft();
         render();
       });
       c.append(button, ' ');
@@ -131,6 +160,7 @@ async function decide(label) {
   }
   const wasPending = !item.review;
   const updated = { ...item, review: data.candidate.review };
+  clearDraft(item.id);
   history.push(updated);
   if ($('status').value === 'pending' || $('status').value === 'fields') items.splice(index, 1);
   else { items[index] = updated; index++; }
@@ -162,8 +192,10 @@ function back() {
 document.querySelectorAll('.actions [data-label]').forEach(button => button.addEventListener('click', () => decide(button.dataset.label)));
 $('skip').addEventListener('click', skip);
 $('back').addEventListener('click', back);
+$('note').addEventListener('input', saveDraft);
 $('status').addEventListener('change', () => { history.length = 0; load().catch(showError); });
 $('origin').addEventListener('change', () => { history.length = 0; load().catch(showError); });
+window.addEventListener('beforeunload', event => { if (hasUnsavedDraft()) event.preventDefault(); });
 document.addEventListener('keydown', event => {
   if (['INPUT', 'SELECT', 'TEXTAREA', 'BUTTON', 'A'].includes(event.target.tagName)) {
     if (event.key === 'Escape') event.target.blur();
