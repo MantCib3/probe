@@ -97,12 +97,11 @@
     "urlMain": "https://www.threads.net",
     "category": "social",
     "checkMethod": "message",
-    "undetectable": true,
     "checkUrl": "https://www.threads.com/@{}",
-    "positiveMsg": "\"username\":",
+    "positiveMsg": "<meta property=\"og:type\" content=\"profile\" />",
     "errorMsg": "Page Not Found",
     "expectedStatus": 200,
-    "notFoundStatus": 302
+    "caveat": "Found-only: login redirects are inconclusive, so missing accounts may return unknown."
   },
   {
     "name": "Ask.fm",
