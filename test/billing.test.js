@@ -505,6 +505,11 @@ test('Zyte adapter preserves positive/negative/challenge, body cap and identity 
   assert.throws(() => classifyResponse(site, 'alice', target, rate, { ...data('x'), url: 'https://evil.example/alice' }), /paid_host_guard/);
   assert.equal(classifyResponse(site, 'alice', target, { ...rate, mode: 'browser' },
     { ...data(''), browserHtml: '<title>Just a moment</title>profile-marker alice' }).status, 'blocked');
+  // Paid must honour the catalog's calibrated expected status, as the free engine does.
+  const expecting = { ...site, expectedStatus: 201 };
+  assert.equal(classifyResponse(expecting, 'alice', target, rate, data('<title>Alice</title>profile-marker alice')).status, 'unknown');
+  assert.equal(classifyResponse(expecting, 'alice', target, rate,
+    { ...data('<title>Alice</title>profile-marker alice'), statusCode: 201 }).status, 'found');
 });
 test('provider HTTP failure differs from billable target 404; timeout never retries', async () => {
   const job = { source: site.name, username: 'alice', rate: config.rates[0], attempt_id: randomUUID(),

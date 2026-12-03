@@ -281,6 +281,20 @@ test('supplier trial is authenticated, bounded and never accepts caller controls
   assert.equal((await setup().request({ route, body })).status, 404);
 });
 
+test('paid pilot route is authenticated, POST-only and inert when not configured', async () => {
+  let calls = 0;
+  const fixture = setup({ paidPilot: async () => { calls++; return { maximumRequests: 20 }; } });
+  const route = '/api/staging-billing-paid-pilot';
+  const body = JSON.stringify({ action: 'status', confirmation: 'paid-pilot-20-http-no-retries-v1' });
+  assert.equal((await fixture.request({ route, body, authorization: '' })).status, 401);
+  assert.equal((await fixture.request({ route, body, method: 'GET' })).status, 405);
+  assert.equal((await fixture.request({ route, body: '{' })).status, 400);
+  assert.equal(calls, 0);
+  assert.equal((await fixture.request({ route, body })).status, 200);
+  assert.equal(calls, 1);
+  assert.equal((await setup().request({ route, body })).status, 404);
+});
+
 test('oversized bodies are rejected explicitly', async () => {
   const fixture = setup({ readBody: async () => { throw Object.assign(new Error('large'), { code: 'BODY_TOO_LARGE' }); } });
   assert.equal((await fixture.request()).status, 413);

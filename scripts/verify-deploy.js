@@ -58,8 +58,8 @@ function report(result) {
     if (status !== 200) failures.push(`${route} HTTP ${status}, expected 200`);
   }
   // Without the staging key, staging routes must never answer successfully.
-  for (const route of ['/api/staging-health', '/api/staging-billing-health', '/api/staging-billing-accounting', '/api/staging-billing-recovery', '/api/staging-billing-stripe-health', '/api/staging-billing-stripe-setup', '/api/staging-billing-supplier-trial', '/api/staging-billing-supplier-acceptance', '/api/staging-lab-report']) {
-    const method = /-(accounting|setup|trial|acceptance|report)$/.test(route) ? 'POST' : 'GET';
+  for (const route of ['/api/staging-health', '/api/staging-billing-health', '/api/staging-billing-accounting', '/api/staging-billing-recovery', '/api/staging-billing-stripe-health', '/api/staging-billing-stripe-setup', '/api/staging-billing-supplier-trial', '/api/staging-billing-supplier-acceptance', '/api/staging-billing-paid-pilot', '/api/staging-lab-report']) {
+    const method = /-(accounting|setup|trial|acceptance|pilot|report)$/.test(route) ? 'POST' : 'GET';
     const status = (await get(route, { method })).status;
     if (![401, 404].includes(status)) failures.push(`${route} HTTP ${status} without authentication, expected 401/404`);
   }
