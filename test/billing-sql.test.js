@@ -65,6 +65,24 @@ test('embedded PostgreSQL executes migration, legacy freeze and exact allocation
   await db.query(`UPDATE probe_billing.guests SET state='active',consent_version=$2,terms_hash=$3,
     consent_at=now(),customer_id='cus_sql_fixture',payment_method_id='pm_sql_fixture',reserved_micros=6
     WHERE id=$1`, [owner, CONSENT_VERSION, terms]);
+  await t.test('dispatch without durable hop evidence cannot be authorized twice', async () => {
+    const dispatchStore = new Store(pool);
+    const dispatchGuest = await dispatchStore.createGuest(hash(randomUUID()), hash(randomUUID()));
+    const dispatchTerms = hash('dispatch guard terms');
+    await db.query(`UPDATE probe_billing.guests SET state='active',consent_version=$2,terms_hash=$3,
+      consent_at=now(),customer_id='cus_dispatch_fixture',payment_method_id='pm_dispatch_fixture',
+      reserved_micros=1 WHERE id=$1`, [dispatchGuest, CONSENT_VERSION, dispatchTerms]);
+    const dispatchJob = randomUUID();
+    await db.query(`INSERT INTO probe_billing.jobs
+      (id,guest_id,request_key,source,username,target_url,rate,terms_hash,reservation_micros,state)
+      VALUES($1,$2,$1,'DispatchGuardFixture','fixture','https://example.com/fixture','{}',$3,1,'queued')`,
+    [dispatchJob, dispatchGuest, dispatchTerms]);
+    const config = { termsHash: dispatchTerms };
+    const job = await dispatchStore.claimJob(config);
+    assert.equal(job.id, dispatchJob);
+    await dispatchStore.authorizeAttempt(job, config);
+    await assert.rejects(dispatchStore.authorizeAttempt(job, config), /attempt_already_dispatched/);
+  });
   const jobs = [];
   for (let i = 0; i < 3; i++) {
     const id = randomUUID();
