@@ -967,6 +967,7 @@
   },
   {
     "name": "Quora",
+    "sourceId": "quora",
     "url": "https://www.quora.com/profile/{}",
     "urlMain": "https://www.quora.com",
     "category": "forum",
@@ -1048,6 +1049,7 @@
   },
   {
     "name": "Fiverr",
+    "sourceId": "fiverr",
     "url": "https://www.fiverr.com/{}",
     "urlMain": "https://www.fiverr.com",
     "category": "professional",
@@ -1068,6 +1070,7 @@
   },
   {
     "name": "Upwork",
+    "sourceId": "upwork",
     "url": "https://www.upwork.com/freelancers/~{}",
     "urlMain": "https://www.upwork.com",
     "category": "professional",
@@ -1146,6 +1149,7 @@
   },
   {
     "name": "Depop",
+    "sourceId": "depop",
     "url": "https://www.depop.com/{}",
     "urlMain": "https://www.depop.com",
     "category": "shopping",
@@ -1398,6 +1402,7 @@
   },
   {
     "name": "VSCO",
+    "sourceId": "vsco",
     "url": "https://vsco.co/{}/gallery",
     "urlMain": "https://vsco.co",
     "category": "content",
@@ -1648,6 +1653,7 @@
   },
   {
     "name": "Anime-Planet",
+    "sourceId": "anime-planet",
     "url": "https://www.anime-planet.com/users/{}",
     "urlMain": "https://www.anime-planet.com/users/",
     "category": "social",
@@ -1895,6 +1901,7 @@
   },
   {
     "name": "Playstation Network",
+    "sourceId": "playstation-network",
     "url": "https://psnprofiles.com/xhr/search/users?q={}",
     "urlMain": "https://psnprofiles.com",
     "category": "gaming",
@@ -2307,6 +2314,7 @@
   },
   {
     "name": "Udemy",
+    "sourceId": "udemy",
     "url": "https://www.udemy.com/user/{}/",
     "urlMain": "https://www.udemy.com",
     "category": "developer",
@@ -2747,6 +2755,7 @@
   },
   {
     "name": "Avid Community",
+    "sourceId": "avid-community",
     "url": "https://community.avid.com/members/{}/default.aspx",
     "urlMain": "https://community.avid.com",
     "category": "content",
@@ -2800,6 +2809,7 @@
   },
   {
     "name": "Beacons",
+    "sourceId": "beacons",
     "url": "https://beacons.ai/{}",
     "urlMain": "https://beacons.ai",
     "category": "social",
@@ -2881,6 +2891,7 @@
   },
   {
     "name": "Bookcrossing",
+    "sourceId": "bookcrossing",
     "url": "https://www.bookcrossing.com/mybookshelf/{}",
     "urlMain": "https://bookcrossing.com",
     "category": "misc",
@@ -5731,6 +5742,7 @@
   },
   {
     "name": "peoople (Creator)",
+    "sourceId": "peoople-creator",
     "url": "https://peoople.app/en/creator/{}/",
     "urlMain": "https://peoople.app",
     "category": "social",
@@ -7573,6 +7585,7 @@
   },
   {
     "name": "Znanija",
+    "sourceId": "znanija",
     "url": "https://znanija.com/graphql/ru?operationName=NickAvailability&query=query%20NickAvailability%28%24nick%3AString%21%29%7BnickAvailability%28nick%3A%24nick%29%7BisAvailable%7D%7D&variables=%7B%22nick%22%3A%22{}%22%7D",
     "urlMain": "https://znanija.com",
     "category": "misc",

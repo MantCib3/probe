@@ -111,7 +111,7 @@ test('mixed HTTP conditions and unsupported browser/features hold the domain bat
   }
 });
 
-test('status mismatches, missing USD ownership and repeated customer jobs cannot allocate', () => {
+test('status mismatches and missing USD ownership fail; redirects may repeat one consistent customer job', () => {
   const { snapshot, manifest } = fixture();
   manifest.requests[0].providerStatus = 500;
   assert.throws(() => allocateUsage(snapshot, manifest), /status counts/);
@@ -122,7 +122,12 @@ test('status mismatches, missing USD ownership and repeated customer jobs cannot
   manifest.requests[0].currency = 'usd';
   customer(manifest.requests[1]);
   manifest.requests[1].jobId = manifest.requests[0].jobId;
-  assert.throws(() => allocateUsage(snapshot, manifest), /unique USD ownership/);
+  assert.throws(() => allocateUsage(snapshot, manifest), /consistent USD ownership/);
+
+  manifest.requests[1].guestId = manifest.requests[0].guestId;
+  manifest.requests[1].result = manifest.requests[0].result;
+  assert.equal(allocateUsage(snapshot, manifest).shares.filter(share =>
+    share.disposition === 'customer_candidate').length, 2);
 });
 
 test('ordering changes do not change canonical allocation evidence', () => {
