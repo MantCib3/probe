@@ -1,0 +1,452 @@
+{
+  "schemaVersion": 1,
+  "candidates": [
+    {
+      "id": "vinted",
+      "proposedAt": "2026-12-03T05:09:39.924Z",
+      "proposedBy": "Copilot (acceptance candidate, source intake brief v2)",
+      "notes": "Vinted profiles are /member/<numericId>-<login>; /member/<login> 404s and /api/v2/users needs auth. Attempt 1: member search page with usernameInBody. Positive controls are auto-generated vinted<digits> logins listed on the public member search.",
+      "fields": {
+        "category": "shopping",
+        "checkMethod": "status_code",
+        "name": "Vinted",
+        "notFoundStatus": 404,
+        "url": "https://www.vinted.co.uk/member/{}",
+        "urlMain": "https://www.vinted.co.uk"
+      },
+      "hash": "b187708447d1d1bf3a73c196481d4099d47812d6c7387f371934ac63b32a4c43",
+      "controls": {
+        "positive": [
+          "vinted0064160898",
+          "vinted0098766813"
+        ],
+        "negative": [
+          "oiriw2n8erk12dmb",
+          "u21vhfxsx2tsqtly"
+        ],
+        "negativeGeneratedAt": "2026-12-03T05:09:39.924Z"
+      },
+      "controlsHash": "cb74b9f2d9ff6e55088fed5e4b225341e8ae85d5130e325b9b4ee5f0bc37f159",
+      "duplicateCheck": {
+        "key": "vinted.co.uk/member/general/search",
+        "checkedAt": "2026-12-03T05:09:39.924Z",
+        "hits": []
+      },
+      "signalAttempts": [
+        {
+          "id": "vinted@ba678e6cac0b",
+          "hash": "ba678e6cac0bc4078d3deec00c760e3fff362dda29f90930b683e2b0e5704e2c",
+          "fields": {
+            "category": "shopping",
+            "checkMethod": "message",
+            "expectedStatus": 200,
+            "name": "Vinted",
+            "url": "https://www.vinted.co.uk/member/general/search?search_text={}",
+            "urlMain": "https://www.vinted.co.uk",
+            "usernameInBody": true
+          },
+          "controlsHash": "cb74b9f2d9ff6e55088fed5e4b225341e8ae85d5130e325b9b4ee5f0bc37f159",
+          "runs": [
+            {
+              "number": 1,
+              "startedAt": "2026-12-03T05:09:52.802Z",
+              "egress": "local:LAPTOP-RQBTHOGM",
+              "productionReachabilityVerified": false,
+              "checks": [
+                {
+                  "at": "2026-12-03T05:09:53.890Z",
+                  "role": "positive",
+                  "username": "vinted0064160898",
+                  "url": "https://www.vinted.co.uk/member/general/search?search_text=vinted0064160898",
+                  "httpStatus": 200,
+                  "engineStatus": "found",
+                  "verdict": "found",
+                  "expected": "found",
+                  "pass": true,
+                  "reasons": [
+                    "site_expected_status"
+                  ]
+                },
+                {
+                  "at": "2026-12-03T05:09:57.467Z",
+                  "role": "positive",
+                  "username": "vinted0098766813",
+                  "url": "https://www.vinted.co.uk/member/general/search?search_text=vinted0098766813",
+                  "httpStatus": 200,
+                  "engineStatus": "found",
+                  "verdict": "found",
+                  "expected": "found",
+                  "pass": true,
+                  "reasons": [
+                    "site_expected_status"
+                  ]
+                },
+                {
+                  "at": "2026-12-03T05:10:01.038Z",
+                  "role": "negative",
+                  "username": "oiriw2n8erk12dmb",
+                  "url": "https://www.vinted.co.uk/member/general/search?search_text=oiriw2n8erk12dmb",
+                  "httpStatus": 200,
+                  "engineStatus": "found",
+                  "verdict": "found",
+                  "expected": "not_found",
+                  "pass": false,
+                  "reasons": [
+                    "site_expected_status"
+                  ]
+                },
+                {
+                  "at": "2026-12-03T05:10:04.606Z",
+                  "role": "negative",
+                  "username": "u21vhfxsx2tsqtly",
+                  "url": "https://www.vinted.co.uk/member/general/search?search_text=u21vhfxsx2tsqtly",
+                  "httpStatus": 200,
+                  "engineStatus": "found",
+                  "verdict": "found",
+                  "expected": "not_found",
+                  "pass": false,
+                  "reasons": [
+                    "site_expected_status"
+                  ]
+                }
+              ],
+              "pass": false
+            }
+          ],
+          "result": "failed"
+        },
+        {
+          "id": "vinted@aa38e6121e20",
+          "hash": "aa38e6121e208607ba36fd6ffb4d9dc5cef67cd44c9b1c82f7934012c9cefda3",
+          "fields": {
+            "category": "shopping",
+            "checkMethod": "message",
+            "name": "Vinted",
+            "url": "https://www.vinted.co.uk/member/general/search?search_text={}",
+            "urlMain": "https://www.vinted.co.uk",
+            "usernameInBody": true
+          },
+          "controlsHash": "cb74b9f2d9ff6e55088fed5e4b225341e8ae85d5130e325b9b4ee5f0bc37f159",
+          "runs": [
+            {
+              "number": 1,
+              "startedAt": "2026-12-03T05:10:36.445Z",
+              "egress": "local:LAPTOP-RQBTHOGM",
+              "productionReachabilityVerified": false,
+              "checks": [
+                {
+                  "at": "2026-12-03T05:10:37.532Z",
+                  "role": "positive",
+                  "username": "vinted0064160898",
+                  "url": "https://www.vinted.co.uk/member/general/search?search_text=vinted0064160898",
+                  "httpStatus": 200,
+                  "engineStatus": "found",
+                  "verdict": "found",
+                  "expected": "found",
+                  "pass": true,
+                  "reasons": [
+                    "username_present_in_body"
+                  ]
+                },
+                {
+                  "at": "2026-12-03T05:10:41.093Z",
+                  "role": "positive",
+                  "username": "vinted0098766813",
+                  "url": "https://www.vinted.co.uk/member/general/search?search_text=vinted0098766813",
+                  "httpStatus": 200,
+                  "engineStatus": "found",
+                  "verdict": "found",
+                  "expected": "found",
+                  "pass": true,
+                  "reasons": [
+                    "username_present_in_body"
+                  ]
+                },
+                {
+                  "at": "2026-12-03T05:10:44.648Z",
+                  "role": "negative",
+                  "username": "oiriw2n8erk12dmb",
+                  "url": "https://www.vinted.co.uk/member/general/search?search_text=oiriw2n8erk12dmb",
+                  "httpStatus": 200,
+                  "engineStatus": "found",
+                  "verdict": "found",
+                  "expected": "not_found",
+                  "pass": false,
+                  "reasons": [
+                    "username_present_in_body"
+                  ]
+                },
+                {
+                  "at": "2026-12-03T05:10:48.276Z",
+                  "role": "negative",
+                  "username": "u21vhfxsx2tsqtly",
+                  "url": "https://www.vinted.co.uk/member/general/search?search_text=u21vhfxsx2tsqtly",
+                  "httpStatus": 200,
+                  "engineStatus": "found",
+                  "verdict": "found",
+                  "expected": "not_found",
+                  "pass": false,
+                  "reasons": [
+                    "username_present_in_body"
+                  ]
+                }
+              ],
+              "pass": false
+            }
+          ],
+          "result": "failed"
+        },
+        {
+          "id": "vinted@b187708447d1",
+          "hash": "b187708447d1d1bf3a73c196481d4099d47812d6c7387f371934ac63b32a4c43",
+          "fields": {
+            "category": "shopping",
+            "checkMethod": "status_code",
+            "name": "Vinted",
+            "notFoundStatus": 404,
+            "url": "https://www.vinted.co.uk/member/{}",
+            "urlMain": "https://www.vinted.co.uk"
+          },
+          "controlsHash": "cb74b9f2d9ff6e55088fed5e4b225341e8ae85d5130e325b9b4ee5f0bc37f159",
+          "runs": [
+            {
+              "number": 1,
+              "startedAt": "2026-12-03T05:11:02.269Z",
+              "egress": "local:LAPTOP-RQBTHOGM",
+              "productionReachabilityVerified": false,
+              "checks": [
+                {
+                  "at": "2026-12-03T05:11:03.742Z",
+                  "role": "positive",
+                  "username": "vinted0064160898",
+                  "url": "https://www.vinted.co.uk/member/vinted0064160898",
+                  "httpStatus": 404,
+                  "engineStatus": "not_found",
+                  "verdict": "not_found",
+                  "expected": "found",
+                  "pass": false,
+                  "reasons": [
+                    "site_specific_not_found_status"
+                  ]
+                },
+                {
+                  "at": "2026-12-03T05:11:07.297Z",
+                  "role": "positive",
+                  "username": "vinted0098766813",
+                  "url": "https://www.vinted.co.uk/member/vinted0098766813",
+                  "httpStatus": 404,
+                  "engineStatus": "not_found",
+                  "verdict": "not_found",
+                  "expected": "found",
+                  "pass": false,
+                  "reasons": [
+                    "site_specific_not_found_status"
+                  ]
+                },
+                {
+                  "at": "2026-12-03T05:11:10.843Z",
+                  "role": "negative",
+                  "username": "oiriw2n8erk12dmb",
+                  "url": "https://www.vinted.co.uk/member/oiriw2n8erk12dmb",
+                  "httpStatus": 404,
+                  "engineStatus": "not_found",
+                  "verdict": "not_found",
+                  "expected": "not_found",
+                  "pass": true,
+                  "reasons": [
+                    "site_specific_not_found_status"
+                  ]
+                },
+                {
+                  "at": "2026-12-03T05:11:14.431Z",
+                  "role": "negative",
+                  "username": "u21vhfxsx2tsqtly",
+                  "url": "https://www.vinted.co.uk/member/u21vhfxsx2tsqtly",
+                  "httpStatus": 404,
+                  "engineStatus": "not_found",
+                  "verdict": "not_found",
+                  "expected": "not_found",
+                  "pass": true,
+                  "reasons": [
+                    "site_specific_not_found_status"
+                  ]
+                }
+              ],
+              "pass": false
+            }
+          ],
+          "result": "failed"
+        }
+      ],
+      "manualOnly": null,
+      "decision": null,
+      "added": null,
+      "history": [
+        {
+          "at": "2026-12-03T05:09:39.924Z",
+          "event": "proposed",
+          "hash": "ba678e6cac0bc4078d3deec00c760e3fff362dda29f90930b683e2b0e5704e2c"
+        },
+        {
+          "at": "2026-12-03T05:10:04.606Z",
+          "event": "run_1_fail",
+          "hash": "ba678e6cac0bc4078d3deec00c760e3fff362dda29f90930b683e2b0e5704e2c"
+        },
+        {
+          "at": "2026-12-03T05:10:35.849Z",
+          "event": "edited",
+          "from": "ba678e6cac0bc4078d3deec00c760e3fff362dda29f90930b683e2b0e5704e2c",
+          "to": "aa38e6121e208607ba36fd6ffb4d9dc5cef67cd44c9b1c82f7934012c9cefda3",
+          "voidedDecision": null
+        },
+        {
+          "at": "2026-12-03T05:10:48.276Z",
+          "event": "run_1_fail",
+          "hash": "aa38e6121e208607ba36fd6ffb4d9dc5cef67cd44c9b1c82f7934012c9cefda3"
+        },
+        {
+          "at": "2026-12-03T05:11:01.783Z",
+          "event": "edited",
+          "from": "aa38e6121e208607ba36fd6ffb4d9dc5cef67cd44c9b1c82f7934012c9cefda3",
+          "to": "b187708447d1d1bf3a73c196481d4099d47812d6c7387f371934ac63b32a4c43",
+          "voidedDecision": null
+        },
+        {
+          "at": "2026-12-03T05:11:14.431Z",
+          "event": "run_1_fail",
+          "hash": "b187708447d1d1bf3a73c196481d4099d47812d6c7387f371934ac63b32a4c43"
+        }
+      ]
+    },
+    {
+      "id": "mercari",
+      "proposedAt": "2026-12-03T05:09:40.575Z",
+      "proposedBy": "Copilot (acceptance candidate, source intake brief v2)",
+      "notes": "Mercari US profiles are /u/<numericSellerId>/, not usernames. POSITIVE CONTROLS ARE UNVERIFIED GUESSES: every mercari.com page (profile, search, sitemap) returns a Cloudflare 'Just a moment...' 403 to the honest UA and to a second egress, so no seller ID could be confirmed. The signal verdict rests on the negative controls.",
+      "fields": {
+        "category": "shopping",
+        "checkMethod": "status_code",
+        "name": "Mercari",
+        "notFoundStatus": 404,
+        "url": "https://www.mercari.com/u/{}/",
+        "urlMain": "https://www.mercari.com"
+      },
+      "hash": "d94dc0cafb03e70a3f78def315c7735019bf58e13dd1b9cd5f3051f7882278a1",
+      "controls": {
+        "positive": [
+          "100000001",
+          "100000002"
+        ],
+        "negative": [
+          "yyb85behw1ovd5ru",
+          "tiwgthciiet0bud1"
+        ],
+        "negativeGeneratedAt": "2026-12-03T05:09:40.575Z"
+      },
+      "controlsHash": "c05ecb8b37c3501d26cfa8cb622b8cc5d8c30e209cc0b0f60650f0d5efd20e02",
+      "duplicateCheck": {
+        "key": "mercari.com/u/{}",
+        "checkedAt": "2026-12-03T05:09:40.575Z",
+        "hits": []
+      },
+      "signalAttempts": [
+        {
+          "id": "mercari@d94dc0cafb03",
+          "hash": "d94dc0cafb03e70a3f78def315c7735019bf58e13dd1b9cd5f3051f7882278a1",
+          "fields": {
+            "category": "shopping",
+            "checkMethod": "status_code",
+            "name": "Mercari",
+            "notFoundStatus": 404,
+            "url": "https://www.mercari.com/u/{}/",
+            "urlMain": "https://www.mercari.com"
+          },
+          "controlsHash": "c05ecb8b37c3501d26cfa8cb622b8cc5d8c30e209cc0b0f60650f0d5efd20e02",
+          "runs": [
+            {
+              "number": 1,
+              "startedAt": "2026-12-03T05:10:05.291Z",
+              "egress": "local:LAPTOP-RQBTHOGM",
+              "productionReachabilityVerified": false,
+              "checks": [
+                {
+                  "at": "2026-12-03T05:10:06.033Z",
+                  "role": "positive",
+                  "username": "100000001",
+                  "url": "https://www.mercari.com/u/100000001/",
+                  "httpStatus": 403,
+                  "engineStatus": "blocked",
+                  "verdict": "blocked",
+                  "expected": "found",
+                  "pass": false,
+                  "reasons": [
+                    "blocked_http_403"
+                  ]
+                },
+                {
+                  "at": "2026-12-03T05:10:09.196Z",
+                  "role": "positive",
+                  "username": "100000002",
+                  "url": "https://www.mercari.com/u/100000002/",
+                  "httpStatus": 403,
+                  "engineStatus": "blocked",
+                  "verdict": "blocked",
+                  "expected": "found",
+                  "pass": false,
+                  "reasons": [
+                    "blocked_http_403"
+                  ]
+                },
+                {
+                  "at": "2026-12-03T05:10:12.384Z",
+                  "role": "negative",
+                  "username": "yyb85behw1ovd5ru",
+                  "url": "https://www.mercari.com/u/yyb85behw1ovd5ru/",
+                  "httpStatus": 403,
+                  "engineStatus": "blocked",
+                  "verdict": "blocked",
+                  "expected": "not_found",
+                  "pass": false,
+                  "reasons": [
+                    "blocked_http_403"
+                  ]
+                },
+                {
+                  "at": "2026-12-03T05:10:15.483Z",
+                  "role": "negative",
+                  "username": "tiwgthciiet0bud1",
+                  "url": "https://www.mercari.com/u/tiwgthciiet0bud1/",
+                  "httpStatus": 403,
+                  "engineStatus": "blocked",
+                  "verdict": "blocked",
+                  "expected": "not_found",
+                  "pass": false,
+                  "reasons": [
+                    "blocked_http_403"
+                  ]
+                }
+              ],
+              "pass": false
+            }
+          ],
+          "result": "failed"
+        }
+      ],
+      "manualOnly": null,
+      "decision": null,
+      "added": null,
+      "history": [
+        {
+          "at": "2026-12-03T05:09:40.575Z",
+          "event": "proposed",
+          "hash": "d94dc0cafb03e70a3f78def315c7735019bf58e13dd1b9cd5f3051f7882278a1"
+        },
+        {
+          "at": "2026-12-03T05:10:15.485Z",
+          "event": "run_1_fail",
+          "hash": "d94dc0cafb03e70a3f78def315c7735019bf58e13dd1b9cd5f3051f7882278a1"
+        }
+      ]
+    }
+  ]
+}
