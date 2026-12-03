@@ -6140,12 +6140,13 @@
   {
     "name": "RuneScape",
     "url": "https://secure.runescape.com/m=hiscore/compare?user1={}",
-    "urlMain": "https://apps.runescape.com",
+    "urlMain": "https://www.runescape.com",
     "category": "misc",
     "checkMethod": "message",
-    "errorMsg": "\"error\":\"NO_PROFILE\"",
+    "positiveMsg": "\"skills\":[",
     "expectedStatus": 200,
-    "apiUrl": "https://apps.runescape.com/runemetrics/profile/profile?user={}"
+    "notFoundStatus": 404,
+    "apiUrl": "https://secure.runescape.com/m=hiscore/index_lite.json?player={}"
   },
   {
     "name": "RuTracker.org",
