@@ -19,7 +19,7 @@ const intake = require('./intake');
 const [command, ...rest] = process.argv.slice(2);
 const opt = name => { const i = rest.indexOf(`--${name}`); return i >= 0 ? rest[i + 1] : undefined; };
 const root = opt('root') ? path.resolve(opt('root')) : undefined;
-const readFile = file => JSON.parse(fs.readFileSync(path.resolve(file), 'utf8'));
+const readFile = file => JSON.parse(fs.readFileSync(path.resolve(file), 'utf8').replace(/^\uFEFF/, ''));
 const print = value => console.log(typeof value === 'string' ? value : JSON.stringify(value, null, 2));
 
 async function main() {

@@ -25,7 +25,7 @@ propose ─► test ×3 (≥ 1 h apart) ─► passed_awaiting_approval ─► a
 |---|---|
 | `propose --file c.json` | `c.json` is `{ "fields": {…catalog entry…}, "positiveControls": ["a","b"], "proposedBy": "…", "notes": "…" }`. It validates the entry against the catalog rules, refuses duplicates, generates 2 random negative controls, and stores the entry's content hash. |
 | `test --id ID [--egress label]` | Runs one test pass: every control goes through the real engine (`probeWithDeadline` → `normalizeResult`, the same path as `/api/staging-probe`), with 3 s between checks. Positives must be `found` and negatives `not_found`. `blocked` and `unknown` count as failures. A run fails the signal on its first miss, with no retries. |
-| `edit --id ID --file f.json` | Changes fields. This creates a new hash and a new signal attempt (at most 3), and clears any decision. |
+| `edit --id ID --file f.json` | Merges the fields in `f.json` (a `null` value removes a field). This creates a new hash and a new signal attempt (at most 3), and clears any decision. |
 | `manual-only --id ID --reason "…"` | Only allowed after a failed signal. Sets `undetectable: true`, like the 46 existing manual-only entries. |
 | `show [--id ID]` | Lists the queue, or shows the approval screen for one candidate: exact fields, hash, runs, controls and the production-reachability flag. |
 | `approve` / `reject --id ID --approver NAME --confirm HASH12 [--reason]` | For humans only. `--confirm` must be the first 12 hex characters of the hash shown on the approval screen, so an approval can never apply to different bytes. |
