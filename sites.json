@@ -1040,9 +1040,11 @@
     "urlMain": "https://wellfound.com",
     "category": "professional",
     "checkMethod": "message",
-    "undetectable": true,
     "cfProxy": true,
-    "positiveMsg": "angellist",
+    "positiveIdentityMarkers": [
+      "<link href=\"https://wellfound.com/u/{}\" rel=\"canonical\">",
+      "<link href=\"https://wellfound.com/p/{}\" rel=\"canonical\">"
+    ],
     "errorMsg": "Page Not Found"
   },
   {

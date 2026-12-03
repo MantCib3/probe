@@ -30,12 +30,12 @@ const BOUND_FIELDS = new Set([
   'requestAdapter', 'expectedStatus', 'undetectable', 'notFoundStatus', 'apiUrl', 'positiveMsg', 'errorMsg',
   'skipBodyCheck', 'needsBrowser', 'credential', 'positiveMissingStatus', 'allowBrowserFallback', 'cfProxy',
   'authRedirectMeansFound', 'usernameInBody', 'abstainOn200', 'redirectMeansFound', 'authRedirectMeansNotFound',
-  'redirectIdentityMarker', 'noArchiveFallback',
+  'redirectIdentityMarker', 'positiveIdentityMarkers', 'noArchiveFallback',
 ]);
 const REQUIRED_FIELDS = ['name', 'url', 'urlMain', 'category', 'checkMethod'];
 // A claimed detection signal is at least one of these, or checkMethod "status_code".
 const SIGNAL_FIELDS = ['expectedStatus', 'notFoundStatus', 'positiveMsg', 'errorMsg', 'usernameInBody', 'requestAdapter',
-  'redirectMeansFound', 'redirectIdentityMarker'];
+  'redirectMeansFound', 'redirectIdentityMarker', 'positiveIdentityMarkers'];
 
 class IntakeError extends Error {}
 const refuse = message => { throw new IntakeError(message); };

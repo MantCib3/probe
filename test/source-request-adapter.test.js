@@ -60,6 +60,14 @@ test('rejects unsafe adapter methods, credentials, malformed predicates, and aut
   }
 });
 
+test('identity marker templates must contain one username and fixed context', () => {
+  const entry = positiveIdentityMarkers => ({ name: 'Identity marker', positiveIdentityMarkers });
+  validateCatalog([entry(['<link href="https://example.test/u/{}" rel="canonical">'])]);
+  for (const markers of [[], ['{}'], ['short{}'], ['no placeholder'], ['one{}two{}'], [42], 'not-an-array']) {
+    assert.throws(() => validateCatalog([entry(markers)]), /positiveIdentityMarkers/);
+  }
+});
+
 test('JSON evidence is explicit and conflicting or absent predicates abstain', () => {
   const adapter = {
     method: 'GET',

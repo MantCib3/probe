@@ -163,6 +163,13 @@ function validateCatalog(sites) {
         fail(site, 'redirectIdentityMarker must be a string containing {} once with at least 8 fixed characters');
       }
     }
+    if (site.positiveIdentityMarkers !== undefined) {
+      if (!Array.isArray(site.positiveIdentityMarkers) || site.positiveIdentityMarkers.length === 0 ||
+          site.positiveIdentityMarkers.some(marker => typeof marker !== 'string' ||
+            marker.split('{}').length !== 2 || marker.replace('{}', '').trim().length < 8)) {
+        fail(site, 'positiveIdentityMarkers must be nonempty strings containing {} once with at least 8 fixed characters');
+      }
+    }
     if (site.requestAdapter !== undefined) validateAdapter(site);
     if (site.credential !== undefined) validateCredential(site);
   }

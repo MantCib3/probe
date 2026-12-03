@@ -53,3 +53,31 @@ test('Threads detects the early profile marker but abstains on login redirects',
   assert.equal(await check('missing'), 'not_found');
   assert.equal(await check('generic'), 'unknown');
 });
+
+test('Wellfound requires a matching profile canonical URL and preserves negative and blocked results', async t => {
+  const site = sites.find(item => item.name === 'Wellfound');
+  assert.ok(!site.undetectable);
+  setTestHostAllowlist(['127.0.0.1']);
+  const upstream = http.createServer((req, res) => {
+    if (req.url === '/u/redirected') { res.writeHead(301, { Location: '/p/redirected' }); return res.end(); }
+    if (req.url === '/u/missing') { res.writeHead(404); return res.end(); }
+    if (req.url === '/u/blocked') { res.writeHead(403); return res.end(); }
+    if (req.url === '/u/other') return res.end('<link href="https://wellfound.com/u/different" rel="canonical"><p>other</p>');
+    const name = req.url.split('/').pop();
+    const type = req.url.startsWith('/p/') ? 'p' : 'u';
+    res.end(`<link href="https://wellfound.com/${type}/${name}" rel="canonical">`);
+  });
+  await new Promise(resolve => upstream.listen(0, '127.0.0.1', resolve));
+  t.after(() => {
+    setTestHostAllowlist([]);
+    return new Promise(resolve => upstream.close(resolve));
+  });
+  const url = `http://127.0.0.1:${upstream.address().port}/u/{}`;
+  const fixture = { ...site, url, checkUrl: url };
+  const check = async username => (await probeWithDeadline(fixture, username, 15000).promise).status;
+  assert.equal(await check('alice'), 'found');
+  assert.equal(await check('redirected'), 'found');
+  assert.equal(await check('missing'), 'not_found');
+  assert.equal(await check('blocked'), 'blocked');
+  assert.equal(await check('other'), 'unknown');
+});

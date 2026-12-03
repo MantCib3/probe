@@ -92,6 +92,24 @@ describe('classify', () => {
       input: { source: site({ positiveMsg: 'Profile owner' }), body: '<p>Profile owner: alice</p>' },
       expected: ['found', 'site_positive_message', 0.9],
     },
+    {
+      name: 'recognizes a canonical marker for the requested identity',
+      input: { source: site({ positiveIdentityMarkers: ['<link href="https://example.test/u/{}" rel="canonical">', '<link href="https://example.test/p/{}" rel="canonical">'] }),
+        body: '<link href="https://example.test/p/Alice" rel="canonical">' },
+      expected: ['found', 'site_positive_message', 0.9],
+    },
+    {
+      name: 'does not promote a reflected username or a different canonical identity',
+      input: { source: site({ positiveIdentityMarkers: ['<link href="https://example.test/u/{}" rel="canonical">'] }),
+        body: '<link href="https://example.test/u/other" rel="canonical"><p>alice</p>', bodyIncomplete: true },
+      expected: ['unknown', 'site_positive_message_missing_incomplete_body', 0.3],
+    },
+    {
+      name: 'requires an identity marker even with an expected status',
+      input: { source: site({ positiveIdentityMarkers: ['<link href="https://example.test/u/{}" rel="canonical">'] }),
+        body: '<link href="https://example.test/login" rel="canonical"><p>alice</p>', expectedStatus: 200 },
+      expected: ['unknown', 'site_positive_message_missing', 0.3],
+    },
     // Task 1 (P0-3): the default for a missing positive message flipped from
     // a confident not_found at 0.90 to unknown at 0.3. A missing marker on a
     // complete body is evidence of nothing — the site may have redesigned —
