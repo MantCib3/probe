@@ -1082,6 +1082,7 @@
   },
   {
     "name": "Etsy",
+    "sourceId": "etsy",
     "url": "https://www.etsy.com/people/{}",
     "urlMain": "https://www.etsy.com",
     "category": "shopping",
@@ -1136,6 +1137,7 @@
   },
   {
     "name": "Poshmark",
+    "sourceId": "poshmark",
     "url": "https://poshmark.com/closet/{}",
     "urlMain": "https://poshmark.com",
     "category": "shopping",

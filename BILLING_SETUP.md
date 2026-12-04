@@ -563,10 +563,14 @@ Each source requires `sourceId` (a stable catalog ID), `mode` (`http` only for t
 `supplierMicros` (authorized maximum supplier USD share per Zyte request) and
 `marginMicros` (explicit nonnegative USD margin per Zyte request). Reservation
 is their sum multiplied by `maxRequests`, <= credit limit. The current pilot
-allowlist is exactly `anime-planet`, `avid-community`, `beacons`, `bookcrossing`,
+allowlist requires `anime-planet`, `avid-community`, `beacons`, `bookcrossing`,
 `depop`, `fiverr`, `playstation-network`, `quora`, `udemy`, `upwork`, `vsco`,
-`znanija` and `peoople-creator`; the jobs API rejects every other ID before
-enqueue or reservation.
+`znanija` and `peoople-creator`. It also permits the verified `etsy` and
+`poshmark` IDs when individually added to the private measured rate card at
+the same supplier ceiling and margin. Existing pilot-only cards remain valid;
+the jobs API rejects any ID absent from the card before enqueue or reservation.
+Poshmark's recorded automation terms restriction still requires review;
+technical controls do not establish platform permission.
 The maximum is a safety ceiling, not the eventual billed price; each window
 uses its own measured total. One observed batch does not establish a universal rate.
 The current code ceiling is 5,000 USD millionths supplier cost plus 25,000
@@ -591,10 +595,11 @@ not prices. No currency conversion, hidden fee, inferred billability or
 invented rate is implemented. Operator-set collection minimums are a batching
 floor, never an added guest fee.
 
-Only ordinary catalog profile GETs are supported in this slice. Sources with
-`checkUrl`, `apiUrl`, credentials, custom request adapters, manual or defunct
-status cannot be approved by editing only the rate card. Do not mutate the
-public catalog to evade this restriction. A rate/consent fingerprint change
+Only ordinary catalog profile GETs are supported in this slice, with one
+explicitly reviewed exception: Etsy's `checkUrl` must exactly equal its fixed
+catalog profile URL. Other `checkUrl`, `apiUrl`, credentials and custom request
+adapters remain rejected, as do defunct sources. Do not mutate the public
+catalog to evade this restriction. A rate/consent fingerprint change
 blocks old authorization and cancels old queued work; consent must be renewed
 with a verified hosted setup. Revoked or failed-payment sessions cannot be
 automatically reactivated.

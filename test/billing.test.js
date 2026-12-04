@@ -194,6 +194,41 @@ test('real rate parser requires explicit gates, measured per-source USD rates, p
     fs.writeFileSync(file, JSON.stringify({ ...card, ...patch }));
     assert.equal(loadConfig(env, pilotSites).enabled, false);
   }
+  const additions = require('../sites.json').filter(source => ['etsy', 'poshmark'].includes(source.sourceId));
+  assert.equal(additions.length, 2);
+  const additionalRates = additions.map(source => ({
+    sourceId: source.sourceId, mode: 'http',
+    hosts: [new URL(source.url.replaceAll('{}', 'probe')).hostname],
+    supplierMicros: PILOT_SUPPLIER_MICROS, marginMicros: PILOT_MARGIN_MICROS,
+  }));
+  const expandedCard = { ...card, sources: [...card.sources, ...additionalRates] };
+  fs.writeFileSync(file, JSON.stringify(expandedCard));
+  const expandedSites = [...pilotSites, ...additions];
+  assert.equal(loadConfig(env, expandedSites).enabled, true);
+  assert.equal(loadConfig(env, expandedSites).rates.length, 15);
+  const etsy = additions.find(source => source.sourceId === 'etsy');
+  const etsyRate = additionalRates.find(rate => rate.sourceId === 'etsy');
+  const poshmark = additions.find(source => source.sourceId === 'poshmark');
+  const poshmarkRate = additionalRates.find(rate => rate.sourceId === 'poshmark');
+  assert.equal(targetFor(etsy, 'alice', etsyRate), 'https://www.etsy.com/people/alice');
+  assert.equal(targetFor(poshmark, 'alice', poshmarkRate), 'https://poshmark.com/closet/alice');
+  assert.throws(() => targetFor(etsy, 'alice', poshmarkRate), /paid_integrity_guard/);
+  for (const modified of [
+    { ...etsy, checkUrl: 'https://www.etsy.com/api/{}' },
+    { ...etsy, url: 'https://www.etsy.com/other/{}' },
+    { ...etsy, apiUrl: 'https://www.etsy.com/api/{}' },
+    { ...etsy, request: { method: 'POST' } },
+    { ...etsy, requestAdapter: { method: 'GET' } },
+    { ...etsy, credential: { env: 'FIXTURE_KEY' } },
+  ]) {
+    assert.throws(() => targetFor(modified, 'alice', etsyRate), /unsupported_paid_source/);
+    assert.equal(loadConfig(env, expandedSites.map(source => source === etsy ? modified : source)).enabled, false);
+  }
+  fs.writeFileSync(file, JSON.stringify({ ...expandedCard, sources: expandedCard.sources.slice(1) }));
+  assert.equal(loadConfig(env, expandedSites).enabled, false);
+  fs.writeFileSync(file, JSON.stringify({ ...card,
+    sources: [...card.sources, { ...etsyRate, sourceId: 'unapproved' }] }));
+  assert.equal(loadConfig(env, [...expandedSites, { ...etsy, sourceId: 'unapproved' }]).enabled, false);
 });
 test('session cookies are random Secure HttpOnly hashed, rate-controlled and bot checked', async t => {
   const created = [];
