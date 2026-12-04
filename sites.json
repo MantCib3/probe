@@ -97,12 +97,11 @@
     "urlMain": "https://www.threads.net",
     "category": "social",
     "checkMethod": "message",
-    "undetectable": true,
     "checkUrl": "https://www.threads.com/@{}",
-    "positiveMsg": "\"username\":",
+    "positiveMsg": "<meta property=\"og:type\" content=\"profile\" />",
     "errorMsg": "Page Not Found",
     "expectedStatus": 200,
-    "notFoundStatus": 302
+    "caveat": "Found-only: login redirects are inconclusive, so missing accounts may return unknown."
   },
   {
     "name": "Ask.fm",
@@ -1041,9 +1040,11 @@
     "urlMain": "https://wellfound.com",
     "category": "professional",
     "checkMethod": "message",
-    "undetectable": true,
     "cfProxy": true,
-    "positiveMsg": "angellist",
+    "positiveIdentityMarkers": [
+      "<link href=\"https://wellfound.com/u/{}\" rel=\"canonical\">",
+      "<link href=\"https://wellfound.com/p/{}\" rel=\"canonical\">"
+    ],
     "errorMsg": "Page Not Found"
   },
   {

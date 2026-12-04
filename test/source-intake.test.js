@@ -194,6 +194,7 @@ test('gate 7: happy path propose -> test x3 -> approve -> add on a temp catalog'
   assert.deepEqual(catalog[catalog.length - 1], entry);
   assert.ok(!entry.defunct && !entry.undetectable);
   const active = catalog.filter(site => !site.defunct).length;
+  const manual = before.filter(site => !site.defunct && site.undetectable).length;
   assert.equal(active, before.filter(site => !site.defunct).length + 1);
   assert.ok(fs.readFileSync(path.join(root, 'index.html'), 'utf8').includes(`<span id="siteCount">${active}</span>`));
   const controls = JSON.parse(fs.readFileSync(intake.paths(root).controls, 'utf8'));
@@ -206,7 +207,7 @@ test('gate 7: happy path propose -> test x3 -> approve -> add on a temp catalog'
   const env = { ...process.env }; delete env.NODE_TEST_CONTEXT;
   const counted = spawnSync(process.execPath, ['--test', path.join(root, 'test', 'source-count.test.js')], { encoding: 'utf8', env });
   assert.equal(counted.status, 0, counted.stdout + counted.stderr);
-  assert.match(counted.stdout, new RegExp(`${active} total, ${active - 46} automatic, 46 manual`));
+  assert.match(counted.stdout, new RegExp(`${active} total, ${active - manual} automatic, ${manual} manual`));
   t.diagnostic(`source-count.test.js on the temp catalog: exit ${counted.status}, ${(counted.stdout.match(/ℹ pass \d+/) || [''])[0]}`);
   t.diagnostic(`added "${entry.name}" as entry ${catalog.length}; active ${active}; ${counts}`);
 });
