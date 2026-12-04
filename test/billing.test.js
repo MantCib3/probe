@@ -8,20 +8,22 @@ const fs = require('node:fs');
 const path = require('node:path');
 const Stripe = require('stripe');
 const { randomUUID } = require('node:crypto');
-const { loadConfig, CONSENT_VERSION, CONSENT_TEXT } = require('../lib/billing/config');
+const { loadConfig, CONSENT_VERSION, CONSENT_TEXT, PILOT_SOURCE_IDS,
+  PILOT_SUPPLIER_MICROS, PILOT_MARGIN_MICROS } = require('../lib/billing/config');
 const { transaction } = require('../lib/billing/db');
 const { Store, reserveAllowed, centsForDebt, intentPaymentMethodId } = require('../lib/billing/store');
 const { startSetup, processWebhook, collect, createStripe, assertAustralianAccount, checkSandboxConfiguration, cardOnlyConfiguration } = require('../lib/billing/stripe');
-const { execute, targetFor, classifyResponse } = require('../lib/billing/zyte');
+const { execute, targetFor, classifyResponse, readHttpProviderData,
+  decodeHttpBodyPrefix, PAID_MAX_BODY } = require('../lib/billing/zyte');
 const { createBillingHandler, COOKIE, csrfFor, recoveryHash, hash, readRaw } = require('../lib/routes/billing');
 const { tick } = require('../scripts/billing-worker');
 
 const config = { staging: true, enabled: true, origin: 'https://staging.example.test',
   consentVersion: CONSENT_VERSION, consentText: CONSENT_TEXT, termsHash: 'a'.repeat(64),
   creditMicros: 1000000, thresholdMicros: 500000, minimumCents: 1,
-  rates: [{ source: 'Fixture', mode: 'http', hosts: ['example.com'], supplierMicros: 2000,
+  rates: [{ sourceId: 'fixture', source: 'Fixture', mode: 'http', hosts: ['example.com'], supplierMicros: 2000,
     marginMicros: 1000, maximumMicros: 3000 }] };
-const site = { name: 'Fixture', category: 'developer', url: 'https://example.com/{}',
+const site = { name: 'Fixture', sourceId: 'fixture', category: 'developer', url: 'https://example.com/{}',
   checkMethod: 'message', positiveMsg: 'profile-marker', errorMsg: 'user not found' };
 const accounts = { async retrieve() { return { country: 'AU', default_currency: 'aud' }; } };
 const paymentMethodConfigurations = { async list() {
@@ -79,6 +81,30 @@ test('disabled and non-staging endpoints never initialize dependencies or spend'
   assert.equal(loadConfig({ PROBE_STAGING: '1', PAID_INFRA_ENABLED: '1' }, [site]).enabled, false);
   assert.throws(() => createStripe({ STRIPE_SECRET_KEY: 'sk_live_fixture' }), /sandbox_key/);
 });
+test('paid jobs require a catalog source ID on the rate card before enqueue or reservation', async t => {
+  const token = 'f'.repeat(43);
+  const owner = { ...guest(), csrf_hash: hash(csrfFor(token)) };
+  const enqueued = [];
+  const store = {
+    async authenticate(value) { return value === hash(token) ? owner : null; },
+    async enqueue(...args) { enqueued.push(args); return 'fixture-job'; },
+  };
+  const request = await fixtureServer(t, createBillingHandler({ config, sites: [site], store, stripe: {} }));
+  const headers = { origin: config.origin, cookie: `${COOKIE}=${token}`, 'content-type': 'application/json',
+    'x-probe-csrf': csrfFor(token) };
+  const base = { username: 'alice', requestKey: randomUUID() };
+  const offCard = await request('jobs', { method: 'POST', headers, body: { ...base, sourceId: 'not-on-card' } });
+  assert.equal(offCard.status, 400);
+  assert.equal(enqueued.length, 0);
+  const legacyName = await request('jobs', { method: 'POST', headers, body: { ...base, source: 'Fixture' } });
+  assert.equal(legacyName.status, 400);
+  assert.equal(enqueued.length, 0);
+  const accepted = await request('jobs', { method: 'POST', headers, body: { ...base, sourceId: 'fixture' } });
+  assert.equal(accepted.status, 202);
+  assert.equal(accepted.body.reservationMicros, 3000);
+  assert.equal(enqueued.length, 1);
+  assert.equal(enqueued[0][2], site);
+});
 test('recovery routes require the owning cookie, same origin, CSRF and explicit current consent; settlement and resume are separate actions', async t => {
   const token = 'r'.repeat(43);
   const owner = { ...guest(), state: 'action_required', csrf_hash: hash(csrfFor(token)) };
@@ -119,34 +145,44 @@ test('real rate parser requires explicit gates, measured per-source USD rates, p
   fs.mkdirSync(directory, { recursive: true });
   t.after(() => fs.rmSync(directory, { recursive: true }));
   const file = path.join(directory, 'rate-fixture.json');
+  const pilotSites = require('../sites.json').filter(source => PILOT_SOURCE_IDS.includes(source.sourceId));
+  const pilotRates = pilotSites.map(source => ({
+    sourceId: source.sourceId, mode: 'http',
+    hosts: [new URL(source.url.replaceAll('{}', 'probe')).hostname],
+    supplierMicros: PILOT_SUPPLIER_MICROS, marginMicros: PILOT_MARGIN_MICROS,
+  }));
   const card = { currency: 'usd', billability: 'authoritative-reconciliation', measured: true,
     allocationPolicy: 'domain-window-equal-share-usd-v1', costBasis: 'pre-credit',
     measurementReference: 'UNIT-TEST-ONLY-NOT-LAUNCH-RATES', creditMicros: config.creditMicros,
-    thresholdMicros: config.thresholdMicros, minimumCents: 50, sources: config.rates };
+    thresholdMicros: config.thresholdMicros, minimumCents: 50, sources: pilotRates };
   fs.writeFileSync(file, JSON.stringify(card));
   const env = { PROBE_STAGING: '1', PAID_INFRA_ENABLED: '1', PAID_MONEY_PATH_VERIFIED: '1',
     PAID_USD_MONEY_PATH_VERIFIED: '1',
     STRIPE_SECRET_KEY: 'sk_test_fixture', STRIPE_WEBHOOK_SECRET: 'whsec_fixture', ZYTE_API_KEY: 'fixture',
     DATABASE_URL: 'not-contacted', PAID_ORIGIN: config.origin, PAID_RATE_CONFIG_PATH: file,
     TURNSTILE_SECRET: 'fixture', TURNSTILE_HOSTNAMES: 'staging.example.test' };
-  assert.equal(loadConfig(env, [site]).enabled, true);
+  assert.equal(loadConfig(env, pilotSites).enabled, true);
+  assert.equal(loadConfig(env, pilotSites).rates.length, 13);
+  assert.equal(loadConfig(env, pilotSites).rates[0].maximumMicros, 180000);
   for (const patch of [{ PAID_MONEY_PATH_VERIFIED: '0' }, { PAID_USD_MONEY_PATH_VERIFIED: '0' },
     { PAID_USD_MONEY_PATH_VERIFIED: undefined }, { STRIPE_SECRET_KEY: 'sk_live_fixture' },
     { PROBE_STAGING: '0' }, { RENDER: '1', RENDER_SERVICE_NAME: 'probe-production' },
     { TURNSTILE_SECRET: '' }, { PAID_ORIGIN: 'http://staging.example.test' },
     { PAID_RATE_CONFIG_PATH: path.join(__dirname, 'fixture.json') }]) {
-    assert.equal(loadConfig({ ...env, ...patch }, [site]).enabled, false);
+    assert.equal(loadConfig({ ...env, ...patch }, pilotSites).enabled, false);
   }
-  const baseline = loadConfig(env, [site]).termsHash;
+  const baseline = loadConfig(env, pilotSites).termsHash;
   for (const ipType of ['datacenter', 'residential']) {
-    fs.writeFileSync(file, JSON.stringify({ ...card, sources: [{ ...card.sources[0], ipType }] }));
-    const configured = loadConfig(env, [site]);
+    fs.writeFileSync(file, JSON.stringify({ ...card, sources: card.sources.map((rate, index) =>
+      index === 0 ? { ...rate, ipType } : rate) }));
+    const configured = loadConfig(env, pilotSites);
     assert.equal(configured.enabled, true);
     assert.equal(configured.rates[0].ipType, ipType);
     assert.notEqual(configured.termsHash, baseline);
   }
   fs.writeFileSync(file, JSON.stringify(card));
-  assert.notEqual(loadConfig(env, [{ ...site, positiveMsg: 'changed-marker' }]).termsHash, baseline);
+  assert.notEqual(loadConfig(env, pilotSites.map((source, index) => index === 0 ?
+    { ...source, positiveMsg: 'changed-marker' } : source)).termsHash, baseline);
   for (const patch of [{ measured: false }, { minimumCents: 0 }, { minimumCents: 49 },
     { thresholdMicros: 499999 }, { currency: 'aud' },
     { sources: [{ ...card.sources[0], hosts: ['127.0.0.1'] }] },
@@ -156,8 +192,43 @@ test('real rate parser requires explicit gates, measured per-source USD rates, p
     { sources: [{ ...card.sources[0], supplierMicros: 1.1 }] },
     { sources: [{ ...card.sources[0], maximumMicros: 1, supplierMicros: 2000000 }] }]) {
     fs.writeFileSync(file, JSON.stringify({ ...card, ...patch }));
-    assert.equal(loadConfig(env, [site]).enabled, false);
+    assert.equal(loadConfig(env, pilotSites).enabled, false);
   }
+  const additions = require('../sites.json').filter(source => ['etsy', 'poshmark'].includes(source.sourceId));
+  assert.equal(additions.length, 2);
+  const additionalRates = additions.map(source => ({
+    sourceId: source.sourceId, mode: 'http',
+    hosts: [new URL(source.url.replaceAll('{}', 'probe')).hostname],
+    supplierMicros: PILOT_SUPPLIER_MICROS, marginMicros: PILOT_MARGIN_MICROS,
+  }));
+  const expandedCard = { ...card, sources: [...card.sources, ...additionalRates] };
+  fs.writeFileSync(file, JSON.stringify(expandedCard));
+  const expandedSites = [...pilotSites, ...additions];
+  assert.equal(loadConfig(env, expandedSites).enabled, true);
+  assert.equal(loadConfig(env, expandedSites).rates.length, 15);
+  const etsy = additions.find(source => source.sourceId === 'etsy');
+  const etsyRate = additionalRates.find(rate => rate.sourceId === 'etsy');
+  const poshmark = additions.find(source => source.sourceId === 'poshmark');
+  const poshmarkRate = additionalRates.find(rate => rate.sourceId === 'poshmark');
+  assert.equal(targetFor(etsy, 'alice', etsyRate), 'https://www.etsy.com/people/alice');
+  assert.equal(targetFor(poshmark, 'alice', poshmarkRate), 'https://poshmark.com/closet/alice');
+  assert.throws(() => targetFor(etsy, 'alice', poshmarkRate), /paid_integrity_guard/);
+  for (const modified of [
+    { ...etsy, checkUrl: 'https://www.etsy.com/api/{}' },
+    { ...etsy, url: 'https://www.etsy.com/other/{}' },
+    { ...etsy, apiUrl: 'https://www.etsy.com/api/{}' },
+    { ...etsy, request: { method: 'POST' } },
+    { ...etsy, requestAdapter: { method: 'GET' } },
+    { ...etsy, credential: { env: 'FIXTURE_KEY' } },
+  ]) {
+    assert.throws(() => targetFor(modified, 'alice', etsyRate), /unsupported_paid_source/);
+    assert.equal(loadConfig(env, expandedSites.map(source => source === etsy ? modified : source)).enabled, false);
+  }
+  fs.writeFileSync(file, JSON.stringify({ ...expandedCard, sources: expandedCard.sources.slice(1) }));
+  assert.equal(loadConfig(env, expandedSites).enabled, false);
+  fs.writeFileSync(file, JSON.stringify({ ...card,
+    sources: [...card.sources, { ...etsyRate, sourceId: 'unapproved' }] }));
+  assert.equal(loadConfig(env, [...expandedSites, { ...etsy, sourceId: 'unapproved' }]).enabled, false);
 });
 test('session cookies are random Secure HttpOnly hashed, rate-controlled and bot checked', async t => {
   const created = [];
@@ -506,6 +577,162 @@ test('Zyte adapter preserves positive/negative/challenge, body cap and identity 
   assert.equal(classifyResponse(site, 'alice', target, { ...rate, mode: 'browser' },
     { ...data(''), browserHtml: '<title>Just a moment</title>profile-marker alice' }).status, 'blocked');
 });
+test('paid body cap finds VSCO evidence beyond 32 KiB and bounds decoded body bytes', () => {
+  const freeLimit = require('../lib/config').MAX_BODY;
+  assert.equal(freeLimit, 32768);
+  const source = require('../sites.json').find(item => item.sourceId === 'vsco');
+  const rate = { mode: 'http', hosts: ['vsco.co'], maxRequests: 6 };
+  const target = targetFor(source, 'alice', rate);
+  const body = 'x'.repeat(354708) + 'permaSubdomain';
+  const data = { url: target, statusCode: 200, httpResponseHeaders: [{ name: 'Content-Type', value: 'text/html' }],
+    httpResponseBody: Buffer.from(body).toString('base64') };
+  assert.equal(classifyResponse(source, 'alice', target, rate, data).status, 'found');
+  const beyondCap = 'x'.repeat(PAID_MAX_BODY + 5) + 'permaSubdomain';
+  const decoded = decodeHttpBodyPrefix(Buffer.from(beyondCap).toString('base64'), PAID_MAX_BODY);
+  assert.equal(decoded.bytes.length, PAID_MAX_BODY);
+  assert.equal(decoded.incomplete, true);
+  assert.notEqual(classifyResponse(source, 'alice', target, rate, {
+    ...data, httpResponseBody: Buffer.from(beyondCap).toString('base64'),
+  }).status, 'found');
+});
+test('HTTP provider JSON streams large base64 bodies into a bounded prefix', async () => {
+  const html = 'x'.repeat(1024 * 1024);
+  const encoded = Buffer.from(html).toString('base64');
+  const raw = JSON.stringify({ httpResponseBody: encoded, url: 'https://example.com/alice',
+    statusCode: 200, httpResponseHeaders: [], echoData: { probeAttempt: 'fixture' } });
+  const data = await readHttpProviderData(new Response(raw), PAID_MAX_BODY);
+  assert.equal(data.httpResponseBody.length, Math.ceil(PAID_MAX_BODY / 3) * 4);
+  assert.equal(data.httpResponseBodyTruncated, true);
+  assert.equal(data.url, 'https://example.com/alice');
+  assert.deepEqual(data.echoData, { probeAttempt: 'fixture' });
+});
+
+test('paid redirects are validated and billed hop by hop without Zyte followRedirect', async () => {
+  const rate = { ...config.rates[0], maxRequests: 6 };
+  const target = targetFor(site, 'alice', rate);
+  const job = { source: site.name, username: 'alice', rate, attempt_id: randomUUID(), target_url: target };
+  const dispatches = [];
+  const outcomes = [];
+  let calls = 0;
+  const result = await execute(job, site, 'fixture', async (_url, options) => {
+    calls++;
+    const request = JSON.parse(options.body);
+    assert.equal(request.followRedirect, false);
+    const responseUrl = request.url;
+    const data = calls === 1
+      ? { url: responseUrl, statusCode: 302, httpResponseHeaders: [{ name: 'Location', value: 'https://www.example.com/alice' }],
+        httpResponseBody: '' }
+      : { url: responseUrl, statusCode: 200, httpResponseHeaders: [{ name: 'Content-Type', value: 'text/html' }],
+        httpResponseBody: Buffer.from('profile-marker alice').toString('base64') };
+    return new Response(JSON.stringify({ ...data, echoData: request.echoData }), {
+      status: 200, headers: { 'request-id': `provider-hop-${calls}` },
+    });
+  }, async () => {}, async evidence => { dispatches.push(evidence); },
+  async evidence => { outcomes.push(evidence); });
+  assert.equal(result.state, 'response');
+  assert.equal(result.result.status, 'found');
+  assert.equal(calls, 2);
+  assert.deepEqual(dispatches.map(item => item.hop), [0, 1]);
+  assert.deepEqual(dispatches.map(item => item.domain), ['example.com', 'www.example.com']);
+  assert.deepEqual(outcomes.map(item => item.state), ['response', 'response']);
+  assert.deepEqual(outcomes.map(item => item.targetStatus), [302, 200]);
+});
+
+test('direct paid targets reject unsafe URL forms and fail closed on private DNS resolution', async () => {
+  const rate = config.rates[0];
+  for (const url of [
+    'http://example.com/{}',
+    'https://user:pass@example.com/{}',
+    'https://example.com:8443/{}',
+    'https://127.0.0.1/{}',
+    'https://169.254.169.254/{}',
+    'https://[::1]/{}',
+  ]) {
+    assert.throws(() => targetFor({ ...site, url }, 'alice', rate), /paid_host_guard/);
+  }
+  const target = targetFor(site, 'alice', rate);
+  const job = { source: site.name, username: 'alice', rate, attempt_id: randomUUID(), target_url: target };
+  let dispatches = 0;
+  const outcome = await execute(job, site, 'fixture', async () => { dispatches++; },
+    async () => { throw Object.assign(new Error('private DNS answer'), { publicCode: 'paid_dns_guard' }); },
+    async () => {});
+  assert.equal(dispatches, 0);
+  assert.equal(outcome.state, 'probe_error');
+  assert.deepEqual(outcome.diagnostic, { stage: 'pre_dispatch', code: 'paid_dns_guard' });
+});
+
+test('redirect targets reject private, metadata, IPv6, userinfo, ports, HTTP and cross-site URLs', async () => {
+  const rate = { ...config.rates[0], maxRequests: 6 };
+  const job = { source: site.name, username: 'alice', rate, attempt_id: randomUUID(),
+    target_url: targetFor(site, 'alice', rate) };
+  const badLocations = [
+    ['http://example.com/alice', 'redirect_unsafe_target'],
+    ['https://user:pass@example.com/alice', 'redirect_unsafe_target'],
+    ['https://example.com:8443/alice', 'redirect_unsafe_target'],
+    ['https://169.254.169.254/latest/meta-data/', 'redirect_unsafe_target'],
+    ['https://[::1]/alice', 'redirect_unsafe_target'],
+    ['https://evil.test/alice', 'redirect_cross_site'],
+  ];
+  for (const [location, reason] of badLocations) {
+    let calls = 0;
+    let authorizations = 0;
+    const result = await execute(job, site, 'fixture', async (_url, options) => {
+      calls++;
+      const request = JSON.parse(options.body);
+      return Response.json({ url: request.url, statusCode: 302,
+        httpResponseHeaders: [{ name: 'Location', value: location }],
+        httpResponseBody: '', echoData: request.echoData }, { headers: { 'request-id': `ref-${calls}` } });
+    }, async () => {}, async () => { authorizations++; });
+    assert.equal(calls, 1, location);
+    assert.equal(authorizations, 1, location);
+    assert.deepEqual(result.result.reasonCodes, [reason]);
+  }
+});
+
+test('redirect loop, hop limit and per-hop DNS validation stop before another Zyte request', async () => {
+  const rate = { ...config.rates[0], maxRequests: 6 };
+  const job = { source: site.name, username: 'alice', rate, attempt_id: randomUUID(),
+    target_url: targetFor(site, 'alice', rate) };
+  let calls = 0;
+  const loop = await execute(job, site, 'fixture', async (_url, options) => {
+    calls++;
+    const request = JSON.parse(options.body);
+    return Response.json({ url: request.url, statusCode: 302,
+      httpResponseHeaders: [{ name: 'Location', value: request.url }], httpResponseBody: '',
+      echoData: request.echoData }, { headers: { 'request-id': `loop-${calls}` } });
+  }, async () => {}, async () => {});
+  assert.equal(calls, 1);
+  assert.deepEqual(loop.result.reasonCodes, ['redirect_loop']);
+
+  calls = 0;
+  const limit = await execute(job, site, 'fixture', async (_url, options) => {
+    calls++;
+    const request = JSON.parse(options.body);
+    const next = new URL(request.url);
+    next.searchParams.set('hop', String(calls));
+    return Response.json({ url: request.url, statusCode: 302,
+      httpResponseHeaders: [{ name: 'Location', value: next.href }], httpResponseBody: '',
+      echoData: request.echoData }, { headers: { 'request-id': `limit-${calls}` } });
+  }, async () => {}, async () => {});
+  assert.equal(calls, 6);
+  assert.deepEqual(limit.result.reasonCodes, ['redirect_limit']);
+
+  calls = 0;
+  let dnsChecks = 0;
+  const rebound = await execute(job, site, 'fixture', async (_url, options) => {
+    calls++;
+    const request = JSON.parse(options.body);
+    return Response.json({ url: request.url, statusCode: 302,
+      httpResponseHeaders: [{ name: 'Location', value: 'https://www.example.com/alice' }],
+      httpResponseBody: '', echoData: request.echoData }, { headers: { 'request-id': `dns-${calls}` } });
+  }, async () => {
+    dnsChecks++;
+    if (dnsChecks === 2) throw Object.assign(new Error('private resolution'), { publicCode: 'paid_dns_guard' });
+  }, async () => {});
+  assert.equal(dnsChecks, 2);
+  assert.equal(calls, 1);
+  assert.equal(rebound.state, 'uncertain');
+});
 test('provider HTTP failure differs from billable target 404; timeout never retries', async () => {
   const job = { source: site.name, username: 'alice', rate: config.rates[0], attempt_id: randomUUID(),
     target_url: targetFor(site, 'alice', config.rates[0]) };
@@ -534,13 +761,24 @@ test('provider HTTP failure differs from billable target 404; timeout never retr
   const unknown = await execute(job, site, 'fixture-key', async () => { calls++; throw new Error('timeout'); }, async () => {}, async () => {});
   assert.equal(unknown.state, 'uncertain');
   assert.equal(calls, 2);
+  const malformedResponses = [];
   const malformed = await execute(job, site, 'fixture-key',
     async () => new Response('not-json', { status: 200, headers: { 'request-id': 'retained-provider-reference' } }),
-    async () => {}, async () => {});
+    async () => {}, async () => {}, evidence => malformedResponses.push(evidence));
   assert.equal(malformed.state, 'uncertain');
   assert.equal(malformed.providerRef, 'retained-provider-reference');
   assert.equal(malformed.providerStatus, 200);
   assert.deepEqual(malformed.diagnostic, { stage: 'decode', code: 'provider_json_invalid' });
+  assert.deepEqual(malformedResponses, [{ hop: 0, state: 'uncertain',
+    providerRef: 'retained-provider-reference', providerStatus: 200, targetStatus: null }]);
+  const timedOutBody = new ReadableStream({ start(controller) {
+    controller.enqueue(new TextEncoder().encode('{"httpResponseBody":"'));
+    controller.error(Object.assign(new Error('provider stream timeout'), { name: 'TimeoutError' }));
+  } });
+  const streamingTimeout = await execute(job, site, 'fixture-key',
+    async () => new Response(timedOutBody, { status: 200 }),
+    async () => {}, async () => {}, async () => {});
+  assert.deepEqual(streamingTimeout.diagnostic, { stage: 'decode', code: 'provider_timeout' });
   let forbidden = 0;
   const guard = await execute({ ...job, target_url: 'https://evil.test/' }, site, 'fixture',
     async () => { forbidden++; }, async () => {});

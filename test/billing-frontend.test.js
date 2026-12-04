@@ -27,7 +27,8 @@ test('offline browser: paid checkbox never spends implicitly, meter and explicit
   const config = { enabled: false, reason: 'Sandbox disabled', consentVersion: CONSENT_VERSION,
     consentText: CONSENT_TEXT, termsHash: 'a'.repeat(64),
     creditMicros: 1000000, thresholdMicros: 500000, minimumCents: 50,
-    rates: [{ source: 'Fixture', mode: 'http', supplierMicros: 2000, marginMicros: 1000, maximumMicros: 3000 }] };
+    rates: [{ sourceId: 'fixture', source: 'Fixture', mode: 'http', maxRequests: 1,
+      supplierMicros: 2000, marginMicros: 1000, maximumRequestMicros: 3000, maximumMicros: 3000 }] };
   let jobs = [];
   let guestState = 'active';
   let debtMicros = '2000';
@@ -113,6 +114,7 @@ test('offline browser: paid checkbox never spends implicitly, meter and explicit
   const jobCalls = calls.filter(call => call.endpoint === 'jobs');
   assert.equal(jobCalls.length, 1);
   assert.equal(jobCalls[0].method, 'POST');
+  assert.equal(jobCalls[0].body.sourceId, 'fixture');
   assert.equal(jobCalls[0].body.username, 'alice');
   assert.equal(jobCalls[0].headers['x-probe-csrf'], 'b'.repeat(64));
   assert.equal(await page.locator('#paidJobs script').count(), 0);

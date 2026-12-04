@@ -225,7 +225,7 @@ document.addEventListener('DOMContentLoaded', async () => {
     const username = element('usernameInput').value.trim();
     const invalid = validateUsername(username);
     if (invalid) throw new Error(invalid);
-    await api('jobs', { source: element('paidSource').value, username, requestKey: crypto.randomUUID() });
+    await api('jobs', { sourceId: element('paidSource').value, username, requestKey: crypto.randomUUID() });
     await refresh();
   });
   try {
@@ -236,10 +236,10 @@ document.addEventListener('DOMContentLoaded', async () => {
     if (!config.enabled) return;
     optIn.disabled = false;
     element('paidControls').hidden = false;
-    element('paidRates').textContent = `${config.rates.map(rate => `${rate.source} (${rate.mode}, ${rate.ipType || 'supplier-selected'} IP): supplier share up to ${paidUsd(rate.supplierMicros)} + margin ${paidUsd(rate.marginMicros)} per comparable request`).join('; ')}. Credit ${paidUsd(config.creditMicros)}, collection threshold ${paidUsd(config.thresholdMicros)}, minimum collection ${paidUsd(config.minimumCents * 10000)}. Measured pre-credit domain/window usage is shared equally, not priced from rounded individual dashboard rows or PROBE verdicts. PROBE absorbs its own test, duplicate and error shares.`;
+    element('paidRates').textContent = `${config.rates.map(rate => `${rate.source} (${rate.mode}, ${rate.ipType || 'supplier-selected'} IP): supplier share up to ${paidUsd(rate.supplierMicros)} + margin ${paidUsd(rate.marginMicros)} per Zyte request, up to ${rate.maxRequests} requests per source`).join('; ')}. Credit ${paidUsd(config.creditMicros)}, collection threshold ${paidUsd(config.thresholdMicros)}, minimum collection ${paidUsd(config.minimumCents * 10000)}. Measured pre-credit domain/window usage is shared equally, not priced from rounded individual dashboard rows or PROBE verdicts. PROBE absorbs its own test, duplicate and error shares.`;
     for (const rate of config.rates) {
       const option = document.createElement('option');
-      option.value = rate.source;
+      option.value = rate.sourceId;
       option.textContent = rate.source;
       element('paidSource').append(option);
     }

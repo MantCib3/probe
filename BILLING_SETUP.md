@@ -220,8 +220,11 @@ and dispatch metadata to attempts. Future worker/trial dispatches retain the
 domain, transport/IP selection, features, request-byte count and dispatch time
 before calling Zyte, without retaining the URL, username or credentials in
 that metadata. Existing attempts have null metadata; do not fabricate it.
-Applying migration 005 is required before deploying the updated dispatch code.
-It does not change existing AUD balances or reinterpret their currency.
+Migration `007-redirect-request-accounting.sql` adds one durable request row per
+Zyte hop and permits multiple supplier postings for one job while keeping one
+aggregated customer ledger entry. Apply migrations 005, 006 and 007 in order
+before deploying the paid redirect path. Migration 007 does not change existing
+AUD balances or reinterpret their currency.
 
 An operator manifest contains:
 
@@ -555,12 +558,30 @@ The JSON object must contain:
 | `minimumCents` | Explicit integer >= 50, <= threshold in whole cents; may be higher for operator fee requirements |
 | `sources` | Nonempty array of individually approved sources |
 
-Each source requires `source` (exact catalog name), `mode` (`http` only for this policy),
+Each source requires `sourceId` (a stable catalog ID), `mode` (`http` only for this policy),
 `hosts` (exact lowercase approved public hosts, no wildcard/IP/private host),
-`supplierMicros` (authorized maximum supplier USD share per attempt) and `marginMicros`
-(explicit nonnegative USD margin). Reservation is their sum, <= credit limit.
+`supplierMicros` (authorized maximum supplier USD share per Zyte request) and
+`marginMicros` (explicit nonnegative USD margin per Zyte request). Reservation
+is their sum multiplied by `maxRequests`, <= credit limit. The current pilot
+allowlist requires `anime-planet`, `avid-community`, `beacons`, `bookcrossing`,
+`depop`, `fiverr`, `playstation-network`, `quora`, `udemy`, `upwork`, `vsco`,
+`znanija` and `peoople-creator`. It also permits the verified `etsy` and
+`poshmark` IDs when individually added to the private measured rate card at
+the same supplier ceiling and margin. Existing pilot-only cards remain valid;
+the jobs API rejects any ID absent from the card before enqueue or reservation.
+Poshmark's recorded automation terms restriction still requires review;
+technical controls do not establish platform permission.
 The maximum is a safety ceiling, not the eventual billed price; each window
 uses its own measured total. One observed batch does not establish a universal rate.
+The current code ceiling is 5,000 USD millionths supplier cost plus 25,000
+millionths margin per request, with at most six requests (one initial request
+and five redirects): maximum reservation is 180,000 millionths, or USD 0.18,
+per job. Supplier usage is still charged from verified Stats allocations, not
+from this ceiling; fractional shares carry forward and cent collection floors
+round down. The exact Stripe account fee schedule has not been verified against
+this margin, so this is not a launch-ready rate card. Keep paid execution
+disabled until supplier-plan pricing and payment-processing costs are confirmed
+to fit the ceiling and margin; do not enable a loss-making card.
 Optional `ipType` is exactly `datacenter` or `residential`; omission retains
 Zyte's automatic IP selection. This choice is persisted in the rate/job and
 consent fingerprint, displayed with prices and passed explicitly to Zyte.
@@ -574,10 +595,11 @@ not prices. No currency conversion, hidden fee, inferred billability or
 invented rate is implemented. Operator-set collection minimums are a batching
 floor, never an added guest fee.
 
-Only ordinary catalog profile GETs are supported in this slice. Sources with
-`checkUrl`, `apiUrl`, credentials, custom request adapters, manual or defunct
-status cannot be approved by editing only the rate card. Do not mutate the
-public catalog to evade this restriction. A rate/consent fingerprint change
+Only ordinary catalog profile GETs are supported in this slice, with one
+explicitly reviewed exception: Etsy's `checkUrl` must exactly equal its fixed
+catalog profile URL. Other `checkUrl`, `apiUrl`, credentials and custom request
+adapters remain rejected, as do defunct sources. Do not mutate the public
+catalog to evade this restriction. A rate/consent fingerprint change
 blocks old authorization and cancels old queued work; consent must be renewed
 with a verified hosted setup. Revoked or failed-payment sessions cannot be
 automatically reactivated.
@@ -685,20 +707,30 @@ npm run billing:worker
 Each tick recovers expired leases, reconciles already-claimed Stripe payments,
 claims a daily/threshold collection, then leases at most one paid job using
 guest-row locks and `SKIP LOCKED`. There is one durable supplier attempt per
-job. After DNS checks and immediately before dispatch, another guest/job
-transaction verifies current consent, revocation, lease ownership and expiry,
-then durably marks the attempt dispatched. A 65-second provider timeout fits
-inside the two-minute lease. Expired
+job, with up to six separately authorized and recorded Zyte requests for that
+attempt (one initial request plus at most five redirects). After DNS checks and
+immediately before each dispatch, a guest/job transaction verifies current
+consent, revocation, lease ownership and expiry, authorizes that hop against the
+job's total reservation, and records the request before calling Zyte. Each hop
+is separately billed/reconciled; there are no automatic retries. A 65-second
+provider timeout per hop fits inside the eight-minute lease. Expired
 leases/unknown responses are never reissued: their reservations remain held
 pending evidence. PROBE pre-provider guard failures release their reservation
 and are recorded as absorbed.
 
 The adapter calls only Zyte's fixed HTTPS extract endpoint, without client
-URLs/headers, with local public-DNS/host guards and `followRedirect: false`.
+URLs/headers, with local public-DNS/host guards and Zyte `followRedirect: false`.
+PROBE handles target redirects hop by hop: HTTPS only, five-hop limit, loop
+detection, and every new target rechecked by the SSRF/DNS guard. Cross-host
+redirects are allowed only within the initial host's registrable domain. Each
+redirect is authorized against the job's existing reservation and reconciled
+as a separate provider request.
 HTTP mode supplies an honest PROBE User-Agent; browser mode supports only the
 supplier's documented Referer option, not stealth/UA spoofing. Response target
 URL/status/headers/body go through the existing classifier and profile
-extractor; body evidence is capped at 32 KiB, total supplier JSON at 2 MiB.
+extractor. Paid pilot HTTP body evidence is streamed and capped at 512 KiB;
+other/default HTTP callers retain the 32 KiB cap. Total supplier JSON is capped
+at 8 MiB, with a 65-second per-request timeout.
 Challenges, lost profile identity and incomplete evidence stay inconclusive.
 The supplier itself can render resources/resolve DNS: do not treat response
 URL validation as proof that remote subrequests were confined.
@@ -1102,9 +1134,10 @@ for planning, not customer ledger ingestion.
 Historical hosted PostgreSQL accounting and AUD Stripe sandbox acceptance
 passed. Four authorized Zyte HTTP controls also passed with supplier references.
 The USD ledger/consent/Stripe code and exact fractional posting are implemented
-locally. Remaining launch blockers: authorized migrations 005/006 and deployment,
-fresh USD sandbox acceptance, complete verified customer-batch membership and
-pre-credit basis, approved paid-source detection/transport and a lawful financial
+locally. Remaining launch blockers: authorized migrations 005/006/007 and
+deployment, fresh USD sandbox acceptance, complete verified customer-batch
+membership and pre-credit basis, verified Stripe processing-fee coverage for
+the pilot margin, approved paid-source detection/transport and a lawful financial
 retention/ownership-assistance policy. Small-debt carry-forward and private
 lost/expired-session recovery are implemented; they do not bypass cost evidence.
 Historical AUD recovery/replacement/resume proof is not USD proof. Browser
