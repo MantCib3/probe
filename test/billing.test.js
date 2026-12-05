@@ -105,6 +105,27 @@ test('paid jobs require a catalog source ID on the rate card before enqueue or r
   assert.equal(enqueued.length, 1);
   assert.equal(enqueued[0][2], site);
 });
+test('Newgrounds paid requests use a fixed host policy and its reviewed GET adapter', async () => {
+  const source = require('../sites.json').find(item => item.sourceId === 'newgrounds');
+  const rate = { sourceId: 'newgrounds', mode: 'http', hosts: ['newgrounds.com'], maxRequests: 6 };
+  const target = targetFor(source, 'alice', rate);
+  assert.equal(target, 'https://alice.newgrounds.com/');
+  assert.throws(() => targetFor(source, 'alice.attacker.test', rate), /invalid_source_username/);
+  assert.throws(() => targetFor(source, 'alice', { ...rate, hosts: ['attacker.test'] }), /paid_host_guard/);
+  assert.throws(() => targetFor({ ...source, url: 'https://{}.attacker.test/' }, 'alice', rate),
+    /unsupported_paid_source/);
+
+  const job = { source: source.name, username: 'alice', rate, attempt_id: randomUUID(), target_url: target };
+  const outcome = await execute(job, source, 'fixture', async (_url, options) => {
+    const request = JSON.parse(options.body);
+    assert.deepEqual(request.customHttpRequestHeaders, [
+      { name: 'User-Agent', value: 'PROBE/1.0 (+https://usernameprobe.com)' },
+    ]);
+    return Response.json({ url: target, statusCode: 200, echoData: request.echoData,
+      httpResponseHeaders: [], httpResponseBody: Buffer.from('Account').toString('base64') });
+  }, async () => {}, async () => {});
+  assert.equal(outcome.result.status, 'found');
+});
 test('recovery routes require the owning cookie, same origin, CSRF and explicit current consent; settlement and resume are separate actions', async t => {
   const token = 'r'.repeat(43);
   const owner = { ...guest(), state: 'action_required', csrf_hash: hash(csrfFor(token)) };

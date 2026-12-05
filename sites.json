@@ -527,6 +527,7 @@
   },
   {
     "name": "Newgrounds",
+    "sourceId": "newgrounds",
     "url": "https://{}.newgrounds.com/",
     "urlMain": "https://www.newgrounds.com",
     "category": "gaming",
