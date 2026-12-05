@@ -67,6 +67,50 @@ test('staging is opt-in and refuses a missing or short key', async () => {
   assert.equal(fixture.calls(), 0);
 });
 
+test('body capture is authenticated, explicitly requested and returned separately from the verdict', async () => {
+  let captures = 0;
+  const fixture = setup({ probeWithDeadline: (_site, _username, _deadline, options) => {
+    const enabled = options?.captureLabBody === true;
+    if (enabled) captures++;
+    return {
+      promise: Promise.resolve({ status: 'found', reasonCodes: ['fixture'] }),
+      ...(enabled ? { labBody: Promise.resolve({ body: Buffer.from('profile'), complete: true, truncated: false, statusCode: 200 }) } : {}),
+      cancel() {},
+    };
+  } });
+  const body = '{"site":"Example","username":"alice","captureLabBody":true}';
+  assert.equal((await fixture.request({ body, authorization: '' })).status, 401);
+  assert.equal(captures, 0);
+  const response = await fixture.request({ body });
+  assert.equal(response.payload.result.status, 'found');
+  assert.equal(response.payload.result.labBody, undefined);
+  assert.equal(Buffer.from(response.payload.labBody.body, 'base64').toString(), 'profile');
+  assert.equal(typeof response.payload.captureWaitMs, 'number');
+  assert.equal((await fixture.request()).payload.labBody, undefined);
+  assert.equal((await fixture.request({ body: body.replace('true', '"yes"') })).status, 400);
+});
+
+test('body retention cleanup is authenticated and remains separate from paid execution', async () => {
+  let calls = 0;
+  const fixture = setup({ bodyRetention: async () => { calls++; return { deleted: 2 }; } });
+  const route = '/api/staging-body-retention';
+  assert.equal((await fixture.request({ route, authorization: '' })).status, 401);
+  assert.equal((await fixture.request({ route, method: 'GET' })).status, 405);
+  assert.equal((await fixture.request({ route })).payload.retention.deleted, 2);
+  assert.equal((await fixture.request({ route })).status, 429);
+  assert.equal(calls, 1);
+  assert.equal(fixture.calls(), 0);
+  assert.equal((await setup().request({ route })).status, 404);
+});
+
+test('body retention reports cleanup failures without exposing their details', async () => {
+  const fixture = setup({ bodyRetention: async () => { throw new Error('private database detail'); } });
+  const response = await fixture.request({ route: '/api/staging-body-retention' });
+  assert.equal(response.status, 503);
+  assert.equal(response.payload.error, 'Lab body retention cleanup failed.');
+  assert.equal(JSON.stringify(response.payload).includes('private database detail'), false);
+});
+
 test('unauthenticated, wrong-key, and wrong-method requests do not probe', async () => {
   const fixture = setup();
   for (const authorization of ['', `Bearer ${'b'.repeat(64)}`, secret]) {

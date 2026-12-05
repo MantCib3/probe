@@ -37,7 +37,13 @@ test routes return 404.
 - Tests have a global maximum of two in-flight requests and 120 attempts/hour.
   Requests over those limits return 429 with `Retry-After`.
 - Results are returned with no-store headers. The harness does not persist
-  profile fields, usernames, response bodies or authorization headers.
+  profile fields, usernames, response bodies or authorization headers by default.
+- An authenticated lab request may explicitly set `captureLabBody: true`.
+  The response then carries a separate base64 `labBody` only for `found` and
+  `unknown`; it never becomes a public scan result. The direct cap is 1 MiB,
+  with completeness and cap-truncation flags. Capture uses the original
+  classifier input and existing request deadline. After the verdict is ready,
+  the remaining capture has at most ten seconds.
 - Nightly lab view: `POST /api/staging-lab-report` (same bearer key, JSON up to
   256 KB) stores the lab's nightly summary in the separate `probe_lab` schema of
   `DATABASE_URL` (kept in memory if the database is unavailable). `GET /lab`
@@ -136,7 +142,18 @@ Uncertain outcomes and direct errors are saved explicitly. Supplier HTTP
 saved status/replays remain available.
 
 Records retain normalized classification, evidence, profile values, timestamps,
-latency and provider reference/status, but no raw response bodies or credentials.
+latency and provider reference/status, but no raw response bodies or credentials
+by default. Explicit lab-only `captureLabBody: true` observations additionally
+store eligible bodies in `probe_lab.benchmark_bodies`, separately from the result.
+Supplier bodies retain the existing 512 KiB cap; direct bodies use 1 MiB.
+Both record completeness and cap truncation. Body records expire after 30 days.
+Deletion runs on benchmark activity and through authenticated
+`POST /api/staging-body-retention`; a private lab scheduler must run that cleanup
+daily. An offline scheduler or unavailable database delays physical deletion until
+cleanup can run. Capture stays disabled until the operator explicitly configures
+`PROBE_LAB_BODY_RETENTION_CONFIGURED=1` after approving the cleanup arrangement.
+The benchmark database and private lab files each enforce a 5 GiB logical storage
+limit; PostgreSQL backups and WAL are not included in that accounting.
 Supplier JSON envelopes are bounded to 8 MiB; valid large YouTube and DeviantArt
 responses exceeded the former 2 MiB envelope limit. Classifier body limits remain
 unchanged, and larger envelopes still fail explicitly without retries. LoLProfile
