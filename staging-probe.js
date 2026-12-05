@@ -63,6 +63,8 @@ function createStagingHandler(options) {
   let stripeSetupActive = false;
   let stripeSetupNext = 0;
   let supplierTrialActive = false;
+  let bodyRetentionActive = false;
+  let bodyRetentionNext = 0;
 
   return async function handleStaging(pathname, req, res) {
     const send = (status, payload, headers = {}) => {
@@ -78,7 +80,25 @@ function createStagingHandler(options) {
     }
     if (pathname === '/api/staging-health') {
       if (req.method !== 'GET') return send(405, { ok: false, error: 'GET required.' }, { Allow: 'GET' });
-      return send(200, { ok: true, runtimeFingerprint, deployment: options.deployment, credentialsConfigured: options.credentialsConfigured || {} });
+      return send(200, { ok: true, runtimeFingerprint, deployment: options.deployment,
+        credentialsConfigured: options.credentialsConfigured || {},
+        labBodyRetentionAvailable: Boolean(options.bodyRetention),
+        labBenchmarkBodyCaptureEnabled: options.labBenchmarkBodyCaptureEnabled === true });
+    }
+    if (pathname === '/api/staging-body-retention') {
+      if (req.method !== 'POST') return send(405, { ok: false, error: 'POST required.' }, { Allow: 'POST' });
+      if (!options.bodyRetention) return send(404, { ok: false, error: 'Not found.' });
+      if (bodyRetentionActive || Date.now() < bodyRetentionNext) {
+        return send(429, { ok: false, error: 'Body retention cleanup rate limited.' }, { 'Retry-After': '30' });
+      }
+      bodyRetentionActive = true;
+      bodyRetentionNext = Date.now() + 30000;
+      try {
+        return send(200, { ok: true, retention: await options.bodyRetention() });
+      } catch (_) {
+        console.error('[lab-body-retention] expiry cleanup failed; operator action required.');
+        return send(503, { ok: false, error: 'Lab body retention cleanup failed.' });
+      } finally { bodyRetentionActive = false; }
     }
     if (pathname === '/api/staging-source-benchmark') {
       if (req.method !== 'POST') return send(405, { ok: false, error: 'POST required.' }, { Allow: 'POST' });
@@ -274,13 +294,27 @@ function createStagingHandler(options) {
       }
       const catalogSite = body && sites.find(candidate => candidate.name === body.site && !candidate.undetectable);
       const site = catalogSite && applyVariant(catalogSite, body.variant);
-      if (!site || typeof body.username !== 'string' || !isValidUsername(body.username)) {
+      if (!site || typeof body.username !== 'string' || !isValidUsername(body.username) ||
+          (body.captureLabBody !== undefined && typeof body.captureLabBody !== 'boolean')) {
         return send(400, { ok: false, error: 'Invalid automatic source, variant or username.' });
       }
       if (res.destroyed) return;
-      probe = probeWithDeadline(site, body.username, deadlineMs);
+      const startedProbe = performance.now();
+      probe = probeWithDeadline(site, body.username, deadlineMs,
+        body.captureLabBody === true ? { captureLabBody: true } : undefined);
       const result = await probe.promise;
-      send(200, { ok: true, runtimeFingerprint, variant: body.variant || 'catalog', result: options.normalizeResult(result) });
+      const probeDurationMs = performance.now() - startedProbe;
+      let labBody;
+      let captureWaitMs;
+      if (body.captureLabBody === true) {
+        const startedWaiting = performance.now();
+        const captured = await probe.labBody;
+        captureWaitMs = performance.now() - startedWaiting;
+        labBody = captured ? { ...captured, body: captured.body.toString('base64') } : null;
+      }
+      send(200, { ok: true, runtimeFingerprint, variant: body.variant || 'catalog',
+        result: options.normalizeResult(result),
+        ...(body.captureLabBody === true ? { labBody, probeDurationMs, captureWaitMs } : {}) });
     } catch (error) {
       console.error(`[staging-probe] execution failed (${error.code || error.name || 'Error'})`);
       send(500, { ok: false, error: 'Staging probe execution failed.' });

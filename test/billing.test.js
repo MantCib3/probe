@@ -607,6 +607,30 @@ test('HTTP provider JSON streams large base64 bodies into a bounded prefix', asy
   assert.deepEqual(data.echoData, { probeAttempt: 'fixture' });
 });
 
+test('paid lab capture preserves verdicts and the paid body cap without exposing excluded bodies', async () => {
+  const rate = config.rates[0];
+  const target = targetFor(site, 'alice', rate);
+  const job = { source: site.name, username: 'alice', rate, attempt_id: randomUUID(), target_url: target };
+  const run = (statusCode, body, captureLabBody) => execute(job, site, 'fixture', async (_url, options) => {
+    const request = JSON.parse(options.body);
+    return Response.json({ url: target, statusCode, httpResponseHeaders: [],
+      echoData: request.echoData, httpResponseBody: Buffer.from(body).toString('base64') });
+  }, async () => {}, async () => {}, undefined, { captureLabBody });
+  const page = 'profile-marker alice' + 'x'.repeat(PAID_MAX_BODY + 20);
+  const baseline = await run(200, page, false);
+  const captured = await run(200, page, true);
+  assert.equal(captured.result.status, baseline.result.status);
+  assert.deepEqual(captured.result.reasonCodes, baseline.result.reasonCodes);
+  assert.equal(captured.labBody.body.length, PAID_MAX_BODY);
+  assert.equal(captured.labBody.truncated, true);
+  assert.equal(Object.hasOwn(baseline, 'labBody'), false);
+  for (const status of [403, 404]) {
+    const excluded = await run(status, 'profile-marker alice', true);
+    assert.ok(['blocked', 'not_found'].includes(excluded.result.status));
+    assert.equal(excluded.labBody, null);
+  }
+});
+
 test('paid redirects are validated and billed hop by hop without Zyte followRedirect', async () => {
   const rate = { ...config.rates[0], maxRequests: 6 };
   const target = targetFor(site, 'alice', rate);

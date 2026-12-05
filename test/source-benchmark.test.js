@@ -40,6 +40,11 @@ test('benchmark cannot activate public/customer billing and has no database fall
   await assert.rejects(createSourceBenchmark({ env, sites, runtimeFingerprint: fingerprint, commit })({ action: 'start', manifest: manifest() }), /database_required/);
 });
 
+test('benchmark body capture fails closed before touching the database without the retention gate', async () => {
+  const service = createSourceBenchmark({ pool: {}, env, sites, runtimeFingerprint: fingerprint, commit });
+  await assert.rejects(service({ action: 'observe', captureLabBody: true }), /benchmark_body_retention_not_configured/);
+});
+
 test('benchmark endpoint authenticates, bounds JSON, keeps status outside probe quota and reports failures', async () => {
   let calls = 0;
   const secret = 'x'.repeat(64);
@@ -138,6 +143,40 @@ test('embedded PostgreSQL retains metadata, reservations and uncertain outcomes 
       await pool.query('DELETE FROM probe_lab.benchmark_runs WHERE id=$1', [successorManifest.runId]);
       await pool.query('DELETE FROM probe_lab.benchmark_attempts WHERE run_id=$1', [legacy.runId]);
       await pool.query('DELETE FROM probe_lab.benchmark_runs WHERE id=$1', [legacy.runId]);
+    });
+    await t.test('opt-in paid lab bodies persist separately and expire without replaying requests', async () => {
+      const input = manifest();
+      let calls = 0;
+      const service = createSourceBenchmark({ pool, sites, env: { ...env, PROBE_LAB_BODY_RETENTION_CONFIGURED: '1' }, commit, runtimeFingerprint: fingerprint,
+        execute: async (_job, _site, _key, _fetch, _publicCheck, authorize, _record, options) => {
+          await authorize();
+          assert.equal(options.captureLabBody, true);
+          calls++;
+          return { state: 'response', providerStatus: 200, targetStatus: 200,
+            result: { status: 'found', reasonCodes: ['fixture'] },
+            labBody: { body: Buffer.from('retained'), complete: true, truncated: false, statusCode: 200, contentType: 'text/plain' } };
+        } });
+      const request = { action: 'observe', runId: input.runId, site: sites[0].name,
+        username: 'alice', mode: 'http', pass: 1, captureLabBody: true };
+      try {
+        await service({ action: 'start', manifest: input });
+        const first = await service(request);
+        assert.equal(first.attempt.result.status, 'found');
+        assert.equal(first.bodyCapture.metadata.bodyBytes, 8);
+        assert.equal(JSON.stringify(first).includes('retained'), false);
+        const saved = await pool.query('SELECT body, expires_at, captured_at FROM probe_lab.benchmark_bodies WHERE attempt_id=$1', [first.attempt.id]);
+        assert.equal(Buffer.from(saved.rows[0].body).toString(), 'retained');
+        assert.equal((new Date(saved.rows[0].expires_at) - new Date(saved.rows[0].captured_at)) / 86400000, 30);
+        const replay = await service(request);
+        assert.equal(replay.bodyCapture.metadata.bodyBytes, 8);
+        assert.equal(calls, 1);
+        await pool.query("UPDATE probe_lab.benchmark_bodies SET expires_at=now()-interval '1 second' WHERE attempt_id=$1", [first.attempt.id]);
+        await service({ action: 'status', runId: input.runId });
+        assert.equal((await pool.query('SELECT attempt_id FROM probe_lab.benchmark_bodies WHERE attempt_id=$1', [first.attempt.id])).rows.length, 0);
+      } finally {
+        await pool.query('DELETE FROM probe_lab.benchmark_attempts WHERE run_id=$1', [input.runId]);
+        await pool.query('DELETE FROM probe_lab.benchmark_runs WHERE id=$1', [input.runId]);
+      }
     });
     await runBenchmarkFixture(pool);
     await runBenchmarkRaceFixture(pool);
