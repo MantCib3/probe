@@ -4654,6 +4654,7 @@
   },
   {
     "name": "Kickstarter",
+    "sourceId": "kickstarter",
     "url": "https://www.kickstarter.com/profile/{}",
     "urlMain": "https://kickstarter.com",
     "category": "shopping",
