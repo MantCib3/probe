@@ -3124,6 +3124,7 @@
   },
   {
     "name": "Cloudflare",
+    "sourceId": "cloudflare",
     "url": "https://community.cloudflare.com/u/{}",
     "urlMain": "https://community.cloudflare.com",
     "category": "developer",
