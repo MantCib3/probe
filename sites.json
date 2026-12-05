@@ -2568,6 +2568,7 @@
   },
   {
     "name": "7cup",
+    "sourceId": "7cup",
     "url": "https://www.7cups.com/@{}",
     "urlMain": "https://7cups.com",
     "category": "social",
