@@ -3395,6 +3395,7 @@
   },
   {
     "name": "diigo",
+    "sourceId": "diigo",
     "url": "https://www.diigo.com/profile/{}",
     "urlMain": "https://diigo.com",
     "category": "content",
