@@ -13,6 +13,11 @@ const MOCK_TESTS = [
   'test/engine-catalog.test.js',
   'test/engine-ledger.test.js',
   'test/engine-maintenance-runner.test.js',
+  'test/engine-pilot-capture-store.test.js',
+  'test/engine-pilot-observation.test.js',
+  'test/engine-pilot-observation-report.test.js',
+  'test/engine-pilot-preflight.test.js',
+  'test/engine-pilot-recorder.test.js',
   'test/engine-pilot-report.test.js',
   'test/engine-robots-fetch.test.js',
 ];
@@ -77,11 +82,11 @@ function main(env = process.env) {
       statusCode: 200,
     });
 
-    const tests = spawnSync(process.execPath, ['--test', ...MOCK_TESTS], {
+    const tests = spawnSync(process.execPath, ['--test', '--test-concurrency=2', ...MOCK_TESTS], {
       cwd: ROOT,
       encoding: 'utf8',
       env: { ...env, PROBE_ENGINE_EGRESS_ENABLED: '0' },
-      timeout: 120000,
+      timeout: 600000,
     });
     if (tests.stdout) process.stdout.write(tests.stdout);
     if (tests.stderr) process.stderr.write(tests.stderr);

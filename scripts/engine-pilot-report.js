@@ -12,7 +12,7 @@ function parseArgs(args) {
       options.help = true;
       continue;
     }
-    if (!['--ledger', '--results', '--events', '--cap', '--out'].includes(name) ||
+    if (!['--ledger', '--results', '--events', '--observations', '--cap', '--batch', '--out'].includes(name) ||
         index + 1 >= args.length) {
       throw new Error(`Unknown or incomplete option: ${name}`);
     }
@@ -34,7 +34,7 @@ function writeJson(filePath, value) {
 function main(args = process.argv.slice(2), env = process.env) {
   const options = parseArgs(args);
   if (options.help) {
-    console.log('Usage: node scripts/engine-pilot-report.js --ledger PATH --cap N [--results PATH] [--events PATH] [--out PATH|-]');
+    console.log('Usage: node scripts/engine-pilot-report.js --ledger PATH --cap N [--batch ID] [--results PATH] [--events PATH] [--observations PATH] [--out PATH|-]');
     return;
   }
   const ledgerPath = options.ledger || env.PROBE_ENGINE_LEDGER_PATH;
@@ -43,7 +43,9 @@ function main(args = process.argv.slice(2), env = process.env) {
     ledgerPath,
     resultsPath: options.results,
     eventsPath: options.events,
+    observationsPath: options.observations,
     cap: Number(options.cap),
+    batchId: options.batch,
   });
   writeJson(options.out, report);
   if (options.out && options.out !== '-') console.log(`Anonymized report written to ${path.resolve(options.out)}`);

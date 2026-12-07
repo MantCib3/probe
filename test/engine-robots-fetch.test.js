@@ -65,6 +65,37 @@ test('robots refresh records before each request and maps a missing policy to al
   assert.equal(reconcileLedger(state.events()).reconciled, true);
 });
 
+test('operator pause stops robots redirect processing before the next request', async t => {
+  const state = setup(t);
+  let paused = false;
+  await assert.rejects(() => fetchRobotsPolicy(instance, {
+    ledger: state.ledger, runId: 'robots-paused', now: state.now, wait: state.wait,
+    isPaused: () => paused,
+    requestImpl: async () => {
+      paused = true;
+      return response(302, '', { location: 'https://other.example.test/rules.txt' });
+    },
+  }), /paused by operator/);
+  assert.equal(reconcileLedger(state.events()).attempts, 1);
+  assert.equal(reconcileLedger(state.events()).reconciled, true);
+});
+
+test('robots diagnostics accept only an explicitly allowed reason', async t => {
+  const state = setup(t);
+  let requests = 0;
+  await assert.rejects(() => fetchRobotsPolicy(instance, {
+    ledger: state.ledger, runId: 'robots-diagnostic', diagnosticReason: 'proxy_rotation',
+    requestImpl: async () => { requests++; return response(404); },
+  }), /requires an instance/);
+  assert.equal(requests, 0);
+  await fetchRobotsPolicy(instance, {
+    ledger: state.ledger, runId: 'robots-diagnostic', diagnosticReason: 'robots_refresh',
+    now: state.now, wait: state.wait,
+    requestImpl: async () => response(404, ''),
+  });
+  assert.equal(state.events()[0].operation, 'diagnostic');
+});
+
 test('robots redirect fetches and applies the destination policy before following the target', async t => {
   const state = setup(t);
   const calls = [];
@@ -228,6 +259,7 @@ test('robots refresh rejects HTML challenge pages instead of treating them as em
     }),
   }), /HTML or a challenge/);
   assert.equal(reconcileLedger(state.events()).reconciled, true);
+  assert.equal(state.events().find(event => event.eventType === 'outcome').statusClass, 'challenge');
 });
 
 test('robots cache refresh writes atomically only after every requested policy succeeds', async t => {

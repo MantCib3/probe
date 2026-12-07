@@ -28,8 +28,8 @@ Set-Location 'C:\path\to\probe'
 node scripts\engine-pilot-console.js
 ```
 
-Select **1** for the offline test, **2** to analyze private logs, or **3** to
-see live-check readiness. There is deliberately no live-start option until
+Select **1** for the offline test, **2** to analyze private logs, **3** to
+see live-check readiness, or **4** to check private setup. There is deliberately no live-start option until
 the safety gaps below are implemented.
 
 ## Step 0: offline setup test
@@ -68,6 +68,35 @@ cannot enforce the rolling host limit against older Phase 2b, 3a, or B1 work.
 Do not begin live work until all relevant historical attempts are accounted
 for in a shared durable ledger or another verified, coordinated guard.
 
+To check an existing private ledger, cached policies, and planned paths without
+network access, create a private JSON manifest outside the worktree using this
+shape. Replace the illustrative values with the actual opaque instance IDs,
+origins and request paths; paths can contain handles and must stay private.
+
+```json
+{
+  "schemaVersion": 1,
+  "instances": [
+    { "id": "instance-one", "baseUrl": "https://example.invalid", "paths": ["/u/example.json"] }
+  ]
+}
+```
+
+With the same environment variables set above, select console option **4** or
+run:
+
+```powershell
+node scripts\engine-pilot-preflight.js 'C:\private\probe\preflight-manifest.json'
+```
+
+The command reads the existing ledger and cache without changing them, requires
+egress off and a positive daily limit, rejects pending ledger entries, and
+checks that every listed path is allowed by a fresh origin-bound policy. Its
+success output contains counts only. Errors can include private paths or
+instance IDs; sanitize them before sharing. A successful preflight does **not**
+establish that historical requests are complete, that DNS resolves publicly,
+or that any live launcher is ready.
+
 ## Step B1: sanitized body capture
 
 **Not runnable with a supported launcher yet.** The required total cap is
@@ -88,7 +117,10 @@ including history, before sending.
 ## Step B2: production-egress canary
 
 **Not runnable with a supported launcher yet.** The cap is 300 attempts total,
-including robots reads and local failures, never refreshed. Run only on the
+including robots reads and local failures, never refreshed. The proposed
+plan reserves at least 30 of those attempts for diagnostics; the existing
+ledger can enforce a configured reserve, but no B2 launcher configures or
+enforces it end to end. Run only on the
 operator's actual production-egress path, without deploying or enabling
 anything just to bypass this requirement. Use fixed pilot-passed instances,
 known positives and fresh negatives. Record HTTP 200, 404, 403, 429,
@@ -102,7 +134,7 @@ total cap. There is no valid command or canary result file to give yet.
 ## Step C: first admission batch
 
 **Not runnable with a supported launcher yet.** The available options, subject
-to the operator's authorization, are:
+to a new explicit operator "go C" and cap, are:
 
 | Batch | Approximate candidates | Total attempt cap |
 |---|---:|---:|
@@ -140,10 +172,12 @@ addresses, per-instance and per-host spacing and rolling limits **only for
 attempts present in their shared ledger**. They also reserve ledger entries
 before transport and enforce a configurable **daily** limit. Battery checks
 hold redirects, use no credentials or retries, and enforce round spacing.
-Robots retrieval permits at most one network-error retry. These controls do
-not currently implement a cross-process, never-reset B1/B2/C cap, import all
-historical requests, or log every possible failure before the ledger is
-opened. The operator must not assume those protections exist.
+Robots retrieval permits at most one network-error retry. The ledger also has
+an experimental lifetime batch reservation limit, but no live launcher uses
+it yet. It depends on a stable batch ID, a shared ledger, and an accurate
+prior-attempt count; it does not prevent a caller from selecting another ID
+or ledger, import history, or log every failure before the ledger is opened.
+Do not treat it as a complete B1/B2/C cap or authorization to begin.
 
 ## Analyze private logs
 
@@ -155,13 +189,55 @@ node scripts\engine-pilot-report.js --ledger 'C:\private\probe\step-ledger.jsonl
 
 `--events` and `--results` may be omitted if unavailable; omitted information
 is not inferred. The report file must not already exist. The tool reads the
-entire supplied ledger and extra-attempt log; provide records for the intended
-step when comparing a step cap. A report-only filtered ledger is **not** a
-replacement for the full historical ledger used to enforce host limits.
-Without an additional-attempt log or with unreconciled ledger entries,
+entire supplied ledger and extra-attempt log. For ledger entries recorded with
+the experimental batch reservation option, `--batch BATCH_ID` limits the cap
+comparison and status counts to that batch while retaining the full ledger for
+host-load reporting. Without `--batch`, provide step-specific records when
+comparing a step cap. A report-only filtered ledger is **not** a replacement
+for the full historical ledger used to enforce host limits.
+Without an additional-attempt log, with a nonzero reserved prior count, or
+with unreconciled ledger entries,
 `withinCap` is null unless the recorded count already exceeds the cap. Even a
-true result cannot prove every attempt was supplied. Keep private inputs out
-of source control and restrict access to them.
+true result cannot prove every attempt was supplied. Nonzero prior counts
+require separate reconciliation; the report cannot match them to individual
+historical attempts. When accounting is incomplete, the total is a lower
+bound and the remaining budget is unknown unless already exhausted. Batch
+status counts do not include external history.
+Keep private inputs out of source control and restrict access to them.
+
+The optional `--observations` argument reads private JSONL observations that
+are matched to completed attempts by `attemptId`. Its aggregate output contains
+only allowlisted response classes, detection rules, field names and types,
+cause candidates, and normalized software/CDN hints. Fingerprints, raw bodies,
+URLs, and instance IDs are not copied into the report. An observation contains
+`attemptId`, `networkPath` (`local`, `production`, or `unknown`), `pageKind`
+(`primary`, `alternate`, or `other`), and `classification` with a recognized
+`type` and `rule`. It may contain an `inventory` from the offline observation
+helper, `totalMs`, and normalized `facts`; diagnostic attempts require an
+allowlisted `diagnosticReason`. Missing observations are counted explicitly.
+This is a report input format, not a live capture command: no launcher
+currently creates this file. With `--batch` and a shared observation log, all
+observations are validated against the shared ledger, but only that batch's
+observations are aggregated.
+
+The offline capture-store helper encrypts body prefixes of at most 32 KiB
+using AES-256-GCM and refuses worktree locations. It requires a separate
+32-byte key and deletes only its own expired records. With
+`PROBE_ENGINE_CAPTURE_DIR` set to the absolute private directory and
+`PROBE_ENGINE_CAPTURE_KEY_BASE64` supplied securely from the operator's secret
+store, the cleanup command is:
+
+```powershell
+node scripts\engine-pilot-purge-captures.js
+```
+
+It prints the number removed and fails if it cannot authenticate a capture.
+Optional recorder hooks exist in the guarded robots and battery transports,
+but no live launcher configures them. Cleanup is not automatically scheduled. Until an
+operator schedules and verifies regular cleanup, expired encrypted files may
+remain on disk; do not treat this as a complete 30-day deletion solution.
+Windows file mode bits alone do not establish a private ACL; protect the
+storage directory and key with OS access controls. Never paste the key.
 
 Candidate results use a JSON array, or an object with an `instances` or
 `candidates` array. Each entry must have `engineId` (`discourse-json` or
@@ -212,7 +288,13 @@ values rather than copying arbitrary text into the report.
 
 ## Not built or demonstrated
 
-- An operator-facing live B1/B2/C launcher and persistent per-batch cap.
+- An operator-facing live B1/B2/C launcher and fully integrated per-batch cap.
+- An end-to-end live launcher that configures and verifies one-pass capture,
+  a diagnostics executor, and an automatic capture-retention job. The ledger's
+  optional diagnostic reserve is not a complete phase-level safeguard.
+- Complete request headers, timing, redirect-chain, TLS/certificate, metadata
+  and username-rule capture. The offline taxonomy and aggregate analyzer are
+  heuristics; they cannot establish every class or cause from arbitrary pages.
 - Complete source-derived B1 fixtures, privacy inventory, and XenForo
   false-negative fallback validation.
 - A production-egress B2 result.
@@ -221,3 +303,5 @@ values rather than copying arbitrary text into the report.
   egress replicas. The global daily setting cannot prove this.
 - A real-target robots cache populated by the offline test; only a synthetic
   cache was exercised.
+- The battery implementation changed to accept pause checks, changing its
+  script hash; any future admission evidence must match the new hash.
