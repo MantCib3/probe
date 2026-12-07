@@ -177,16 +177,19 @@ test('production transport uses guarded PROBE request without duplicate ledger o
     assert.equal(options.headers['User-Agent'], 'PROBE');
     assert.equal(options.path, '/u/positive0.json');
     const req = new EventEmitter();
+    req.method = options.method;
+    req.getHeaders = () => options.headers;
     req.end = () => process.nextTick(() => {
       const response = new PassThrough();
       response.statusCode = 302;
       response.headers = { location: '/elsewhere' };
       callback(response);
-      response.end();
+      response.end('redirect body');
     });
     return req;
   };
-  const result = await createBatteryTransport(site)(f.controls['forum-one'].positiveControls[0], {
+  let captured;
+  const result = await createBatteryTransport(site, undefined, value => { captured = value; })(f.controls['forum-one'].positiveControls[0], {
     role: 'positive', round: 1, controlSlot: 0, attemptId, runId: 'transport-test',
     reservation: { attemptId, runId: 'transport-test', instanceId: f.instance.id,
       engineId: f.instance.engineId, operation: 'positive', round: 1, controlSlot: 0 },
@@ -194,6 +197,9 @@ test('production transport uses guarded PROBE request without duplicate ledger o
   });
   assert.equal(result.status, 'unknown');
   assert.equal(requests, 1);
+  assert.equal(captured.capture.statusCode, 302);
+  assert.equal(captured.capture.body.toString(), 'redirect body');
+  assert.equal(captured.capture.request.headers['User-Agent'], 'PROBE');
   assert.equal(readLedger(f.file).length, 1);
   f.ledger.finishAttempt({ attemptId, runId: 'transport-test', instanceId: f.instance.id,
     engineId: f.instance.engineId, operation: 'positive', round: 1, controlSlot: 0,

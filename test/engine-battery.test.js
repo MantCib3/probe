@@ -6,6 +6,7 @@ const os = require('node:os');
 const path = require('node:path');
 const { test } = require('node:test');
 const { createBatteryPlan, evaluateBattery, runBatteryRound } = require('../lib/engine-battery');
+const { createBatteryTransport } = require('../lib/engine-battery-transport');
 const {
   blockRateSummary,
   createLedger,
@@ -207,6 +208,116 @@ test('battery stays held before any request when robots policy is missing, stale
   assert.equal(disallowed.status, 'held');
   assert.equal(requests, 0);
   assert.equal(readLedger(file).length, 0);
+});
+
+test('operator pause stops the battery before its next request', async t => {
+  const file = tempLedger(t);
+  let time = Date.parse('2026-12-06T09:00:00.000Z');
+  let paused = false;
+  const ledger = createLedger(file, { attemptCap: 20, now: () => time });
+  const result = await runBatteryRound({
+    instanceId: 'forum-one', engineId: 'discourse-json', mode: 'found-only',
+    round: 1, plan: createBatteryPlan(positives, negatives, edgeProbe), ledger,
+    runId: 'pause-test', attemptCap: 20,
+    robotsPolicy: {
+      instanceId: 'forum-one', origin: 'https://forum.invalid',
+      checkedAt: new Date(time - 1000).toISOString(),
+      expiresAt: new Date(time + 60000).toISOString(), redirected: false, rules: [],
+    },
+    isPaused: () => paused,
+    transport: async () => { paused = true; return { status: 'found', statusCode: 200 }; },
+    now: () => time, wait: async delay => { time += delay; },
+  });
+  assert.equal(result.reason, 'operator_paused');
+  assert.equal(reconcileLedger(readLedger(file)).attempts, 1);
+  assert.equal(reconcileLedger(readLedger(file)).reconciled, true);
+});
+
+test('resuming a round skips ledger-backed completed checks', async t => {
+  const file = tempLedger(t);
+  let time = Date.now();
+  let paused = false;
+  const sent = [];
+  const ledger = createLedger(file, { attemptCap: 20, now: () => time });
+  const common = {
+    instanceId: 'forum-one', engineId: 'discourse-json', mode: 'found-only',
+    round: 1, plan: createBatteryPlan(positives, negatives, edgeProbe), ledger,
+    runId: 'resume-test', attemptCap: 20,
+    robotsPolicy: {
+      instanceId: 'forum-one', origin: 'https://forum.invalid',
+      checkedAt: new Date(time - 1000).toISOString(),
+      expiresAt: new Date(time + 60000).toISOString(), redirected: false, rules: [],
+    },
+    isPaused: () => paused,
+    transport: async (_, options) => {
+      sent.push(options.controlSlot);
+      paused = sent.length === 1;
+      return { status: options.role === 'positive' ? 'found' : 'unknown', statusCode: 200 };
+    },
+    now: () => time, wait: async delay => { time += delay; },
+  };
+  const first = await runBatteryRound(common);
+  assert.equal(first.reason, 'operator_paused');
+  paused = false;
+  const resumed = await runBatteryRound({
+    ...common, completedResults: first.results, verifyCompleted: () => true,
+  });
+  assert.equal(resumed.status, 'complete');
+  assert.equal(sent.filter(slot => slot === sent[0]).length, 1);
+  assert.equal(resumed.results.length, common.plan.rounds[0].checks.length + 1);
+  await assert.rejects(() => runBatteryRound({ ...common, verifyCompleted: () => true,
+    completedResults: [{ ...first.results[0], statusCode: 999 }] }), /does not match the ledger/);
+  await assert.rejects(() => runBatteryRound({ ...common, completedResults: first.results }),
+    /verified private evidence/);
+});
+
+test('battery local setup failure is captured and charged before stopping', async t => {
+  const file = tempLedger(t);
+  const time = Date.now();
+  const ledger = createLedger(file, { attemptCap: 20, now: () => time });
+  let captures = 0;
+  const transport = createBatteryTransport({}, () => { throw new Error('invalid control'); },
+    ({ capture }) => {
+      captures++;
+      assert.equal(capture.errorCode, 'local_failure');
+      assert.deepEqual(readLedger(file).map(event => event.eventType), ['attempt']);
+    });
+  await assert.rejects(() => runBatteryRound({
+    instanceId: 'forum-one', engineId: 'discourse-json', mode: 'found-only',
+    round: 1, plan: createBatteryPlan(positives, negatives, edgeProbe), ledger,
+    runId: 'local-failure-test', attemptCap: 20, transport, now: () => time,
+    robotsPolicy: {
+      instanceId: 'forum-one', origin: 'https://forum.invalid',
+      checkedAt: new Date(time - 1000).toISOString(),
+      expiresAt: new Date(time + 60000).toISOString(), redirected: false, rules: [],
+    },
+  }), error => error.code === 'PILOT_LOCAL_FAILURE');
+  assert.equal(captures, 1);
+  assert.equal(readLedger(file)[1].statusClass, 'local_failure');
+});
+
+test('capture persistence failure holds the charged battery attempt', async t => {
+  const file = tempLedger(t);
+  const time = Date.now();
+  const ledger = createLedger(file, { attemptCap: 20, now: () => time });
+  let requests = 0;
+  await assert.rejects(() => runBatteryRound({
+    instanceId: 'forum-one', engineId: 'discourse-json', mode: 'found-only',
+    round: 1, plan: createBatteryPlan(positives, negatives, edgeProbe), ledger,
+    runId: 'capture-failure', attemptCap: 20,
+    robotsPolicy: {
+      instanceId: 'forum-one', origin: 'https://forum.invalid',
+      checkedAt: new Date(time - 1000).toISOString(),
+      expiresAt: new Date(time + 60000).toISOString(), redirected: false, rules: [],
+    },
+    transport: async () => {
+      requests++;
+      throw Object.assign(new Error('capture failed'), { code: 'PILOT_CAPTURE_FAILED' });
+    },
+    now: () => time,
+  }), error => error.code === 'PILOT_CAPTURE_FAILED');
+  assert.equal(requests, 1);
+  assert.equal(reconcileLedger(readLedger(file)).pending, 1);
 });
 
 test('found-only battery records consistent network errors without retrying', async t => {
