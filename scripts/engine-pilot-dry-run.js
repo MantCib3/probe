@@ -17,6 +17,7 @@ const MOCK_TESTS = [
   'test/engine-pilot-observation.test.js',
   'test/engine-pilot-observation-report.test.js',
   'test/engine-pilot-history.test.js',
+  'test/engine-pilot-admission.test.js',
   'test/engine-pilot-preflight.test.js',
   'test/engine-pilot-recorder.test.js',
   'test/engine-pilot-run.test.js',
@@ -90,7 +91,7 @@ function main(env = process.env) {
       cwd: ROOT,
       encoding: 'utf8',
       env: { ...env, PROBE_ENGINE_EGRESS_ENABLED: '0' },
-      timeout: 600000,
+      timeout: 1200000,
     });
     if (tests.stdout) process.stdout.write(tests.stdout);
     if (tests.stderr) process.stderr.write(tests.stderr);

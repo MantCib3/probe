@@ -22,7 +22,7 @@ test('operator console offers offline work without implicitly launching live che
     '--batch', 'phase4-b1', '--observations', 'observations.jsonl']);
   assert.equal(liveRuns, 0);
   assert.ok(messages.some(message => message.includes('B1/B2 have an operator-confirmed')));
-  assert.ok(messages.some(message => message.includes('C is unavailable')));
+  assert.ok(messages.some(message => message.includes('C has fixed-cap candidate steps')));
 });
 
 test('operator console rejects invalid report inputs', async () => {
@@ -61,5 +61,20 @@ test('operator console routes B1 live steps only after selecting the launcher op
     },
   });
   assert.deepEqual(invocation, ['B1', 'private-manifest.json', 'RUN B1']);
+  assert.ok(messages.some(message => message.includes('round_complete')));
+});
+
+test('operator console routes C candidates through the fixed-cap launcher option', async () => {
+  const answers = ['6', 'small', 'private-c-manifest.json', 'candidate-one', 'GO C SMALL (600)', '0'];
+  const messages = [];
+  let invocation;
+  await menu({
+    question: async () => answers.shift(), output: message => messages.push(message),
+    runAdmission: async (batch, manifest, candidate, env, confirm) => {
+      invocation = [batch, manifest, candidate, await confirm('Confirm GO C SMALL (600)')];
+      return { status: 'round_complete', complete: false };
+    },
+  });
+  assert.deepEqual(invocation, ['small', 'private-c-manifest.json', 'candidate-one', 'GO C SMALL (600)']);
   assert.ok(messages.some(message => message.includes('round_complete')));
 });

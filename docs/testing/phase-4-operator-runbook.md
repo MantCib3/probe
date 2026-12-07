@@ -2,8 +2,9 @@
 
 ## Status
 
-B1 and B2 have an operator-confirmed, one-instance/one-round launcher.
-Block C does not have a launcher and is not authorized. The existing
+B1 and B2 have an operator-confirmed, one-instance/one-round launcher. C has
+a fixed-cap, one-candidate-step runner; it records results but does not
+automatically admit or enable candidates. The existing
 maintenance command is for enabled, already-admitted instances, not screening
 or admission. Do not use it as a substitute.
 
@@ -29,8 +30,8 @@ node scripts\engine-pilot-console.js
 ```
 
 Select **1** for the offline test, **2** to analyze private logs, **3** to
-see live-check readiness, **4** to check private setup, or **5** to launch one
-operator-confirmed B1/B2 round. The launcher refuses Block C.
+see live-check readiness, **4** to check private setup, **5** to launch one
+operator-confirmed B1/B2 round, or **6** for one Block C candidate step.
 
 ## Step 0: offline setup test
 
@@ -97,7 +98,7 @@ instance IDs; sanitize them before sharing. A successful preflight does **not**
 establish that historical requests are complete, that DNS resolves publicly,
 or that any live launcher is ready.
 
-It should report `supportedLiveSteps: ["B1", "B2"]`; that identifies the
+It should report `supportedLiveSteps: ["B1", "B2", "C"]`; that identifies the
 available code paths, not a finding that the operator's live prerequisites
 are satisfied.
 
@@ -222,26 +223,102 @@ inconsistent records. This canary does not deploy or enable the scheduler.
 
 ## Step C: first admission batch
 
-**Not runnable.** C requires a new explicit operator "go C" and cap, and
-there is no C launcher. These are candidate plans only:
+**Fixed caps: 600 (small, up to 25 candidates) or 1,500 (full, up to 50).**
+The cap is for all C attempts in the shared ledger batch and never refreshes.
+Each candidate step performs a robots refresh (including redirects/retry),
+one liveness request, two distinct negative controls for identical-200
+detection, and at most one battery round per invocation. With one robots read,
+screening takes four attempts and three battery rounds take 18; each candidate
+uses 22 attempts normally. Robots redirects/retries and local failures count.
+The ledger enforces the selected batch cap plus 35 attempts per instance/host
+per rolling 30 days.
+
+Preconditions:
+- Complete B1 fixtures and B2 canary review; use only Phase 3a-passed
+  candidates with reviewed B1 fixture evidence, five positives (two
+  independently verified), three high-entropy negatives, and a separate edge
+  probe in the private controls file.
+- C currently accepts **DiscourseJson found-only only**. XenForo is rejected
+  until a validated found-only fallback exists.
+- Import/reconcile the same audited history described in B1. The manifest,
+  candidate controls, robots cache, ledger, observations, encrypted captures,
+  attestation, result log, launch lock, and pause marker must be private and
+  outside worktrees. The capture key comes from the operator secret store.
+- Use a fresh shared ledger and actual production egress. The network-path
+  environment value remains a label and is not verified by code.
+
+Private manifest shape:
+
+```json
+{
+  "schemaVersion": 1,
+  "batch": "phase4-c-small",
+  "candidates": [{
+    "phase3aPassed": true,
+    "b1FixturesValidated": true,
+    "instance": {
+      "id": "candidate-one",
+      "engineId": "discourse-json",
+      "baseUrl": "https://example.invalid",
+      "state": "candidate",
+      "approved": false,
+      "automatic": false,
+      "egressPath": "free"
+    }
+  }]
+}
+```
+
+For the full option use `"batch": "phase4-c-full"` and the full cap. Provide
+at most 25 or 50 unique candidates respectively. Candidate discovery and
+random sampling from the deduplicated pool remain the operator's
+precondition; this runner does not discover candidates. Run one candidate per
+command:
+
+```powershell
+$env:PROBE_ENGINE_EGRESS_ENABLED = '1'
+$env:PROBE_ENGINE_NETWORK_PATH = 'production'
+$env:PROBE_ENGINE_LEDGER_PATH = 'C:\private\probe\engine-ledger.jsonl'
+$env:PROBE_ENGINE_ROBOTS_CACHE_PATH = 'C:\private\probe\robots-cache.json'
+$env:PROBE_ENGINE_MAX_DAILY_ATTEMPTS = '600'
+$env:PROBE_ENGINE_CONTROLS_PATH = 'C:\private\probe\controls.json'
+$env:PROBE_ENGINE_OBSERVATIONS_PATH = 'C:\private\probe\c-observations.jsonl'
+$env:PROBE_ENGINE_CAPTURE_DIR = 'C:\private\probe\captures'
+$env:PROBE_ENGINE_CAPTURE_KEY_BASE64 = '<load securely from operator secret store>'
+$env:PROBE_ENGINE_HISTORY_ATTESTATION_PATH = 'C:\private\probe\history-attestation.json'
+$env:PROBE_ENGINE_C_ATTESTATION_PATH = 'C:\private\probe\c-manifest-attestation.json'
+$env:PROBE_ENGINE_C_RESULTS_PATH = 'C:\private\probe\c-results.json'
+$env:PROBE_ENGINE_C_LOCK_PATH = 'C:\private\probe\c-launch.lock'
+$env:PROBE_ENGINE_PAUSE_FILE = 'C:\private\probe\c.pause'
+node scripts\engine-pilot-admit.js --batch small --manifest 'C:\private\probe\c-manifest.json' --candidate 'candidate-one'
+```
+
+Type exactly `GO C SMALL (600)` at the prompt only after reviewing the
+manifest and verifying actual egress. For full, use daily cap `1500`,
+`--batch full`, manifest batch `phase4-c-full`, and exact confirmation
+`GO C FULL (1500)`. The command writes attempts to the shared private ledger,
+captures bodies encrypted, writes private observations and candidate results,
+and pins the manifest digest in a private attestation. It outputs only
+status/counts and does **not** modify the catalog or public count.
+
+The first invocation refreshes robots, screens liveness and identical-200
+negative bodies, then runs battery round one. Repeat for that candidate only
+after at least one hour for each subsequent round; the runner derives progress
+from the ledger, observations, and captures and does not repeat completed
+checks. Expected interim status is `round_complete`; after round three the
+result is `passed` or `failed`. Stop at cap, on pause, repeated host blocks or
+rate limits, stale/disallowed robots policy, missing evidence, or ledger
+inconsistency. Never retry by changing batch ID, ledger, or manifest. A passed
+candidate is recorded for review only; catalog admission is separate.
 
 | Batch | Approximate candidates | Total attempt cap |
 |---|---:|---:|
 | Small | 25 | 600 |
 | Full | 50 | 1,500 |
 
-Use DiscourseJson found-only first, starting with the eight Phase 3a passes
-and new random draws from the deduplicated pool. Use XenForo found-only unless
-the fallback has been validated. Complete the B1 fixture and B2 canary gates
-before this step. The current XenForo template is full mode, not a validated
-found-only batch implementation.
-
-Do not invoke B1/B2 scripts for C or repurpose their manifests. C requires a
-separate implementation and authorization. DiscourseJson found-only first;
-XenForo only found-only unless fallback validation is complete. Any later C
-design must include restart-safe accounting for every screening/diagnostic
-attempt, preserve the selected cap, and prevent incomplete results from
-admission. Nothing here authorizes a public count change.
+Use DiscourseJson found-only first, starting with Phase 3a passes and random
+draws selected by the operator from the deduplicated pool. Do not invoke the
+B1/B2 script for C or repurpose its manifest.
 
 ## All live steps: operator responsibilities
 
@@ -355,9 +432,9 @@ they are not guarantees.
 
 ## Pause and disable
 
-To pause an active B1/B2 round, create the private pause-marker file
-configured in `PROBE_ENGINE_PAUSE_FILE`; the launcher checks it between
-requests:
+To pause an active B1, B2, or C run, create the private pause-marker file
+configured in `PROBE_ENGINE_PAUSE_FILE`. B1/B2 check between requests; C
+checks between screening and battery requests:
 
 ```powershell
 $env:PROBE_ENGINE_PAUSE_FILE = 'C:\private\probe\b1.pause'
@@ -394,11 +471,48 @@ not paste tool errors without first removing any private path or identifier.
 The analyzer intentionally rejects unrecognized engine and failure-class
 values rather than copying arbitrary text into the report.
 
+## Opt-in live integration tests
+
+`test/engine-pilot-live.test.js` contains one live integration test for each
+supported step (B1, B2, C). They are skipped unless the operator sets both
+`PROBE_ENGINE_RUN_LIVE_TESTS=1` and the exact
+`PROBE_ENGINE_LIVE_TEST_CONFIRMATION` below. Select exactly one step per
+invocation with `PROBE_ENGINE_LIVE_TEST_STEP`; the test uses the same private
+ledger, caps, controls, captures, and operator fixtures as its launcher.
+These tests send public GET requests when explicitly opted in. **The assistant
+must not run them.**
+
+Example operator invocation for B1 (after completing every B1 precondition):
+
+```powershell
+$env:PROBE_ENGINE_EGRESS_ENABLED = '1'
+$env:PROBE_ENGINE_RUN_LIVE_TESTS = '1'
+$env:PROBE_ENGINE_LIVE_TEST_CONFIRMATION = 'I AUTHORIZE GUARDED PUBLIC GET TESTS'
+$env:PROBE_ENGINE_LIVE_TEST_STEP = 'B1'
+$env:PROBE_ENGINE_B1_LIVE_MANIFEST = 'C:\private\probe\b1-instance.json'
+node --test test\engine-pilot-live.test.js
+```
+
+For B2, set `PROBE_ENGINE_LIVE_TEST_STEP='B2'`,
+`PROBE_ENGINE_B2_LIVE_MANIFEST` to its private manifest, and
+`PROBE_ENGINE_NETWORK_PATH='production'`. For B1 use `local`. For C select
+`PROBE_ENGINE_LIVE_TEST_STEP='C'`, set
+`PROBE_ENGINE_NETWORK_PATH='production'`,
+`PROBE_ENGINE_C_LIVE_BATCH='small'` or `'full'`,
+`PROBE_ENGINE_C_LIVE_MANIFEST` and `PROBE_ENGINE_C_LIVE_CANDIDATE`, then run
+the same command. C uses the fixed 600/1,500 attempt cap and its exact
+interactive confirmation. It advances only one candidate's current battery
+round; repeat after the one-hour interval until the candidate is complete.
+Do not set the opt-in variables in CI or shared shells. Never paste private
+manifests, paths, or credentials into reports.
+
 ## Not built or demonstrated
 
-- A C launcher, multi-instance admission orchestration, or C admission ledger.
-  The B1/B2 launcher is limited to one instance and one resumable round per
-  invocation; it does not screen or admit candidates.
+- Automated candidate discovery/random sampling from a deduplicated pool.
+  The operator provides the private C candidate manifest. A passed result is
+  not automatically written to the catalog or public count.
+- Multi-candidate parallel orchestration. C is run one candidate and one
+  round per invocation, preserving the cap and minimum spacing.
 - A diagnostics executor for the B2 reserve. The 30-attempt reserve is
   withheld from ordinary B2 rounds; diagnostics remain unavailable.
 - Automatic capture-retention scheduling. Operators must schedule and verify
@@ -409,7 +523,8 @@ values rather than copying arbitrary text into the report.
 - Complete source-derived B1 fixtures, privacy inventory, and XenForo
   false-negative fallback validation.
 - A production-egress B2 result.
-- Candidate discovery, screening and restart-safe admission orchestration for C.
+- Candidate discovery/random sampling from a deduplicated pool; the operator
+  supplies the private C candidate manifest.
 - Complete historical accounting across unlisted sources and all egress
   replicas. The importer validates the four audited logs and prior B1 ledger;
   it cannot prove no other attempts exist.
