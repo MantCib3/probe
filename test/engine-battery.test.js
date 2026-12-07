@@ -89,7 +89,7 @@ test('found-only battery runner logs attempts before transport, enforces robots 
     instanceId: 'forum-one',
     origin: 'https://forum.example.test',
     checkedAt: new Date(time - 1000).toISOString(),
-    expiresAt: new Date(time + 7 * 24 * 60 * 60 * 1000 - 1000).toISOString(),
+    expiresAt: new Date(time + 24 * 60 * 60 * 1000 - 1000).toISOString(),
     redirected: false,
     rules: [],
   };

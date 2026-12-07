@@ -1,0 +1,260 @@
+'use strict';
+
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const { test } = require('node:test');
+const { createLedger, initializeLedger, readLedger, reconcileLedger } = require('../lib/engine-ledger');
+const { refreshTargets } = require('../scripts/engine-robots-refresh');
+const {
+  MAX_ROBOTS_BYTES,
+  fetchRobotsPolicy,
+  refreshRobotsCache,
+} = require('../lib/engine-robots-fetch');
+
+const instance = { id: 'forum-one', engineId: 'discourse-json', baseUrl: 'https://forum.example.test' };
+const timestamp = Date.parse('2026-12-06T12:00:00.000Z');
+
+test('robots refresh has no live targets while engine templates remain disabled', () => {
+  assert.deepEqual(refreshTargets(), []);
+});
+
+function setup(t, id = 'forum-one') {
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'probe-robots-fetch-'));
+  const ledgerPath = path.join(directory, 'ledger.jsonl');
+  initializeLedger(ledgerPath);
+  let time = timestamp;
+  t.after(() => fs.rmSync(directory, { recursive: true, force: true }));
+  return {
+    directory,
+    ledger: createLedger(ledgerPath, {
+      maxPerInstance: 35,
+      minSpacingMs: 1000,
+      attemptCap: 35,
+      maxTotalPerDay: 100,
+      now: () => time,
+    }),
+    events: () => readLedger(ledgerPath),
+    now: () => time,
+    wait: async delay => { time += delay; },
+  };
+}
+
+function response(statusCode, body = '', headers = {}) {
+  return { statusCode, body, headers };
+}
+
+test('robots refresh records before each request and maps a missing policy to allow-all', async t => {
+  const state = setup(t);
+  const calls = [];
+  const policy = await fetchRobotsPolicy(instance, {
+    ledger: state.ledger,
+    runId: 'robots-missing',
+    now: state.now,
+    wait: state.wait,
+    requestImpl: async url => {
+      calls.push(url);
+      assert.equal(state.events().filter(event => event.eventType === 'attempt').length, calls.length);
+      return response(404, 'not found');
+    },
+  });
+  assert.deepEqual(calls, ['https://forum.example.test/robots.txt']);
+  assert.deepEqual(policy.rules, []);
+  assert.equal(policy.redirected, false);
+  assert.equal(reconcileLedger(state.events()).reconciled, true);
+});
+
+test('robots redirect fetches and applies the destination policy before following the target', async t => {
+  const state = setup(t);
+  const calls = [];
+  const policy = await fetchRobotsPolicy(instance, {
+    ledger: state.ledger,
+    runId: 'robots-redirect',
+    now: state.now,
+    wait: state.wait,
+    requestImpl: async url => {
+      calls.push(url);
+      if (url === 'https://forum.example.test/robots.txt') {
+        return response(302, '', { location: 'https://cdn.example.test/rules.txt' });
+      }
+      if (url === 'https://cdn.example.test/robots.txt') {
+        return response(200, 'User-agent: PROBE\nDisallow: /members/private');
+      }
+      if (url === 'https://cdn.example.test/rules.txt') {
+        return response(200, 'User-agent: PROBE\nDisallow: /blocked');
+      }
+      throw new Error(`Unexpected request: ${url}`);
+    },
+  });
+  assert.deepEqual(calls, [
+    'https://forum.example.test/robots.txt',
+    'https://cdn.example.test/robots.txt',
+    'https://cdn.example.test/rules.txt',
+  ]);
+  assert.equal(policy.redirected, true);
+  assert.equal(policy.redirectChain[0].destinationRobotsRedirected, false);
+  assert.equal(policy.redirectChain[0].destinationRules[0].path, '/members/private');
+  assert.ok(state.now() - timestamp >= 1000);
+  assert.equal(reconcileLedger(state.events()).reconciled, true);
+});
+
+test('robots refresh rechecks every origin in a redirect chain', async t => {
+  const state = setup(t);
+  const calls = [];
+  const policy = await fetchRobotsPolicy(instance, {
+    ledger: state.ledger,
+    runId: 'robots-redirect-chain',
+    now: state.now,
+    wait: state.wait,
+    requestImpl: async url => {
+      calls.push(url);
+      if (url === 'https://forum.example.test/robots.txt') {
+        return response(302, '', { location: 'https://cdn-one.example.test/rules.txt' });
+      }
+      if (url === 'https://cdn-one.example.test/robots.txt') {
+        return response(200, 'User-agent: PROBE\nAllow: /');
+      }
+      if (url === 'https://cdn-one.example.test/rules.txt') {
+        return response(302, '', { location: 'https://cdn-two.example.test/robots-rules.txt' });
+      }
+      if (url === 'https://cdn-two.example.test/robots.txt') {
+        return response(200, 'User-agent: PROBE\nAllow: /');
+      }
+      if (url === 'https://cdn-two.example.test/robots-rules.txt') {
+        return response(200, 'User-agent: PROBE\nDisallow: /blocked');
+      }
+      throw new Error(`Unexpected request: ${url}`);
+    },
+  });
+  assert.equal(policy.redirectChain.length, 2);
+  assert.equal(policy.redirectChain[0].url, 'https://cdn-one.example.test/rules.txt');
+  assert.equal(policy.redirectChain[1].url, 'https://cdn-two.example.test/robots-rules.txt');
+  assert.equal(reconcileLedger(state.events()).reconciled, true);
+});
+
+test('robots redirect is held when destination rules disallow its target', async t => {
+  const state = setup(t);
+  const calls = [];
+  await assert.rejects(fetchRobotsPolicy(instance, {
+    ledger: state.ledger,
+    runId: 'robots-disallowed-redirect',
+    now: state.now,
+    wait: state.wait,
+    requestImpl: async url => {
+      calls.push(url);
+      if (url === 'https://forum.example.test/robots.txt') {
+        return response(302, '', { location: 'https://cdn.example.test/private/rules.txt' });
+      }
+      return response(200, 'User-agent: PROBE\nDisallow: /private/');
+    },
+  }), /destination policy/);
+  assert.equal(calls.length, 2);
+  assert.equal(reconcileLedger(state.events()).reconciled, true);
+});
+
+test('robots redirect holds private-address destinations and destination policy redirects', async t => {
+  const state = setup(t);
+  let calls = 0;
+  await assert.rejects(fetchRobotsPolicy(instance, {
+    ledger: state.ledger,
+    runId: 'robots-private-redirect',
+    now: state.now,
+    wait: state.wait,
+    requestImpl: async () => {
+      calls++;
+      return response(302, '', { location: 'https://127.0.0.1/robots.txt' });
+    },
+  }), /not an allowed public HTTPS target/);
+  assert.equal(calls, 1);
+  await state.wait(1000);
+
+  await assert.rejects(fetchRobotsPolicy(instance, {
+    ledger: state.ledger,
+    runId: 'robots-destination-redirect',
+    now: state.now,
+    wait: state.wait,
+    requestImpl: async url => url === 'https://forum.example.test/robots.txt'
+      ? response(302, '', { location: 'https://cdn.example.test/rules.txt' })
+      : response(301, '', { location: 'https://other.example.test/robots.txt' }),
+  }), /Destination robots policy redirects/);
+});
+
+test('robots refresh retries a network failure once but fails closed on oversized or unavailable policy', async t => {
+  const state = setup(t);
+  let attempt = 0;
+  const policy = await fetchRobotsPolicy(instance, {
+    ledger: state.ledger,
+    runId: 'robots-retry',
+    now: state.now,
+    wait: state.wait,
+    requestImpl: async () => {
+      attempt++;
+      if (attempt === 1) throw Object.assign(new Error('temporary network failure'), { code: 'ECONNRESET' });
+      return response(200, 'User-agent: PROBE\nDisallow: /private/');
+    },
+  });
+  assert.equal(attempt, 2);
+  assert.deepEqual(policy.rules, [{ allow: false, path: '/private/' }]);
+
+  await state.wait(1000);
+  await assert.rejects(fetchRobotsPolicy(instance, {
+    ledger: state.ledger,
+    runId: 'robots-oversize',
+    now: state.now,
+    wait: state.wait,
+    requestImpl: async () => response(200, 'x'.repeat(MAX_ROBOTS_BYTES + 1)),
+  }), /size limit/);
+  await state.wait(1000);
+  await assert.rejects(fetchRobotsPolicy(instance, {
+    ledger: state.ledger,
+    runId: 'robots-403',
+    now: state.now,
+    wait: state.wait,
+    requestImpl: async () => response(403),
+  }), /HTTP 403/);
+  assert.equal(reconcileLedger(state.events()).reconciled, true);
+});
+
+test('robots refresh rejects HTML challenge pages instead of treating them as empty allow-all policies', async t => {
+  const state = setup(t);
+  await assert.rejects(fetchRobotsPolicy(instance, {
+    ledger: state.ledger,
+    runId: 'robots-challenge',
+    now: state.now,
+    wait: state.wait,
+    requestImpl: async () => response(200, '<html>Verify you are human</html>', {
+      'content-type': 'text/html',
+    }),
+  }), /HTML or a challenge/);
+  assert.equal(reconcileLedger(state.events()).reconciled, true);
+});
+
+test('robots cache refresh writes atomically only after every requested policy succeeds', async t => {
+  const state = setup(t);
+  const cachePath = path.join(state.directory, 'robots-cache.json');
+  const result = await refreshRobotsCache([instance], cachePath, {
+    ledger: state.ledger,
+    runId: 'robots-cache',
+    now: state.now,
+    wait: state.wait,
+    requestImpl: async () => response(200, 'User-agent: PROBE\nDisallow: /private/'),
+  });
+  assert.deepEqual(result, { refreshed: 1, policies: 1 });
+  const document = JSON.parse(fs.readFileSync(cachePath, 'utf8'));
+  assert.equal(document.schemaVersion, 1);
+  assert.equal(document.policies[0].instanceId, instance.id);
+  await assert.rejects(refreshRobotsCache([{
+    ...instance,
+    id: 'forum-two',
+    baseUrl: 'https://other.example.test',
+  }], cachePath, {
+    ledger: state.ledger,
+    runId: 'robots-cache-fail',
+    now: state.now,
+    wait: state.wait,
+    requestImpl: async () => response(503),
+  }), /HTTP 503/);
+  assert.equal(JSON.parse(fs.readFileSync(cachePath, 'utf8')).policies.length, 1);
+  assert.equal(fs.readdirSync(state.directory).some(name => name.endsWith('.tmp')), false);
+});

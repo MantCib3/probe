@@ -1,0 +1,93 @@
+'use strict';
+
+const assert = require('node:assert/strict');
+const { test } = require('node:test');
+const { getScanSites } = require('../lib/config');
+const {
+  filterNormalSources,
+  foundOnlyDisclosure,
+  planScanWaves,
+  runScanWaves,
+} = require('../lib/scan-waves');
+
+function source(name, overrides = {}) {
+  return { name, category: 'forum', url: `https://example.test/${name}/{}`, ...overrides };
+}
+
+test('default scan plan excludes engine sources but keeps regular forum sources', () => {
+  const regularForum = source('community');
+  const engine = source('engine', { engineId: 'discourse-json', engineMode: 'found-only' });
+  const promotedEngine = source('promoted', { engineProvenance: { engineId: 'xenforo' } });
+  const sites = [regularForum, engine, promotedEngine];
+
+  assert.deepEqual(filterNormalSources(sites), [regularForum]);
+  const plan = planScanWaves(sites, 'alice');
+  assert.equal(plan.total, 1);
+  assert.equal(plan.scheduled, 1);
+  assert.equal(plan.engine.total, 0);
+  assert.deepEqual(plan.normal.queue, [regularForum]);
+});
+
+test('opt-in runs the engine wave only after normal work and reports bounded aggregate totals', async () => {
+  const regularSites = Array.from({ length: 4 }, (_, i) => source(`regular-${i}`));
+  const engineSites = Array.from({ length: 3 }, (_, i) => source(`engine-${i}`, {
+    engineId: 'discourse-json',
+    engineMode: 'found-only',
+  }));
+  const plan = planScanWaves([...regularSites, ...engineSites], 'alice', true);
+  assert.equal(plan.total, 7);
+  assert.equal(plan.scheduled, 7);
+
+  const normalCompleted = new Set();
+  const resultEvents = [];
+  const phaseEvents = [];
+  await runScanWaves([
+    { phase: 'normal', plan: plan.normal },
+    { phase: 'engine', plan: plan.engine },
+  ], {
+    concurrency: 2,
+    isCancelled: () => false,
+    onWaveStart(phase) {
+      phaseEvents.push(phase);
+      if (phase === 'engine') assert.equal(normalCompleted.size, regularSites.length);
+    },
+    async probe(site) {
+      await new Promise(resolve => setTimeout(resolve, 3));
+      if (!site.engineId) normalCompleted.add(site.name);
+      return { name: site.name, status: 'found' };
+    },
+    onResult(result, site, done) {
+      resultEvents.push({ name: result.name, site, done });
+    },
+  });
+
+  assert.deepEqual(phaseEvents, ['normal', 'engine']);
+  assert.equal(resultEvents.length, plan.total);
+  assert.deepEqual(resultEvents.map(event => event.done), [1, 2, 3, 4, 5, 6, 7]);
+  assert.ok(resultEvents.slice(4).every(event => event.site.engineId));
+});
+
+test('opt-in plan totals remain capped by the source list at 250 and 950 engines', () => {
+  const regularSites = getScanSites();
+  assert.equal(regularSites.length, 318);
+  for (const engineCount of [250, 950]) {
+    const engineSites = Array.from({ length: engineCount }, (_, i) => source(`engine-${i}`, {
+      engineId: 'xenforo',
+      engineMode: 'full',
+    }));
+    const plan = planScanWaves([...regularSites, ...engineSites], 'alice', true);
+    assert.equal(plan.total, regularSites.length + engineCount);
+    assert.equal(plan.total, plan.normal.total + plan.engine.total);
+    assert.equal(plan.scheduled + plan.skipped, plan.total);
+    assert.ok(plan.total <= regularSites.length + engineSites.length);
+  }
+});
+
+test('found-only positive engine results carry the not verified disclosure', () => {
+  const foundOnly = source('found-only', { engineMode: 'found-only' });
+  const full = source('full', { engineMode: 'full' });
+  assert.equal(foundOnlyDisclosure(foundOnly, { status: 'found' }), 'not verified');
+  assert.equal(foundOnlyDisclosure(foundOnly, { status: 'unknown' }), null);
+  assert.equal(foundOnlyDisclosure(full, { status: 'found' }), null);
+  assert.equal(foundOnlyDisclosure(source('regular'), { status: 'found' }), null);
+});
