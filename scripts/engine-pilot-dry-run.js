@@ -16,8 +16,12 @@ const MOCK_TESTS = [
   'test/engine-pilot-capture-store.test.js',
   'test/engine-pilot-observation.test.js',
   'test/engine-pilot-observation-report.test.js',
+  'test/engine-pilot-history.test.js',
   'test/engine-pilot-preflight.test.js',
   'test/engine-pilot-recorder.test.js',
+  'test/engine-pilot-run.test.js',
+  'test/engine-pilot-replay.test.js',
+  'test/engine-pilot-round.test.js',
   'test/engine-pilot-report.test.js',
   'test/engine-robots-fetch.test.js',
 ];

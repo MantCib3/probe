@@ -41,7 +41,7 @@ test('preflight checks private ledger and cached policy without exposing identif
   assert.equal(result.cachedPoliciesChecked, 1);
   assert.equal(result.plannedPathsAllowed, 1);
   assert.equal(result.historicalCompletenessVerified, false);
-  assert.equal(result.liveLaunchersAvailable, false);
+  assert.deepEqual(result.supportedLiveSteps, ['B1', 'B2']);
   assert.doesNotMatch(JSON.stringify(result), /private-instance|private-host|private-handle/);
 });
 

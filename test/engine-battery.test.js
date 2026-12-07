@@ -233,6 +233,44 @@ test('operator pause stops the battery before its next request', async t => {
   assert.equal(reconcileLedger(readLedger(file)).reconciled, true);
 });
 
+test('resuming a round skips ledger-backed completed checks', async t => {
+  const file = tempLedger(t);
+  let time = Date.now();
+  let paused = false;
+  const sent = [];
+  const ledger = createLedger(file, { attemptCap: 20, now: () => time });
+  const common = {
+    instanceId: 'forum-one', engineId: 'discourse-json', mode: 'found-only',
+    round: 1, plan: createBatteryPlan(positives, negatives, edgeProbe), ledger,
+    runId: 'resume-test', attemptCap: 20,
+    robotsPolicy: {
+      instanceId: 'forum-one', origin: 'https://forum.invalid',
+      checkedAt: new Date(time - 1000).toISOString(),
+      expiresAt: new Date(time + 60000).toISOString(), redirected: false, rules: [],
+    },
+    isPaused: () => paused,
+    transport: async (_, options) => {
+      sent.push(options.controlSlot);
+      paused = sent.length === 1;
+      return { status: options.role === 'positive' ? 'found' : 'unknown', statusCode: 200 };
+    },
+    now: () => time, wait: async delay => { time += delay; },
+  };
+  const first = await runBatteryRound(common);
+  assert.equal(first.reason, 'operator_paused');
+  paused = false;
+  const resumed = await runBatteryRound({
+    ...common, completedResults: first.results, verifyCompleted: () => true,
+  });
+  assert.equal(resumed.status, 'complete');
+  assert.equal(sent.filter(slot => slot === sent[0]).length, 1);
+  assert.equal(resumed.results.length, common.plan.rounds[0].checks.length + 1);
+  await assert.rejects(() => runBatteryRound({ ...common, verifyCompleted: () => true,
+    completedResults: [{ ...first.results[0], statusCode: 999 }] }), /does not match the ledger/);
+  await assert.rejects(() => runBatteryRound({ ...common, completedResults: first.results }),
+    /verified private evidence/);
+});
+
 test('battery local setup failure is captured and charged before stopping', async t => {
   const file = tempLedger(t);
   const time = Date.now();

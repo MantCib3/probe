@@ -70,7 +70,7 @@ function preflight(manifestPath, env = process.env, now = Date.now()) {
     cachedPoliciesChecked: policies.length,
     plannedPathsAllowed: pathsChecked,
     historicalCompletenessVerified: false,
-    liveLaunchersAvailable: false,
+    supportedLiveSteps: ['B1', 'B2'],
   };
 }
 

@@ -5,16 +5,18 @@ const { spawnSync } = require('node:child_process');
 const path = require('node:path');
 const { main: report } = require('./engine-pilot-report');
 const { preflight } = require('./engine-pilot-preflight');
+const { operatorRun } = require('./engine-pilot-run');
 
 const ROOT = path.resolve(__dirname, '..');
 
-async function menu({ question, output, dryRun, makeReport, checkSetup }) {
+async function menu({ question, output, dryRun, makeReport, checkSetup, runLive }) {
   while (true) {
     output('\nPROBE engine checks (local operator console)');
     output('1. Run offline setup test');
     output('2. Generate an anonymized report');
     output('3. Live check readiness');
     output('4. Check private ledger and cached robots policies');
+    output('5. Run one B1 or B2 battery round');
     output('0. Exit');
     const choice = (await question('Choose an option: ')).trim();
     if (choice === '0') return;
@@ -40,15 +42,23 @@ async function menu({ question, output, dryRun, makeReport, checkSetup }) {
         await makeReport(args);
         output('Report saved. Review the report before sharing it; do not share the private inputs.');
       } else if (choice === '3') {
-        output('B1, B2, and C live launchers are not built. No live checks can be started here.');
-        output('See docs/testing/phase-4-operator-runbook.md for prerequisites and stop rules.');
+        output('B1/B2 have an operator-confirmed round launcher; C is unavailable without fresh authorization.');
+        output('The assistant never starts live checks. See docs/testing/phase-4-operator-runbook.md.');
       } else if (choice === '4') {
         const manifest = (await question('Private preflight manifest path: ')).trim();
         if (!manifest) throw new Error('A private preflight manifest path is required');
         output(JSON.stringify(await checkSetup(manifest), null, 2));
         output('Historical completeness is not verified; this does not authorize live checks.');
+      } else if (choice === '5') {
+        const step = (await question('Step (B1 or B2; C is not authorized): ')).trim();
+        const manifest = (await question('Private manifest path: ')).trim();
+        if (!['B1', 'B2'].includes(step) || !manifest) {
+          throw new Error('Choose B1 or B2 and provide a private manifest path');
+        }
+        const result = await runLive(step, manifest, prompt => question(prompt));
+        output(JSON.stringify(result, null, 2));
       } else {
-        output('Choose 0, 1, 2, 3, or 4.');
+        output('Choose 0, 1, 2, 3, 4, or 5.');
       }
     } catch (error) {
       output(`Stopped: ${error.message}`);
@@ -73,6 +83,7 @@ async function main() {
       },
       makeReport: args => report(args),
       checkSetup: manifest => preflight(manifest),
+      runLive: (step, manifest, confirm) => operatorRun(step, manifest, process.env, confirm),
     });
   } finally {
     rl.close();
