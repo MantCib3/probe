@@ -460,6 +460,7 @@ async function acquireTurnstileToken(surface, containerId) {
 const $  = (id) => document.getElementById(id);
 const usernameInput     = $('usernameInput');
 const scanBtn           = $('scanBtn');
+const includeEngineSourcesToggle = $('includeEngineSources');
 const quickChecks       = $('quickChecks');
 const searchError       = $('searchError');
 const scanProgressSec   = $('scanProgressSection');
@@ -1552,6 +1553,9 @@ function makeCard(r, animDelay = 0) {
   const browserBadge = r.resolvedBy === 'browser'
     ? '<span class="sc-badge" title="Resolved by browser rendering" aria-label="Resolved by browser rendering">WEB</span>'
     : '';
+  const verificationBadge = r.verificationLabel === 'not verified'
+    ? '<span class="sc-badge" title="Found-only engine signal; this is not independently verified" aria-label="Not verified">not verified</span>'
+    : '';
 
   const badgeHtml = (r.status === 'found' || r.status === 'deleted')
     ? `<a href="${escHtml(urlAttr)}" target="_blank" rel="noopener noreferrer" class="site-url">${urlDisplay}</a>`
@@ -1580,7 +1584,7 @@ function makeCard(r, animDelay = 0) {
   card.innerHTML = `
     <div class="card-top">
       ${cardHeadingHtml(r)}
-      <div class="card-top-right">${browserBadge}${scBadge}${categoryBadgeHtml(r.category)}<button class="pin-btn${isPinned ? ' pinned' : ''}" data-pin-name="${escHtml(r.name)}" title="Pin to case notepad">📌</button><button class="report-btn" data-report-site="${escHtml(r.name)}" title="Report incorrect result">⚑</button></div>
+      <div class="card-top-right">${verificationBadge}${browserBadge}${scBadge}${categoryBadgeHtml(r.category)}<button class="pin-btn${isPinned ? ' pinned' : ''}" data-pin-name="${escHtml(r.name)}" title="Pin to case notepad">📌</button><button class="report-btn" data-report-site="${escHtml(r.name)}" title="Report incorrect result">⚑</button></div>
     </div>
     ${displayNameHtml}
     ${profileHtml}
@@ -1883,7 +1887,8 @@ function startScan(username, cfToken) {
 
   if (evtSource) { evtSource.close(); evtSource = null; }
   const tokenParam = cfToken ? `&cf-token=${encodeURIComponent(cfToken)}` : '';
-  evtSource = new EventSource(`/api/check?username=${encodeURIComponent(username)}${tokenParam}`);
+  const engineParam = includeEngineSourcesToggle.checked ? '&include-engines=1' : '';
+  evtSource = new EventSource(`/api/check?username=${encodeURIComponent(username)}${tokenParam}${engineParam}`);
 
   evtSource.onmessage = (ev) => {
     let msg;
@@ -1913,6 +1918,11 @@ function startScan(username, cfToken) {
       return;
     }
 
+    if (msg.type === 'phase' && msg.phase === 'engine') {
+      progressStatus.innerHTML = `Standard sources complete. Checking optional engine sources for <strong>${escHtml(username)}</strong>…`;
+      return;
+    }
+
     if (msg.type === 'start') {
       progressStatus.innerHTML = `Scanning <strong>${escHtml(username)}</strong>…`;
       return;
@@ -1935,6 +1945,8 @@ function startScan(username, cfToken) {
         displayName : msg.displayName || null,
         profile     : msg.status === 'found' ? normaliseProfile(msg.profile) : null,
         resolvedBy  : msg.resolvedBy || null,
+        engineMode  : msg.engineMode || null,
+        verificationLabel: msg.verificationLabel || null,
       };
       results.push(result);
       const card = makeCard(result, 0);

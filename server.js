@@ -8,7 +8,7 @@
 const http = require('http');
 const path = require('path');
 const { URL } = require('url');
-const { SITES, PORT, LAB_RUNTIME_FINGERPRINT, IS_PRODUCTION } = require('./lib/config');
+const { SITES, PORT, LAB_RUNTIME_FINGERPRINT, IS_PRODUCTION, getScanSites } = require('./lib/config');
 const { isPrivateHost } = require('./lib/net-guard');
 const {
   hasIntegrityAbstention, makeClassifiedResult, normalizeResult, classify, classifyVerifyResponse,
@@ -162,7 +162,10 @@ const server = http.createServer((req, res) => {
       classifierSha256: LAB_RUNTIME_FINGERPRINT.classifierSha256,
       sourceRequestAdapterSha256: LAB_RUNTIME_FINGERPRINT.sourceRequestAdapterSha256,
       node: process.version,
-      sources: { active: SITES.length, manual: SITES.filter(site => site.undetectable).length },
+      sources: {
+        active: getScanSites().length,
+        manual: getScanSites().filter(site => site.undetectable).length,
+      },
     }));
   }
 

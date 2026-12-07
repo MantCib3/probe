@@ -91,6 +91,10 @@
         >
         <button class="btn btn-primary" id="scanBtn">SCAN</button>
       </div>
+      <label class="toggle-label">
+        <input type="checkbox" id="includeEngineSources">
+        Include engine sources (second wave, after standard sources)
+      </label>
       <div class="quick-checks" id="quickChecks" aria-live="polite"></div>
 
       <p class="search-hint" id="searchHint"><span id="siteCount">318</span> platforms <!-- hint updated by JS --></p>
@@ -216,7 +220,7 @@
           <button class="filter-pill" data-cat="developer">Developer</button>
           <button class="filter-pill" data-cat="gaming">Gaming</button>
           <button class="filter-pill" data-cat="content">Content</button>
-          <button class="filter-pill" data-cat="forum">Forum</button>
+          <button class="filter-pill" data-cat="forum">Forums and communities</button>
           <button class="filter-pill" data-cat="professional">Professional</button>
           <button class="filter-pill" data-cat="shopping">Shopping</button>
           <button class="filter-pill" data-cat="misc">Misc</button>
@@ -420,6 +424,6 @@
     </div>
   </div>
 
-  <script src="script.min.js?v=23" defer></script>
+  <script src="script.min.js?v=24" defer></script>
 </body>
 </html>

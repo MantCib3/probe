@@ -16,7 +16,9 @@ const intake = require('../tools/source-intake/intake');
 
 const REPO = path.join(__dirname, '..');
 const COPIED = ['sites.json', 'index.html', 'script.js', 'script.min.js', 'llms.txt', 'package.json', 'roadmap.html',
-  'blog/index.html', 'blog/maintaining-a-source-catalog.html'];
+  'blog/index.html', 'blog/maintaining-a-source-catalog.html', 'engine-sites.json', 'engine-templates.json',
+  'lib/engine-battery.js', 'lib/engine-catalog.js', 'lib/engine-robots.js', 'lib/source-counts.js',
+  'docs/testing/battery-v1.md'];
 const HOUR = 60 * 60 * 1000;
 const PROFILE = '<p data-fixture-profile="1">Profile</p>';
 const EXISTING = new Set(['alice', 'bobby']);
