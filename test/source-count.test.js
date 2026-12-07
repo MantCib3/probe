@@ -4,15 +4,18 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const { describe, test } = require('node:test');
+const { countableInstances, loadEngineCatalog } = require('../lib/engine-catalog');
+const { activeSourceCounts } = require('../lib/source-counts');
 
 const root = path.join(__dirname, '..');
 const read = file => fs.readFileSync(path.join(root, file), 'utf8');
 
 const sites = JSON.parse(read('sites.json'));
-const active = Object.values(sites).filter(site => !site.defunct);
-const total = active.length;
-const manual = active.filter(site => site.undetectable).length;
-const automatic = total - manual;
+const counts = activeSourceCounts(
+  Object.values(sites),
+  countableInstances(loadEngineCatalog(root)),
+);
+const { total, automatic, manual } = counts;
 
 // Every place the live site states the current source count. Historical
 // campaign write-ups intentionally keep the counts that were true at the time.
