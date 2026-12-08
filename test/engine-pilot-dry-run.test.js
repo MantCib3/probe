@@ -14,7 +14,7 @@ test('engine dry run completes with mocked tests and egress disabled', t => {
   assert.equal(result.status, 0, result.stderr || 'Dry run failed');
   assert.match(result.stdout, /"status": "passed"/);
   assert.match(result.stdout, /"networkRequests": 0/);
-  const count = result.stdout.match(/(?:#|ℹ) tests (\d+)/);
+  const count = result.stdout.match(/(?:#|\u2139) tests (\d+)/);
   assert.ok(count && Number(count[1]) > 0, 'Dry run must report mock test totals');
   t.diagnostic(`Engine dry-run mock tests: ${count[1]}`);
 });
