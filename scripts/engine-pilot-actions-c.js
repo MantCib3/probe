@@ -23,7 +23,8 @@ async function main(phase = process.argv[2], env = process.env) {
       }
       const results = JSON.parse(fs.readFileSync(setup.resultsPath, 'utf8'));
       if (!Array.isArray(results)) throw new Error('Invalid C recovery results');
-      if (results.some(result => result.candidateId === setup.candidate.id && result.batch === setup.batch.id)) {
+      if (results.some(result => result.candidateId === setup.candidate.id &&
+          result.batch === setup.batch.id && result.status === 'passed')) {
         throw new Error('Selected C candidate already has a result');
       }
       persistManifestAttestation(setup);
