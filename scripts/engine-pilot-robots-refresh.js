@@ -6,7 +6,7 @@ const path = require('node:path');
 const readline = require('node:readline/promises');
 const { loadEngineCatalog, validateRegistry } = require('../lib/engine-catalog');
 const { createBatteryPlan } = require('../lib/engine-battery');
-const { createLedger, opaqueHostKey, readLedger, reconcileLedger } = require('../lib/engine-ledger');
+const { createLedger, readLedger, reconcileLedger } = require('../lib/engine-ledger');
 const { loadControls } = require('../lib/engine-maintenance-runner');
 const { refreshRobotsCache } = require('../lib/engine-robots-fetch');
 const { validateHistory } = require('./engine-pilot-run');
@@ -14,9 +14,7 @@ const { validateHistory } = require('./engine-pilot-run');
 const ROOT = fs.realpathSync(path.resolve(__dirname, '..'));
 const PARENT = path.dirname(ROOT);
 const B1_BATCH = Object.freeze({ id: 'phase4-b1', cap: 60, priorAttempts: 12 });
-const MAX_PER_HOST = 35;
-const RETRY_BUFFER = 1;
-const ROLLING_WINDOW_MS = 30 * 24 * 60 * 60 * 1000;
+const MAX_PER_HOST = 100;
 
 function isWithin(root, child) {
   const relative = path.relative(root, child);
@@ -42,29 +40,6 @@ function privateFile(filePath, { exists = true } = {}) {
   return resolved;
 }
 
-function refreshCapacity(events, instance, dailyCap, requiredHeadroom, now = Date.now()) {
-  const cutoff = now - ROLLING_WINDOW_MS;
-  const attempts = events.filter(event =>
-    event.eventType === 'attempt' && Date.parse(event.timestamp) >= cutoff);
-  const hostKey = opaqueHostKey(new URL(instance.baseUrl).hostname);
-  const dayStart = Date.UTC(
-    new Date(now).getUTCFullYear(),
-    new Date(now).getUTCMonth(),
-    new Date(now).getUTCDate(),
-  );
-  const hostHeadroom = MAX_PER_HOST - attempts.filter(event => event.hostKey === hostKey).length;
-  const instanceHeadroom = MAX_PER_HOST - attempts.filter(event => event.instanceId === instance.id).length;
-  const batchAttempts = events.filter(event =>
-    event.eventType === 'attempt' && event.batchId === B1_BATCH.id).length;
-  const batchHeadroom = B1_BATCH.cap - B1_BATCH.priorAttempts - batchAttempts;
-  const dailyHeadroom = dailyCap - attempts.filter(event => Date.parse(event.timestamp) >= dayStart).length;
-  const headroom = { hostHeadroom, instanceHeadroom, batchHeadroom, dailyHeadroom };
-  return {
-    ...headroom,
-    canRun: Object.values(headroom).every(value => value >= requiredHeadroom),
-  };
-}
-
 function loadCandidate(manifestPath, historyPath, controlsPath, ledgerPath) {
   const manifest = JSON.parse(fs.readFileSync(privateFile(manifestPath), 'utf8'));
   if (!manifest || manifest.schemaVersion !== 1 || !manifest.instance ||
@@ -87,10 +62,10 @@ function loadCandidate(manifestPath, historyPath, controlsPath, ledgerPath) {
     throw new Error('History ledger is pending or inconsistent');
   }
   validateHistory(ledgerEvents, JSON.parse(fs.readFileSync(historyPath, 'utf8')));
-  return { instance, ledgerEvents, roundRequests: plan.rounds[0].checks.length + 1 };
+  return instance;
 }
 
-function setup(env, manifestPath, now = Date.now()) {
+function setup(env, manifestPath) {
   if (env.PROBE_ENGINE_EGRESS_ENABLED !== '1') {
     throw new Error('Set PROBE_ENGINE_EGRESS_ENABLED=1 to explicitly enable this refresh');
   }
@@ -107,21 +82,9 @@ function setup(env, manifestPath, now = Date.now()) {
   if (!Number.isSafeInteger(dailyCap) || dailyCap < 1 || dailyCap > B1_BATCH.cap) {
     throw new Error('B1 daily attempt cap must be between 1 and 60');
   }
-  const { instance, ledgerEvents, roundRequests } =
-    loadCandidate(manifestPath, historyPath, controlsPath, ledgerPath);
-  const requiredHeadroom = 1 + roundRequests + RETRY_BUFFER;
-  const capacity = refreshCapacity(ledgerEvents, instance, dailyCap, requiredHeadroom, now);
-  if (!capacity.canRun) {
-    throw new Error(
-      `B1 robots refresh withheld: need ${requiredHeadroom} available attempts ` +
-      `(robots + one round + retry buffer); headroom is host ${capacity.hostHeadroom}, ` +
-      `instance ${capacity.instanceHeadroom}, batch ${capacity.batchHeadroom}, ` +
-      `daily ${capacity.dailyHeadroom}`,
-    );
-  }
+  const instance = loadCandidate(manifestPath, historyPath, controlsPath, ledgerPath);
   return {
-    instance, ledgerPath, cachePath, dailyCap, capacity, requiredHeadroom,
-    roundRequests, pausePath, lockPath,
+    instance, ledgerPath, cachePath, dailyCap, pausePath, lockPath,
   };
 }
 
@@ -130,7 +93,7 @@ async function refreshB1Robots(env, manifestPath, confirm, {
   now = () => Date.now(),
 } = {}) {
   if (typeof confirm !== 'function') throw new TypeError('Operator confirmation is required');
-  const config = setup(env, manifestPath, now());
+  const config = setup(env, manifestPath);
   const lockDescriptor = fs.openSync(config.lockPath, 'wx', 0o600);
   try {
     const confirmation = await confirm(
@@ -181,4 +144,4 @@ if (require.main === module) {
   });
 }
 
-module.exports = { main, refreshB1Robots, refreshCapacity, setup };
+module.exports = { main, refreshB1Robots, setup };

@@ -18,7 +18,7 @@ policies fail closed.
 
 Every HTTP request and local rejection is recorded before an attempt is made.
 The ledger stores only a SHA-256 host key, not hostnames. A one-time retry is
-limited to recognized network errors. The ledger enforces 60 attempts per
+limited to recognized network errors. The ledger enforces 100 attempts per
 instance and per canonical hostname in a rolling 30-day window, plus configured
 daily caps and one-second spacing. The cache uses origin-bound policies, a
 24-hour maximum expiry, a lock during refresh, and atomic replacement after

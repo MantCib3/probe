@@ -58,8 +58,8 @@ test('report aggregates pass rates, block rates, host loads and caps without ide
   const ledger = createLedger(files.ledgerPath, {
     attemptCap: 20,
     maxTotalPerDay: 20,
-    maxPerInstance: 60,
-    maxPerHost: 60,
+    maxPerInstance: 100,
+    maxPerHost: 100,
     minSpacingMs: 0,
   });
   const discourseHost = opaqueHostKey('private-discourse.example');
@@ -162,6 +162,23 @@ test('report flags cap overrun and unreconciled ledgers', t => {
   assert.equal(report.attemptAccounting.overBy, 1);
   assert.equal(report.attemptAccounting.reconciliation.pending, 1);
   assert.equal(report.attemptAccounting.reconciliation.reconciled, false);
+});
+
+test('report defaults to the 100-attempt rolling host limit', t => {
+  const files = setup(t);
+  const now = Date.now();
+  const ledger = createLedger(files.ledgerPath, {
+    minSpacingMs: 0, maxPerInstance: 101, maxPerHost: 101, now: () => now,
+  });
+  const hostKey = opaqueHostKey('report.invalid');
+  const add = () => addOutcome(ledger, {
+    hostKey, engineId: 'discourse-json', statusClass: '2xx', statusCode: 200, slot: 0,
+  });
+  for (let i = 0; i < 100; i++) add();
+  const report = () => analyzePilot({ ledgerPath: files.ledgerPath, cap: 100, now });
+  assert.equal(report().hostLoad.hostsOverCurrentRollingLimit, 0);
+  add();
+  assert.equal(report().hostLoad.hostsOverCurrentRollingLimit, 1);
 });
 
 test('report rejects identifier-bearing class and engine fields', t => {

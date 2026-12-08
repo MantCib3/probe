@@ -156,7 +156,7 @@ function loadPrivateSetup(step, manifestPath, env, now = Date.now()) {
     ...(step === 'B2' ? { diagnosticReserve: 30 } : {}),
   };
   const ledger = createLedger(ledgerPath, {
-    batch, maxPerInstance: 60, maxPerHost: 60, minSpacingMs: 1000,
+    batch, maxPerInstance: 100, maxPerHost: 100, minSpacingMs: 1000,
     maxTotalPerDay: dailyCap,
   });
   ledger.filePath = ledgerPath;
