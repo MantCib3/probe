@@ -156,6 +156,20 @@ test('found-only battery runner logs attempts before transport, enforces robots 
   assert.equal(evaluated.batteryScriptSha256.length, 64);
   assert.equal(evaluated.knownPositiveCount, 5);
   assert.equal(blockRateSummary(readLedger(file))[0].blockRate, 0);
+  const hard404 = evaluateBattery({
+    mode: 'found-only', positiveControls: positives, negativeControls: negatives,
+    plan, results, roundsAt: [
+      '2026-12-06T09:00:00.000Z', '2026-12-06T10:00:00.000Z', '2026-12-06T11:00:00.000Z',
+    ], fixtureEvidence: {
+      sourceDerivedHard404: {
+        sourceDerived: true, sanitized: true, sha256: 'b'.repeat(64),
+        statusCode: 404, status: 'unknown', positiveStatusCode: 200, positiveStatus: 'found',
+        capturedAt: '2026-12-06T10:00:00.000Z',
+      },
+      identityMarkerByteOffset: 128, readLimitBytes: 32768,
+    }, now: Date.parse('2026-12-06T11:00:00.000Z'),
+  });
+  assert.equal(hard404.passed, true);
   const withoutFixtures = evaluateBattery({
     mode: 'found-only', positiveControls: positives, negativeControls: negatives,
     plan, results, roundsAt: [

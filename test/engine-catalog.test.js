@@ -10,8 +10,10 @@ const {
   enabledProbeSites,
   enabledPromotedSites,
   engineSiteIsCurrent,
+  FULL_BATTERY_MAX_AGE_MS,
   loadEngineCatalog,
   toProbeSite,
+  validFixtureEvidence,
   validateRegistry,
 } = require('../lib/engine-catalog');
 
@@ -64,6 +66,51 @@ function admittedInstance(overrides = {}) {
     ...overrides,
   };
 }
+
+test('fixture evidence accepts legacy soft-404 and source-derived hard-404 contrast', () => {
+  const legacy = admittedInstance().admission.fixtureEvidence;
+  const hard = {
+    sourceDerivedHard404: {
+      sourceDerived: true, sanitized: true, sha256: 'b'.repeat(64),
+      statusCode: 404, status: 'unknown', positiveStatusCode: 200, positiveStatus: 'found',
+      capturedAt: new Date(now - FULL_BATTERY_MAX_AGE_MS).toISOString(),
+    },
+    identityMarkerByteOffset: 0, readLimitBytes: 32768,
+  };
+  assert.equal(validFixtureEvidence(legacy, now), true);
+  assert.equal(validFixtureEvidence(hard, now), true);
+  assert.equal(validFixtureEvidence({ ...hard, sourceDerivedSoft404: legacy.sourceDerivedSoft404,
+    blockedResponses: legacy.blockedResponses, redirect: legacy.redirect }, now), true);
+  assert.equal(validFixtureEvidence({ ...hard, sourceDerivedHard404: {
+    ...hard.sourceDerivedHard404, status: 'not_found',
+  } }, now), true);
+
+  for (const change of [
+    { sourceDerived: false }, { sanitized: false }, { sha256: 'bad' },
+    { capturedAt: new Date(now - FULL_BATTERY_MAX_AGE_MS - 1).toISOString() },
+    { capturedAt: new Date(now + 1).toISOString() }, { capturedAt: 'invalid' },
+    { statusCode: 200 }, { status: 'found' }, { positiveStatusCode: 404 },
+    { positiveStatus: 'unknown' }, { extra: true },
+  ]) {
+    assert.equal(validFixtureEvidence({ ...hard,
+      sourceDerivedHard404: { ...hard.sourceDerivedHard404, ...change } }, now), false);
+  }
+  for (const change of [
+    { sourceDerivedHard404: undefined }, { sourceDerivedSoft404: null },
+    { blockedResponses: [] }, { blockedResponses: null }, { redirect: null },
+    { blockedResponses: [legacy.blockedResponses[0], legacy.blockedResponses[0],
+      ...legacy.blockedResponses.slice(2)] },
+    { blockedResponses: legacy.blockedResponses.map(item => ({ ...item, status: 'not_found' })) },
+    { redirect: { ...legacy.redirect, identityLost: false } },
+    { redirect: { ...legacy.redirect, statusCode: 200 } },
+    { redirect: { ...legacy.redirect, extra: true } },
+    { identityMarkerByteOffset: -1 }, { identityMarkerByteOffset: 32768 },
+    { identityMarkerByteOffset: 1.5 }, { readLimitBytes: 32767 }, { extra: true },
+  ]) assert.equal(validFixtureEvidence({ ...hard, ...change }, now), false);
+  assert.equal(validFixtureEvidence({ ...legacy,
+    sourceDerivedSoft404: { ...legacy.sourceDerivedSoft404, sourceDerived: false } }, now), false);
+  assert.equal(validFixtureEvidence({ identityMarkerByteOffset: 0, readLimitBytes: 32768 }, now), false);
+});
 
 test('engine templates and the instance registry are disabled and empty by default', () => {
   assert.equal(catalog.templates['discourse-json'].enabled, false);

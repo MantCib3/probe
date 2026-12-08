@@ -228,7 +228,16 @@ node scripts\engine-pilot-run.js --step B2 --manifest 'C:\private\probe\b2-insta
 
 The manifest must mark the instance `phase3aPassed: true`; B2 also requires
 `b1FixturesValidated: true` and valid, current fixture evidence in the
-private controls file. Type exactly `RUN B2` only after confirming the route.
+private controls file. The evidence must include either a source-derived
+soft-404 or `sourceDerivedHard404`: a sanitized capture of a real B1 negative
+response with `statusCode: 404` and `status: "unknown"` or `"not_found"`,
+plus the observed positive contrast `positiveStatusCode: 200` and
+`positiveStatus: "found"`. The absence record needs `sourceDerived: true`,
+`sanitized: true`, the sanitized capture's 64-hex `sha256`, and a `capturedAt`
+no more than 35 days old and not in the future. Do not fabricate evidence.
+`blockedResponses` and `redirect` may be omitted if unobserved; when supplied
+they must satisfy the validator. The 32 KB read limit and in-limit identity
+marker offset remain required. Type exactly `RUN B2` only after confirming the route.
 Expected JSON reports B2, production (as a label), free egress, result status,
 and checks recorded. Attempts/outcomes and observations go to the private
 ledger/JSONL, while captured bodies remain encrypted in the private capture
