@@ -29,9 +29,9 @@ function setup(t, id = 'forum-one') {
   return {
     directory,
     ledger: createLedger(ledgerPath, {
-      maxPerInstance: 35,
+      maxPerInstance: 60,
       minSpacingMs: 1000,
-      attemptCap: 35,
+      attemptCap: 60,
       maxTotalPerDay: 100,
       now: () => time,
     }),

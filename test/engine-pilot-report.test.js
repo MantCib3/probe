@@ -58,8 +58,8 @@ test('report aggregates pass rates, block rates, host loads and caps without ide
   const ledger = createLedger(files.ledgerPath, {
     attemptCap: 20,
     maxTotalPerDay: 20,
-    maxPerInstance: 35,
-    maxPerHost: 35,
+    maxPerInstance: 60,
+    maxPerHost: 60,
     minSpacingMs: 0,
   });
   const discourseHost = opaqueHostKey('private-discourse.example');

@@ -55,9 +55,9 @@ async function main() {
     return;
   }
   const ledger = createLedger(ledgerPath, {
-    maxPerInstance: 35,
+    maxPerInstance: 60,
     minSpacingMs: 1000,
-    attemptCap: 35,
+    attemptCap: 60,
     maxTotalPerDay: dailyCap,
   });
   const result = await refreshRobotsCache(targets, cachePath, {
