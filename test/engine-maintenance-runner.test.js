@@ -14,7 +14,7 @@ const { loadControls, openMaintenance, runMaintenance } = require('../lib/engine
 const { createBatteryTransport } = require('../lib/engine-battery-transport');
 const { publicLookup } = require('../lib/net-guard');
 
-function fixture(t, cap = 60) {
+function fixture(t, cap = 35) {
   const dir = fs.mkdtempSync(path.join(__dirname, 'maintenance-test-'));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   const file = path.join(dir, 'ledger');
