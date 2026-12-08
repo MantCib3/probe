@@ -6,9 +6,10 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { test } = require('node:test');
-const { initializeLedger } = require('../lib/engine-ledger');
+const { createLedger, initializeLedger, opaqueHostKey } = require('../lib/engine-ledger');
 const { importHistory } = require('../lib/engine-pilot-history');
 const { loadPrivateSetup, runStep } = require('../scripts/engine-pilot-run');
+const { refreshB1Robots } = require('../scripts/engine-pilot-robots-refresh');
 
 const ROOT = path.resolve(__dirname, '..');
 
@@ -118,6 +119,64 @@ test('operator launcher requires explicit B1 consent and complete private prereq
   assert.throws(() => loadPrivateSetup('C', manifestPath, env, now), /fresh authorization/);
   assert.throws(() => loadPrivateSetup('B1', manifestPath,
     { ...env, PROBE_ENGINE_EGRESS_ENABLED: '0' }, now), /explicitly enable/);
+});
+
+test('local robots refresh has no headroom gate but enforces the rolling 100-attempt limits', async t => {
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'probe-pilot-robots-'));
+  t.after(() => fs.rmSync(directory, { recursive: true, force: true }));
+  const history = makeHistory(t, directory);
+  const now = Date.UTC(2026, 11, 8);
+  const instance = {
+    id: 'pilot-one', engineId: 'discourse-json', baseUrl: 'https://pilot.invalid',
+    state: 'candidate', approved: false, automatic: false, egressPath: 'free', phase3aPassed: true,
+  };
+  const controls = {
+    positiveControls: Array.from({ length: 5 }, (_, i) => ({
+      id: `positive-${i}`, handle: `positive-${i}`, path: `/u/positive-${i}.json`,
+      independentlyVerified: i < 2,
+    })),
+    negativeControls: Array.from({ length: 3 }, (_, i) => ({
+      id: `negative-${i}`, handle: `random-negative-${i}`, path: `/u/random-negative-${i}.json`,
+      kind: 'high-entropy',
+    })),
+    edgeProbe: { id: 'edge', handle: 'edge-handle', path: '/u/edge-handle.json' },
+  };
+  const manifestPath = path.join(directory, 'manifest.json');
+  const controlsPath = path.join(directory, 'controls.json');
+  fs.writeFileSync(manifestPath, JSON.stringify({ schemaVersion: 1, instance }));
+  fs.writeFileSync(controlsPath, JSON.stringify({ schemaVersion: 1, instances: { [instance.id]: controls } }));
+  const hostKey = opaqueHostKey('pilot.invalid');
+  const request = { runId: 'previous', instanceId: instance.id, engineId: instance.engineId,
+    operation: 'robots', round: 0, controlSlot: 0, hostKey };
+  const previous = createLedger(history.ledgerPath, { minSpacingMs: 0, now: () => now - 86400000 });
+  for (let i = 0; i < 99; i++) {
+    const attemptId = previous.startAttempt(request);
+    previous.finishAttempt({ ...request, attemptId, statusClass: '2xx', statusCode: 200 });
+  }
+  const env = {
+    PROBE_ENGINE_EGRESS_ENABLED: '1', PROBE_ENGINE_NETWORK_PATH: 'local',
+    PROBE_ENGINE_LEDGER_PATH: history.ledgerPath, PROBE_ENGINE_ROBOTS_CACHE_PATH: path.join(directory, 'robots.json'),
+    PROBE_ENGINE_CONTROLS_PATH: controlsPath, PROBE_ENGINE_PILOT_LOCK_PATH: path.join(directory, 'pilot.lock'),
+    PROBE_ENGINE_PAUSE_FILE: path.join(directory, 'pause'), PROBE_ENGINE_HISTORY_ATTESTATION_PATH: history.attestationPath,
+    PROBE_ENGINE_MAX_DAILY_ATTEMPTS: '60',
+  };
+  let mockCalls = 0;
+  const result = await refreshB1Robots(env, manifestPath, async () => 'RUN B1 ROBOTS', {
+    now: () => now,
+    refresh: async (_instances, _cachePath, { ledger, runId }) => {
+      mockCalls++;
+      const current = { ...request, runId };
+      const attemptId = ledger.startAttempt(current);
+      ledger.finishAttempt({ ...current, attemptId, statusClass: '2xx', statusCode: 200 });
+      assert.throws(() => ledger.startAttempt(current), /host request limit \(100\)/);
+      assert.throws(() => ledger.startAttempt({ ...current, instanceId: 'other' }), /hostname request limit \(100\)/);
+      return { policies: 1 };
+    },
+  });
+  assert.equal(mockCalls, 1);
+  assert.equal(result.status, 'robots_refreshed');
+  assert.equal(result.policies, 1);
+  assert.equal(fs.existsSync(env.PROBE_ENGINE_PILOT_LOCK_PATH), false);
 });
 
 test('operator launcher records one battery round through injected mocks only', async t => {

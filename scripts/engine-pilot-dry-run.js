@@ -12,6 +12,7 @@ const MOCK_TESTS = [
   'test/engine-battery.test.js',
   'test/engine-catalog.test.js',
   'test/engine-ledger.test.js',
+  'test/engine-ledger-host-cap.test.js',
   'test/engine-maintenance-runner.test.js',
   'test/engine-pilot-capture-store.test.js',
   'test/engine-pilot-observation.test.js',
@@ -63,8 +64,8 @@ function main(env = process.env) {
 
     const ledger = createLedger(ledgerPath, {
       attemptCap: 5,
-      maxPerInstance: 60,
-      maxPerHost: 60,
+      maxPerInstance: 100,
+      maxPerHost: 100,
       maxTotalPerDay: 5,
     });
     const attemptId = ledger.startAttempt({

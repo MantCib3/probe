@@ -21,7 +21,7 @@ test('engine ledger enforces rolling hostname limits without persisting hostname
 
   let time = Date.parse('2026-12-06T12:00:00.000Z');
   const ledger = createLedger(file, {
-    maxPerInstance: 60,
+    maxPerInstance: 100,
     maxPerHost: 2,
     now: () => time,
   });
@@ -95,7 +95,7 @@ test('engine ledger enforces rolling hostname limits without persisting hostname
 });
 
 
-test('default rolling limits allow 60 attempts per instance and host, not 61', t => {
+test('default rolling limits allow 100 attempts per instance and host, not 101', t => {
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'probe-engine-default-cap-'));
   t.after(() => fs.rmSync(directory, { recursive: true, force: true }));
   const file = path.join(directory, 'ledger.jsonl');
@@ -105,12 +105,12 @@ test('default rolling limits allow 60 attempts per instance and host, not 61', t
   const hostKey = opaqueHostKey('host.invalid');
   const request = { runId: 'boundary', instanceId: 'one', engineId: 'discourse-json',
     operation: 'robots', round: 0, controlSlot: 0, hostKey };
-  for (let i = 0; i < 60; i++) {
+  for (let i = 0; i < 100; i++) {
     const attemptId = ledger.startAttempt(request);
     ledger.finishAttempt({ ...request, attemptId, statusClass: '2xx', statusCode: 200 });
   }
-  assert.throws(() => ledger.startAttempt(request), /host request limit \(60\)/);
-  assert.throws(() => ledger.startAttempt({ ...request, instanceId: 'two' }), /hostname request limit \(60\)/);
+  assert.throws(() => ledger.startAttempt(request), /host request limit \(100\)/);
+  assert.throws(() => ledger.startAttempt({ ...request, instanceId: 'two' }), /hostname request limit \(100\)/);
   time += 30 * 24 * 60 * 60 * 1000 + 1;
   assert.doesNotThrow(() => ledger.startAttempt(request));
 });

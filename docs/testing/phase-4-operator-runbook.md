@@ -178,11 +178,10 @@ robots policy from the private B1 manifest with this guarded command:
 node scripts\engine-pilot-robots-refresh.js --manifest 'C:\private\probe\b1-instance.json'
 ```
 
-It uses the shared ledger, requires enough remaining capacity for the robots
-request, one seven-request B1 round, and one retry buffer, and asks for
-`RUN B1 ROBOTS` before sending requests. Redirects and local failures count
-against the same limits. Run it immediately before B1; the cache expires after
-24 hours. Do not run it if the helper reports insufficient capacity.
+It uses the shared ledger and asks for `RUN B1 ROBOTS` before sending requests.
+The ledger enforces the applicable limits for each attempt; it does not reserve
+capacity for a later round. Redirects and local failures count against the
+same limits. Run it immediately before B1; the cache expires after 24 hours.
 
 The private manifest must contain `schemaVersion: 1` and one `instance`
 object matching the engine catalog, with `phase3aPassed: true`. Run one
@@ -246,7 +245,7 @@ one liveness request, two distinct negative controls for identical-200
 detection, and at most one battery round per invocation. With one robots read,
 screening takes four attempts and three battery rounds take 18; each candidate
 uses 22 attempts normally. Robots redirects/retries and local failures count.
-The ledger enforces the selected batch cap plus 60 attempts per instance/host
+The ledger enforces the selected batch cap plus 100 attempts per instance/host
 per rolling 30 days.
 
 Preconditions:
@@ -342,7 +341,7 @@ Read and respect each host's robots policy before other requests; re-check the
 destination's policy and network guard on robots redirects. Use only free,
 public, unauthenticated paths; never bypass blocks or login walls. Wait at
 least one second between requests to a host, keep each host and instance to
-at most 60 attempts in any rolling 30 days, and leave at least one hour
+at most 100 attempts in any rolling 30 days, and leave at least one hour
 between battery rounds. Stop on repeated 429s or blocks, at the applicable
 total cap, or on missing, inconsistent, or unreconciled records. Count local
 failures as well as requests, and do not reset a cap after a failure.
@@ -357,7 +356,7 @@ prove that no attempts are missing from the operator's historical records or
 another ledger/egress replica. `PROBE_ENGINE_NETWORK_PATH` is a label, not a
 route check. Robots retrieval can make at most one network-error retry; count
 all attempts. Keep rounds at least one hour apart and allow at least one
-second between requests to a host. Do not exceed 60 attempts per instance or
+second between requests to a host. Do not exceed 100 attempts per instance or
 host in any rolling 30 days.
 
 The operator must personally ensure robots compliance, actual egress path,

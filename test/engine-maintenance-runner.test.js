@@ -22,7 +22,7 @@ function fixture(t, cap = 35) {
   let time = Date.parse('2026-12-06T09:00:00Z');
   const now = () => time;
   const wait = async ms => { time += ms; };
-  const ledger = createLedger(file, { maxPerInstance: 60, attemptCap: cap, maxTotalPerDay: cap, now });
+  const ledger = createLedger(file, { maxPerInstance: 100, attemptCap: cap, maxTotalPerDay: cap, now });
   ledger.filePath = file;
   const catalog = loadEngineCatalog();
   catalog.templates['discourse-json'].enabled = true;

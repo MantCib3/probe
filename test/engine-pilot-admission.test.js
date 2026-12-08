@@ -66,7 +66,7 @@ function createSetup(t, { identicalNegativeBodies = false, withRobotsAttempt = t
   initializeLedger(ledgerPath);
   let time = Date.now();
   const ledger = createLedger(ledgerPath, {
-    now: () => time, minSpacingMs: 1000, maxPerInstance: 60, maxPerHost: 60,
+    now: () => time, minSpacingMs: 1000, maxPerInstance: 100, maxPerHost: 100,
     batch: { id: BATCHES.small.id, cap: BATCHES.small.cap, priorAttempts: 0 },
   });
   ledger.filePath = ledgerPath;

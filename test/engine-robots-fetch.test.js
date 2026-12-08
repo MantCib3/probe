@@ -29,9 +29,9 @@ function setup(t, id = 'forum-one') {
   return {
     directory,
     ledger: createLedger(ledgerPath, {
-      maxPerInstance: 60,
+      maxPerInstance: 100,
       minSpacingMs: 1000,
-      attemptCap: 60,
+      attemptCap: 100,
       maxTotalPerDay: 100,
       now: () => time,
     }),
@@ -78,6 +78,19 @@ test('operator pause stops robots redirect processing before the next request', 
   }), /paused by operator/);
   assert.equal(reconcileLedger(state.events()).attempts, 1);
   assert.equal(reconcileLedger(state.events()).reconciled, true);
+});
+
+test('robots refresh refuses an HTTPS-to-HTTP redirect', async t => {
+  const state = setup(t);
+  let requests = 0;
+  await assert.rejects(() => fetchRobotsPolicy(instance, {
+    ledger: state.ledger, runId: 'robots-downgrade', now: state.now, wait: state.wait,
+    requestImpl: async () => {
+      requests++;
+      return response(302, '', { location: 'http://forum.example.test/robots.txt' });
+    },
+  }), /not an allowed public HTTPS target/);
+  assert.equal(requests, 1);
 });
 
 test('robots diagnostics accept only an explicitly allowed reason', async t => {
