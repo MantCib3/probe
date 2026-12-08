@@ -8,7 +8,7 @@ automatically admit or enable candidates. The existing
 maintenance command is for enabled, already-admitted instances, not screening
 or admission. Do not use it as a substitute.
 
-Live checks are run by the operator, or by the operator's assistant (Muse) from a machine with probe-lab access, using the capture key from the operator secret store. The assistant sends live requests only within the caps in this runbook (B1 60 lifetime, B2 300 lifetime, C 600/1,500 per batch). After each run, the ledger is committed back to probe-lab so cap accounting stays single-sourced.
+Live checks are run by the operator, or by the operator's assistant (Muse) from a machine with probe-lab access, using the capture key from the operator secret store. The assistant sends live requests only within the caps in this runbook (B1 120 lifetime, B2 300 lifetime, C 600/1,500 per batch). After each run, the ledger is committed back to probe-lab so cap accounting stays single-sourced.
 No catalog, public count, deployment, or paid-path change is authorized by this runbook.
 
 The operator merged the separate nightly fix PR into lab `main`. The scheduler

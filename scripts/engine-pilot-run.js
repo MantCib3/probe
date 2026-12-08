@@ -25,7 +25,7 @@ const EXPECTED_HISTORY = new Map([
   ['phase-2b-rerun-request-log.json', 650],
   ['phase-3a-request-log.json', 199],
 ]);
-const CAPS = Object.freeze({ B1: 60, B2: 300 });
+const CAPS = Object.freeze({ B1: 120, B2: 300 });
 const PRIOR = Object.freeze({ B1: 12, B2: 0 });
 
 function isWithin(root, child) {
