@@ -336,8 +336,12 @@ from the ledger, observations, and captures and does not repeat completed
 checks. Expected interim status is `round_complete`; after round three the
 result is `passed` or `failed`. Stop at cap, on pause, repeated host blocks or
 rate limits, stale/disallowed robots policy, missing evidence, or ledger
-inconsistency. Never retry by changing batch ID, ledger, or manifest. A passed
-candidate is recorded for review only; catalog admission is separate.
+inconsistency. An operator may explicitly retry a `held` or `failed` candidate
+in the same batch, ledger, and manifest; complete passing screening slots are
+resumed, while failed, errored, or incomplete slots are requested again. No
+automatic retries occur. A `passed` result is final and cannot be rerun or
+overwritten. A passed candidate is recorded for review only; catalog admission
+is separate.
 
 | Batch | Approximate candidates | Total attempt cap |
 |---|---:|---:|

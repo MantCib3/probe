@@ -10,7 +10,9 @@ const { loadEngineCatalog } = require('../lib/engine-catalog');
 const { createLedger, initializeLedger, opaqueHostKey } = require('../lib/engine-ledger');
 const { openCaptureStore } = require('../lib/engine-pilot-capture-store');
 const { createPilotRecorder, initializeObservationLog } = require('../lib/engine-pilot-recorder');
-const { BATCHES, loadAdmissionSetup, runAdmissionCandidate, validateManifest } = require('../lib/engine-pilot-admission');
+const {
+  BATCHES, appendResult, loadAdmissionSetup, runAdmissionCandidate, validateManifest,
+} = require('../lib/engine-pilot-admission');
 const { main: actionsC } = require('../scripts/engine-pilot-actions-c');
 
 const ROOT = path.resolve(__dirname, '..');
@@ -33,7 +35,9 @@ function fixtureEvidence() {
   };
 }
 
-function createSetup(t, { identicalNegativeBodies = false, withRobotsAttempt = true } = {}) {
+function createSetup(t, {
+  identicalNegativeBodies = false, withRobotsAttempt = true, responseForRequest,
+} = {}) {
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'probe-pilot-admission-'));
   t.after(() => fs.rmSync(directory, { recursive: true, force: true }));
   const candidate = {
@@ -107,12 +111,16 @@ function createSetup(t, { identicalNegativeBodies = false, withRobotsAttempt = t
     const positive = ['positive', 'liveness'].includes(options.role);
     const negativeBody = identicalNegativeBodies ? '{"user":null}' :
       JSON.stringify({ user: { username: control.handle } });
-    const body = Buffer.from(positive ? JSON.stringify({ user: { username: control.handle } }) : negativeBody);
-    const response = { status: positive ? 'found' : 'unknown', statusCode: 200, reasonCodes: [] };
+    const configured = responseForRequest?.(control, options);
+    const body = configured?.body || Buffer.from(
+      positive ? JSON.stringify({ user: { username: control.handle } }) : negativeBody);
+    const response = configured?.response || {
+      status: positive ? 'found' : 'unknown', statusCode: 200, reasonCodes: [],
+    };
     await activeRecorder({
       result: response,
       capture: {
-        body, observedBytes: body.length, complete: true, truncated: false, statusCode: 200,
+        body, observedBytes: body.length, complete: true, truncated: false, statusCode: response.statusCode,
         contentType: 'application/json', headers: { 'content-type': 'application/json' },
         httpVersion: '1.1', request: { method: 'GET', headers: { 'user-agent': 'PROBE' } },
         timings: { totalMs: 1 }, errorCode: null,
@@ -272,6 +280,99 @@ test('C Actions preparation fails closed when prior C recovery state is missing'
   await assert.rejects(actionsC('prepare', env), /recovery state is missing/);
   assert.equal(fs.existsSync(env.PROBE_ENGINE_C_ATTESTATION_PATH), false);
   assert.equal(fs.existsSync(env.PROBE_ENGINE_C_RESULTS_PATH), false);
+});
+
+test('C Actions preparation permits held and failed results but keeps passed final', async t => {
+  for (const status of ['held', 'failed', 'passed']) {
+    const { env } = actionsFixture(t);
+    fs.writeFileSync(env.PROBE_ENGINE_C_RESULTS_PATH, JSON.stringify([{
+      schemaVersion: 1, batch: BATCHES.small.id, candidateId: env.ENGINE_CANDIDATE,
+      engineId: 'discourse-json', status, attemptCount: 3,
+    }]));
+    if (status === 'passed') {
+      await assert.rejects(actionsC('prepare', env), /Selected C candidate already has a result/);
+    } else {
+      await actionsC('prepare', env);
+    }
+  }
+});
+
+test('C retries held results, re-requests failed screening slots, and resumes passing slots', async t => {
+  let slotTwoBlocked = true;
+  const calls = [];
+  const { setup, dependencies, ledger } = createSetup(t, {
+    responseForRequest: (_control, options) => {
+      if (options.runId.endsWith('-battery')) return undefined;
+      const { controlSlot, role } = options;
+      calls.push(controlSlot);
+      if (role === 'liveness') {
+        return { response: { status: 'found', statusCode: 200, reasonCodes: [] },
+          body: Buffer.from('{"user":{"username":"positive"}}') };
+      }
+      if (controlSlot === 2 && slotTwoBlocked) {
+        return { response: { status: 'blocked', statusCode: 403, reasonCodes: [] },
+          body: Buffer.from('{"error":"blocked"}') };
+      }
+      return { response: { status: 'unknown', statusCode: 404, reasonCodes: [] },
+        body: Buffer.from(`{"missing":${controlSlot}}`) };
+    },
+  });
+  const first = await runAdmissionCandidate(setup, dependencies);
+  assert.equal(first.status, 'held');
+  assert.deepEqual(calls, [0, 1, 2]);
+  assert.equal(JSON.parse(fs.readFileSync(setup.resultsPath, 'utf8'))[0].status, 'held');
+
+  slotTwoBlocked = false;
+  const second = await runAdmissionCandidate(setup, dependencies);
+  assert.deepEqual(calls, [0, 1, 2, 2]);
+  assert.ok(['round_complete', 'passed'].includes(second.status));
+  const screenAttempts = ledger.read().filter(event => event.eventType === 'attempt' &&
+    event.runId.endsWith('-screen'));
+  assert.deepEqual(screenAttempts.map(event => event.controlSlot), [0, 1, 2, 2]);
+  assert.ok(ledger.read().some(event => event.eventType === 'attempt' &&
+    event.runId.endsWith('-battery')));
+});
+
+test('C retries a failed result and passed results return without new requests', async t => {
+  const { setup, dependencies, ledger } = createSetup(t);
+  fs.writeFileSync(setup.resultsPath, JSON.stringify([{
+    schemaVersion: 1, batch: setup.batch.id, candidateId: setup.candidate.id,
+    engineId: setup.candidate.engineId, status: 'failed', failureClass: 'other', attemptCount: 1,
+  }]));
+  const result = await runAdmissionCandidate(setup, dependencies);
+  assert.ok(['round_complete', 'passed'].includes(result.status));
+  assert.equal(ledger.read().filter(event => event.eventType === 'attempt' &&
+    event.runId.endsWith('-screen')).length, 3);
+  assert.ok(ledger.read().some(event => event.eventType === 'attempt' &&
+    event.runId.endsWith('-battery')));
+
+  const passed = { schemaVersion: 1, batch: setup.batch.id, candidateId: setup.candidate.id,
+    engineId: setup.candidate.engineId, status: 'passed', attemptCount: 1 };
+  fs.writeFileSync(setup.resultsPath, JSON.stringify([passed]));
+  const before = ledger.read().length;
+  assert.deepEqual(await runAdmissionCandidate(setup, dependencies), {
+    status: 'passed', checksRecorded: 0, complete: true, admissionUpdated: false,
+  });
+  assert.equal(ledger.read().length, before);
+});
+
+test('C result replacement preserves one record and passed conflicts remain final', t => {
+  const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'probe-c-results-')), 'results.json');
+  t.after(() => fs.rmSync(path.dirname(file), { recursive: true, force: true }));
+  const prior = { schemaVersion: 1, batch: BATCHES.small.id, candidateId: 'candidate-one',
+    engineId: 'discourse-json', status: 'held', failureClass: 'other', attemptCount: 3 };
+  fs.writeFileSync(file, JSON.stringify([prior]));
+  const retry = { ...prior, status: 'failed', failureClass: 'battery', attemptCount: 8 };
+  appendResult(file, retry);
+  assert.deepEqual(JSON.parse(fs.readFileSync(file, 'utf8')), [retry]);
+  const unchanged = fs.readFileSync(file, 'utf8');
+  appendResult(file, retry);
+  assert.equal(fs.readFileSync(file, 'utf8'), unchanged);
+  const passed = { schemaVersion: 1, batch: BATCHES.small.id, candidateId: 'candidate-one',
+    engineId: 'discourse-json', status: 'passed', attemptCount: retry.attemptCount };
+  appendResult(file, passed);
+  assert.throws(() => appendResult(file, retry), /Conflicting C result already exists/);
+  assert.deepEqual(JSON.parse(fs.readFileSync(file, 'utf8')), [passed]);
 });
 
 test('C screening and all three separated battery rounds are restart-safe with mocks', async t => {
