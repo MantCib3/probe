@@ -10,7 +10,8 @@ const { loadEngineCatalog } = require('../lib/engine-catalog');
 const { createLedger, initializeLedger, opaqueHostKey } = require('../lib/engine-ledger');
 const { openCaptureStore } = require('../lib/engine-pilot-capture-store');
 const { createPilotRecorder, initializeObservationLog } = require('../lib/engine-pilot-recorder');
-const { BATCHES, runAdmissionCandidate, validateManifest } = require('../lib/engine-pilot-admission');
+const { BATCHES, loadAdmissionSetup, runAdmissionCandidate, validateManifest } = require('../lib/engine-pilot-admission');
+const { main: actionsC } = require('../scripts/engine-pilot-actions-c');
 
 const ROOT = path.resolve(__dirname, '..');
 
@@ -102,13 +103,13 @@ function createSetup(t, { identicalNegativeBodies = false, withRobotsAttempt = t
     logPath: observationsPath, ledgerPath, roots: [ROOT, path.dirname(ROOT)],
     store, site, step: 'C', networkPath: 'production', pageKind: 'primary',
   });
-  const transportFactory = () => async (control, options) => {
+  const transportFactory = (site, probe, activeRecorder = recorder) => async (control, options) => {
     const positive = ['positive', 'liveness'].includes(options.role);
     const negativeBody = identicalNegativeBodies ? '{"user":null}' :
       JSON.stringify({ user: { username: control.handle } });
     const body = Buffer.from(positive ? JSON.stringify({ user: { username: control.handle } }) : negativeBody);
     const response = { status: positive ? 'found' : 'unknown', statusCode: 200, reasonCodes: [] };
-    await recorder({
+    await activeRecorder({
       result: response,
       capture: {
         body, observedBytes: body.length, complete: true, truncated: false, statusCode: 200,
@@ -172,6 +173,107 @@ test('C caps are fixed and manifest rejects XenForo until found-only fallback is
   }, BATCHES.small, catalog), /DiscourseJson found-only/);
 });
 
+function actionsFixture(t) {
+  const { setup } = createSetup(t, { withRobotsAttempt: false });
+  const directory = path.dirname(setup.ledgerPath);
+  const file = name => path.join(directory, name);
+  const instance = { ...setup.candidate, phase3aPassed: true };
+  const manifest = {
+    schemaVersion: 1, batch: BATCHES.small.id,
+    candidates: [
+      { phase3aPassed: true, b1FixturesValidated: true, instance },
+      { phase3aPassed: true, b1FixturesValidated: false,
+        instance: { ...instance, id: 'candidate-two', baseUrl: 'https://other.invalid' } },
+    ],
+  };
+  fs.writeFileSync(file('manifest.json'), JSON.stringify(manifest));
+  fs.writeFileSync(file('controls.json'), JSON.stringify({
+    schemaVersion: 1, instances: { [instance.id]: setup.controls },
+  }));
+  const ids = Array.from({ length: 1906 }, (_, index) => `history-${index}`);
+  const events = ids.flatMap(attemptId => {
+    const common = { attemptId, runId: 'history', instanceId: 'history', engineId: 'discourse-json',
+      egressPath: 'free', operation: 'positive', round: 1, controlSlot: 0,
+      timestamp: '2020-01-01T00:00:00.000Z' };
+    return [{ ...common, eventType: 'attempt', statusClass: 'pending' },
+      { ...common, eventType: 'outcome', statusClass: '2xx', statusCode: 200 }];
+  });
+  fs.writeFileSync(setup.ledgerPath, `${events.map(event => JSON.stringify(event)).join('\n')}\n`);
+  fs.writeFileSync(file('history.json'), JSON.stringify({
+    schemaVersion: 1, priorB1Attempts: 11, attemptIds: ids,
+    sourceDigests: [
+      { name: 'phase-2b-final-request-log.json', records: 396 },
+      { name: 'phase-2b-request-log.json', records: 650 },
+      { name: 'phase-2b-rerun-request-log.json', records: 650 },
+      { name: 'phase-3a-request-log.json', records: 199 },
+    ],
+  }));
+  const env = {
+    PROBE_ENGINE_EGRESS_ENABLED: '0', PROBE_ENGINE_NETWORK_PATH: 'github-actions',
+    PROBE_ENGINE_MAX_DAILY_ATTEMPTS: '600', PROBE_ENGINE_LEDGER_PATH: setup.ledgerPath,
+    PROBE_ENGINE_ROBOTS_CACHE_PATH: setup.robotsPath, PROBE_ENGINE_CONTROLS_PATH: file('controls.json'),
+    PROBE_ENGINE_OBSERVATIONS_PATH: setup.observationsPath, PROBE_ENGINE_C_ATTESTATION_PATH: file('attestation.json'),
+    PROBE_ENGINE_C_RESULTS_PATH: setup.resultsPath, PROBE_ENGINE_C_LOCK_PATH: file('lock'),
+    PROBE_ENGINE_PAUSE_FILE: setup.pausePath, PROBE_ENGINE_CAPTURE_DIR: setup.captureDirectory,
+    PROBE_ENGINE_CAPTURE_KEY_BASE64: setup.key.toString('base64'),
+    PROBE_ENGINE_HISTORY_ATTESTATION_PATH: file('history.json'),
+    ENGINE_MANIFEST_C: file('manifest.json'), ENGINE_CANDIDATE: instance.id,
+    ENGINE_PREFLIGHT_MANIFEST: file('preflight.json'),
+  };
+  return { env, manifest, file, controls: setup.controls };
+}
+
+test('mixed C readiness is valid but the selected candidate requires its own current fixtures', t => {
+  const { env, manifest, file, controls } = actionsFixture(t);
+  const candidates = validateManifest(manifest, BATCHES.small, loadEngineCatalog(ROOT));
+  assert.deepEqual(candidates.map(candidate => candidate.b1FixturesValidated), [true, false]);
+  const invalid = structuredClone(manifest);
+  invalid.candidates[1].b1FixturesValidated = 'false';
+  assert.throws(() => validateManifest(invalid, BATCHES.small, loadEngineCatalog(ROOT)));
+  assert.throws(() => loadAdmissionSetup('small', env.ENGINE_MANIFEST_C, 'candidate-two',
+    env, Date.now(), { offline: true }), /validated B1 fixtures/);
+  const withoutEvidence = { ...controls };
+  delete withoutEvidence.fixtureEvidence;
+  fs.writeFileSync(file('controls.json'), JSON.stringify({
+    schemaVersion: 1, instances: { [env.ENGINE_CANDIDATE]: withoutEvidence },
+  }));
+  assert.throws(() => loadAdmissionSetup('small', env.ENGINE_MANIFEST_C, env.ENGINE_CANDIDATE,
+    env, Date.now(), { offline: true }), /current reviewed B1 fixture evidence/);
+});
+
+test('C Actions preparation is offline and attests a stable candidate set across readiness updates', async t => {
+  const { env, manifest } = actionsFixture(t);
+  await actionsC('prepare', env);
+  const preflight = JSON.parse(fs.readFileSync(env.ENGINE_PREFLIGHT_MANIFEST, 'utf8'));
+  assert.equal(preflight.instances.length, 1);
+  assert.equal(preflight.instances[0].paths.length, 9);
+  assert.deepEqual(JSON.parse(fs.readFileSync(env.PROBE_ENGINE_C_RESULTS_PATH, 'utf8')), []);
+  assert.equal(fs.existsSync(env.PROBE_ENGINE_C_LOCK_PATH), false);
+  manifest.candidates[1].b1FixturesValidated = true;
+  fs.writeFileSync(env.ENGINE_MANIFEST_C, JSON.stringify(manifest));
+  await actionsC('prepare', env);
+  manifest.candidates[1].instance.id = 'different-candidate';
+  fs.writeFileSync(env.ENGINE_MANIFEST_C, JSON.stringify(manifest));
+  await assert.rejects(actionsC('prepare', env), /different manifest or cap/);
+  assert.equal(fs.existsSync(env.PROBE_ENGINE_C_LOCK_PATH), false);
+});
+
+test('C Actions preparation fails closed when prior C recovery state is missing', async t => {
+  const { env } = actionsFixture(t);
+  const common = {
+    attemptId: 'c-attempt', runId: 'c-robots', instanceId: 'candidate-one', engineId: 'discourse-json',
+    egressPath: 'free', operation: 'robots', round: 0, controlSlot: 0,
+    timestamp: new Date().toISOString(), batchId: BATCHES.small.id, batchCap: 600, batchPriorAttempts: 0,
+  };
+  fs.appendFileSync(env.PROBE_ENGINE_LEDGER_PATH, [
+    { ...common, eventType: 'attempt', statusClass: 'pending' },
+    { ...common, eventType: 'outcome', statusClass: '2xx', statusCode: 200 },
+  ].map(event => JSON.stringify(event)).join('\n') + '\n');
+  await assert.rejects(actionsC('prepare', env), /recovery state is missing/);
+  assert.equal(fs.existsSync(env.PROBE_ENGINE_C_ATTESTATION_PATH), false);
+  assert.equal(fs.existsSync(env.PROBE_ENGINE_C_RESULTS_PATH), false);
+});
+
 test('C screening and all three separated battery rounds are restart-safe with mocks', async t => {
   const { setup, dependencies, ledger, getTime, setTime } = createSetup(t);
   setup.controls.fixtureEvidence = {
@@ -200,6 +302,7 @@ test('C screening and all three separated battery rounds are restart-safe with m
 test('C refreshes and captures robots within the selected batch ledger', async t => {
   const { setup, dependencies, ledger, getRobotsRequests } =
     createSetup(t, { withRobotsAttempt: false });
+  setup.expectedNetwork = 'github-actions';
   const { runScreening } = require('../lib/engine-pilot-admission');
   const result = await runScreening(setup, dependencies);
   assert.equal(result.passed, true);
@@ -210,6 +313,9 @@ test('C refreshes and captures robots within the selected batch ledger', async t
   assert.equal(robots[0].statusClass, 'pending');
   assert.equal(ledger.read().some(event => event.eventType === 'outcome' &&
     event.attemptId === robots[0].attemptId && event.statusCode === 200), true);
+  const observations = fs.readFileSync(setup.observationsPath, 'utf8').trim().split('\n').map(JSON.parse);
+  assert.ok(observations.length > 0);
+  assert.ok(observations.every(observation => observation.networkPath === 'github-actions'));
 });
 
 test('C holds identical-200 negative controls and does not start the battery', async t => {

@@ -268,8 +268,8 @@ Preconditions:
   candidate controls, robots cache, ledger, observations, encrypted captures,
   attestation, result log, launch lock, and pause marker must be private and
   outside worktrees. The capture key comes from the operator secret store.
-- Use a fresh shared ledger and actual production egress. The network-path
-  environment value remains a label and is not verified by code.
+- Use the reconciled shared ledger and the authorized production or GitHub
+  Actions egress path. The network-path value is a label, not a network check.
 
 Private manifest shape:
 
@@ -296,8 +296,10 @@ Private manifest shape:
 For the full option use `"batch": "phase4-c-full"` and the full cap. Provide
 at most 25 or 50 unique candidates respectively. Candidate discovery and
 random sampling from the deduplicated pool remain the operator's
-precondition; this runner does not discover candidates. Run one candidate per
-command:
+precondition; this runner does not discover candidates. A manifest can include
+unready candidates with `b1FixturesValidated: false`, but the selected
+candidate must have that flag set to `true` and current reviewed evidence in
+its controls before any request. Run one candidate per command:
 
 ```powershell
 $env:PROBE_ENGINE_EGRESS_ENABLED = '1'
@@ -322,8 +324,10 @@ manifest and verifying actual egress. For full, use daily cap `1500`,
 `--batch full`, manifest batch `phase4-c-full`, and exact confirmation
 `GO C FULL (1500)`. The command writes attempts to the shared private ledger,
 captures bodies encrypted, writes private observations and candidate results,
-and pins the manifest digest in a private attestation. It outputs only
-status/counts and does **not** modify the catalog or public count.
+and pins the candidate set and batch in a private attestation. Readiness flags
+may be updated as evidence is reviewed; candidate identities and batch cannot
+change after attestation. It outputs only status/counts and does **not**
+modify the catalog or public count.
 
 The first invocation refreshes robots, screens liveness and identical-200
 negative bodies, then runs battery round one. Repeat for that candidate only
