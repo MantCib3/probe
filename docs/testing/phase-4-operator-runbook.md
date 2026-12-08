@@ -127,6 +127,9 @@ Preconditions:
 - Confirm actual historical host load separately. The importer accounts for
   audited attempt records, but cannot prove there are no other logs or egress
   replicas.
+- Historical logs may include public HTTP or HTTPS attempts; import records
+  account for host load only and do not send requests. Live launcher transport
+  remains HTTPS-only.
 
 First import/reconcile history, with **egress off**. Substitute the actual
 private paths; the filenames and audited record counts are validated:
@@ -167,6 +170,20 @@ $env:PROBE_ENGINE_PILOT_LOCK_PATH = 'C:\private\probe\b1-launch.lock'
 $env:PROBE_ENGINE_PAUSE_FILE = 'C:\private\probe\b1.pause'
 $env:PROBE_ENGINE_HISTORY_ATTESTATION_PATH = 'C:\private\probe\history-attestation.json'
 ```
+
+The candidate is not yet admitted, so the general
+`scripts\engine-robots-refresh.js` command will not select it. Refresh its
+robots policy from the private B1 manifest with this guarded command:
+
+```powershell
+node scripts\engine-pilot-robots-refresh.js --manifest 'C:\private\probe\b1-instance.json'
+```
+
+It uses the shared ledger, requires enough remaining capacity for the robots
+request, one seven-request B1 round, and one retry buffer, and asks for
+`RUN B1 ROBOTS` before sending requests. Redirects and local failures count
+against the same limits. Run it immediately before B1; the cache expires after
+24 hours. Do not run it if the helper reports insufficient capacity.
 
 The private manifest must contain `schemaVersion: 1` and one `instance`
 object matching the engine catalog, with `phase3aPassed: true`. Run one
