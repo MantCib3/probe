@@ -56,6 +56,9 @@ function setup(t) {
 
 test('history import charges audited request records and prior B1 attempts without retaining identifiers', t => {
   const state = setup(t);
+  const firstSource = JSON.parse(fs.readFileSync(state.logs[0], 'utf8'));
+  firstSource.requests[0].url = firstSource.requests[0].url.replace('https:', 'http:');
+  fs.writeFileSync(state.logs[0], JSON.stringify(firstSource));
   const result = importHistory({
     files: state.logs, pilotLedgerPath: state.pilotLedgerPath, ledgerPath: state.ledgerPath,
     attestationPath: state.attestationPath, roots: [ROOT, path.dirname(ROOT)],
@@ -66,6 +69,8 @@ test('history import charges audited request records and prior B1 attempts witho
   assert.equal(events.filter(event => event.eventType === 'attempt').length, 1906);
   assert.equal(events.filter(event => event.eventType === 'outcome' &&
     event.statusClass === 'local_failure').length, 1);
+  assert.ok(events.some(event => event.eventType === 'attempt' &&
+    event.hostKey === opaqueHostKey('history.invalid')));
   const attestation = JSON.parse(fs.readFileSync(state.attestationPath, 'utf8'));
   assert.equal(attestation.attemptIds.length, 1906);
   assert.equal(JSON.stringify(attestation).includes('history.invalid'), false);
@@ -87,4 +92,17 @@ test('history import rejects a missing audited log or unresolved/invalid record'
     files: state.logs, pilotLedgerPath: state.pilotLedgerPath, ledgerPath: state.ledgerPath,
     attestationPath: state.attestationPath, roots: [ROOT, path.dirname(ROOT)],
   }), /consistent timestamp, host, or method/);
+});
+
+test('history import rejects credentials and nonstandard ports for HTTP records', t => {
+  const state = setup(t);
+  const file = state.logs[0];
+  const document = JSON.parse(fs.readFileSync(file, 'utf8'));
+  document.requests[0].url = 'http://user:pass@history.invalid/item/0';
+  fs.writeFileSync(file, JSON.stringify(document));
+  assert.throws(() => prepareHistory(state.logs, [ROOT, path.dirname(ROOT)]), /public HTTP\(S\)/);
+
+  document.requests[0].url = 'http://history.invalid:8080/item/0';
+  fs.writeFileSync(file, JSON.stringify(document));
+  assert.throws(() => prepareHistory(state.logs, [ROOT, path.dirname(ROOT)]), /public HTTP\(S\)/);
 });
