@@ -174,6 +174,12 @@ test('C caps are fixed and manifest rejects XenForo until found-only fallback is
 
 test('C screening and all three separated battery rounds are restart-safe with mocks', async t => {
   const { setup, dependencies, ledger, getTime, setTime } = createSetup(t);
+  setup.controls.fixtureEvidence = {
+    sourceDerivedHard404: { sourceDerived: true, sanitized: true, sha256: 'b'.repeat(64),
+      statusCode: 404, status: 'unknown', positiveStatusCode: 200, positiveStatus: 'found',
+      capturedAt: new Date(getTime()).toISOString() },
+    identityMarkerByteOffset: 128, readLimitBytes: 32768,
+  };
   let result = await runAdmissionCandidate(setup, dependencies);
   assert.equal(result.status, 'round_complete');
   assert.equal(result.complete, false);

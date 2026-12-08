@@ -96,6 +96,15 @@ Fixtures come only from the random negative handles in step 2, never from a real
 
 This step is distinct from step 2's negative controls on the actual site. It tests whether the rule fires on a page that says "yes" to everything while looking like the source's own not-found page.
 
+For engine pilot fixture evidence, when the source returns hard 404s instead
+of a soft-404, the gate also accepts a sanitized, source-derived B1 negative
+capture with HTTP 404 and the observed known-positive HTTP 200/found contrast.
+The absence record must include the sanitized capture's SHA-256 and a capture
+time within 35 days, not in the future. Blocked-response and lost-identity
+redirect records are optional, but must be valid if supplied. The 32 KB marker
+position remains required. This alternative does not replace the local
+200-for-everything fixture above for the general battery.
+
 ### 4. Blocked-is-never-`not_found`
 
 A challenge, 403, 429 or 5xx is `blocked` or `unknown`, never `not_found`, except where the catalog explicitly declares a `notFoundStatus` for that source.

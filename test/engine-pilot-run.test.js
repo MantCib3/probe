@@ -116,6 +116,23 @@ test('operator launcher requires explicit B1 consent and complete private prereq
   assert.equal(setup.expectedNetwork, 'local');
   fs.closeSync(setup.lockDescriptor);
   fs.unlinkSync(setup.lockPath);
+  fs.writeFileSync(manifestPath, JSON.stringify({ schemaVersion: 1,
+    instance: { ...instance, b1FixturesValidated: true } }));
+  controls.fixtureEvidence = {
+    sourceDerivedHard404: { sourceDerived: true, sanitized: true, sha256: 'b'.repeat(64),
+      statusCode: 404, status: 'unknown', positiveStatusCode: 200, positiveStatus: 'found',
+      capturedAt: new Date(now).toISOString() },
+    identityMarkerByteOffset: 128, readLimitBytes: 32768,
+  };
+  fs.writeFileSync(controlsPath, JSON.stringify({ schemaVersion: 1, instances: { 'pilot-one': controls } }));
+  const b2 = loadPrivateSetup('B2', manifestPath, { ...env, PROBE_ENGINE_NETWORK_PATH: 'production' }, now);
+  assert.equal(b2.step, 'B2');
+  fs.closeSync(b2.lockDescriptor);
+  fs.unlinkSync(b2.lockPath);
+  delete controls.fixtureEvidence.sourceDerivedHard404;
+  fs.writeFileSync(controlsPath, JSON.stringify({ schemaVersion: 1, instances: { 'pilot-one': controls } }));
+  assert.throws(() => loadPrivateSetup('B2', manifestPath,
+    { ...env, PROBE_ENGINE_NETWORK_PATH: 'production' }, now), /fixture evidence/);
   assert.throws(() => loadPrivateSetup('C', manifestPath, env, now), /fresh authorization/);
   assert.throws(() => loadPrivateSetup('B1', manifestPath,
     { ...env, PROBE_ENGINE_EGRESS_ENABLED: '0' }, now), /explicitly enable/);
