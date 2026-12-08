@@ -331,6 +331,37 @@ describe('classify', () => {
       assert.match(result.evidence.bodyHash, /^[a-f0-9]{64}$/);
     });
   }
+
+  test('Peerlist 500 requires its exact structured absent-user response', () => {
+    const peerlist = site({ name: 'Peerlist', notFoundStatus: 500 });
+    const absent = classifyCase({
+      source: peerlist,
+      statusCode: 500,
+      body: '{"success":false,"error":{"message":"User Not found"}}',
+    });
+    assert.equal(absent.status, 'not_found');
+    assert.deepEqual(absent.reasonCodes, ['peerlist_structured_not_found_500']);
+
+    for (const body of [
+      '',
+      'User Not found',
+      '{"success":true,"error":{"message":"User Not found"}}',
+      '{"success":false,"error":{"message":"Internal Server Error"}}',
+      '{"success":false,"message":"User Not found"}',
+    ]) {
+      const outage = classifyCase({ source: peerlist, statusCode: 500, body });
+      assert.equal(outage.status, 'unknown');
+      assert.deepEqual(outage.reasonCodes, ['peerlist_500_absence_unconfirmed']);
+    }
+
+    const unchangedGeneric = classifyCase({
+      source: site({ name: 'Other source', notFoundStatus: 500 }),
+      statusCode: 500,
+      body: '',
+    });
+    assert.equal(unchangedGeneric.status, 'not_found');
+    assert.deepEqual(unchangedGeneric.reasonCodes, ['site_specific_not_found_status']);
+  });
 });
 
 describe('classification result helpers', () => {

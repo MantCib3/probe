@@ -288,6 +288,7 @@
   },
   {
     "name": "CodePen",
+    "sourceId": "codepen",
     "url": "https://codepen.io/{}",
     "urlMain": "https://codepen.io",
     "category": "developer",
@@ -526,6 +527,7 @@
   },
   {
     "name": "Newgrounds",
+    "sourceId": "newgrounds",
     "url": "https://{}.newgrounds.com/",
     "urlMain": "https://www.newgrounds.com",
     "category": "gaming",
@@ -1098,6 +1100,7 @@
   },
   {
     "name": "Redbubble",
+    "sourceId": "redbubble",
     "url": "https://www.redbubble.com/people/{}/shop",
     "urlMain": "https://www.redbubble.com",
     "category": "shopping",
@@ -2568,6 +2571,7 @@
   },
   {
     "name": "7cup",
+    "sourceId": "7cup",
     "url": "https://www.7cups.com/@{}",
     "urlMain": "https://7cups.com",
     "category": "social",
@@ -3123,6 +3127,7 @@
   },
   {
     "name": "Cloudflare",
+    "sourceId": "cloudflare",
     "url": "https://community.cloudflare.com/u/{}",
     "urlMain": "https://community.cloudflare.com",
     "category": "developer",
@@ -3391,6 +3396,7 @@
   },
   {
     "name": "diigo",
+    "sourceId": "diigo",
     "url": "https://www.diigo.com/profile/{}",
     "urlMain": "https://diigo.com",
     "category": "content",
@@ -4651,6 +4657,7 @@
   },
   {
     "name": "Kickstarter",
+    "sourceId": "kickstarter",
     "url": "https://www.kickstarter.com/profile/{}",
     "urlMain": "https://kickstarter.com",
     "category": "shopping",

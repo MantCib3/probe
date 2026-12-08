@@ -9,7 +9,7 @@ const path = require('node:path');
 const Stripe = require('stripe');
 const { randomUUID } = require('node:crypto');
 const { loadConfig, CONSENT_VERSION, CONSENT_TEXT, PILOT_SOURCE_IDS,
-  PILOT_SUPPLIER_MICROS, PILOT_MARGIN_MICROS } = require('../lib/billing/config');
+  APPROVED_SOURCE_IDS, PILOT_SUPPLIER_MICROS, PILOT_MARGIN_MICROS, paidTargetTemplate } = require('../lib/billing/config');
 const { transaction } = require('../lib/billing/db');
 const { Store, reserveAllowed, centsForDebt, intentPaymentMethodId } = require('../lib/billing/store');
 const { startSetup, processWebhook, collect, createStripe, assertAustralianAccount, checkSandboxConfiguration, cardOnlyConfiguration } = require('../lib/billing/stripe');
@@ -104,6 +104,86 @@ test('paid jobs require a catalog source ID on the rate card before enqueue or r
   assert.equal(accepted.body.reservationMicros, 3000);
   assert.equal(enqueued.length, 1);
   assert.equal(enqueued[0][2], site);
+});
+test('Newgrounds paid requests use a fixed host policy and its reviewed GET adapter', async () => {
+  const source = require('../sites.json').find(item => item.sourceId === 'newgrounds');
+  const rate = { sourceId: 'newgrounds', mode: 'http', hosts: ['newgrounds.com'], maxRequests: 6 };
+  const target = targetFor(source, 'alice', rate);
+  assert.equal(target, 'https://alice.newgrounds.com/');
+  assert.throws(() => targetFor(source, 'alice.attacker.test', rate), /invalid_source_username/);
+  assert.throws(() => targetFor(source, 'alice', { ...rate, hosts: ['attacker.test'] }), /paid_host_guard/);
+  assert.throws(() => targetFor({ ...source, url: 'https://{}.attacker.test/' }, 'alice', rate),
+    /unsupported_paid_source/);
+
+  const job = { source: source.name, username: 'alice', rate, attempt_id: randomUUID(), target_url: target };
+  const outcome = await execute(job, source, 'fixture', async (_url, options) => {
+    const request = JSON.parse(options.body);
+    assert.deepEqual(request.customHttpRequestHeaders, [
+      { name: 'User-Agent', value: 'PROBE/1.0 (+https://usernameprobe.com)' },
+    ]);
+    return Response.json({ url: target, statusCode: 200, echoData: request.echoData,
+      httpResponseHeaders: [], httpResponseBody: Buffer.from('Account').toString('base64') });
+  }, async () => {}, async () => {});
+  assert.equal(outcome.result.status, 'found');
+});
+test('paid expansion IDs resolve only to their approved catalog targets and rates', t => {
+  const sites = require('../sites.json');
+  const expansionIds = ['7cup', 'cloudflare', 'codepen', 'kickstarter', 'newgrounds', 'diigo', 'redbubble'];
+  assert.equal(APPROVED_SOURCE_IDS.length, 22);
+  assert.deepEqual(expansionIds.filter(id => !APPROVED_SOURCE_IDS.includes(id)), []);
+  assert.equal(APPROVED_SOURCE_IDS.includes('peerlist'), false);
+
+  const approvedSites = APPROVED_SOURCE_IDS.map(sourceId => sites.find(source => source.sourceId === sourceId));
+  assert.equal(approvedSites.every(Boolean), true);
+  const targets = {
+    '7cup': 'https://www.7cups.com/@alice',
+    cloudflare: 'https://community.cloudflare.com/u/alice/card.json',
+    codepen: 'https://codepen.io/alice',
+    kickstarter: 'https://www.kickstarter.com/profile/alice',
+    newgrounds: 'https://alice.newgrounds.com/',
+    diigo: 'https://www.diigo.com/interact_api/load_profile_info?name=alice',
+    redbubble: 'https://www.redbubble.com/people/alice/shop',
+  };
+  const rates = approvedSites.map(source => {
+    const template = paidTargetTemplate(source);
+    assert.equal(typeof template, 'string', `${source.sourceId} has a supported template`);
+    const host = source.sourceId === 'newgrounds'
+      ? 'newgrounds.com' : new URL(template.replaceAll('{}', 'alice')).hostname;
+    return { sourceId: source.sourceId, mode: 'http', hosts: [host],
+      supplierMicros: PILOT_SUPPLIER_MICROS, marginMicros: PILOT_MARGIN_MICROS };
+  });
+  const ratesById = new Map(rates.map(rate => [rate.sourceId, rate]));
+  for (const [sourceId, expectedTarget] of Object.entries(targets)) {
+    const source = sites.find(item => item.sourceId === sourceId);
+    assert.equal(targetFor(source, 'alice', ratesById.get(sourceId)), expectedTarget);
+  }
+  for (const [sourceId, patch] of [
+    ['cloudflare', { apiUrl: 'https://community.cloudflare.com/private/{}' }],
+    ['diigo', { apiUrl: 'https://www.diigo.com/private/{}' }],
+    ['redbubble', { checkUrl: 'https://www.redbubble.com/private/{}' }],
+    ['newgrounds', { url: 'https://{}.attacker.test/' }],
+  ]) {
+    const source = sites.find(item => item.sourceId === sourceId);
+    assert.throws(() => targetFor({ ...source, ...patch }, 'alice', ratesById.get(sourceId)),
+      /unsupported_paid_source/);
+  }
+
+  const directory = path.join(__dirname, '..', 'billing-private', `fixture-${randomUUID()}`);
+  fs.mkdirSync(directory, { recursive: true });
+  t.after(() => fs.rmSync(directory, { recursive: true }));
+  const file = path.join(directory, 'rate-fixture.json');
+  fs.writeFileSync(file, JSON.stringify({ currency: 'usd', billability: 'authoritative-reconciliation',
+    allocationPolicy: 'domain-window-equal-share-usd-v1', costBasis: 'pre-credit', measured: true,
+    measurementReference: 'UNIT-TEST-ONLY-NOT-LAUNCH-RATES', creditMicros: config.creditMicros,
+    thresholdMicros: config.thresholdMicros, minimumCents: 50, sources: rates }));
+  const env = { PROBE_STAGING: '1', PAID_INFRA_ENABLED: '1', PAID_MONEY_PATH_VERIFIED: '1',
+    PAID_USD_MONEY_PATH_VERIFIED: '1', STRIPE_SECRET_KEY: 'sk_test_fixture',
+    STRIPE_WEBHOOK_SECRET: 'whsec_fixture', ZYTE_API_KEY: 'fixture', DATABASE_URL: 'not-contacted',
+    PAID_ORIGIN: config.origin, PAID_RATE_CONFIG_PATH: file, TURNSTILE_SECRET: 'fixture',
+    TURNSTILE_HOSTNAMES: 'staging.example.test' };
+  const loaded = loadConfig(env, sites);
+  assert.equal(loaded.enabled, true);
+  assert.equal(loaded.rates.length, 22);
 });
 test('recovery routes require the owning cookie, same origin, CSRF and explicit current consent; settlement and resume are separate actions', async t => {
   const token = 'r'.repeat(43);
