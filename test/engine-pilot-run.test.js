@@ -153,7 +153,7 @@ test('operator launcher records one battery round through injected mocks only', 
     rules: [{ allow: true, path: '/' }],
   }] }));
   const env = {
-    PROBE_ENGINE_EGRESS_ENABLED: '1', PROBE_ENGINE_NETWORK_PATH: 'local',
+    PROBE_ENGINE_EGRESS_ENABLED: '1', PROBE_ENGINE_NETWORK_PATH: 'github-actions',
     PROBE_ENGINE_LEDGER_PATH: history.ledgerPath, PROBE_ENGINE_ROBOTS_CACHE_PATH: robotsPath,
     PROBE_ENGINE_CONTROLS_PATH: controlsPath, PROBE_ENGINE_OBSERVATIONS_PATH: path.join(directory, 'observations.jsonl'),
     PROBE_ENGINE_CAPTURE_DIR: captureDirectory, PROBE_ENGINE_CAPTURE_KEY_BASE64: crypto.randomBytes(32).toString('base64'),
@@ -181,6 +181,9 @@ test('operator launcher records one battery round through injected mocks only', 
     assert.equal(result.status, 'round_complete');
     assert.equal(result.checksRecorded, 7);
     assert.equal(result.complete, false);
+    assert.equal(result.networkPath, 'github-actions');
+    const observations = fs.readFileSync(env.PROBE_ENGINE_OBSERVATIONS_PATH, 'utf8').trim().split('\n').map(JSON.parse);
+    assert.ok(observations.every(item => item.networkPath === 'github-actions'));
     assert.equal(mockRequests, 7);
     assert.equal(JSON.stringify(result).includes('pilot.invalid'), false);
   } finally {

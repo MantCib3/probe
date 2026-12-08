@@ -86,9 +86,10 @@ function validateHistory(ledgerEvents, attestation) {
 function loadPrivateSetup(step, manifestPath, env, now = Date.now()) {
   if (!Object.hasOwn(CAPS, step)) throw new Error('Only B1 and B2 can be launched; Block C needs fresh authorization');
   if (env.PROBE_ENGINE_EGRESS_ENABLED !== '1') throw new Error('Set PROBE_ENGINE_EGRESS_ENABLED=1 to explicitly enable this operator run');
-  const expectedNetwork = step === 'B1' ? 'local' : 'production';
-  if (env.PROBE_ENGINE_NETWORK_PATH !== expectedNetwork) {
-    throw new Error(`This step requires PROBE_ENGINE_NETWORK_PATH=${expectedNetwork}`);
+  const expectedNetwork = env.PROBE_ENGINE_NETWORK_PATH;
+  const allowedNetworks = step === 'B1' ? ['local', 'github-actions'] : ['production', 'github-actions'];
+  if (!allowedNetworks.includes(expectedNetwork)) {
+    throw new Error(`This step requires PROBE_ENGINE_NETWORK_PATH to be ${allowedNetworks.join(' or ')}`);
   }
   const ledgerPath = privateFile(env.PROBE_ENGINE_LEDGER_PATH);
   const robotsPath = privateFile(env.PROBE_ENGINE_ROBOTS_CACHE_PATH);
@@ -155,7 +156,7 @@ function loadPrivateSetup(step, manifestPath, env, now = Date.now()) {
     ...(step === 'B2' ? { diagnosticReserve: 30 } : {}),
   };
   const ledger = createLedger(ledgerPath, {
-    batch, maxPerInstance: 35, maxPerHost: 35, minSpacingMs: 1000,
+    batch, maxPerInstance: 60, maxPerHost: 60, minSpacingMs: 1000,
     maxTotalPerDay: dailyCap,
   });
   ledger.filePath = ledgerPath;

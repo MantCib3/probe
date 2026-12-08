@@ -14,7 +14,7 @@ const { loadControls, openMaintenance, runMaintenance } = require('../lib/engine
 const { createBatteryTransport } = require('../lib/engine-battery-transport');
 const { publicLookup } = require('../lib/net-guard');
 
-function fixture(t, cap = 35) {
+function fixture(t, cap = 60) {
   const dir = fs.mkdtempSync(path.join(__dirname, 'maintenance-test-'));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   const file = path.join(dir, 'ledger');
@@ -22,7 +22,7 @@ function fixture(t, cap = 35) {
   let time = Date.parse('2026-12-06T09:00:00Z');
   const now = () => time;
   const wait = async ms => { time += ms; };
-  const ledger = createLedger(file, { maxPerInstance: 35, attemptCap: cap, maxTotalPerDay: cap, now });
+  const ledger = createLedger(file, { maxPerInstance: 60, attemptCap: cap, maxTotalPerDay: cap, now });
   ledger.filePath = file;
   const catalog = loadEngineCatalog();
   catalog.templates['discourse-json'].enabled = true;

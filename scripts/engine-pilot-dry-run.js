@@ -63,8 +63,8 @@ function main(env = process.env) {
 
     const ledger = createLedger(ledgerPath, {
       attemptCap: 5,
-      maxPerInstance: 35,
-      maxPerHost: 35,
+      maxPerInstance: 60,
+      maxPerHost: 60,
       maxTotalPerDay: 5,
     });
     const attemptId = ledger.startAttempt({

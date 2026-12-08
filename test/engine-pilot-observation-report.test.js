@@ -30,7 +30,7 @@ test('one-pass report aggregates allowlisted evidence and never copies private d
   add('robots', 2, '2xx', 200);
   const refresh = add('diagnostic', 3, 'rate_limited', 429);
   const observations = [
-    { attemptId: primary, networkPath: 'production', pageKind: 'primary',
+    { attemptId: primary, networkPath: 'github-actions', pageKind: 'primary',
       classification: { type: 'clean_found', rule: 'classifier_found' },
       inventory: { fields: { displayName: { types: ['string'] } }, parseError: null },
       bodyComplete: true, totalMs: 400,
@@ -46,16 +46,19 @@ test('one-pass report aggregates allowlisted evidence and never copies private d
       classification: { type: 'rate_limit', rule: 'http_429' } },
   ];
   const report = summarizeObservations(observations, readLedger(file));
-  assert.equal(report.ledgerAttemptsWithoutObservation, 1);
-  assert.equal(report.byEngineEgress[0].blockRate, 0.5);
-  assert.equal(report.byEngineEgress[0].checks, 2);
-  assert.equal(report.byEngineEgress[0].latencyMs.median, 500);
-  assert.equal(report.byEngineEgress[0].proposedHold, true);
-  assert.equal(report.byEngineEgress[0].diagnoses[0].responseType, 'rate_limit');
-  assert.equal(report.metadataByEngine[0].fields.email.sensitive, true);
-  assert.equal(report.metadataByEngine[0].fields.bio.observedOnAlternateButNotPrimary, 1);
-  assert.equal(report.instanceFactsByEngine[0].versions['3.2.1'], 1);
-  assert.equal(report.diagnosticReasons.documented_alternate_endpoint, 1);
+  assert.ok(report.byEngineEgress.some(item => item.networkPath === 'github-actions'));
+  observations[0].networkPath = 'production';
+  const combinedReport = summarizeObservations(observations, readLedger(file));
+  assert.equal(combinedReport.ledgerAttemptsWithoutObservation, 1);
+  assert.equal(combinedReport.byEngineEgress[0].blockRate, 0.5);
+  assert.equal(combinedReport.byEngineEgress[0].checks, 2);
+  assert.equal(combinedReport.byEngineEgress[0].latencyMs.median, 500);
+  assert.equal(combinedReport.byEngineEgress[0].proposedHold, true);
+  assert.equal(combinedReport.byEngineEgress[0].diagnoses[0].responseType, 'rate_limit');
+  assert.equal(combinedReport.metadataByEngine[0].fields.email.sensitive, true);
+  assert.equal(combinedReport.metadataByEngine[0].fields.bio.observedOnAlternateButNotPrimary, 1);
+  assert.equal(combinedReport.instanceFactsByEngine[0].versions['3.2.1'], 1);
+  assert.equal(combinedReport.diagnosticReasons.documented_alternate_endpoint, 1);
   const markerMiss = summarizeObservations([{
     ...observations[0], positiveReason: 'engine_identity_unproven',
     classification: { type: 'unclassified', rule: 'no_recognized_signal' },
