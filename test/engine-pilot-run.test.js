@@ -111,7 +111,7 @@ test('operator launcher requires explicit B1 consent and complete private prereq
     PROBE_ENGINE_MAX_DAILY_ATTEMPTS: '60',
   };
   const setup = loadPrivateSetup('B1', manifestPath, env, now);
-  assert.equal(setup.batch.cap, 60);
+  assert.equal(setup.batch.cap, 120);
   assert.equal(setup.batch.priorAttempts, 12);
   assert.equal(setup.expectedNetwork, 'local');
   fs.closeSync(setup.lockDescriptor);

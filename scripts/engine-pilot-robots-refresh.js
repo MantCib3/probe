@@ -13,7 +13,7 @@ const { validateHistory } = require('./engine-pilot-run');
 
 const ROOT = fs.realpathSync(path.resolve(__dirname, '..'));
 const PARENT = path.dirname(ROOT);
-const B1_BATCH = Object.freeze({ id: 'phase4-b1', cap: 60, priorAttempts: 12 });
+const B1_BATCH = Object.freeze({ id: 'phase4-b1', cap: 120, priorAttempts: 12 });
 const MAX_PER_HOST = 100;
 
 function isWithin(root, child) {
@@ -80,7 +80,7 @@ function setup(env, manifestPath) {
   const pausePath = privateFile(env.PROBE_ENGINE_PAUSE_FILE, { exists: false });
   const dailyCap = Number(env.PROBE_ENGINE_MAX_DAILY_ATTEMPTS);
   if (!Number.isSafeInteger(dailyCap) || dailyCap < 1 || dailyCap > B1_BATCH.cap) {
-    throw new Error('B1 daily attempt cap must be between 1 and 60');
+    throw new Error('B1 daily attempt cap must be between 1 and 120');
   }
   const instance = loadCandidate(manifestPath, historyPath, controlsPath, ledgerPath);
   return {
