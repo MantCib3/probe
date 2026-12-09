@@ -142,6 +142,53 @@ test('robots disallow prevents probes', async t => {
   assert.equal(calls.length, 0);
 });
 
+test('final results skip robots and probes only when their attempts are ledger-backed', async t => {
+  const { setup, hosts, options, calls } = fixture(t);
+  const final = await probeHost(setup, hosts[0], options);
+  assert.equal(final.status, 'pass');
+  setup.runInstances = [hosts[0]];
+  const count = calls.length;
+  assert.deepEqual(await refreshHosts(setup, {
+    ...options, requestImpl: () => { throw new Error('unexpected robots request'); },
+  }), []);
+  assert.equal((await probeHost(setup, hosts[0], options)).status, 'pass');
+  await runHosts(setup, options);
+  assert.equal(calls.length, count);
+});
+
+test('unlinked final results fail closed in refresh, probe, and run even with another batch on the host', async t => {
+  const { setup, hosts, options, calls, ledger } = fixture(t);
+  const host = hosts[0];
+  const otherLedger = createLedger(setup.ledgerPath, {
+    batch: { id: 'other-batch', cap: 200, priorAttempts: 0 }, now: options.now,
+  });
+  const reservation = { runId: 'other', instanceId: host.id, engineId: 'discourse-json',
+    operation: 'claimed', round: 0, controlSlot: 1, hostKey: host.hostKey };
+  const attemptId = otherLedger.startAttempt(reservation);
+  otherLedger.finishAttempt({ ...reservation, attemptId, statusClass: '2xx', statusCode: 200 });
+  appendResult(setup, baseRecord(host, 'pass', 'json-answers', options.now));
+  assert.ok(ledger.read().some(event => event.eventType === 'attempt' && event.hostKey === host.hostKey));
+  setup.runInstances = [host];
+  await assert.rejects(refreshHosts(setup, options), /operator reconciliation/);
+  await assert.rejects(probeHost(setup, host, options), /operator reconciliation/);
+  await assert.rejects(runHosts(setup, options), /operator reconciliation/);
+  assert.equal(calls.length, 0);
+});
+
+test('final result attempt IDs must match their batch, instance and host', async t => {
+  const { setup, hosts, options, calls } = fixture(t);
+  await probeHost(setup, hosts[0], options);
+  const data = readResults(setup);
+  data.results[0].attemptIds.push('missing-attempt');
+  fs.writeFileSync(setup.resultsPath, JSON.stringify(data));
+  setup.runInstances = [hosts[0]];
+  const count = calls.length;
+  await assert.rejects(refreshHosts(setup, options), /operator reconciliation/);
+  await assert.rejects(probeHost(setup, hosts[0], options), /operator reconciliation/);
+  await assert.rejects(runHosts(setup, options), /operator reconciliation/);
+  assert.equal(calls.length, count);
+});
+
 test('probe spacing includes prior robots attempts on a redirected manifest host', async t => {
   const { setup, hosts, options, calls, ledger } = fixture(t);
   const reservation = { runId: 'robots-redirect', instanceId: hosts[0].id, engineId: 'discourse-json',
