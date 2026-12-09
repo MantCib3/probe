@@ -6,6 +6,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { test } = require('node:test');
+const { offlineEnv } = require('./helpers/engine-pilot-offline');
 const { loadEngineCatalog } = require('../lib/engine-catalog');
 const { createLedger, initializeLedger } = require('../lib/engine-ledger');
 const {
@@ -13,6 +14,7 @@ const {
   runWithConfirmation, validatePivotManifest, verdictForPivot,
 } = require('../lib/engine-pilot-pivot');
 const { initializeResults, probeHost, readResults } = require('../lib/engine-pilot-bulk');
+const { main: actionsPivot } = require('../scripts/engine-pilot-actions-pivot');
 
 const ROOT = path.resolve(__dirname, '..');
 
@@ -49,6 +51,13 @@ function sampleManifest() {
     ],
   };
 }
+
+test('pivot offline prepare accepts 11000 and rejects 11001 daily attempts', async t => {
+  const env = offlineEnv(t, sampleManifest(), 'PIVOT');
+  await actionsPivot('prepare', env);
+  env.PROBE_ENGINE_MAX_DAILY_ATTEMPTS = '11001';
+  await assert.rejects(actionsPivot('prepare', env), /Daily attempt cap must be between 1 and 11000/);
+});
 
 test('pivot extraction records only present field names, including join-date-only profiles', () => {
   const allFields = Buffer.from(JSON.stringify({ user: {

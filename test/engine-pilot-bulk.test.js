@@ -5,7 +5,9 @@ const crypto = require('node:crypto');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
+const { spawnSync } = require('node:child_process');
 const { test } = require('node:test');
+const { offlineEnv } = require('./helpers/engine-pilot-offline');
 const { loadEngineCatalog } = require('../lib/engine-catalog');
 const { createLedger, initializeLedger } = require('../lib/engine-ledger');
 const {
@@ -209,6 +211,20 @@ test('daily cap prevents additional attempts without exceeding the configured li
   await assert.rejects(runHosts(setup, options), /daily attempt cap/);
   assert.equal(calls.length, 1);
   assert.equal(ledger.read().filter(item => item.eventType === 'attempt').length, 1);
+});
+
+test('bulk offline prepare accepts 11000 and rejects 11001 daily attempts', t => {
+  const env = offlineEnv(t, manifest(), 'BULK');
+  const prepare = () => spawnSync(process.execPath, ['scripts/engine-pilot-actions-bulk.js', 'prepare'], {
+    cwd: ROOT, env: { ...process.env, ...env }, encoding: 'utf8',
+  });
+  const accepted = prepare();
+  assert.equal(accepted.status, 0, accepted.stderr);
+  assert.match(accepted.stdout, /Offline BULK preparation completed/);
+  env.PROBE_ENGINE_MAX_DAILY_ATTEMPTS = '11001';
+  const rejected = prepare();
+  assert.notEqual(rejected.status, 0);
+  assert.match(rejected.stderr, /Daily attempt cap must be between 1 and 11000/);
 });
 
 test('a completed host result resumes from its ledger record without another request', async t => {

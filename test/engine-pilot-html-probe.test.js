@@ -6,6 +6,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { test } = require('node:test');
+const { offlineEnv } = require('./helpers/engine-pilot-offline');
 const { loadEngineCatalog } = require('../lib/engine-catalog');
 const { createLedger, initializeLedger, opaqueHostKey } = require('../lib/engine-ledger');
 const { classifyObservation } = require('../lib/engine-pilot-observation');
@@ -56,6 +57,13 @@ function manifest() {
     })),
   };
 }
+
+test('HTML probe offline prepare accepts 11000 and rejects 11001 daily attempts', async t => {
+  const env = offlineEnv(t, manifest(), 'HTML_PROBE');
+  await actionsHtmlProbe('prepare', env);
+  env.PROBE_ENGINE_MAX_DAILY_ATTEMPTS = '11001';
+  await assert.rejects(actionsHtmlProbe('prepare', env), /Invalid daily cap/);
+});
 
 test('manifest rejects invalid hosts, duplicate hosts, missing pairs, schemas and seeds', () => {
   assert.equal(validateManifest(manifest()).length, 40);
