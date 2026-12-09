@@ -93,6 +93,37 @@ test('robots refresh refuses an HTTPS-to-HTTP redirect', async t => {
   assert.equal(requests, 1);
 });
 
+test('manifest origin restriction prevents redirects to non-sample hosts', async t => {
+  const state = setup(t);
+  let requests = 0;
+  await assert.rejects(() => fetchRobotsPolicy(instance, {
+    ledger: state.ledger, runId: 'robots-allowlist', now: state.now, wait: state.wait,
+    allowedOrigins: [instance.baseUrl],
+    requestImpl: async () => {
+      requests++;
+      return response(302, '', { location: 'https://other.example.test/robots.txt' });
+    },
+  }), /leaves the permitted manifest/);
+  assert.equal(requests, 1);
+  assert.equal(reconcileLedger(state.events()).reconciled, true);
+});
+
+test('robots retries respect the requested spacing', async t => {
+  const state = setup(t);
+  let requests = 0;
+  await fetchRobotsPolicy(instance, {
+    ledger: state.ledger, runId: 'robots-spacing', now: state.now, wait: state.wait,
+    minSpacingMs: 1050, fixedControlSlot: true,
+    requestImpl: async () => {
+      if (++requests === 1) throw Object.assign(new Error('fixture'), { code: 'ECONNRESET' });
+      return response(404);
+    },
+  });
+  assert.equal(requests, 2);
+  assert.ok(state.now() - timestamp >= 1050);
+  assert.deepEqual(state.events().filter(event => event.eventType === 'attempt').map(event => event.controlSlot), [0, 0]);
+});
+
 test('robots diagnostics accept only an explicitly allowed reason', async t => {
   const state = setup(t);
   let requests = 0;
@@ -117,6 +148,7 @@ test('robots redirect fetches and applies the destination policy before followin
     runId: 'robots-redirect',
     now: state.now,
     wait: state.wait,
+    allowedOrigins: [instance.baseUrl, 'https://cdn.example.test'],
     requestImpl: async url => {
       calls.push(url);
       if (url === 'https://forum.example.test/robots.txt') {
