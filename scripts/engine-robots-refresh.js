@@ -37,13 +37,13 @@ function refreshTargets(root = ROOT_DIR) {
   return [...byId.values()];
 }
 
-async function main() {
-  if (process.env.PROBE_ENGINE_EGRESS_ENABLED !== '1') {
+async function main(env = process.env) {
+  if (env.PROBE_ENGINE_EGRESS_ENABLED !== '1') {
     throw new Error('Engine egress is disabled; robots refresh did not run');
   }
-  const ledgerPath = process.env.PROBE_ENGINE_LEDGER_PATH;
-  const cachePath = process.env.PROBE_ENGINE_ROBOTS_CACHE_PATH;
-  const dailyCap = Number(process.env.PROBE_ENGINE_MAX_DAILY_ATTEMPTS);
+  const ledgerPath = env.PROBE_ENGINE_LEDGER_PATH;
+  const cachePath = env.PROBE_ENGINE_ROBOTS_CACHE_PATH;
+  const dailyCap = Number(env.PROBE_ENGINE_MAX_DAILY_ATTEMPTS);
   if (typeof ledgerPath !== 'string' || !path.isAbsolute(ledgerPath) ||
       typeof cachePath !== 'string' || !path.isAbsolute(cachePath) ||
       !Number.isSafeInteger(dailyCap) || dailyCap < 1) {
@@ -64,14 +64,34 @@ async function main() {
     ledger,
     runId: `robots-${crypto.randomUUID()}`,
   });
+  for (const failure of result.failed) console.error(`[engine-robots-refresh] ${failure.instanceId}: ${failure.reason}`);
   console.log(`Robots refresh complete: ${result.refreshed} instance(s), ${result.policies} cached policy(s).`);
+  return result;
 }
 
 if (require.main === module) {
-  main().catch(error => {
+  main().then(result => {
+    if (result?.failed.length) process.exitCode = 1;
+  }).catch(error => {
     console.error(`[engine-robots-refresh] ${error.message}`);
     process.exitCode = 1;
   });
 }
 
-module.exports = { refreshTargets };
+function startScheduledRefresh(env = process.env) {
+  if (env.PROBE_ENGINE_EGRESS_ENABLED !== '1') return null;
+  let running = false;
+  const run = async () => {
+    if (running) return;
+    running = true;
+    try { await main(env); }
+    catch (error) { console.error(`[engine-robots-refresh] ${error.message}`); }
+    finally { running = false; }
+  };
+  void run();
+  const timer = setInterval(run, 12 * 60 * 60 * 1000);
+  timer.unref();
+  return timer;
+}
+
+module.exports = { main, refreshTargets, startScheduledRefresh };

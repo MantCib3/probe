@@ -46,6 +46,7 @@ function preflight(manifestPath, env = process.env, now = Date.now()) {
     throw new TypeError('Invalid private preflight manifest');
   }
   const policies = loadRobotsCache(privateFile(env.PROBE_ENGINE_ROBOTS_CACHE_PATH), manifest.instances, now);
+  if (policies.size !== manifest.instances.length) throw new Error('Missing, stale, or invalid robots policy');
   let pathsChecked = 0;
   for (let index = 0; index < manifest.instances.length; index++) {
     const instance = manifest.instances[index];
@@ -57,7 +58,7 @@ function preflight(manifestPath, env = process.env, now = Date.now()) {
     }
     for (const requestPath of instance.paths) {
       const target = new URL(requestPath, base.origin);
-      if (target.origin !== base.origin || target.hash || !robotsAllows(policies[index], target.href, now)) {
+      if (target.origin !== base.origin || target.hash || !robotsAllows(policies.get(instance.id), target.href, now)) {
         throw new Error('A planned path is invalid or disallowed by robots');
       }
       pathsChecked++;
@@ -67,7 +68,7 @@ function preflight(manifestPath, env = process.env, now = Date.now()) {
     status: 'passed',
     networkRequests: 0,
     ledgerReconciled: true,
-    cachedPoliciesChecked: policies.length,
+    cachedPoliciesChecked: policies.size,
     plannedPathsAllowed: pathsChecked,
     historicalCompletenessVerified: false,
     supportedLiveSteps: ['B1', 'B2', 'C', 'HTML-PROBE', 'BULK', 'PIVOT', 'PIVOT-FULL'],

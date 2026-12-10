@@ -16,8 +16,10 @@ const {
 const instance = { id: 'forum-one', engineId: 'discourse-json', baseUrl: 'https://forum.example.test' };
 const timestamp = Date.parse('2026-12-06T12:00:00.000Z');
 
-test('robots refresh has no live targets while engine templates remain disabled', () => {
-  assert.deepEqual(refreshTargets(), []);
+test('robots refresh targets enabled bulk instances', () => {
+  const targets = refreshTargets();
+  assert.equal(targets.length, 2659);
+  assert.ok(targets.every(target => target.engineId === 'discourse-json'));
 });
 
 function setup(t, id = 'forum-one') {
@@ -307,7 +309,7 @@ test('robots refresh rejects HTML challenge pages instead of treating them as em
   assert.equal(state.events().find(event => event.eventType === 'outcome').statusClass, 'challenge');
 });
 
-test('robots cache refresh writes atomically only after every requested policy succeeds', async t => {
+test('robots cache refresh writes successes and reports per-host failures', async t => {
   const state = setup(t);
   const cachePath = path.join(state.directory, 'robots-cache.json');
   const result = await refreshRobotsCache([instance], cachePath, {
@@ -317,11 +319,11 @@ test('robots cache refresh writes atomically only after every requested policy s
     wait: state.wait,
     requestImpl: async () => response(200, 'User-agent: PROBE\nDisallow: /private/'),
   });
-  assert.deepEqual(result, { refreshed: 1, policies: 1 });
+  assert.deepEqual(result, { refreshed: 1, policies: 1, failed: [] });
   const document = JSON.parse(fs.readFileSync(cachePath, 'utf8'));
   assert.equal(document.schemaVersion, 1);
   assert.equal(document.policies[0].instanceId, instance.id);
-  await assert.rejects(refreshRobotsCache([{
+  const next = await refreshRobotsCache([{
     ...instance,
     id: 'forum-two',
     baseUrl: 'https://other.example.test',
@@ -331,7 +333,21 @@ test('robots cache refresh writes atomically only after every requested policy s
     now: state.now,
     wait: state.wait,
     requestImpl: async () => response(503),
-  }), /HTTP 503/);
+  });
+  assert.equal(next.refreshed, 0);
+  assert.equal(next.failed[0].instanceId, 'forum-two');
+  assert.match(next.failed[0].reason, /HTTP 503/);
   assert.equal(JSON.parse(fs.readFileSync(cachePath, 'utf8')).policies.length, 1);
   assert.equal(fs.readdirSync(state.directory).some(name => name.endsWith('.tmp')), false);
+  const mixed = await refreshRobotsCache([
+    { ...instance, id: 'forum-three', baseUrl: 'https://three.example.test' },
+    { ...instance, id: 'forum-four', baseUrl: 'https://four.example.test' },
+  ], cachePath, {
+    ledger: state.ledger, runId: 'robots-mixed', now: state.now, wait: state.wait,
+    requestImpl: async url => response(url.includes('three.example.test') ? 503 : 404),
+  });
+  assert.equal(mixed.refreshed, 1);
+  assert.equal(mixed.failed[0].instanceId, 'forum-three');
+  assert.deepEqual(JSON.parse(fs.readFileSync(cachePath, 'utf8')).policies.map(p => p.instanceId).sort(),
+    ['forum-four', 'forum-one']);
 });

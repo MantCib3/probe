@@ -27,8 +27,10 @@ async function main(env = process.env) {
       return;
     }
     const result = await runMaintenance(options);
+    const failures = result.results.filter(item => item.status === 'failed');
     console.log(JSON.stringify({ lightDue: result.due.light.length, fullDue: result.due.full.length,
-      passed: result.results.length }));
+      passed: result.results.length - failures.length, failures }));
+    if (failures.length) process.exitCode = 1;
   } finally {
     fs.closeSync(lock);
     fs.unlinkSync(lockPath);

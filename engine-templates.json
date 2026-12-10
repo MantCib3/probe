@@ -3,7 +3,7 @@
   "templates": {
     "discourse-json": {
       "name": "DiscourseJson",
-      "enabled": false,
+      "enabled": true,
       "mode": "found-only",
       "profilePath": "/u/{username}",
       "checkPath": "/u/{username}.json",

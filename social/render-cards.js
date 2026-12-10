@@ -19,9 +19,9 @@ const cards = [
     slug: 'probe-blog', kicker: 'FIELD NOTES', accent: STYLE.lime,
     title: 'THE<br>PROBE<br>LOG',
     deck: 'How PROBE measures results, handles<br>uncertainty, and keeps sources useful.',
-    metric: '318', metricLabel: 'ACTIVE SOURCES',
+    metric: '2977', metricLabel: 'ACTIVE SOURCES',
     foot: 'usernameprobe.com/blog',
-    stats: [['272', 'AUTOMATIC'], ['46', 'MANUAL ONLY']],
+    stats: [['2933', 'AUTOMATIC'], ['44', 'MANUAL ONLY']],
   },
   {
     slug: 'probe-roadmap', kicker: 'BUILD IN PUBLIC', accent: STYLE.yellow,
@@ -65,11 +65,11 @@ const cards = [
   },
   {
     slug: 'maintaining-a-source-catalog', kicker: 'KEEPING SOURCES CURRENT', accent: STYLE.yellow,
-    title: 'MAINTAINING<br>318 ACTIVE<br>SOURCES',
+    title: 'MAINTAINING<br>2977 ACTIVE<br>SOURCES',
     deck: 'Automatic checks and manual links,<br>tested as platforms change.',
-    metric: '318', metricLabel: 'ACTIVE SOURCES',
+    metric: '2977', metricLabel: 'ACTIVE SOURCES',
     foot: 'usernameprobe.com/blog/maintaining-a-source-catalog',
-    stats: [['272', 'AUTOMATIC'], ['46', 'MANUAL ONLY']],
+    stats: [['2933', 'AUTOMATIC'], ['44', 'MANUAL ONLY']],
   },
   {
     slug: 'what-your-username-doesnt-hide', kicker: 'PRIVACY', accent: STYLE.purple,

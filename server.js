@@ -8,7 +8,8 @@
 const http = require('http');
 const path = require('path');
 const { URL } = require('url');
-const { SITES, PORT, LAB_RUNTIME_FINGERPRINT, IS_PRODUCTION, getScanSites } = require('./lib/config');
+const { SITES, PORT, LAB_RUNTIME_FINGERPRINT, IS_PRODUCTION, getCataloguedCount, getScanSites } = require('./lib/config');
+const { isEngineSource, resolveEngineSites } = require('./lib/scan-waves');
 const { isPrivateHost } = require('./lib/net-guard');
 const {
   hasIntegrityAbstention, makeClassifiedResult, normalizeResult, classify, classifyVerifyResponse,
@@ -155,6 +156,16 @@ const server = http.createServer((req, res) => {
   // Public deploy identity for pipeline verification; contains no secrets.
   if (pathname === '/version.json') {
     if (req.method !== 'GET' && req.method !== 'HEAD') { res.writeHead(405, { Allow: 'GET, HEAD' }); return res.end(); }
+    let activeSites;
+    try {
+      const current = getScanSites();
+      activeSites = current.filter(site => !isEngineSource(site))
+        .concat(resolveEngineSites(current.filter(isEngineSource), 'probe'));
+    } catch (error) {
+      console.error(`[version] Cannot resolve engine policies: ${error.message}`);
+      res.writeHead(503, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
+      return res.end(JSON.stringify({ error: 'Engine policy cache unavailable' }));
+    }
     res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
     return res.end(req.method === 'HEAD' ? undefined : JSON.stringify({
       commit: process.env.RENDER_GIT_COMMIT || null,
@@ -163,8 +174,9 @@ const server = http.createServer((req, res) => {
       sourceRequestAdapterSha256: LAB_RUNTIME_FINGERPRINT.sourceRequestAdapterSha256,
       node: process.version,
       sources: {
-        active: getScanSites().length,
-        manual: getScanSites().filter(site => site.undetectable).length,
+        active: activeSites.length,
+        manual: activeSites.filter(site => site.undetectable).length,
+        catalogued: getCataloguedCount(),
       },
     }));
   }
@@ -198,6 +210,7 @@ server.on('error', (err) => {
 });
 
 if (require.main === module) {
+  require('./scripts/engine-robots-refresh').startScheduledRefresh();
   server.listen(PORT, HOST, () => {
     const addr = server.address();
     const activePort = addr && typeof addr === 'object' ? addr.port : PORT;

@@ -49,3 +49,14 @@ test('maintenance catches up missed shard dates and schedules checks before fres
   const missedShardDate = new Date(scheduledDate.getTime() + 24 * 60 * 60 * 1000);
   assert.ok(dueJobs([instance], missedShardDate).light.includes(instanceId));
 });
+
+test('bulk instances schedule light checks but never full batteries on their shard day', () => {
+  const instance = {
+    id: 'bulk-discourse-0001', state: 'admitted', approved: true, automatic: true,
+    admission: { admissionKind: 'bulk', lastLightPassedAt: '2026-11-01T00:00:00.000Z' },
+  };
+  const shardDay = shard(instance.id, 31) + 1;
+  const due = dueJobs([instance], new Date(Date.UTC(2026, 11, shardDay)));
+  assert.deepEqual(due.light, [instance.id]);
+  assert.deepEqual(due.full, []);
+});

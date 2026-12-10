@@ -11,8 +11,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const {
-  enabledProbeSites,
-  enabledPromotedSites,
+  countableInstances,
   loadEngineCatalog,
 } = require('../lib/engine-catalog');
 const { activeSourceCounts } = require('../lib/source-counts');
@@ -22,16 +21,8 @@ const checkOnly = process.argv.includes('--check');
 
 const staticSites = JSON.parse(fs.readFileSync(path.join(root, 'sites.json'), 'utf8')).filter(site => !site.defunct);
 const engineCatalog = loadEngineCatalog(root);
-const promotedSites = enabledPromotedSites(staticSites);
-const promotedIds = new Set(staticSites
-  .filter(site => site.engineProvenance)
-  .map(site => site.engineProvenance.instanceId));
-const engineSites = enabledProbeSites({
-  ...engineCatalog,
-  instances: engineCatalog.instances.filter(instance => !promotedIds.has(instance.id)),
-});
-const countableStaticSites = staticSites.filter(site => !site.engineProvenance).concat(promotedSites);
-const { total, automatic, manual } = activeSourceCounts(countableStaticSites, engineSites);
+const engineSites = countableInstances(engineCatalog);
+const { total, automatic, manual } = activeSourceCounts(staticSites, engineSites);
 
 // [file, [[regex, replacement], ...]]. Each regex matches exactly one published
 // token (with the number as plain \d+) so running this is safe and idempotent.

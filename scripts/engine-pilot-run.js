@@ -136,9 +136,10 @@ function loadPrivateSetup(step, manifestPath, env, now = Date.now()) {
   }
   const plan = createBatteryPlan(controls.positiveControls, controls.negativeControls, controls.edgeProbe);
   const site = toProbeSite(catalogInstance, template);
-  const [robotsPolicy] = loadRobotsCache(env.PROBE_ENGINE_ROBOTS_CACHE_PATH, [{
+  const robotsPolicy = loadRobotsCache(env.PROBE_ENGINE_ROBOTS_CACHE_PATH, [{
     id: catalogInstance.id, baseUrl: catalogInstance.baseUrl,
-  }], now);
+  }], now).get(catalogInstance.id);
+  if (!robotsPolicy) throw new Error('Missing or invalid robots policy');
   const requestTemplate = site.apiUrl || site.checkUrl || site.url;
   for (const control of [...controls.positiveControls, ...controls.negativeControls, controls.edgeProbe]) {
     const target = new URL(requestTemplate.replace('{}', encodeURIComponent(control.handle)));

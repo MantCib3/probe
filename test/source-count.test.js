@@ -4,6 +4,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const { describe, test } = require('node:test');
+const { spawnSync } = require('node:child_process');
 const { countableInstances, loadEngineCatalog } = require('../lib/engine-catalog');
 const { activeSourceCounts } = require('../lib/source-counts');
 
@@ -38,6 +39,15 @@ const references = {
 };
 
 describe('published source counts', () => {
+  test('count synchronization is independent of engine egress and policies', () => {
+    const env = { ...process.env };
+    for (const key of Object.keys(env)) if (key.startsWith('PROBE_ENGINE_')) delete env[key];
+    delete env.SYNC_ROOT;
+    const result = spawnSync(process.execPath, [path.join(root, 'scripts', 'sync-counts.js'), '--check'],
+      { cwd: root, env, encoding: 'utf8' });
+    assert.equal(result.status, 0, result.stderr);
+    assert.ok(result.stdout.includes(`${total} total, ${automatic} automatic, ${manual} manual`));
+  });
   for (const [file, expected] of Object.entries(references)) {
     test(`${file} matches sites.json (${total} total, ${automatic} automatic, ${manual} manual)`, () => {
       const content = read(file);

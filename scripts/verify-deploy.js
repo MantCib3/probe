@@ -8,6 +8,8 @@ const crypto = require('node:crypto');
 const fs = require('node:fs');
 const path = require('node:path');
 const { runtimeCodeSha256 } = require('../lib/runtime-fingerprint');
+const { countableInstances, loadEngineCatalog } = require('../lib/engine-catalog');
+const { activeSourceCounts } = require('../lib/source-counts');
 
 const [origin, commit] = process.argv.slice(2);
 const timeoutIndex = process.argv.indexOf('--timeout-min');
@@ -51,8 +53,8 @@ function report(result) {
   const source = fs.readFileSync(path.join(__dirname, '..', 'sites.json'));
   if (identity.catalogSha256 !== crypto.createHash('sha256').update(source).digest('hex')) failures.push('catalog hash differs from the committed sites.json');
   if (identity.classifierSha256 !== runtimeCodeSha256(path.join(__dirname, '..'))) failures.push('runtime code hash differs from the committed application');
-  const active = JSON.parse(source.toString('utf8')).filter(site => !site.defunct).length;
-  if (identity.sources?.active !== active) failures.push(`active source count ${identity.sources?.active} != ${active}`);
+  const catalogued = activeSourceCounts(JSON.parse(source.toString('utf8')), countableInstances(loadEngineCatalog())).total;
+  if (identity.sources?.catalogued !== catalogued) failures.push(`catalogued source count ${identity.sources?.catalogued} != ${catalogued}`);
   for (const route of ['/', '/blog/', '/sites.json', '/roadmap', '/llms.txt']) {
     const status = (await get(route)).status;
     if (status !== 200) failures.push(`${route} HTTP ${status}, expected 200`);
