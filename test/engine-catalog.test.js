@@ -14,6 +14,8 @@ const {
   loadEngineCatalog,
   toProbeSite,
   validFixtureEvidence,
+  validateAdmission,
+  validateBulkAdmission,
   validateRegistry,
 } = require('../lib/engine-catalog');
 
@@ -117,6 +119,47 @@ test('engine templates and the instance registry are disabled and empty by defau
   assert.equal(catalog.templates.xenforo.enabled, false);
   assert.deepEqual(catalog.instances, []);
   assert.deepEqual(countableInstances(catalog, now), []);
+});
+
+test('bulk admission is separate from the battery and requires valid provenance', () => {
+  const instance = {
+    id: 'bulk-discourse-0001', engineId: 'discourse-json',
+    baseUrl: 'https://forum.example.test', state: 'admitted', approved: true,
+    automatic: true, egressPath: 'free',
+    admission: {
+      admissionKind: 'bulk', status: 'passed', batch: 'phase4-bulk-discourse',
+      bulkResultsSha256: 'a'.repeat(64), manifestSha256: 'b'.repeat(64),
+      passedAt: '2026-01-01T00:00:00.000Z', lastLightPassedAt: '2026-01-01T00:00:00.000Z',
+      reason: 'expected-absence', engine: 'discourse-html',
+    },
+  };
+  const template = { ...catalog.templates['discourse-json'], enabled: true };
+  const localCatalog = { templates: { 'discourse-json': template }, instances: [instance] };
+  const site = toProbeSite(instance, template);
+  assert.equal(site.name, `${template.name} — forum.example.test`);
+  assert.equal(validateBulkAdmission(instance, template, now), true);
+  assert.equal(validateAdmission(instance, template, now), false);
+  assert.equal(countableInstances(localCatalog, now).length, 1);
+  assert.equal(engineSiteIsCurrent(site, localCatalog, now), true);
+  const disabled = { ...localCatalog, templates: { 'discourse-json': { ...template, enabled: false } } };
+  assert.equal(countableInstances(disabled, now).length, 0);
+  assert.equal(engineSiteIsCurrent(site, disabled, now), false);
+  for (const change of [
+    { state: 'held' }, { approved: false }, { automatic: false }, { egressPath: 'paid' },
+    { unsupportedOverrideKeys: ['bad'] },
+  ]) assert.equal(validateBulkAdmission({ ...instance, ...change }, template, now), false);
+  for (const change of [
+    { admissionKind: 'battery' }, { status: 'held' }, { batch: 'other' },
+    { bulkResultsSha256: 'bad' }, { manifestSha256: 'A'.repeat(64) },
+    { passedAt: 'bad' }, { passedAt: 123 },
+    { lastLightPassedAt: undefined }, { lastLightPassedAt: 'bad' },
+    { lastLightPassedAt: '2026-01-02T00:00:00.000Z' },
+    { reason: 'other' }, { engine: 'xenforo' },
+  ]) {
+    assert.equal(validateBulkAdmission({
+      ...instance, admission: { ...instance.admission, ...change },
+    }, template, now), false);
+  }
 });
 
 test('only approved automatic instances with a fresh full battery and weekly light check count', () => {
