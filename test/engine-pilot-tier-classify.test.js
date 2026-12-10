@@ -158,3 +158,53 @@ test('invalid HTTP 400 robots response fails closed without an about.json reques
   assert.equal(data.results[0].robotsAllowed, false);
   closeSetup(setup);
 });
+
+test('host spacing rechecks after an early timer wakeup', async t => {
+  const { setup, ledger, advance, now } = fixture(t);
+  setup.runInstances = setup.runInstances.slice(0, 1);
+  const callTimes = [];
+  let firstWait = true;
+  await runTierClassification(setup, {
+    now,
+    wait: async delay => {
+      advance(firstWait ? delay - 1 : delay);
+      firstWait = false;
+    },
+    requestImpl: async url => {
+      callTimes.push(now());
+      if (url.endsWith('/robots.txt')) {
+        return { statusCode: 200, headers: { 'content-type': 'text/plain' }, body: 'User-agent: *\nAllow: /\n' };
+      }
+      return { statusCode: 200, headers: { 'content-type': 'application/json' }, body: '{}' };
+    },
+  });
+  assert.equal(callTimes.length, 2);
+  assert.ok(callTimes[1] - callTimes[0] >= 1050);
+  assert.equal(ledger.read().filter(event => event.eventType === 'attempt').length, 2);
+  closeSetup(setup);
+});
+
+test('recovery skips a host with an earlier attempt but no result', async t => {
+  const { setup, ledger, now } = fixture(t);
+  const host = setup.runInstances[0];
+  setup.runInstances = [host];
+  const runId = `${BATCH.id}-${host.id}-robots`;
+  const attemptId = ledger.startAttempt({
+    runId, instanceId: host.id, engineId: host.engineId,
+    operation: 'robots', round: 0, controlSlot: 0, hostKey: host.hostKey,
+  });
+  ledger.finishAttempt({
+    attemptId, runId, instanceId: host.id, engineId: host.engineId,
+    operation: 'robots', round: 0, controlSlot: 0, hostKey: host.hostKey,
+    statusClass: '2xx', statusCode: 200,
+  });
+  await runTierClassification(setup, {
+    now,
+    requestImpl: async () => { throw new Error('Recovery must not make a request'); },
+  });
+  assert.equal(ledger.read().filter(event => event.eventType === 'attempt').length, 1);
+  const data = JSON.parse(fs.readFileSync(setup.resultsPath, 'utf8'));
+  assert.equal(data.results[0].outcome, 'error');
+  assert.equal(data.results[0].robotsAllowed, false);
+  closeSetup(setup);
+});
