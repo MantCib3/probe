@@ -11,6 +11,7 @@ const {
   createLedger,
   initializeLedger,
   opaqueHostKey,
+  recoverStaleAttempts,
   readLedger,
   reconcileLedger,
 } = require('../lib/engine-ledger');
@@ -54,6 +55,29 @@ test('ledger initialization never truncates history and pending outcomes are unr
     operation: 'search', round: 0, controlSlot: 0,
   }), /stale pending outcome/);
   assert.equal(readLedger(file).filter(event => event.eventType === 'attempt').length, 1);
+});
+
+test('stale recovery appends matching timeout outcomes without clearing live attempts or caps', t => {
+  const { file } = tempLedger(t);
+  initializeLedger(file);
+  let time = Date.parse('2026-12-06T12:00:00Z');
+  const batch = { id: 'recovery-test', cap: 2, priorAttempts: 0 };
+  const ledger = createLedger(file, { batch, minSpacingMs: 0, now: () => time });
+  const fields = { runId: 'run-one', instanceId: 'forum-one', engineId: 'discourse-json',
+    operation: 'search', round: 0, controlSlot: 0, hostKey: opaqueHostKey('forum.example.test') };
+  const staleId = ledger.startAttempt(fields);
+  time += PENDING_ATTEMPT_MAX_AGE_MS + 1;
+  assert.throws(() => ledger.startAttempt({ ...fields, instanceId: 'forum-two' }), /stale pending/);
+  assert.equal(recoverStaleAttempts(file, time), 1);
+  const outcome = readLedger(file)[1];
+  assert.equal(outcome.attemptId, staleId);
+  assert.equal(outcome.batchId, batch.id);
+  assert.equal(outcome.statusClass, 'timeout');
+  const liveId = ledger.startAttempt({ ...fields, instanceId: 'forum-two' });
+  assert.equal(recoverStaleAttempts(file, time), 0);
+  assert.throws(() => ledger.startAttempt({ ...fields, instanceId: 'forum-three' }), /batch attempt cap/);
+  ledger.finishAttempt({ ...fields, instanceId: 'forum-two', attemptId: liveId, statusClass: '2xx', statusCode: 200 });
+  assert.equal(reconcileLedger(readLedger(file)).reconciled, true);
 });
 
 test('ledger retries short lock contention and fails closed on a persistent lock', t => {

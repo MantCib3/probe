@@ -140,8 +140,47 @@ test('missing, malformed, in-worktree, or stale controls fail before egress', as
   assert.equal(readLedger(f.file).length, 0);
 });
 
+test('bulk light checks continue after missing policy, failed verdict, and ledger refusal', async t => {
+  const f = fixture(t);
+  f.controls = {};
+  f.catalog.instances = ['missing', 'bad', 'refused', 'good'].map(id => ({
+    ...f.instance, id, baseUrl: `https://${id}.example.test`,
+    admission: { admissionKind: 'bulk', lastLightPassedAt: '2026-11-01T00:00:00Z' },
+  }));
+  f.policies = f.catalog.instances.slice(1).map(instance => ({
+    ...f.policies[0], instanceId: instance.id, origin: instance.baseUrl,
+  }));
+  const ledger = f.ledger;
+  f.ledger = {
+    filePath: f.file,
+    recentHostAttemptAt: key => ledger.recentHostAttemptAt(key),
+    startAttempt: fields => {
+      if (fields.instanceId === 'refused') throw new Error('test refusal');
+      return ledger.startAttempt(fields);
+    },
+    finishAttempt: fields => ledger.finishAttempt(fields),
+  };
+  const handles = [];
+  const result = await runMaintenance({ ...f, transportFactory: site => async control => {
+    assert.match(control.handle, /^[a-z0-9]{32}$/);
+    handles.push(control.handle);
+    return site.engineInstanceId === 'bad'
+      ? { status: 'found', statusCode: 200 }
+      : { status: 'unknown', statusCode: 404 };
+  } });
+  assert.deepEqual(result.results.map(item => [item.instanceId, item.status]), [
+    ['missing', 'failed'], ['bad', 'failed'], ['refused', 'failed'], ['good', 'passed'],
+  ]);
+  assert.equal(new Set(handles).size, handles.length);
+  assert.deepEqual(Object.keys(f.state.instances), ['good']);
+  assert.equal(handles.some(handle => JSON.stringify(result).includes(handle) ||
+    JSON.stringify(f.state).includes(handle)), false);
+  assert.equal(reconcileLedger(readLedger(f.file)).reconciled, true);
+});
+
 test('enabled maintenance is a no-op when no engine instances are admitted', () => {
   const catalog = loadEngineCatalog();
+  catalog.instances = [];
   const options = openMaintenance({
     catalog,
     env: {

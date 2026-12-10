@@ -58,7 +58,7 @@ function main(env = process.env) {
       }],
     })}\n`, { flag: 'wx', mode: 0o600 });
     const policies = loadRobotsCache(cachePath, [instance]);
-    if (!robotsAllows(policies[0], 'https://dry-run.invalid/u/synthetic.json')) {
+    if (!robotsAllows(policies.get(instance.id), 'https://dry-run.invalid/u/synthetic.json')) {
       throw new Error('Synthetic robots cache policy did not allow the mock request path');
     }
 
@@ -104,7 +104,7 @@ function main(env = process.env) {
       networkRequests: 0,
       engineEgressEnabled: false,
       temporaryLedgerInitialized: fs.statSync(ledgerPath).isFile(),
-      temporaryRobotsPoliciesLoaded: policies.length,
+      temporaryRobotsPoliciesLoaded: policies.size,
       mockTestsPassed: true,
       mockTestFiles: MOCK_TESTS.length,
     }, null, 2));

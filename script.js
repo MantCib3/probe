@@ -1370,7 +1370,7 @@ function applyEdgePos(panel, edge, pos) {
 }
 
 /* ── Platforms grid (static, rendered on load) ───────────────────────── */
-function initPlatformsGrid(sites) {
+function initPlatformsGrid(sites, catalogued) {
   // Platforms to feature in the ticker (order matters for visual variety)
   const FEATURED_ORDER = [
     'GitHub','Instagram','TikTok','Reddit','YouTube','Twitch',
@@ -1415,7 +1415,7 @@ function initPlatformsGrid(sites) {
   track.appendChild(frag);
 
   // Update count placeholders
-  const count = activeSites.length;
+  const count = Number.isSafeInteger(catalogued) && catalogued >= 0 ? catalogued : activeSites.length;
   document.querySelectorAll('#heroCount, #siteCount, .step-count').forEach(el => {
     el.textContent = count;
   });
@@ -2677,13 +2677,16 @@ async function readApiResponse(response) {
 /* ── Bootstrap ───────────────────────────────────────────────────────── */
 document.addEventListener('DOMContentLoaded', () => {
   // Load sites.json to populate platforms grid + update counts
-  fetch('./sites.json')
-    .then(r => r.ok ? r.json() : Promise.reject())
-    .then(sites => { buildLinkMatchers(sites); initPlatformsGrid(sites); })
+  const version = fetch('/version.json')
+    .then(r => r.ok ? r.json() : Promise.reject(new Error('Version request failed')))
+    .then(data => data.sources?.catalogued)
+    .catch(() => null);
+  Promise.all([fetch('./sites.json').then(r => r.ok ? r.json() : Promise.reject(new Error('Sites request failed'))), version])
+    .then(([sites, catalogued]) => { buildLinkMatchers(sites); initPlatformsGrid(sites, catalogued); })
     .catch(() => {
       // Fallback count — update if site list size changes
       document.querySelectorAll('#heroCount, #siteCount, .step-count').forEach(el => {
-        el.textContent = '318';
+        el.textContent = '2977';
       });
     });
 

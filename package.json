@@ -1,7 +1,7 @@
 {
   "name": "probe-username-osint",
   "version": "1.0.0",
-  "description": "OSINT username search across 318 functional sources",
+  "description": "OSINT username search across 2977 functional sources",
   "main": "server.js",
   "scripts": {
     "start": "node server.js",

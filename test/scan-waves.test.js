@@ -1,12 +1,16 @@
 'use strict';
 
 const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
 const { test } = require('node:test');
 const { getScanSites } = require('../lib/config');
 const {
   filterNormalSources,
   foundOnlyDisclosure,
   planScanWaves,
+  resolveEngineSites,
   runScanWaves,
 } = require('../lib/scan-waves');
 
@@ -26,6 +30,31 @@ test('default scan plan excludes engine sources but keeps regular forum sources'
   assert.equal(plan.scheduled, 1);
   assert.equal(plan.engine.total, 0);
   assert.deepEqual(plan.normal.queue, [regularForum]);
+});
+
+test('engine wave resolves fresh policies by id each time without a restart', t => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'probe-wave-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const cache = path.join(dir, 'robots.json');
+  const now = Date.parse('2026-12-10T12:00:00Z');
+  const engine = id => ({
+    ...source(id), url: `https://${id}.example.test/u/{}`,
+    apiUrl: `https://${id}.example.test/u/{}.json`,
+    urlMain: `https://${id}.example.test`, engineId: 'discourse-json',
+    engineInstanceId: id, engineRobotsCachePath: cache,
+  });
+  const sites = [engine('first'), engine('second')];
+  assert.deepEqual(resolveEngineSites(sites, 'alice', now), []);
+  fs.writeFileSync(cache, '{');
+  assert.throws(() => resolveEngineSites(sites, 'alice', now), SyntaxError);
+  const policy = id => ({ instanceId: id, origin: `https://${id}.example.test`,
+    checkedAt: new Date(now - 1000).toISOString(), expiresAt: new Date(now + 60000).toISOString(),
+    redirected: false, rules: [] });
+  fs.writeFileSync(cache, JSON.stringify({ schemaVersion: 1, policies: [policy('second')] }));
+  assert.deepEqual(resolveEngineSites(sites, 'alice', now).map(site => site.engineInstanceId), ['second']);
+  fs.writeFileSync(cache, JSON.stringify({ schemaVersion: 1, policies: [policy('second'), policy('first')] }));
+  assert.deepEqual(resolveEngineSites(sites, 'alice', now).map(site => site.engineInstanceId), ['first', 'second']);
+  assert.deepEqual(resolveEngineSites(sites, 'alice', now + 60000), []);
 });
 
 test('opt-in runs the engine wave only after normal work and reports bounded aggregate totals', async () => {

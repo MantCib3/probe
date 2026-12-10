@@ -9,12 +9,15 @@ const path = require('node:path');
 const { spawn } = require('node:child_process');
 const test = require('node:test');
 const { runtimeCodeSha256 } = require('../lib/runtime-fingerprint');
+const { countableInstances, loadEngineCatalog } = require('../lib/engine-catalog');
+const { activeSourceCounts } = require('../lib/source-counts');
 
 test('deployment verification saves matching runtime evidence and fails mismatched hashes or exposed private routes', { timeout: 120000 }, async t => {
   const root = path.join(__dirname, '..');
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'probe-deploy-evidence-'));
   t.after(() => fs.rmSync(directory, { recursive: true, force: true }));
   const source = fs.readFileSync(path.join(root, 'sites.json'));
+  const catalogued = activeSourceCounts(JSON.parse(source), countableInstances(loadEngineCatalog(root))).total;
   const classifierSha256 = runtimeCodeSha256(root);
   const commit = 'a'.repeat(40);
   for (const mode of ['matching', 'wrong-runtime', 'exposed-private-route']) {
@@ -23,7 +26,7 @@ test('deployment verification saves matching runtime evidence and fails mismatch
         res.writeHead(200, { 'content-type': 'application/json' });
         return res.end(JSON.stringify({ commit, catalogSha256: crypto.createHash('sha256').update(source).digest('hex'),
           classifierSha256: mode === 'wrong-runtime' ? 'wrong' : classifierSha256,
-          sources: { active: JSON.parse(source).filter(site => !site.defunct).length }, node: process.version }));
+          sources: { active: JSON.parse(source).filter(site => !site.defunct).length, catalogued }, node: process.version }));
       }
       res.writeHead(req.url.startsWith('/api/') && mode !== 'exposed-private-route' ? 401 : 200);
       res.end('');
