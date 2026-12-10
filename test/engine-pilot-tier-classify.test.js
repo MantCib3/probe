@@ -32,6 +32,9 @@ test('tier classification manifest validates ids and public origins', () => {
   const duplicate = manifest();
   duplicate.instances[1].baseUrl = duplicate.instances[0].baseUrl;
   assert.throws(() => validateTierManifest(duplicate));
+  const unexpected = manifest();
+  unexpected.instances[0].username = 'must-not-be-present';
+  assert.throws(() => validateTierManifest(unexpected));
 });
 
 test('Actions offline preparation validates the private state and selected slice', t => {
