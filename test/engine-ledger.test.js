@@ -57,6 +57,44 @@ test('ledger initialization never truncates history and pending outcomes are unr
   assert.equal(readLedger(file).filter(event => event.eventType === 'attempt').length, 1);
 });
 
+test('attempt start and finish stay fast with a ledger containing thousands of events', t => {
+  const { file } = tempLedger(t);
+  initializeLedger(file);
+  const timestamp = new Date(Date.now() - 1000).toISOString();
+  const events = [];
+  for (let index = 0; index < 3000; index++) {
+    const attemptId = `seed-${index}`;
+    const common = {
+      attemptId, runId: `seed-run-${index}`, instanceId: `seed-instance-${index}`,
+      engineId: 'discourse-json', egressPath: 'free', operation: 'search',
+      round: 0, controlSlot: 0, timestamp, statusCode: 404,
+    };
+    events.push({ ...common, eventType: 'attempt', statusClass: 'pending' });
+    events.push({ ...common, eventType: 'outcome', statusClass: '4xx' });
+  }
+  fs.writeFileSync(file, `${events.map(event => JSON.stringify(event)).join('\n')}\n`);
+
+  let time = Date.now();
+  const ledger = createLedger(file, {
+    minSpacingMs: 0, maxPerInstance: 100, maxPerHost: 100, maxTotalPerDay: 10000,
+    now: () => time++,
+  });
+  const started = process.hrtime.bigint();
+  for (let index = 0; index < 40; index++) {
+    const request = {
+      runId: `perf-run-${index}`, instanceId: `perf-instance-${index}`,
+      engineId: 'discourse-json', operation: 'search', round: 0, controlSlot: 0,
+      hostKey: opaqueHostKey(`perf-${index}.example.test`),
+    };
+    const attemptId = ledger.startAttempt(request);
+    ledger.finishAttempt({ ...request, attemptId, statusClass: '4xx', statusCode: 404 });
+  }
+  const elapsedMs = Number(process.hrtime.bigint() - started) / 1e6;
+  assert.ok(elapsedMs < 1500, `80 ledger updates took ${elapsedMs.toFixed(1)} ms`);
+  assert.equal(readLedger(file).length, 6080);
+  assert.equal(reconcileLedger(readLedger(file)).reconciled, true);
+});
+
 test('stale recovery appends matching timeout outcomes without clearing live attempts or caps', t => {
   const { file } = tempLedger(t);
   initializeLedger(file);
