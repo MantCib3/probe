@@ -187,9 +187,17 @@ async function runControls({ manifest, sites, outputDir, secret = process.env.ST
   };
   try {
     const health = await call();
-    if (health.deployment?.commit !== commit || !health.guardedControls?.instanceId ||
-        health.guardedControls.state !== 'not_started' || health.guardedCampaign) {
-      throw new Error('Staging deployment differs, controls disabled, or another campaign is configured.');
+    if (health.deployment?.commit !== commit) {
+      throw new Error(`Deployed runtime mismatch: health=${health.deployment?.commit || 'missing'} expected=${commit}`);
+    }
+    if (!health.guardedControls?.instanceId) {
+      throw new Error('Guarded controls are disabled on staging.');
+    }
+    if (health.guardedControls.state !== 'not_started') {
+      throw new Error(`Guarded controls campaign already attempted: ${health.guardedControls.state}`);
+    }
+    if (health.guardedCampaign) {
+      throw new Error('Closed census campaign is configured on the staging process.');
     }
     identity = { instanceId: health.guardedControls.instanceId, campaignId: crypto.randomUUID() };
     report.identity = identity;
