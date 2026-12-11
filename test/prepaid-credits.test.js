@@ -292,3 +292,45 @@ test('capture endpoint: client disconnect before write refunds', async t => {
   assert.equal(state.settled, 0);
   assert.equal(state.balance, 2);
 });
+
+test('screenshot endpoint: Zyte path charges 2, private target refused before Zyte, blank refunded', async t => {
+  const { fetchUrlScreenshot } = require('../lib/billing/zyte');
+  let zyteCalls = 0;
+  await assert.rejects(fetchUrlScreenshot('http://127.0.0.1/admin', 'key',
+    async () => { zyteCalls++; throw new Error('must not be called'); },
+    async () => {}), /capture_forbidden_url/);
+  await assert.rejects(fetchUrlScreenshot('https://169.254.169.254/latest/meta-data', 'key',
+    async () => { zyteCalls++; throw new Error('must not be called'); },
+    async () => {}), /capture_forbidden_url/);
+  assert.equal(zyteCalls, 0);
+
+  const shot = Buffer.alloc(4096, 7).toString('base64');
+  const ok = fakeStore(5);
+  const capture = await captureServer(t, ok.store, { token: ok.token,
+    handler: { captureScreenshotFetch: async () => ({ status: 200,
+      headers: { 'content-type': 'text/html' }, body: HTML, screenshot: shot,
+      mimeType: 'image/jpeg', url: 'https://example.com/alice' }) } });
+  const res = await capture({ action: 'screenshot', requestKey: randomUUID(),
+    url: 'https://example.com/alice' });
+  assert.equal(res.status, 200);
+  assert.equal(res.body.screenshot, shot);
+  assert.equal(res.body.creditsCharged, 2);
+  assert.equal(ok.state.balance, 3);
+
+  const blank = fakeStore(5);
+  const blankCapture = await captureServer(t, blank.store, { token: blank.token,
+    handler: { captureScreenshotFetch: async () => ({ status: 200,
+      headers: { 'content-type': 'text/html' }, body: HTML, screenshot: 'AAAA',
+      mimeType: 'image/jpeg', url: 'https://example.com/bob' }) } });
+  const refused = await blankCapture({ action: 'screenshot', requestKey: randomUUID(),
+    url: 'https://example.com/bob' });
+  assert.equal(refused.body.error, 'capture_screenshot_blank');
+  assert.equal(blank.state.balance, 5);
+});
+
+test('prepaid consent wording reflects tiered pricing at version v2', () => {
+  const { PREPAID_CONSENT_VERSION, PREPAID_CONSENT_TEXT } = require('../lib/billing/config');
+  assert.equal(PREPAID_CONSENT_VERSION, 'prepaid-credits-v2');
+  assert.match(PREPAID_CONSENT_TEXT,
+    /A regular capture costs 1 credit and a hard capture costs 2 credits/);
+});

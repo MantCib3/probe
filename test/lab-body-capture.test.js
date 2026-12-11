@@ -30,7 +30,8 @@ test('lab capture retains a late marker without changing the verdict', async t =
   const body = await check.labBody;
   assert.equal(result.status, baseline.status);
   assert.deepEqual(result.reasonCodes, baseline.reasonCodes);
-  assert.equal(result.status, 'unknown');
+  // Read-until-decided (12 Dec 2026): the late marker now decides.
+  assert.equal(result.status, 'found');
   assert.equal(body.body.toString(), first + tail);
   assert.equal(body.complete, true);
   assert.equal(body.truncated, false);

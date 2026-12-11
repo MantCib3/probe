@@ -8,6 +8,7 @@
 const http = require('http');
 const path = require('path');
 const { URL } = require('url');
+const { handleFreeCapture } = require('./lib/routes/free-capture');
 const { SITES, PORT, LAB_RUNTIME_FINGERPRINT, IS_PRODUCTION, getCataloguedCount, getScanSites } = require('./lib/config');
 const { isEngineSource, resolveEngineSites } = require('./lib/scan-waves');
 const { isPrivateHost } = require('./lib/net-guard');
@@ -139,6 +140,8 @@ const server = http.createServer((req, res) => {
   if (pathname === '/api/dork-search') return handleDorkSearch(res, urlObj);
 
   if (pathname === '/api/link-preview') return handleLinkPreview(res, urlObj);
+
+  if (pathname === '/api/capture/free') return handleFreeCapture(req, res);
 
   if (pathname === '/api/verify') return handleVerify(res, urlObj);
 
