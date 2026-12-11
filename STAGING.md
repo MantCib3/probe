@@ -115,9 +115,13 @@ The `Guarded staging census` workflow uses the repository's
 `STAGING_PROBE_KEY` secret and runs the Node 24 runner. Merely publishing the
 review branch does not start it. After the operator deploys and approves the
 run, push the **exact deployed commit** to a new `census/run-*` ref to trigger
-it. Do not rerun a failed workflow or push another run ref to resume one.
-The runner refuses workflow reruns, existing output directories, dirty
-checkouts, deployment/hash mismatches and previously attempted campaigns.
+it. Do not push another run ref to resume a campaign. Approval reruns are
+allowed only when GitHub's attempt-specific jobs API proves every earlier
+attempt had no jobs, or only completed skipped jobs with zero steps. Any
+executed step, unknown outcome, missing permission or incomplete evidence
+holds the campaign before contacting staging. This is not permission to
+retry a started campaign. The runner also refuses existing output directories,
+dirty checkouts, deployment/hash mismatches and previously attempted campaigns.
 
 The runner performs sequential requests at least 15 seconds apart, monitors
 the process identity and monotonically increasing budget count before and

@@ -8,6 +8,7 @@ on:
 
 permissions:
   contents: read
+  actions: read
 
 concurrency:
   group: guarded-staging-census
@@ -15,7 +16,6 @@ concurrency:
 
 jobs:
   census:
-    if: github.run_attempt == 1
     runs-on: ubuntu-latest
     timeout-minutes: 180
     steps:
@@ -28,6 +28,7 @@ jobs:
       - name: Run one campaign; never retry or resume
         env:
           STAGING_PROBE_KEY: ${{ secrets.STAGING_PROBE_KEY }}
+          GH_TOKEN: ${{ github.token }}
         run: node tools/run-guarded-census.js "$RUNNER_TEMP/guarded-census"
       - name: Retain partial or complete evidence
         if: always()

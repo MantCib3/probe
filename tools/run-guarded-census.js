@@ -6,6 +6,7 @@ const path = require('node:path');
 const { execFileSync } = require('node:child_process');
 const { incompatibleReason } = require('../username-rules');
 const { runtimeCodeSha256 } = require('../lib/runtime-fingerprint');
+const { assertUnusedAttempts } = require('./guard-census-attempt');
 
 const ROOT = path.join(__dirname, '..');
 const ORIGIN = 'https://probe-staging.onrender.com';
@@ -172,12 +173,9 @@ async function runCensus({ outputDir, secret = process.env.STAGING_PROBE_KEY, fe
 }
 
 if (require.main === module) {
-  if (process.env.GITHUB_RUN_ATTEMPT && process.env.GITHUB_RUN_ATTEMPT !== '1') {
-    console.error('Workflow reruns are forbidden; never restart an ephemeral campaign.');
-    process.exitCode = 1;
-  } else {
-    runCensus({ outputDir: process.argv[2] }).catch(error => { console.error(error.message); process.exitCode = 1; });
-  }
+  assertUnusedAttempts()
+    .then(() => runCensus({ outputDir: process.argv[2] }))
+    .catch(error => { console.error(error.message); process.exitCode = 1; });
 }
 
 module.exports = { assertCampaign, censusCsv, runCensus };
