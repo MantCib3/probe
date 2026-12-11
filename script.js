@@ -770,9 +770,11 @@ function updateNotepad() {
         <button class="np-unpin" data-unpin-idx="${i}" title="Remove">✕</button>
       </div>
       ${metaHtml}
+      ${cap && cap.screenshot ? `<img class="np-pin-shot" alt="Page screenshot" src="data:${escHtml(cap.mimeType || 'image/jpeg')};base64,${cap.screenshot}">` : ''}
       ${p.captureError ? `<div class="np-pin-meta np-pin-capture-error">${escHtml(p.captureError)}</div>` : ''}
       <button class="np-capture-free" data-capture-idx="${i}">Capture metadata free (512 KiB)</button>
       <button class="np-capture-meta" data-capture-idx="${i}">Capture metadata paid (1–2 credits)</button>
+      <button class="np-capture-shot" data-capture-idx="${i}">Screenshot page (2 credits)</button>
       <label class="np-read-limit">Paid read limit
         <select class="np-read-limit-select" data-capture-idx="${i}">
           <option value="until-decision" selected>Read until found</option>
@@ -784,7 +786,10 @@ function updateNotepad() {
     </div>`;
   }).join('');
   npPins.querySelectorAll('.np-capture-meta').forEach(btn => {
-    btn.addEventListener('click', () => captureMetadataPin(Number(btn.dataset.captureIdx), btn));
+    btn.addEventListener('click', () => captureMetadataPin(Number(btn.dataset.captureIdx), btn, 'metadata'));
+  });
+  npPins.querySelectorAll('.np-capture-shot').forEach(btn => {
+    btn.addEventListener('click', () => captureMetadataPin(Number(btn.dataset.captureIdx), btn, 'screenshot'));
   });
   npPins.querySelectorAll('.np-capture-free').forEach(btn => {
     btn.addEventListener('click', () => captureFreePin(Number(btn.dataset.captureIdx), btn));
@@ -830,7 +835,7 @@ async function captureFreePin(idx, btn) {
   }
 }
 
-async function captureMetadataPin(idx, btn) {
+async function captureMetadataPin(idx, btn, action = 'metadata') {
   const p = pinnedItems[idx];
   if (!p) return;
   btn.disabled = true;
@@ -842,11 +847,14 @@ async function captureMetadataPin(idx, btn) {
     const status = await statusRes.json();
     if (!statusRes.ok) throw new Error('Buy a credit pack first (paid panel), then capture.');
     const balance = status.credits?.balanceCredits ?? 0;
-    if (!window.confirm(`Capture metadata for ${p.name}? 1 credit for a regular source, 2 for a hard source (2 reserved, 1 refunded if regular). Your balance is ${balance} credits.`)) return;
+    const prompt = action === 'screenshot'
+      ? `Screenshot ${p.name} for 2 credits? Your balance is ${balance} credits.`
+      : `Capture metadata for ${p.name}? 1 credit for a regular source, 2 for a hard source (2 reserved, 1 refunded if regular). Your balance is ${balance} credits.`;
+    if (!window.confirm(prompt)) return;
     const readLimit = document.querySelector(`.np-read-limit-select[data-capture-idx="${idx}"]`)?.value || 'until-decision';
     const body = p.sourceId && p.username
-      ? { action: 'metadata', requestKey: crypto.randomUUID(), sourceId: p.sourceId, username: p.username, readLimit }
-      : { action: 'metadata', requestKey: crypto.randomUUID(), url: p.url, readLimit };
+      ? { action, requestKey: crypto.randomUUID(), sourceId: p.sourceId, username: p.username, readLimit }
+      : { action, requestKey: crypto.randomUUID(), url: p.url, readLimit };
     const res = await fetch('/api/paid/capture', {
       method: 'POST', credentials: 'same-origin',
       headers: { 'Content-Type': 'application/json', 'X-Probe-CSRF': status.csrf },
@@ -856,7 +864,8 @@ async function captureMetadataPin(idx, btn) {
     if (!res.ok) throw new Error(data.error || 'Capture failed; no credit was charged.');
     if (p.url) {
       captures[p.url] = { ...(captures[p.url] || {}), metadata: data.metadata,
-        screenshot: captures[p.url]?.screenshot || '', mimeType: captures[p.url]?.mimeType || '' };
+        screenshot: data.screenshot || captures[p.url]?.screenshot || '',
+        mimeType: data.mimeType || captures[p.url]?.mimeType || '' };
     }
     p.captureError = '';
     p.capturedMetadata = data.metadata;
