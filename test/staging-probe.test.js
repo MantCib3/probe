@@ -67,6 +67,41 @@ test('staging is opt-in and refuses a missing or short key', async () => {
   assert.equal(fixture.calls(), 0);
 });
 
+test('guarded census requires a configured guard and rejects credentialed sources and body capture', async () => {
+  const guarded = '{"site":"Example","username":"alice","guardedCensus":true}';
+  assert.equal((await setup().request({ body: guarded })).status, 400);
+  let guardOptions;
+  const fixture = setup({
+    sites: [{ name: 'Example' }, { name: 'Credentialed', credential: { env: 'KEY' } }],
+    censusCampaign: {
+      beginProbe: () => ({ requestGuard: () => {}, finish() {} }),
+      status: () => ({ used: 0 }),
+    },
+    probeWithDeadline: (_site, _username, _deadline, options) => {
+      guardOptions = options;
+      return { promise: Promise.resolve({ status: 'unknown' }), cancel() {} };
+    },
+  });
+  assert.equal((await fixture.request({ body: guarded })).status, 200);
+  assert.equal(typeof guardOptions.requestGuard, 'function');
+  assert.equal((await fixture.request({ body: guarded.replace('Example', 'Credentialed') })).status, 400);
+  assert.equal((await fixture.request({ body: guarded.replace('true}', 'true,"captureLabBody":true}') })).status, 400);
+  assert.equal((await fixture.request({ body: '{"guardedCensus":true,"census":{}}' })).status, 400);
+});
+
+test('campaign commands are authenticated, bounded, and do not invoke a profile probe', async () => {
+  const seen = [];
+  const fixture = setup({ censusCampaign: { command: input => { seen.push(input); return { used: 0 }; } } });
+  const body = '{"guardedCampaign":{"action":"start"}}';
+  assert.equal((await fixture.request({ body, authorization: '' })).status, 401);
+  assert.equal((await fixture.request({ body, method: 'GET' })).status, 405);
+  assert.equal((await fixture.request({ body })).payload.guardedCampaign.used, 0);
+  assert.equal(fixture.calls(), 0);
+  assert.deepEqual(seen, [{ action: 'start' }]);
+  assert.equal((await fixture.request({ body: '{"guardedCampaign":{},"site":"Example"}' })).status, 400);
+  assert.equal((await setup().request({ body })).status, 404);
+});
+
 test('body capture is authenticated, explicitly requested and returned separately from the verdict', async () => {
   let captures = 0;
   const fixture = setup({ probeWithDeadline: (_site, _username, _deadline, options) => {

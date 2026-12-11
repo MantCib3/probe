@@ -81,6 +81,7 @@ function createStagingHandler(options) {
     if (pathname === '/api/staging-health') {
       if (req.method !== 'GET') return send(405, { ok: false, error: 'GET required.' }, { Allow: 'GET' });
       return send(200, { ok: true, runtimeFingerprint, deployment: options.deployment,
+        guardedCampaign: options.censusCampaign?.identity() || null,
         credentialsConfigured: options.credentialsConfigured || {},
         labBodyRetentionAvailable: Boolean(options.bodyRetention),
         labBenchmarkBodyCaptureEnabled: options.labBenchmarkBodyCaptureEnabled === true });
@@ -273,6 +274,7 @@ function createStagingHandler(options) {
     active++;
     used++;
     let probe;
+    let campaignProbe;
     const cancel = () => { if (!res.writableEnded && probe) probe.cancel(); };
     res.once('close', cancel);
     try {
@@ -286,7 +288,19 @@ function createStagingHandler(options) {
       } finally {
         req.setTimeout(0);
       }
+      if (body && Object.hasOwn(body, 'guardedCampaign')) {
+        if (!options.censusCampaign) return send(404, { ok: false, error: 'Guarded campaign is disabled.' });
+        if (Object.keys(body).length !== 1) return send(400, { ok: false, error: 'Conflicting campaign fields.' });
+        try {
+          return send(200, { ok: true, runtimeFingerprint,
+            guardedCampaign: options.censusCampaign.command(body.guardedCampaign) });
+        } catch (error) {
+          console.error(`[guarded-campaign] command held (${error.code || 'Error'})`);
+          return send(error.status || 503, { ok: false, error: error.code || 'staging_campaign_unavailable' });
+        }
+      }
       if (body && Object.hasOwn(body, 'census')) {
+        if (body.guardedCensus !== undefined) return send(400, { ok: false, error: 'Conflicting census modes.' });
         const request = parseCensus(body.census, domains, isValidUsername);
         if (!request) return send(400, { ok: false, error: 'Invalid census request.' });
         const observation = await observe({ ...request, timeoutMs: Math.min(deadlineMs, 15000) });
@@ -295,13 +309,23 @@ function createStagingHandler(options) {
       const catalogSite = body && sites.find(candidate => candidate.name === body.site && !candidate.undetectable);
       const site = catalogSite && applyVariant(catalogSite, body.variant);
       if (!site || typeof body.username !== 'string' || !isValidUsername(body.username) ||
-          (body.captureLabBody !== undefined && typeof body.captureLabBody !== 'boolean')) {
+          (body.captureLabBody !== undefined && typeof body.captureLabBody !== 'boolean') ||
+          (body.guardedCensus !== undefined && typeof body.guardedCensus !== 'boolean')) {
         return send(400, { ok: false, error: 'Invalid automatic source, variant or username.' });
+      }
+      if (body.guardedCensus === true &&
+          (!options.censusCampaign || site.engineId || site.credential || site.requiresAuth ||
+           body.captureLabBody === true || body.variant !== undefined)) {
+        return send(400, { ok: false, error: 'Source is not eligible for guarded census.' });
       }
       if (res.destroyed) return;
       const startedProbe = performance.now();
-      probe = probeWithDeadline(site, body.username, deadlineMs,
-        body.captureLabBody === true ? { captureLabBody: true } : undefined);
+      if (body.guardedCensus === true) {
+        campaignProbe = options.censusCampaign.beginProbe(site, body.username, body);
+      }
+      const probeOptions = campaignProbe ? { requestGuard: campaignProbe.requestGuard }
+        : body.captureLabBody === true ? { captureLabBody: true } : undefined;
+      probe = probeWithDeadline(site, body.username, deadlineMs, probeOptions);
       const result = await probe.promise;
       const probeDurationMs = performance.now() - startedProbe;
       let labBody;
@@ -314,12 +338,14 @@ function createStagingHandler(options) {
       }
       send(200, { ok: true, runtimeFingerprint, variant: body.variant || 'catalog',
         result: options.normalizeResult(result),
+        ...(campaignProbe ? { guardedCampaign: options.censusCampaign.status(body) } : {}),
         ...(body.captureLabBody === true ? { labBody, probeDurationMs, captureWaitMs } : {}) });
     } catch (error) {
       console.error(`[staging-probe] execution failed (${error.code || error.name || 'Error'})`);
-      send(500, { ok: false, error: 'Staging probe execution failed.' });
+      send(error.status || 500, { ok: false, error: 'Staging probe execution failed.' });
     } finally {
       if (res.destroyed && probe) probe.cancel();
+      if (campaignProbe) campaignProbe.finish();
       res.removeListener('close', cancel);
       active--;
     }

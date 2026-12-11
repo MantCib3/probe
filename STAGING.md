@@ -55,6 +55,85 @@ test routes return 404.
 
 Run `node --test test/staging-probe.test.js` for harness regressions.
 
+### One-session guarded census on ephemeral staging
+
+An authenticated `/api/staging-probe` request may set `guardedCensus: true`
+with a catalog `site`, `username`, `campaignId` and `instanceId`, only when
+`PROBE_GUARDED_CENSUS=1` is explicitly configured on staging and a one-shot
+campaign has been started. This opt-in uses the production
+classifier but checks robots for the profile and actual request paths before
+each outbound GET. It holds non-GET requests, credentialed sources,
+cross-origin redirects, unavailable or disallowing robots policies, and
+private targets. Follow-up profile requests and body capture are disabled.
+Held requests return an explicit `staging_guard_*` reason, not a block.
+Normal scans and the existing staging modes do not use this guard.
+Authenticated staging health includes the three `guardedCensus*Sha256`
+helper hashes and the campaign's random process identity so an operator can
+verify the deployed code and detect restarts.
+
+The guard reserves each robots or profile request in a private SQLite file
+before sending it. Reservations are never refunded, including after errors or
+interrupted requests. The operator-approved lifetime limit for this campaign
+is **1,500 requests total**, including robots fetches, profile requests,
+redirect hops and transient retries. The file also enforces 800 requests in
+any rolling hour and six per host in any rolling hour.
+Atomic transactions coordinate processes using the same file. A missing,
+replaced, corrupt or inaccessible file, a clock rollback or divergence, a
+changed Linux boot identity, or a failed reservation holds the request; it
+never falls back to in-memory counters. Rolling windows include clock-drift and
+reservation-to-send safety margins; expired reservations cannot be used to
+send a request. Robots policies alone are cached per process for at most one
+hour.
+
+The operator authorized ephemeral storage for one uninterrupted staging
+process, not restart recovery. Configure these values on the staging service:
+
+```
+PROBE_GUARDED_CENSUS=1
+PROBE_GUARDED_CENSUS_BUDGET_PATH=/tmp/probe-guarded-census/budget.sqlite
+```
+
+Deploy the reviewed branch without merging main or staging. Keep one process
+and no redeploys, restarts or parallel campaigns during the run. The controller
+creates a private budget directory and exclusively initializes the fixed file
+only in response to a single authenticated start command:
+
+```
+{"guardedCampaign":{"action":"start","campaignId":"UUID","instanceId":"HEALTH_INSTANCE_UUID"}}
+```
+
+Send `status`, `stop` or `finish` with the same identity through that route.
+All profile requests must carry that identity too. The process permits only
+one start attempt. Another process cannot reuse the file or the previous
+identity. If the file disappears or the process changes, abort the campaign;
+never resume, retry start, delete a file, or initialize a replacement budget.
+The low-level budget CLI is for isolated offline tests, not restarting this
+campaign. These caps cover only requests through this guard, not unrelated
+scans or other egress.
+
+The `Guarded staging census` workflow uses the repository's
+`STAGING_PROBE_KEY` secret and runs the Node 24 runner. Merely publishing the
+review branch does not start it. After the operator deploys and approves the
+run, push the **exact deployed commit** to a new `census/run-*` ref to trigger
+it. Do not rerun a failed workflow or push another run ref to resume one.
+The runner refuses workflow reruns, existing output directories, dirty
+checkouts, deployment/hash mismatches and previously attempted campaigns.
+
+The runner performs sequential requests at least 15 seconds apart, monitors
+the process identity and monotonically increasing budget count before and
+after each profile probe, and logs usage against the 1,500 cap. A second pass
+rechecks observed blocks, if budget remains. Robots holds, ineligible sources
+and transport failures are not counted as blocked sources. Two blocked
+observations mean only "all observed requests blocked," not a permanent
+reachability claim. All profile observations originate from Render staging;
+Actions only orchestrates the authenticated requests.
+
+The workflow retains partial or complete CSV and JSON evidence as an Actions
+artifact. Interrupted requests may consume reservations beyond the last
+confirmed count, so partial reports label that count explicitly. A complete
+measurement is not a resolution of the inventories or the 27-vs-36 discrepancy;
+those still require reviewing the underlying evidence.
+
 ## Authenticated integrated source benchmark
 
 `POST /api/staging-source-benchmark` uses the same bearer key and exact full
