@@ -72,22 +72,35 @@ function runnerFixture(t) {
   return { root, outputDir: path.join(dir, 'output'), commit, runtimeFingerprint };
 }
 
+async function withWorkflowRerunAttempt(callback) {
+  const previousAttempt = process.env.GITHUB_RUN_ATTEMPT;
+  process.env.GITHUB_RUN_ATTEMPT = '2';
+  try {
+    return await callback();
+  } finally {
+    if (previousAttempt === undefined) delete process.env.GITHUB_RUN_ATTEMPT;
+    else process.env.GITHUB_RUN_ATTEMPT = previousAttempt;
+  }
+}
+
 test('runner stops on a changed process identity without retrying start or sending a profile', async t => {
   const fixture = runnerFixture(t);
   const calls = [];
   let identity;
-  await assert.rejects(runCensus({ ...fixture, secret: 's'.repeat(64), wait: async () => {},
-    fetchImpl: async (_url, options) => {
-      const body = options.body ? JSON.parse(options.body) : null;
-      calls.push(body);
-      if (!body) return { ok: true, json: async () => ({ ok: true, runtimeFingerprint: fixture.runtimeFingerprint,
-        deployment: { commit: fixture.commit }, guardedCampaign: { instanceId: 'original', state: 'not_started' } }) };
-      identity = body.guardedCampaign;
-      return { ok: true, json: async () => ({ ok: true, runtimeFingerprint: fixture.runtimeFingerprint,
-        guardedCampaign: { ...identity, instanceId: identity.action === 'status' ? 'restarted' : 'original',
-          requestLimit: 1500, used: 0, remaining: 1500, state: 'active' } }) };
-    },
-  }), /mismatch/);
+  await withWorkflowRerunAttempt(() => assert.rejects(
+    runCensus({ ...fixture, secret: 's'.repeat(64), wait: async () => {},
+      fetchImpl: async (_url, options) => {
+        const body = options.body ? JSON.parse(options.body) : null;
+        calls.push(body);
+        if (!body) return { ok: true, json: async () => ({ ok: true, runtimeFingerprint: fixture.runtimeFingerprint,
+          deployment: { commit: fixture.commit }, guardedCampaign: { instanceId: 'original', state: 'not_started' } }) };
+        identity = body.guardedCampaign;
+        return { ok: true, json: async () => ({ ok: true, runtimeFingerprint: fixture.runtimeFingerprint,
+          guardedCampaign: { ...identity, instanceId: identity.action === 'status' ? 'restarted' : 'original',
+            requestLimit: 1500, used: 0, remaining: 1500, state: 'active' } }) };
+      },
+    }), /mismatch/
+  ));
   assert.equal(calls.filter(body => body?.guardedCampaign?.action === 'start').length, 1);
   assert.equal(calls.filter(body => body?.site).length, 0);
   const report = JSON.parse(fs.readFileSync(path.join(fixture.outputDir, 'campaign.json')));
@@ -98,13 +111,15 @@ test('runner stops on a changed process identity without retrying start or sendi
 test('runner never retries an uncertain start response', async t => {
   const fixture = runnerFixture(t);
   let starts = 0;
-  await assert.rejects(runCensus({ ...fixture, secret: 's'.repeat(64), wait: async () => {},
-    fetchImpl: async (_url, options) => {
-      if (!options.body) return { ok: true, json: async () => ({ ok: true, runtimeFingerprint: fixture.runtimeFingerprint,
-        deployment: { commit: fixture.commit }, guardedCampaign: { instanceId: 'original', state: 'not_started' } }) };
-      starts++;
-      throw new Error('lost connection after send');
-    },
-  }), /outcome uncertain/);
+  await withWorkflowRerunAttempt(() => assert.rejects(
+    runCensus({ ...fixture, secret: 's'.repeat(64), wait: async () => {},
+      fetchImpl: async (_url, options) => {
+        if (!options.body) return { ok: true, json: async () => ({ ok: true, runtimeFingerprint: fixture.runtimeFingerprint,
+          deployment: { commit: fixture.commit }, guardedCampaign: { instanceId: 'original', state: 'not_started' } }) };
+        starts++;
+        throw new Error('lost connection after send');
+      },
+    }), /outcome uncertain/
+  ));
   assert.equal(starts, 1);
 });
