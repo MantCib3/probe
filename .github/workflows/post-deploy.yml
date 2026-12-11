@@ -6,6 +6,11 @@ on:
   push:
     branches: [main, staging]
   workflow_dispatch:
+    inputs:
+      core_census:
+        description: Run the guarded core census instead of deployment verification
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -16,6 +21,7 @@ concurrency:
 
 jobs:
   verify:
+    if: ${{ !inputs.core_census }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -33,4 +39,30 @@ jobs:
         with:
           name: deployment-report
           path: deployment-report.json
+          if-no-files-found: error
+
+  core-census:
+    if: ${{ inputs.core_census && github.ref_name == 'copilot/core-318-audit' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24.11.1
+      - name: Validate core live-test guards
+        run: node --test test/core-live-guard.test.js
+      - name: Run guarded core live test
+        env:
+          PROBE_CORE_LIVE_TEST: '1'
+          PROBE_CORE_LIVE_CONFIRMATION: I AUTHORIZE GUARDED PUBLIC GET TESTS
+          PROBE_CORE_STAGING_COMMIT: 9b08d56bb3fa039dd0524024ca5ba41480b5eb62
+          PROBE_CORE_CENSUS_REPORT: core-census-report.json
+        run: node --test test/core-live-census.test.js
+      - name: Retain census evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: core-census-report
+          path: core-census-report.json
           if-no-files-found: error
