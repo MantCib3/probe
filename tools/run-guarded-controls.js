@@ -109,7 +109,36 @@ async function runControls({ manifest, sites, outputDir, secret = process.env.ST
   root = ROOT, identityInfo, fetchImpl = fetch, now = Date.now,
   wait = ms => new Promise(resolve => setTimeout(resolve, ms)) } = {}) {
   if (typeof secret !== 'string' || Buffer.byteLength(secret) < 32) throw new Error('STAGING_PROBE_KEY is required.');
-  const entries = validateManifest(manifest, sites);
+  const verification = manifest?.mode === 'verification';
+  let entries;
+  if (verification) {
+    if (!manifest || manifest.schemaVersion !== 1 || Object.keys(manifest).sort().join(',') !== 'mode,schemaVersion,sources' ||
+        !Array.isArray(manifest.sources) || manifest.sources.length !== 3) {
+      throw new Error('Invalid verification manifest.');
+    }
+    entries = manifest.sources.map(entry => {
+      if (!entry || Object.keys(entry).sort().join(',') !== 'controls,source' ||
+          typeof entry.source !== 'string' || !Array.isArray(entry.controls) ||
+          entry.controls.length !== 4) throw new Error('Invalid verification source.');
+      const site = sites.find(item => item.name === entry.source && isGuardedControlSource(item));
+      if (!site) throw new Error('Verification source is out of scope.');
+      const ids = new Set();
+      for (const control of entry.controls) {
+        if (!control || Object.keys(control).sort().join(',') !== 'expected,id,independentlyVerified,username' ||
+            !['p1', 'p2', 'n1', 'n2'].includes(control.id) || ids.has(control.id) ||
+            control.independentlyVerified !== false ||
+            typeof control.username !== 'string' || !/^[a-zA-Z0-9_-]{1,50}$/.test(control.username) ||
+            incompatibleReason(site, control.username) ||
+            (control.id.startsWith('p') ? control.expected !== 'found' : control.expected !== 'not_found')) {
+          throw new Error('Invalid unverified control candidate.');
+        }
+        ids.add(control.id);
+      }
+      return { site, controls: entry.controls };
+    });
+  } else {
+    entries = validateManifest(manifest, sites);
+  }
   const { commit, fingerprint } = identityInfo || repositoryIdentity(root);
   fs.mkdirSync(outputDir, { mode: 0o700 });
   const reportFile = path.join(outputDir, 'campaign.json');
@@ -170,6 +199,44 @@ async function runControls({ manifest, sites, outputDir, secret = process.env.ST
     const start = await call({ controlCampaign: { action: 'start', ...identity } });
     started = true;
     monitor(start);
+    let verifiedEntries = entries;
+    if (verification) {
+      verifiedEntries = [];
+      for (const { site, controls } of entries) {
+        const positives = [];
+        const negatives = [];
+        for (const control of controls) {
+          await waitWithinDeadline(15000);
+          monitor(await call({ controlCampaign: { action: 'status', ...identity } }));
+          const payload = await call({ site: site.name, username: control.username, guardedControls: true, ...identity });
+          monitor(payload);
+          const result = payload.result;
+          if (!result || typeof result.status !== 'string' || !Number.isInteger(result.statusCode) ||
+              !Array.isArray(result.reasonCodes)) throw new Error('Invalid verification response.');
+          report.rows.push({ source: site.name, status: result.status, statusCode: result.statusCode,
+            reasons: result.reasonCodes, pass: 'verification', controlId: control.id, expected: control.expected });
+          save();
+          if (result.status === control.expected) {
+            (control.expected === 'found' ? positives : negatives).push({
+              ...control, independentlyVerified: true,
+            });
+          }
+        }
+        if (positives.length >= 2 && negatives.length >= 2) {
+          const selected = [
+            ...positives.slice(0, 2).map((control, index) => ({ ...control, id: `p${index + 1}` })),
+            ...negatives.slice(0, 2).map((control, index) => ({ ...control, id: `n${index + 1}` })),
+          ];
+          verifiedEntries.push({ site, controls: selected });
+        } else {
+          report.rows.push({ source: site.name, status: 'held', statusCode: 0,
+            reasons: [`verification_failed_positive_${positives.length}_negative_${negatives.length}`],
+            pass: 'verification', controlId: 'selection', expected: 'found_and_not_found' });
+          save();
+        }
+      }
+    }
+    entries = verifiedEntries;
     for (const pass of [1, 2]) {
       for (const { site, controls } of entries) {
         const hosts = hostsFor(site);
@@ -233,7 +300,17 @@ if (require.main === module) {
     try { manifest = JSON.parse(fs.readFileSync(manifestFile, 'utf8')); }
     catch (_) { throw new Error('Controls manifest could not be read or parsed.'); }
     const sites = JSON.parse(fs.readFileSync(path.join(ROOT, 'sites.json'), 'utf8'));
-    return runControls({ manifest, sites, outputDir });
+    const deployedCommit = process.env.PROBE_DEPLOYED_COMMIT;
+    const identityInfo = deployedCommit ? {
+      commit: deployedCommit,
+      fingerprint: {
+        classifierSha256: runtimeCodeSha256(ROOT),
+        ...Object.fromEntries(Object.entries(FINGERPRINT_FILES).map(([key, file]) =>
+          [key, crypto.createHash('sha256').update(fs.readFileSync(path.join(ROOT, file))).digest('hex')])),
+        nodeVersion: process.version,
+      },
+    } : undefined;
+    return runControls({ manifest, sites, outputDir, identityInfo });
   }).catch(error => { console.error(error.message); process.exitCode = 1; });
 }
 
