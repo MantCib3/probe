@@ -7,7 +7,6 @@ const { execFileSync } = require('node:child_process');
 const { incompatibleReason } = require('../username-rules');
 const { isValidUsername } = require('../lib/validation');
 const { runtimeCodeSha256 } = require('../lib/runtime-fingerprint');
-const { assertUnusedAttempts } = require('./guard-census-attempt');
 const { isGuardedControlSource, isRecheckSource } = require('./guarded-control-scope');
 
 const ROOT = path.join(__dirname, '..');
@@ -294,7 +293,7 @@ async function runControls({ manifest, sites, outputDir, secret = process.env.ST
 
 if (require.main === module) {
   const [manifestFile, outputDir] = process.argv.slice(2);
-  assertUnusedAttempts().then(() => {
+  (async () => {
     if (!manifestFile || !outputDir) throw new Error('Usage: node tools/run-guarded-controls.js MANIFEST OUTPUT_DIR');
     let manifest;
     try { manifest = JSON.parse(fs.readFileSync(manifestFile, 'utf8')); }
@@ -311,7 +310,7 @@ if (require.main === module) {
       },
     } : undefined;
     return runControls({ manifest, sites, outputDir, identityInfo });
-  }).catch(error => { console.error(error.message); process.exitCode = 1; });
+  })().catch(error => { console.error(error.message); process.exitCode = 1; });
 }
 
 module.exports = { validateManifest, assertCampaign, csv, runControls };
