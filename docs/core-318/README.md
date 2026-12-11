@@ -9,3 +9,13 @@ The guarded follow-up was pinned to staging commit `7ad8cd60a1f1d3c83a5906dcb6f5
 All live source requests were operator-authorized public GETs from GitHub Actions, with robots checked first, hard request/deadline caps, no login, and no staging-origin source probes. These results describe GitHub Actions egress, not staging egress. Regular source scanning still has no runtime robots or terms check. No engine/tier or billing changes were made.
 
 Validation on a temporary, unmerged preview against current staging: `npm test` passed 556 tests with 5 skipped; `npm run check` passed.
+
+## Staging-egress census, 11 December 2026
+
+The staging tip for this follow-up is `d4cbf883adb8fcfb4c26a66c4417a2b4c38e4d22`; main was `4d85456e3f5d34b3d1e10f73751d01f271d557a9`. The catalogue at that staging tip has 763 entries: 423 active (380 automatic and 43 manual) and 340 defunct. The manual inventory retains the historical Avid Community row, although Avid is automatic.
+
+The completed [guarded staging census](https://github.com/MantCib3/probe/actions/runs/48763391358) ran at commit `d7ebdd2ed8c740769adf6c4d1bea3678be7b05d6`; its artifact `guarded-staging-census-48763391358` (ID `16521452912`) contains the campaign and the exact CSV reproduced as `blocked-staging-census-2026-12-11.csv`. The campaign reports 722 requests against a cap of 1,500. Of 380 automatic sources, 27 were blocked in both passes, not 36; the artifact does not establish why the earlier figure differed. Pass 1 also recorded 252 not found, 94 unknown, four held and three found. Robots-related unknowns and held sources are not counted as blocked.
+
+The census adds Voices.com, forum.mx5oc.co.uk forum, www.sextfun.com forum and www.uscardforum.com forum to the blocked inventory. It did not establish Trakt.tv's status: that source was held as ineligible. Patreon, DeviantArt and Geocaching returned not-found responses. These four earlier inventory entries remain pending the required guarded re-check; their presence does not imply they were blocked by this census. The newly added sources have not been established as reachable by Zyte and are not pre-approved for a paid path.
+
+The earlier follow-up recorded fresh controls and two guarded passes for Spotify, Redbubble and Peerlist, rather than only a single pass as described in the current brief. Their required new-control re-checks remain outstanding; none has been converted.
