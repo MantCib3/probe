@@ -2768,9 +2768,12 @@
     "category": "content",
     "checkMethod": "message",
     "errorMsg": "The user you requested cannot be found.",
-    "undetectable": true,
     "expectedStatus": 200,
-    "notFoundStatus": 302
+    "notFoundStatus": 302,
+    "positiveIdentityMarkers": [
+      "<title>{} Taylor - Avid Community</title>",
+      "<title>{} - Avid Community</title>"
+    ]
   },
   {
     "name": "babepedia",
@@ -4378,7 +4381,10 @@
     "errorMsg": "Page Not Found</h3>",
     "expectedStatus": 200,
     "notFoundStatus": 404,
-    "defunct": true
+    "defunct": false,
+    "positiveIdentityMarkers": [
+      "<meta property=\"profile:username\" content=\"{}\"/>"
+    ]
   },
   {
     "name": "Hostux.social (Mastodon Instance)",
