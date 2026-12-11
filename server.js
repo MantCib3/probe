@@ -196,7 +196,7 @@ const server = http.createServer((req, res) => {
   serveRequestPath(res, pathname);
 });
 
-const HOST = process.env.RENDER ? '0.0.0.0' : '127.0.0.1';
+const HOST = process.env.HOST || (process.env.RENDER || process.env.RAILWAY_ENVIRONMENT || process.env.RAILWAY_SERVICE_NAME ? '0.0.0.0' : '127.0.0.1');
 let didPortFallback = false;
 
 server.on('error', (err) => {
