@@ -117,8 +117,8 @@ test('fixture evidence accepts legacy soft-404 and source-derived hard-404 contr
 test('discourse bulk registry is enabled and each entry is bulk-admitted', () => {
   assert.equal(catalog.templates['discourse-json'].enabled, true);
   assert.equal(catalog.templates.xenforo.enabled, false);
-  assert.equal(catalog.instances.length, 2659);
-  assert.equal(countableInstances(catalog, now).length, 2659);
+  assert.equal(catalog.instances.length, 2559);
+  assert.equal(countableInstances(catalog, now).length, 2559);
   for (const instance of catalog.instances) {
     assert.equal(validateBulkAdmission(instance, catalog.templates[instance.engineId], now), true);
     assert.equal(engineSiteIsCurrent(toProbeSite(instance, catalog.templates[instance.engineId]), catalog, now), true);

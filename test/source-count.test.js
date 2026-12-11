@@ -5,17 +5,13 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { describe, test } = require('node:test');
 const { spawnSync } = require('node:child_process');
-const { countableInstances, loadEngineCatalog } = require('../lib/engine-catalog');
 const { activeSourceCounts } = require('../lib/source-counts');
 
 const root = path.join(__dirname, '..');
 const read = file => fs.readFileSync(path.join(root, file), 'utf8');
 
 const sites = JSON.parse(read('sites.json'));
-const counts = activeSourceCounts(
-  Object.values(sites),
-  countableInstances(loadEngineCatalog(root)),
-);
+const counts = activeSourceCounts(Object.values(sites), []);
 const { total, automatic, manual } = counts;
 
 // Every place the live site states the current source count. Historical

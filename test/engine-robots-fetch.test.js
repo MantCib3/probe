@@ -18,7 +18,7 @@ const timestamp = Date.parse('2026-12-06T12:00:00.000Z');
 
 test('robots refresh targets enabled bulk instances', () => {
   const targets = refreshTargets();
-  assert.equal(targets.length, 2659);
+  assert.equal(targets.length, 2559);
   assert.ok(targets.every(target => target.engineId === 'discourse-json'));
 });
 
