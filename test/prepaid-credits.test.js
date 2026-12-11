@@ -1,0 +1,294 @@
+'use strict';
+
+const assert = require('node:assert/strict');
+const test = require('node:test');
+const http = require('node:http');
+const fs = require('node:fs/promises');
+const path = require('node:path');
+const { randomUUID, createHash } = require('node:crypto');
+const { PGlite } = require('@electric-sql/pglite');
+const { Store } = require('../lib/billing/store');
+const { PREPAID_CONSENT_VERSION } = require('../lib/billing/config');
+const { createBillingHandler, COOKIE, csrfFor, hash } = require('../lib/routes/billing');
+const { chooseCapturePath, DuplicateGuard } = require('../lib/credit-capture');
+
+const hashOf = value => createHash('sha256').update(value).digest('hex');
+const prepaid = { enabled: true, consentVersion: PREPAID_CONSENT_VERSION, creditsPerPack: 50,
+  packPriceCents: 500, capCents: 1200, capMode: 'lifetime', newGuestMaxPacks24h: 2,
+  origin: 'https://staging.example.test' };
+
+async function fixtureDb(t) {
+  const db = new PGlite();
+  t.after(() => db.close());
+  const directory = path.join(__dirname, '..', 'migrations', 'billing');
+  const migrations = (await fs.readdir(directory)).filter(f => /^\d+.*\.sql$/.test(f)).sort();
+  for (const file of migrations) await db.exec(await fs.readFile(path.join(directory, file), 'utf8'));
+  const client = {
+    release() {},
+    async query(sql, values) {
+      const result = await db.query(sql, values);
+      return { rows: result.rows, rowCount: /^\\s*SELECT/i.test(sql) ? result.rows.length
+        : result.affectedRows ?? result.rows.length };
+    },
+  };
+  // PGlite is one connection; serialize transactions the way the
+  // guest row lock serializes separate pool clients in production.
+  let queue = Promise.resolve();
+  const pool = { query: client.query, async connect() {
+    let release;
+    const mine = new Promise(resolve => { release = resolve; });
+    const prior = queue;
+    queue = prior.then(() => mine);
+    await prior;
+    return { query: client.query, release: () => release() };
+  } };
+  return { db, store: new Store(pool) };
+}
+async function grantPack(store, guestId, eventId = `evt_${randomUUID()}`) {
+  const purchase = await store.preparePackPurchase(guestId, prepaid);
+  await store.packReady(purchase.id, { id: `cs_${purchase.id}`, url: 'https://checkout.stripe.com/x' });
+  const checkout = { id: `cs_${purchase.id}`, amount_total: 500,
+    metadata: { probe_pack: purchase.id, probe_guest: guestId, probe_credits: '50' } };
+  const intent = { id: `pi_${purchase.id}`, amount: 500 };
+  const result = await store.grantPack({ id: eventId, type: 'checkout.session.completed' }, checkout, intent);
+  return { purchase, checkout, intent, result };
+}
+
+test('prepaid ledger: grant once, reserve/settle/refund, used key, stale release, revoke', async t => {
+  const { db, store } = await fixtureDb(t);
+  const guestId = await store.createGuest(hashOf(randomUUID()), hashOf(randomUUID()));
+
+  const { purchase, checkout, intent, result } = await grantPack(store, guestId, 'evt_fixture_1');
+  assert.equal(result.granted, true);
+  assert.equal((await store.creditStatus(guestId)).balanceCredits, 50);
+  // Duplicate webhook grants once.
+  const again = await store.grantPack({ id: 'evt_fixture_1', type: 'checkout.session.completed' }, checkout, intent);
+  assert.equal(again.granted, false);
+  assert.equal((await store.creditStatus(guestId)).balanceCredits, 50);
+
+  const key1 = randomUUID();
+  await store.reserveCredit(guestId, key1, 1, prepaid);
+  assert.deepEqual(await store.creditStatus(guestId),
+    { balanceCredits: 49, reservedCredits: 1, consentVersion: PREPAID_CONSENT_VERSION });
+  // Used request key refused before any fetch, whatever the target.
+  await assert.rejects(store.reserveCredit(guestId, key1, 1, prepaid), /request_key_used/);
+  await store.settleCredit(guestId, key1);
+  assert.equal((await store.creditStatus(guestId)).reservedCredits, 0);
+  await assert.rejects(store.reserveCredit(guestId, key1, 1, prepaid), /request_key_used/);
+
+  const key2 = randomUUID();
+  await store.reserveCredit(guestId, key2, 1, prepaid);
+  await store.refundCredit(guestId, key2);
+  assert.equal((await store.creditStatus(guestId)).balanceCredits, 49);
+
+  // Stale reservation released by recovery.
+  const key3 = randomUUID();
+  await store.reserveCredit(guestId, key3, 1, prepaid);
+  await db.query(`UPDATE probe_billing.credit_reservations
+    SET created_at=now()-interval '20 minutes' WHERE request_key=$1`, [key3]);
+  assert.equal(await store.releaseStaleReservations(15), 1);
+  assert.equal((await store.creditStatus(guestId)).balanceCredits, 49);
+
+  // Tiered pricing: reserve 2, refund 1 when regular, settle 1.
+  const key4 = randomUUID();
+  await store.reserveCredit(guestId, key4, 2, prepaid);
+  await store.refundCreditPartial(guestId, key4, 1);
+  await store.settleCredit(guestId, key4);
+  assert.equal((await store.creditStatus(guestId)).balanceCredits, 48);
+  await db.query('UPDATE probe_billing.credit_accounts SET balance_credits=49 WHERE guest_id=$1', [guestId]);
+
+  // No username/URL/source stored in credit tables.
+  const columns = (await db.query(`SELECT table_name,column_name FROM information_schema.columns
+    WHERE table_schema='probe_billing' AND table_name LIKE 'credit_%'`)).rows;
+  assert.ok(!columns.some(c => /username|url|source/.test(c.column_name) && c.column_name !== 'checkout_url'));
+
+  // Refund webhook removes matching credits (clamped at zero).
+  const revoked = await store.revokePackCredits(
+    { id: 'evt_fixture_refund', type: 'charge.refunded' }, intent.id, 'refund');
+  assert.equal(revoked.removedCredits, 49);
+  assert.equal(revoked.shortfallCredits, 1);
+  assert.equal((await store.creditStatus(guestId)).balanceCredits, 0);
+  assert.equal(purchase.credits, 50);
+});
+
+test('prepaid ledger: concurrent reserves cannot overspend; disabled flag refuses', async t => {
+  const { store } = await fixtureDb(t);
+  const guestId = await store.createGuest(hashOf(randomUUID()), hashOf(randomUUID()));
+  await grantPack(store, guestId);
+  // Drain to 1 credit, then race two reserves for it.
+  await store.reserveCredit(guestId, randomUUID(), 49, prepaid);
+  const outcomes = await Promise.allSettled([
+    store.reserveCredit(guestId, randomUUID(), 1, prepaid),
+    store.reserveCredit(guestId, randomUUID(), 1, prepaid),
+  ]);
+  assert.equal(outcomes.filter(o => o.status === 'fulfilled').length, 1);
+  assert.equal(outcomes.filter(o => o.status === 'rejected' &&
+    /insufficient_credits/.test(o.reason.message)).length, 1);
+  const status = await store.creditStatus(guestId);
+  assert.ok(status.balanceCredits >= 0);
+
+  await assert.rejects(store.reserveCredit(guestId, randomUUID(), 1, { enabled: false }),
+    /prepaid_disabled/);
+  await assert.rejects(store.preparePackPurchase(guestId, { enabled: false }), /prepaid_disabled/);
+});
+
+test('capture path table and duplicate guard', () => {
+  const diigo = { sourceId: 'diigo', name: 'diigo', url: 'https://www.diigo.com/profile/{}',
+    apiUrl: 'https://www.diigo.com/interact_api/load_profile_info?name={}' };
+  const profile = { sourceId: 'fixture', name: 'Fixture', url: 'https://example.com/{}' };
+  const rate = { sourceId: 'diigo' };
+  assert.equal(chooseCapturePath(diigo, rate), 'regular');
+  assert.equal(chooseCapturePath(profile, { sourceId: 'fixture' }), 'zyte');
+  assert.equal(chooseCapturePath(profile, null), 'regular');
+  assert.equal(chooseCapturePath(null, null), 'regular');
+
+  const guard = new DuplicateGuard('fixture-secret');
+  const first = guard.claim('guest', 'metadata', 'url:https://example.com/a');
+  assert.ok(first);
+  assert.equal(guard.claim('guest', 'metadata', 'url:https://example.com/a'), null);
+  assert.ok(guard.claim('guest', 'screenshot', 'url:https://example.com/a'));
+  first.fail();
+  assert.ok(guard.claim('guest', 'metadata', 'url:https://example.com/a'));
+});
+
+/* Endpoint tests through the handler with a fake store/transport. */
+const site = { name: 'Fixture', sourceId: 'fixture', url: 'https://example.com/{}',
+  checkMethod: 'message', positiveMsg: 'profile-marker', errorMsg: 'user not found' };
+const HTML = '<title>Alice profile</title><meta name="description" content="About Alice">profile-marker';
+function fakeStore(balance) {
+  const token = 'a'.repeat(43);
+  const state = { balance, settled: 0, refunded: 0, reserved: 0, usedKeys: new Set() };
+  const store = {
+    async authenticate() {
+      return { id: 'guest-1', currency: 'usd', csrf_hash: hash(csrfFor(token)) };
+    },
+    async status() { return { state: 'new', jobs: [] }; },
+    async creditStatus() { return { balanceCredits: state.balance, reservedCredits: 0 }; },
+    async reserveCredit(id, key, credits) {
+      if (state.usedKeys.has(key)) { const e = new Error('request_key_used'); e.publicCode = 'request_key_used'; e.status = 409; throw e; }
+      if (state.balance < credits) { const e = new Error('insufficient_credits'); e.publicCode = 'insufficient_credits'; e.status = 402; throw e; }
+      state.usedKeys.add(key); state.balance -= credits; state.reserved++; state.reservedCredits = credits;
+    },
+    async refundCreditPartial(id, key, credits) { state.balance += credits; state.partialRefunds = (state.partialRefunds || 0) + credits; },
+    async settleCredit() { state.settled++; },
+    async refundCredit() { state.refunded++; state.balance += state.reservedCredits || 1; },
+  };
+  return { store, state, token };
+}
+async function captureServer(t, store, options = {}) {
+  const config = { staging: true, enabled: false, origin: prepaid.origin, rates: options.rates || [],
+    prepaid };
+  const handler = createBillingHandler({ config, sites: [site], store, stripe: {}, ...options.handler });
+  const server = http.createServer((req, res) => { void handler(new URL(req.url, 'http://localhost').pathname, req, res); });
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => new Promise(resolve => server.close(resolve)));
+  const port = server.address().port;
+  return body => new Promise((resolve, reject) => {
+    const req = http.request({ host: '127.0.0.1', port, path: '/api/paid/capture', method: 'POST',
+      headers: { 'Content-Type': 'application/json', Origin: prepaid.origin,
+        Cookie: `${COOKIE}=${options.token}`, 'X-Probe-CSRF': csrfFor(options.token) } }, res => {
+      const chunks = [];
+      res.on('data', c => chunks.push(c));
+      res.on('end', () => resolve({ status: res.statusCode,
+        body: JSON.parse(Buffer.concat(chunks).toString()) }));
+    });
+    req.on('error', reject);
+    req.end(JSON.stringify(body));
+  });
+}
+
+test('capture endpoint: success charges one, failures charge nothing, no credits no fetch', async t => {
+  let fetches = 0;
+  const transport = async url => {
+    fetches++;
+    if (url.pathname === '/missing') return { status: 404, headers: { 'content-type': 'text/html' }, body: HTML };
+    if (url.pathname === '/challenge') return { status: 200, headers: { 'content-type': 'text/html' }, body: '<title>Just a moment</title>user not found' };
+    if (url.pathname === '/empty') return { status: 200, headers: { 'content-type': 'text/html' }, body: '<html>profile-marker</html>' };
+    if (url.pathname === '/redir-private') return { status: 302, headers: { location: 'http://127.0.0.1/admin' }, body: '' };
+    if (url.pathname === '/large') return { status: 200, headers: { 'content-type': 'text/html' }, body: HTML + 'x'.repeat(600000), truncated: true };
+    return { status: 200, headers: { 'content-type': 'text/html' }, body: HTML };
+  };
+  const { store, state, token } = fakeStore(10);
+  const capture = await captureServer(t, store, { token, handler: { captureTransport: transport } });
+  const call = extra => capture({ action: 'metadata', requestKey: randomUUID(), ...extra });
+
+  const ok = await call({ url: 'https://example.com/alice' });
+  assert.equal(ok.status, 200);
+  assert.equal(ok.body.metadata.title, 'Alice profile');
+  assert.equal(ok.body.path, 'regular');
+  assert.equal(state.settled, 1);
+  assert.equal(state.balance, 9);
+  // Duplicate target within 5 minutes refused, no fetch, no charge.
+  const dup = await call({ url: 'https://example.com/alice' });
+  assert.equal(dup.body.error, 'duplicate_capture');
+  assert.equal(state.balance, 9);
+
+  for (const [body, error] of [
+    [{ url: 'https://example.com/missing' }, 'capture_upstream_status'],
+    [{ sourceId: 'fixture', username: 'challenge' }, 'capture_not_profile'],
+    [{ url: 'https://example.com/empty' }, 'capture_no_metadata'],
+    [{ url: 'https://example.com/redir-private' }, 'capture_forbidden_url'],
+  ]) {
+    const before = state.balance;
+    const res = await call(body);
+    assert.equal(res.body.error, error, JSON.stringify(body));
+    assert.equal(state.balance, before, JSON.stringify(body));
+  }
+  const large = await call({ url: 'https://example.com/large' });
+  assert.equal(large.status, 200);
+
+  const broke = fakeStore(1);
+  const brokeCapture = await captureServer(t, broke.store,
+    { token: broke.token, handler: { captureTransport: transport } });
+  const fetchesBefore = fetches;
+  const refused = await brokeCapture({ action: 'metadata', requestKey: randomUUID(),
+    url: 'https://example.com/carol' });
+  assert.equal(refused.body.error, 'insufficient_credits');
+  assert.equal(fetches, fetchesBefore);
+});
+
+test('capture endpoint: rate-card profile pin uses Zyte path', async t => {
+  const { store, state, token } = fakeStore(3);
+  let zyteCalls = 0;
+  const capture = await captureServer(t, store, { token,
+    rates: [{ sourceId: 'fixture', source: 'Fixture', mode: 'http', hosts: ['example.com'] }],
+    handler: { captureZyteFetch: async () => {
+      zyteCalls++;
+      return { status: 200, headers: { 'content-type': 'text/html' }, body: HTML, url: 'https://example.com/alice' };
+    } } });
+  const res = await capture({ action: 'metadata', requestKey: randomUUID(),
+    sourceId: 'fixture', username: 'alice' });
+  assert.equal(res.status, 200);
+  assert.equal(res.body.path, 'zyte');
+  assert.equal(zyteCalls, 1);
+  assert.equal(res.body.creditsCharged, 2);
+  assert.equal(state.balance, 1);
+  assert.equal(state.settled, 1);
+});
+
+test('capture endpoint: client disconnect before write refunds', async t => {
+  const { store, state, token } = fakeStore(2);
+  const config = { staging: true, enabled: false, origin: prepaid.origin, rates: [], prepaid };
+  const handler = createBillingHandler({ config, sites: [site], store, stripe: {},
+    captureTransport: async () => {
+      await new Promise(resolve => setTimeout(resolve, 150));
+      return { status: 200, headers: { 'content-type': 'text/html' }, body: HTML };
+    } });
+  const server = http.createServer((req, res) => { void handler(new URL(req.url, 'http://localhost').pathname, req, res); });
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => new Promise(resolve => server.close(resolve)));
+  const port = server.address().port;
+  await new Promise(resolve => {
+    const req = http.request({ host: '127.0.0.1', port, path: '/api/paid/capture', method: 'POST',
+      headers: { 'Content-Type': 'application/json', Origin: prepaid.origin,
+        Cookie: `${COOKIE}=${token}`, 'X-Probe-CSRF': csrfFor(token) } }, () => {});
+    req.on('error', () => {});
+    req.end(JSON.stringify({ action: 'metadata', requestKey: randomUUID(),
+      url: 'https://example.com/dave' }));
+    setTimeout(() => { req.destroy(); resolve(); }, 30);
+  });
+  await new Promise(resolve => setTimeout(resolve, 400));
+  assert.equal(state.refunded, 1);
+  assert.equal(state.settled, 0);
+  assert.equal(state.balance, 2);
+});
