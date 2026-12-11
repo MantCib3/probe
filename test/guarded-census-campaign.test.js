@@ -5,8 +5,10 @@ const crypto = require('node:crypto');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
+const { DatabaseSync } = require('node:sqlite');
 const test = require('node:test');
-const { createCensusCampaign } = require('../tools/guarded-census-campaign');
+const { createCensusCampaign, createControlCampaign } = require('../tools/guarded-census-campaign');
+const { openBudget } = require('../tools/guarded-census-budget');
 
 function fixture(t) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'census-campaign-'));
@@ -67,4 +69,38 @@ test('a second process cannot initialize over an existing campaign budget', t =>
   assert.throws(() => other.command({ action: 'start', instanceId: other.identity().instanceId,
     campaignId: crypto.randomUUID() }), { code: 'staging_campaign_budget_init_failed' });
   assert.equal(campaign.status(identity).used, 0);
+});
+
+test('control campaign uses a separate fixed 500-request budget', t => {
+  const { campaign, identity, file, options } = fixture(t);
+  campaign.command({ action: 'start', ...identity });
+  const control = createControlCampaign({ ...options, file: path.join(path.dirname(file), 'controls.sqlite'), requestLimit: 9999 });
+  const controlIdentity = { instanceId: control.identity().instanceId, campaignId: crypto.randomUUID() };
+  assert.equal(control.command({ action: 'start', ...controlIdentity }).requestLimit, 500);
+  assert.equal(campaign.status(identity).requestLimit, 1500);
+  const reuse = createControlCampaign(options);
+  assert.throws(() => reuse.command({ action: 'start', instanceId: reuse.identity().instanceId,
+    campaignId: crypto.randomUUID() }), { code: 'staging_campaign_budget_init_failed' });
+});
+
+test('control campaign stops exactly at 500 reservations', async t => {
+  const { options, file } = fixture(t);
+  const control = createControlCampaign(options);
+  const identity = { instanceId: control.identity().instanceId, campaignId: crypto.randomUUID() };
+  control.command({ action: 'start', ...identity });
+  const budget = openBudget(file);
+  budget.reserve('initial.example');
+  const db = new DatabaseSync(file);
+  try {
+    db.prepare(`WITH RECURSIVE prior(n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM prior WHERE n < 498)
+      INSERT INTO reservations (host, reserved_at) SELECT 'previous.example', ? FROM prior`)
+      .run(Date.now() - 7_200_000);
+  } finally { db.close(); }
+  budget.reserve('last.example');
+  assert.equal(control.status(identity).used, 500);
+  const probe = control.beginProbe({ url: 'https://example.com/{}' }, 'audit', identity);
+  await assert.rejects(probe.requestGuard({ url: 'https://example.com/audit', method: 'GET',
+    headers: { 'User-Agent': 'PROBE' } }), { code: 'staging_guard_request_cap' });
+  probe.finish();
+  assert.equal(control.identity().state, 'aborted');
 });

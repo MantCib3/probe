@@ -89,6 +89,57 @@ test('guarded census requires a configured guard and rejects credentialed source
   assert.equal((await fixture.request({ body: '{"guardedCensus":true,"census":{}}' })).status, 400);
 });
 
+test('guarded controls are opt-in, exclude held and credentialed sources, and forbid authenticated headers', async () => {
+  const body = JSON.stringify({ site: 'Manual', username: 'alice', guardedControls: true,
+    instanceId: 'instance', campaignId: 'campaign' });
+  assert.equal((await setup().request({ body })).status, 400);
+  let probeSite;
+  let guard;
+  let finished = 0;
+  const fixture = setup({
+    sites: [
+      { name: 'Manual', undetectable: true },
+      { name: 'Figma', undetectable: true },
+      { name: 'Defunct', defunct: true },
+      { name: 'Credentialed', undetectable: true, credential: { env: 'KEY' } },
+      { name: 'Login', undetectable: true, requiresAuth: true },
+      { name: 'OutsideScope' },
+    ],
+    controlCampaign: {
+      beginProbe: () => ({ requestGuard: () => 'allowed', finish() { finished++; } }),
+      status: () => ({ used: 0 }),
+    },
+    probeWithDeadline: (site, _username, _deadline, options) => {
+      probeSite = site;
+      guard = options.requestGuard;
+      return { promise: Promise.resolve({ status: 'unknown' }), cancel() {} };
+    },
+  });
+  const response = await fixture.request({ body });
+  assert.equal(response.status, 200);
+  assert.equal(response.payload.guardedControls.used, 0);
+  assert.equal(probeSite.undetectable, false);
+  assert.equal(finished, 1);
+  assert.equal(guard({ headers: { 'User-Agent': 'PROBE' } }), 'allowed');
+  for (const header of ['Cookie', 'Authorization', 'x-api-key']) {
+    assert.throws(() => guard({ headers: { [header]: 'secret' } }),
+      { code: 'staging_guard_credentials_or_custom_headers' });
+  }
+  for (const name of ['Figma', 'Defunct', 'Credentialed', 'Login', 'OutsideScope']) {
+    assert.equal((await fixture.request({ body: body.replace('Manual', name) })).status, 400);
+  }
+  assert.equal((await fixture.request({ body: body.replace('true,', 'true,\"captureLabBody\":true,') })).status, 400);
+  assert.equal((await fixture.request({ body: body.replace('true,', 'true,\"guardedCensus\":true,') })).status, 400);
+});
+
+test('guarded control campaign commands require staging authentication and no conflicting fields', async () => {
+  const fixture = setup({ controlCampaign: { command: () => ({ used: 0 }) } });
+  const body = '{"controlCampaign":{"action":"start"}}';
+  assert.equal((await fixture.request({ body, authorization: '' })).status, 401);
+  assert.equal((await fixture.request({ body })).payload.guardedControls.used, 0);
+  assert.equal((await fixture.request({ body: '{"controlCampaign":{},"site":"Manual"}' })).status, 400);
+});
+
 test('campaign commands are authenticated, bounded, and do not invoke a profile probe', async () => {
   const seen = [];
   const fixture = setup({ censusCampaign: { command: input => { seen.push(input); return { used: 0 }; } } });

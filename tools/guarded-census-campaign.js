@@ -13,7 +13,7 @@ function failure(code, status = 409) {
   return Object.assign(new Error(code), { code, status });
 }
 
-function createCensusCampaign({ file, requestRobots } = {}) {
+function createCampaign({ file, requestRobots, requestLimit }) {
   if (typeof file !== 'string' || !path.isAbsolute(file) || path.normalize(file) !== file) {
     throw new Error('An absolute guarded census budget path is required');
   }
@@ -67,7 +67,7 @@ function createCensusCampaign({ file, requestRobots } = {}) {
         }
       }
       try {
-        initializeBudget(file, REQUEST_LIMIT);
+        initializeBudget(file, requestLimit);
         budget = openBudget(file);
         guardFor = createGuardedStagingProbe({
           budget: {
@@ -112,4 +112,12 @@ function createCensusCampaign({ file, requestRobots } = {}) {
   return { identity, command, status, beginProbe };
 }
 
-module.exports = { createCensusCampaign };
+function createCensusCampaign(options = {}) {
+  return createCampaign({ ...options, requestLimit: REQUEST_LIMIT });
+}
+
+function createControlCampaign(options = {}) {
+  return createCampaign({ ...options, requestLimit: 500 });
+}
+
+module.exports = { createCensusCampaign, createControlCampaign };
