@@ -7,6 +7,7 @@ const path = require('node:path');
 const { test } = require('node:test');
 const { getScanSites } = require('../lib/config');
 const {
+  engineWaveRequested,
   filterNormalSources,
   foundOnlyDisclosure,
   planScanWaves,
@@ -30,6 +31,16 @@ test('default scan plan excludes engine sources but keeps regular forum sources'
   assert.equal(plan.scheduled, 1);
   assert.equal(plan.engine.total, 0);
   assert.deepEqual(plan.normal.queue, [regularForum]);
+});
+
+test('engine wave is gated off for UI searches until billing exists', () => {
+  const on = new URLSearchParams('include-engines=1');
+  const off = new URLSearchParams('');
+  assert.equal(engineWaveRequested(on, {}), false);
+  assert.equal(engineWaveRequested(on, { PROBE_ENGINE_UI_ENABLED: '0' }), false);
+  assert.equal(engineWaveRequested(off, { PROBE_ENGINE_UI_ENABLED: '1' }), false);
+  // Operator local testing path only.
+  assert.equal(engineWaveRequested(on, { PROBE_ENGINE_UI_ENABLED: '1' }), true);
 });
 
 test('engine wave resolves fresh policies by id each time without a restart', t => {
