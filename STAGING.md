@@ -55,6 +55,149 @@ test routes return 404.
 
 Run `node --test test/staging-probe.test.js` for harness regressions.
 
+### One-session guarded census on ephemeral staging
+
+An authenticated `/api/staging-probe` request may set `guardedCensus: true`
+with a catalog `site`, `username`, `campaignId` and `instanceId`, only when
+`PROBE_GUARDED_CENSUS=1` is explicitly configured on staging and a one-shot
+campaign has been started. This opt-in uses the production
+classifier but checks robots for the profile and actual request paths before
+each outbound GET. It holds non-GET requests, credentialed sources,
+cross-origin redirects, unavailable or disallowing robots policies, and
+private targets. Follow-up profile requests and body capture are disabled.
+Held requests return an explicit `staging_guard_*` reason, not a block.
+Normal scans and the existing staging modes do not use this guard.
+Authenticated staging health includes the three `guardedCensus*Sha256`
+helper hashes and the campaign's random process identity so an operator can
+verify the deployed code and detect restarts.
+
+The guard reserves each robots or profile request in a private SQLite file
+before sending it. Reservations are never refunded, including after errors or
+interrupted requests. The operator-approved lifetime limit for this campaign
+is **1,500 requests total**, including robots fetches, profile requests,
+redirect hops and transient retries. The file also enforces 800 requests in
+any rolling hour and six per host in any rolling hour.
+Atomic transactions coordinate processes using the same file. A missing,
+replaced, corrupt or inaccessible file, a clock rollback or divergence, a
+changed Linux boot identity, or a failed reservation holds the request; it
+never falls back to in-memory counters. Rolling windows include clock-drift and
+reservation-to-send safety margins; expired reservations cannot be used to
+send a request. Robots policies alone are cached per process for at most one
+hour.
+
+The operator authorized ephemeral storage for one uninterrupted staging
+process, not restart recovery. Configure these values on the staging service:
+
+```
+PROBE_GUARDED_CENSUS=1
+PROBE_GUARDED_CENSUS_BUDGET_PATH=/tmp/probe-guarded-census/budget.sqlite
+```
+
+Deploy the reviewed branch without merging main or staging. Keep one process
+and no redeploys, restarts or parallel campaigns during the run. The controller
+creates a private budget directory and exclusively initializes the fixed file
+only in response to a single authenticated start command:
+
+```
+{"guardedCampaign":{"action":"start","campaignId":"UUID","instanceId":"HEALTH_INSTANCE_UUID"}}
+```
+
+Send `status`, `stop` or `finish` with the same identity through that route.
+All profile requests must carry that identity too. The process permits only
+one start attempt. Another process cannot reuse the file or the previous
+identity. If the file disappears or the process changes, abort the campaign;
+never resume, retry start, delete a file, or initialize a replacement budget.
+The low-level budget CLI is for isolated offline tests, not restarting this
+campaign. These caps cover only requests through this guard, not unrelated
+scans or other egress.
+
+The `Guarded staging census` workflow uses the repository's
+`STAGING_PROBE_KEY` secret and runs the Node 24 runner. Merely publishing the
+review branch does not start it. After the operator deploys and approves the
+run, push the **exact deployed commit** to a new `census/run-*` ref to trigger
+it. Do not push another run ref to resume a campaign. Approval reruns are
+allowed only when GitHub's attempt-specific jobs API proves every earlier
+attempt had no jobs, or only completed skipped jobs with zero steps. Any
+executed step, unknown outcome, missing permission or incomplete evidence
+holds the campaign before contacting staging. This is not permission to
+retry a started campaign. The runner also refuses existing output directories,
+dirty checkouts, deployment/hash mismatches and previously attempted campaigns.
+
+The runner performs sequential requests at least 15 seconds apart, monitors
+the process identity and monotonically increasing budget count before and
+after each profile probe, and logs usage against the 1,500 cap. A second pass
+rechecks observed blocks, if budget remains. Robots holds, ineligible sources
+and transport failures are not counted as blocked sources. Two blocked
+observations mean only "all observed requests blocked," not a permanent
+reachability claim. All profile observations originate from Render staging;
+Actions only orchestrates the authenticated requests.
+
+The workflow retains partial or complete CSV and JSON evidence as an Actions
+artifact. Interrupted requests may consume reservations beyond the last
+confirmed count, so partial reports label that count explicitly. A complete
+measurement is not a resolution of the inventories or the 27-vs-36 discrepancy;
+those still require reviewing the underlying evidence.
+
+### One-session guarded controls
+
+The separate control job is opt-in and does not use or reopen the closed
+census budget. Configure `PROBE_STAGING=1`, `PROBE_GUARDED_CONTROLS=1` and an
+absolute, new private `PROBE_GUARDED_CONTROLS_BUDGET_PATH`; disable
+`PROBE_GUARDED_CENSUS` during this job. The control and census paths must
+differ. The control campaign permits one start and at most **500** reservations
+for robots, requests, redirects and retries combined. It uses the same durable
+reservation checks, six-per-host hourly limit and guarded public GET path as
+the census. Do not retry, resume, replace its budget, start parallel campaigns,
+or restart/redeploy staging during the job.
+
+The authenticated controls route accepts current manual catalogue sources and
+the 31 blocked-inventory entries for diagnostics, not the general catalogue.
+Figma, defunct, credentialed, authenticated and engine sources are held;
+custom request variants, bodies, cookies and authentication headers are not
+allowed. Regular scans do not use this guard.
+The runner stops probing a source after two blocked observations and marks the
+remaining controls held. It waits at least 65 minutes before revisiting a host,
+has a five-hour deadline, and stops on identity, budget, deployment or
+transport uncertainty.
+
+Prepare `docs/core-318/guarded-controls-manifest.json` in the reviewed run
+commit. It is not supplied with this job: do not run without independently
+verified fresh controls. Use only public test controls, never customer searches
+or credentials. Every source must have two distinct positive and two distinct
+missing controls, each attested as independently verified. For example, the
+following placeholders are intentionally invalid until replaced:
+
+```json
+{
+  "schemaVersion": 1,
+  "sources": [{
+    "source": "REPLACE_WITH_CATALOGUE_SOURCE",
+    "controls": [
+      { "id": "p1", "username": "REPLACE_P1", "expected": "found", "independentlyVerified": true },
+      { "id": "p2", "username": "REPLACE_P2", "expected": "found", "independentlyVerified": true },
+      { "id": "n1", "username": "REPLACE_N1", "expected": "not_found", "independentlyVerified": true },
+      { "id": "n2", "username": "REPLACE_N2", "expected": "not_found", "independentlyVerified": true }
+    ]
+  }]
+}
+```
+
+For the four census reconciliation re-checks only (Trakt.tv, Patreon,
+DeviantArt and Geocaching), an entry may instead set `"mode": "recheck"` and
+provide a single independently verified `n1` missing control; it is checked
+in both passes. This re-check is not conversion evidence. Credentialed Trakt
+remains held unless an eligible public GET is independently implemented.
+
+After review, deploy the exact run commit to staging without merging, then,
+only with separate authorization, push that commit to a new
+`guarded-controls/run-*` ref. The workflow uses the existing
+`STAGING_PROBE_KEY` secret and retains `campaign.json` and
+`guarded-controls.csv`; neither contains control usernames or response
+bodies. A partial report's usage is only the last confirmed reservation count.
+The job records diagnostic classifier outcomes, not conversion approval:
+positive identity-specific markers, independent controls, repeatability and
+regression tests remain mandatory before changing the catalogue.
+
 ## Authenticated integrated source benchmark
 
 `POST /api/staging-source-benchmark` uses the same bearer key and exact full
