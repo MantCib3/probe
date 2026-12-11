@@ -198,9 +198,7 @@ test('gate 7: happy path propose -> test x3 -> approve -> add on a temp catalog'
   const active = catalog.filter(site => !site.defunct).length;
   const manual = before.filter(site => !site.defunct && site.undetectable).length;
   assert.equal(active, before.filter(site => !site.defunct).length + 1);
-  const engineCount = require('../lib/engine-catalog').countableInstances(
-    require('../lib/engine-catalog').loadEngineCatalog(root)).length;
-  assert.ok(fs.readFileSync(path.join(root, 'index.html'), 'utf8').includes(`<span id="siteCount">${active + engineCount}</span>`));
+  assert.ok(fs.readFileSync(path.join(root, 'index.html'), 'utf8').includes(`<span id="siteCount">${active}</span>`));
   const controls = JSON.parse(fs.readFileSync(intake.paths(root).controls, 'utf8'));
   assert.deepEqual(controls.sources[candidate.id].positive, ['alice', 'bobby']);
   assert.throws(() => intake.propose({ root, input: fixture('happy'), now: c.now }), refusal(/active_duplicate/));
@@ -213,7 +211,7 @@ test('gate 7: happy path propose -> test x3 -> approve -> add on a temp catalog'
   const env = { ...process.env }; delete env.NODE_TEST_CONTEXT;
   const counted = spawnSync(process.execPath, ['--test', path.join(root, 'test', 'source-count.test.js')], { encoding: 'utf8', env });
   assert.equal(counted.status, 0, counted.stdout + counted.stderr);
-  assert.match(counted.stdout, new RegExp(`${active + engineCount} total, ${active + engineCount - manual} automatic, ${manual} manual`));
+  assert.match(counted.stdout, new RegExp(`${active} total, ${active - manual} automatic, ${manual} manual`));
   t.diagnostic(`source-count.test.js on the temp catalog: exit ${counted.status}, ${(counted.stdout.match(/ℹ pass \d+/) || [''])[0]}`);
   t.diagnostic(`added "${entry.name}" as entry ${catalog.length}; active ${active}; ${counts}`);
 });

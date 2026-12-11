@@ -1362,26 +1362,6 @@
       }
     },
     {
-      "id": "bulk-discourse-0088",
-      "engineId": "discourse-json",
-      "baseUrl": "https://answers.netlify.com",
-      "state": "admitted",
-      "approved": true,
-      "automatic": true,
-      "egressPath": "free",
-      "admission": {
-        "admissionKind": "bulk",
-        "status": "passed",
-        "batch": "phase4-bulk-discourse",
-        "bulkResultsSha256": "55aec9759a08fdef9d8510021afd0b630431758aecdbc12ff35a1643d7195097",
-        "manifestSha256": "159a6311a080fc6509ece54645398a3135295deb47fbc9b9651e54bac478a919",
-        "passedAt": "2026-12-09T05:35:40.043Z",
-        "lastLightPassedAt": "2026-12-09T05:35:40.043Z",
-        "reason": "expected-absence",
-        "engine": "discourse-json"
-      }
-    },
-    {
       "id": "bulk-discourse-0090",
       "engineId": "discourse-json",
       "baseUrl": "https://answers.seibert.group",
@@ -1799,26 +1779,6 @@
         "lastLightPassedAt": "2026-12-09T05:36:19.101Z",
         "reason": "expected-absence",
         "engine": "discourse-html"
-      }
-    },
-    {
-      "id": "bulk-discourse-0120",
-      "engineId": "discourse-json",
-      "baseUrl": "https://ask.vrchat.com",
-      "state": "admitted",
-      "approved": true,
-      "automatic": true,
-      "egressPath": "free",
-      "admission": {
-        "admissionKind": "bulk",
-        "status": "passed",
-        "batch": "phase4-bulk-discourse",
-        "bulkResultsSha256": "55aec9759a08fdef9d8510021afd0b630431758aecdbc12ff35a1643d7195097",
-        "manifestSha256": "159a6311a080fc6509ece54645398a3135295deb47fbc9b9651e54bac478a919",
-        "passedAt": "2026-12-09T05:36:20.457Z",
-        "lastLightPassedAt": "2026-12-09T05:36:20.457Z",
-        "reason": "expected-absence",
-        "engine": "discourse-json"
       }
     },
     {
@@ -3022,26 +2982,6 @@
       }
     },
     {
-      "id": "bulk-discourse-0204",
-      "engineId": "discourse-json",
-      "baseUrl": "https://bcharts.com.br",
-      "state": "admitted",
-      "approved": true,
-      "automatic": true,
-      "egressPath": "free",
-      "admission": {
-        "admissionKind": "bulk",
-        "status": "passed",
-        "batch": "phase4-bulk-discourse",
-        "bulkResultsSha256": "55aec9759a08fdef9d8510021afd0b630431758aecdbc12ff35a1643d7195097",
-        "manifestSha256": "159a6311a080fc6509ece54645398a3135295deb47fbc9b9651e54bac478a919",
-        "passedAt": "2026-12-09T10:21:52.514Z",
-        "lastLightPassedAt": "2026-12-09T10:21:52.514Z",
-        "reason": "expected-absence",
-        "engine": "discourse-json"
-      }
-    },
-    {
       "id": "bulk-discourse-0206",
       "engineId": "discourse-json",
       "baseUrl": "https://benchit.kz",
@@ -3259,26 +3199,6 @@
         "lastLightPassedAt": "2026-12-09T10:22:12.096Z",
         "reason": "expected-absence",
         "engine": "discourse-html"
-      }
-    },
-    {
-      "id": "bulk-discourse-0223",
-      "engineId": "discourse-json",
-      "baseUrl": "https://blenderartists.org",
-      "state": "admitted",
-      "approved": true,
-      "automatic": true,
-      "egressPath": "free",
-      "admission": {
-        "admissionKind": "bulk",
-        "status": "passed",
-        "batch": "phase4-bulk-discourse",
-        "bulkResultsSha256": "55aec9759a08fdef9d8510021afd0b630431758aecdbc12ff35a1643d7195097",
-        "manifestSha256": "159a6311a080fc6509ece54645398a3135295deb47fbc9b9651e54bac478a919",
-        "passedAt": "2026-12-09T10:22:13.908Z",
-        "lastLightPassedAt": "2026-12-09T10:22:13.908Z",
-        "reason": "expected-absence",
-        "engine": "discourse-json"
       }
     },
     {
@@ -4882,26 +4802,6 @@
       }
     },
     {
-      "id": "bulk-discourse-0337",
-      "engineId": "discourse-json",
-      "baseUrl": "https://club.faxianai.com",
-      "state": "admitted",
-      "approved": true,
-      "automatic": true,
-      "egressPath": "free",
-      "admission": {
-        "admissionKind": "bulk",
-        "status": "passed",
-        "batch": "phase4-bulk-discourse",
-        "bulkResultsSha256": "55aec9759a08fdef9d8510021afd0b630431758aecdbc12ff35a1643d7195097",
-        "manifestSha256": "159a6311a080fc6509ece54645398a3135295deb47fbc9b9651e54bac478a919",
-        "passedAt": "2026-12-09T10:24:42.408Z",
-        "lastLightPassedAt": "2026-12-09T10:24:42.408Z",
-        "reason": "expected-absence",
-        "engine": "discourse-html"
-      }
-    },
-    {
       "id": "bulk-discourse-0338",
       "engineId": "discourse-json",
       "baseUrl": "https://club.forestfloormc.com",
@@ -5922,26 +5822,6 @@
       }
     },
     {
-      "id": "bulk-discourse-0408",
-      "engineId": "discourse-json",
-      "baseUrl": "https://community.algoriddim.com",
-      "state": "admitted",
-      "approved": true,
-      "automatic": true,
-      "egressPath": "free",
-      "admission": {
-        "admissionKind": "bulk",
-        "status": "passed",
-        "batch": "phase4-bulk-discourse",
-        "bulkResultsSha256": "55aec9759a08fdef9d8510021afd0b630431758aecdbc12ff35a1643d7195097",
-        "manifestSha256": "159a6311a080fc6509ece54645398a3135295deb47fbc9b9651e54bac478a919",
-        "passedAt": "2026-12-09T10:30:58.283Z",
-        "lastLightPassedAt": "2026-12-09T10:30:58.283Z",
-        "reason": "expected-absence",
-        "engine": "discourse-json"
-      }
-    },
-    {
       "id": "bulk-discourse-0409",
       "engineId": "discourse-json",
       "baseUrl": "https://community.alliancegenome.org",
@@ -6102,26 +5982,6 @@
       }
     },
     {
-      "id": "bulk-discourse-0420",
-      "engineId": "discourse-json",
-      "baseUrl": "https://community.ankihub.net",
-      "state": "admitted",
-      "approved": true,
-      "automatic": true,
-      "egressPath": "free",
-      "admission": {
-        "admissionKind": "bulk",
-        "status": "passed",
-        "batch": "phase4-bulk-discourse",
-        "bulkResultsSha256": "55aec9759a08fdef9d8510021afd0b630431758aecdbc12ff35a1643d7195097",
-        "manifestSha256": "159a6311a080fc6509ece54645398a3135295deb47fbc9b9651e54bac478a919",
-        "passedAt": "2026-12-09T10:31:14.649Z",
-        "lastLightPassedAt": "2026-12-09T10:31:14.649Z",
-        "reason": "expected-absence",
-        "engine": "discourse-json"
-      }
-    },
-    {
       "id": "bulk-discourse-0421",
       "engineId": "discourse-json",
       "baseUrl": "https://community.anovaculinary.com",
@@ -6257,26 +6117,6 @@
         "manifestSha256": "159a6311a080fc6509ece54645398a3135295deb47fbc9b9651e54bac478a919",
         "passedAt": "2026-12-09T10:31:26.246Z",
         "lastLightPassedAt": "2026-12-09T10:31:26.246Z",
-        "reason": "expected-absence",
-        "engine": "discourse-json"
-      }
-    },
-    {
-      "id": "bulk-discourse-0428",
-      "engineId": "discourse-json",
-      "baseUrl": "https://community.appinventor.mit.edu",
-      "state": "admitted",
-      "approved": true,
-      "automatic": true,
-      "egressPath": "free",
-      "admission": {
-        "admissionKind": "bulk",
-        "status": "passed",
-        "batch": "phase4-bulk-discourse",
-        "bulkResultsSha256": "55aec9759a08fdef9d8510021afd0b630431758aecdbc12ff35a1643d7195097",
-        "manifestSha256": "159a6311a080fc6509ece54645398a3135295deb47fbc9b9651e54bac478a919",
-        "passedAt": "2026-12-09T10:31:27.911Z",
-        "lastLightPassedAt": "2026-12-09T10:31:27.911Z",
         "reason": "expected-absence",
         "engine": "discourse-json"
       }
@@ -7277,26 +7117,6 @@
         "manifestSha256": "159a6311a080fc6509ece54645398a3135295deb47fbc9b9651e54bac478a919",
         "passedAt": "2026-12-09T10:32:58.089Z",
         "lastLightPassedAt": "2026-12-09T10:32:58.089Z",
-        "reason": "expected-absence",
-        "engine": "discourse-json"
-      }
-    },
-    {
-      "id": "bulk-discourse-0489",
-      "engineId": "discourse-json",
-      "baseUrl": "https://community.brave.app",
-      "state": "admitted",
-      "approved": true,
-      "automatic": true,
-      "egressPath": "free",
-      "admission": {
-        "admissionKind": "bulk",
-        "status": "passed",
-        "batch": "phase4-bulk-discourse",
-        "bulkResultsSha256": "55aec9759a08fdef9d8510021afd0b630431758aecdbc12ff35a1643d7195097",
-        "manifestSha256": "159a6311a080fc6509ece54645398a3135295deb47fbc9b9651e54bac478a919",
-        "passedAt": "2026-12-09T10:32:59.629Z",
-        "lastLightPassedAt": "2026-12-09T10:32:59.629Z",
         "reason": "expected-absence",
         "engine": "discourse-json"
       }
@@ -8522,46 +8342,6 @@
       }
     },
     {
-      "id": "bulk-discourse-0570",
-      "engineId": "discourse-json",
-      "baseUrl": "https://community.doctolib.de",
-      "state": "admitted",
-      "approved": true,
-      "automatic": true,
-      "egressPath": "free",
-      "admission": {
-        "admissionKind": "bulk",
-        "status": "passed",
-        "batch": "phase4-bulk-discourse",
-        "bulkResultsSha256": "55aec9759a08fdef9d8510021afd0b630431758aecdbc12ff35a1643d7195097",
-        "manifestSha256": "159a6311a080fc6509ece54645398a3135295deb47fbc9b9651e54bac478a919",
-        "passedAt": "2026-12-09T10:34:53.336Z",
-        "lastLightPassedAt": "2026-12-09T10:34:53.336Z",
-        "reason": "expected-absence",
-        "engine": "discourse-html"
-      }
-    },
-    {
-      "id": "bulk-discourse-0571",
-      "engineId": "discourse-json",
-      "baseUrl": "https://community.doctolib.fr",
-      "state": "admitted",
-      "approved": true,
-      "automatic": true,
-      "egressPath": "free",
-      "admission": {
-        "admissionKind": "bulk",
-        "status": "passed",
-        "batch": "phase4-bulk-discourse",
-        "bulkResultsSha256": "55aec9759a08fdef9d8510021afd0b630431758aecdbc12ff35a1643d7195097",
-        "manifestSha256": "159a6311a080fc6509ece54645398a3135295deb47fbc9b9651e54bac478a919",
-        "passedAt": "2026-12-09T10:34:55.187Z",
-        "lastLightPassedAt": "2026-12-09T10:34:55.187Z",
-        "reason": "expected-absence",
-        "engine": "discourse-html"
-      }
-    },
-    {
       "id": "bulk-discourse-0572",
       "engineId": "discourse-json",
       "baseUrl": "https://community.docugen.io",
@@ -8819,26 +8599,6 @@
         "lastLightPassedAt": "2026-12-09T10:35:19.047Z",
         "reason": "expected-absence",
         "engine": "discourse-html"
-      }
-    },
-    {
-      "id": "bulk-discourse-0588",
-      "engineId": "discourse-json",
-      "baseUrl": "https://community.e.foundation",
-      "state": "admitted",
-      "approved": true,
-      "automatic": true,
-      "egressPath": "free",
-      "admission": {
-        "admissionKind": "bulk",
-        "status": "passed",
-        "batch": "phase4-bulk-discourse",
-        "bulkResultsSha256": "55aec9759a08fdef9d8510021afd0b630431758aecdbc12ff35a1643d7195097",
-        "manifestSha256": "159a6311a080fc6509ece54645398a3135295deb47fbc9b9651e54bac478a919",
-        "passedAt": "2026-12-09T10:35:20.910Z",
-        "lastLightPassedAt": "2026-12-09T10:35:20.910Z",
-        "reason": "expected-absence",
-        "engine": "discourse-json"
       }
     },
     {
@@ -9177,26 +8937,6 @@
         "manifestSha256": "159a6311a080fc6509ece54645398a3135295deb47fbc9b9651e54bac478a919",
         "passedAt": "2026-12-09T10:40:16.657Z",
         "lastLightPassedAt": "2026-12-09T10:40:16.657Z",
-        "reason": "expected-absence",
-        "engine": "discourse-html"
-      }
-    },
-    {
-      "id": "bulk-discourse-0612",
-      "engineId": "discourse-json",
-      "baseUrl": "https://community.escapecollective.com",
-      "state": "admitted",
-      "approved": true,
-      "automatic": true,
-      "egressPath": "free",
-      "admission": {
-        "admissionKind": "bulk",
-        "status": "passed",
-        "batch": "phase4-bulk-discourse",
-        "bulkResultsSha256": "55aec9759a08fdef9d8510021afd0b630431758aecdbc12ff35a1643d7195097",
-        "manifestSha256": "159a6311a080fc6509ece54645398a3135295deb47fbc9b9651e54bac478a919",
-        "passedAt": "2026-12-09T10:40:18.565Z",
-        "lastLightPassedAt": "2026-12-09T10:40:18.565Z",
         "reason": "expected-absence",
         "engine": "discourse-html"
       }
@@ -9737,26 +9477,6 @@
         "manifestSha256": "159a6311a080fc6509ece54645398a3135295deb47fbc9b9651e54bac478a919",
         "passedAt": "2026-12-09T10:41:10.658Z",
         "lastLightPassedAt": "2026-12-09T10:41:10.658Z",
-        "reason": "expected-absence",
-        "engine": "discourse-json"
-      }
-    },
-    {
-      "id": "bulk-discourse-0644",
-      "engineId": "discourse-json",
-      "baseUrl": "https://community.frame.work",
-      "state": "admitted",
-      "approved": true,
-      "automatic": true,
-      "egressPath": "free",
-      "admission": {
-        "admissionKind": "bulk",
-        "status": "passed",
-        "batch": "phase4-bulk-discourse",
-        "bulkResultsSha256": "55aec9759a08fdef9d8510021afd0b630431758aecdbc12ff35a1643d7195097",
-        "manifestSha256": "159a6311a080fc6509ece54645398a3135295deb47fbc9b9651e54bac478a919",
-        "passedAt": "2026-12-09T10:41:12.103Z",
-        "lastLightPassedAt": "2026-12-09T10:41:12.103Z",
         "reason": "expected-absence",
         "engine": "discourse-json"
       }
@@ -10459,26 +10179,6 @@
         "lastLightPassedAt": "2026-12-09T10:42:17.552Z",
         "reason": "expected-absence",
         "engine": "discourse-html"
-      }
-    },
-    {
-      "id": "bulk-discourse-0685",
-      "engineId": "discourse-json",
-      "baseUrl": "https://community.homey.app",
-      "state": "admitted",
-      "approved": true,
-      "automatic": true,
-      "egressPath": "free",
-      "admission": {
-        "admissionKind": "bulk",
-        "status": "passed",
-        "batch": "phase4-bulk-discourse",
-        "bulkResultsSha256": "55aec9759a08fdef9d8510021afd0b630431758aecdbc12ff35a1643d7195097",
-        "manifestSha256": "159a6311a080fc6509ece54645398a3135295deb47fbc9b9651e54bac478a919",
-        "passedAt": "2026-12-09T10:42:19.045Z",
-        "lastLightPassedAt": "2026-12-09T10:42:19.045Z",
-        "reason": "expected-absence",
-        "engine": "discourse-json"
       }
     },
     {
@@ -11902,26 +11602,6 @@
       }
     },
     {
-      "id": "bulk-discourse-0779",
-      "engineId": "discourse-json",
-      "baseUrl": "https://community.netwrix.com",
-      "state": "admitted",
-      "approved": true,
-      "automatic": true,
-      "egressPath": "free",
-      "admission": {
-        "admissionKind": "bulk",
-        "status": "passed",
-        "batch": "phase4-bulk-discourse",
-        "bulkResultsSha256": "55aec9759a08fdef9d8510021afd0b630431758aecdbc12ff35a1643d7195097",
-        "manifestSha256": "159a6311a080fc6509ece54645398a3135295deb47fbc9b9651e54bac478a919",
-        "passedAt": "2026-12-09T10:44:30.779Z",
-        "lastLightPassedAt": "2026-12-09T10:44:30.779Z",
-        "reason": "expected-absence",
-        "engine": "discourse-json"
-      }
-    },
-    {
       "id": "bulk-discourse-0780",
       "engineId": "discourse-json",
       "baseUrl": "https://community.nextw.com",
@@ -12119,26 +11799,6 @@
         "lastLightPassedAt": "2026-12-09T10:44:49.339Z",
         "reason": "expected-absence",
         "engine": "discourse-html"
-      }
-    },
-    {
-      "id": "bulk-discourse-0790",
-      "engineId": "discourse-json",
-      "baseUrl": "https://community.norton.com",
-      "state": "admitted",
-      "approved": true,
-      "automatic": true,
-      "egressPath": "free",
-      "admission": {
-        "admissionKind": "bulk",
-        "status": "passed",
-        "batch": "phase4-bulk-discourse",
-        "bulkResultsSha256": "55aec9759a08fdef9d8510021afd0b630431758aecdbc12ff35a1643d7195097",
-        "manifestSha256": "159a6311a080fc6509ece54645398a3135295deb47fbc9b9651e54bac478a919",
-        "passedAt": "2026-12-09T10:44:51.110Z",
-        "lastLightPassedAt": "2026-12-09T10:44:51.110Z",
-        "reason": "expected-absence",
-        "engine": "discourse-json"
       }
     },
     {
@@ -12417,26 +12077,6 @@
         "manifestSha256": "159a6311a080fc6509ece54645398a3135295deb47fbc9b9651e54bac478a919",
         "passedAt": "2026-12-09T10:48:45.373Z",
         "lastLightPassedAt": "2026-12-09T10:48:45.373Z",
-        "reason": "expected-absence",
-        "engine": "discourse-json"
-      }
-    },
-    {
-      "id": "bulk-discourse-0807",
-      "engineId": "discourse-json",
-      "baseUrl": "https://community.openai.com",
-      "state": "admitted",
-      "approved": true,
-      "automatic": true,
-      "egressPath": "free",
-      "admission": {
-        "admissionKind": "bulk",
-        "status": "passed",
-        "batch": "phase4-bulk-discourse",
-        "bulkResultsSha256": "55aec9759a08fdef9d8510021afd0b630431758aecdbc12ff35a1643d7195097",
-        "manifestSha256": "159a6311a080fc6509ece54645398a3135295deb47fbc9b9651e54bac478a919",
-        "passedAt": "2026-12-09T10:48:47.102Z",
-        "lastLightPassedAt": "2026-12-09T10:48:47.102Z",
         "reason": "expected-absence",
         "engine": "discourse-json"
       }
@@ -13962,26 +13602,6 @@
       }
     },
     {
-      "id": "bulk-discourse-0906",
-      "engineId": "discourse-json",
-      "baseUrl": "https://community.shopify.com",
-      "state": "admitted",
-      "approved": true,
-      "automatic": true,
-      "egressPath": "free",
-      "admission": {
-        "admissionKind": "bulk",
-        "status": "passed",
-        "batch": "phase4-bulk-discourse",
-        "bulkResultsSha256": "55aec9759a08fdef9d8510021afd0b630431758aecdbc12ff35a1643d7195097",
-        "manifestSha256": "159a6311a080fc6509ece54645398a3135295deb47fbc9b9651e54bac478a919",
-        "passedAt": "2026-12-09T10:51:10.839Z",
-        "lastLightPassedAt": "2026-12-09T10:51:10.839Z",
-        "reason": "expected-absence",
-        "engine": "discourse-json"
-      }
-    },
-    {
       "id": "bulk-discourse-0908",
       "engineId": "discourse-json",
       "baseUrl": "https://community.shotgridsoftware.com",
@@ -14017,26 +13637,6 @@
         "manifestSha256": "159a6311a080fc6509ece54645398a3135295deb47fbc9b9651e54bac478a919",
         "passedAt": "2026-12-09T10:51:14.536Z",
         "lastLightPassedAt": "2026-12-09T10:51:14.536Z",
-        "reason": "expected-absence",
-        "engine": "discourse-json"
-      }
-    },
-    {
-      "id": "bulk-discourse-0912",
-      "engineId": "discourse-json",
-      "baseUrl": "https://community.simon42.com",
-      "state": "admitted",
-      "approved": true,
-      "automatic": true,
-      "egressPath": "free",
-      "admission": {
-        "admissionKind": "bulk",
-        "status": "passed",
-        "batch": "phase4-bulk-discourse",
-        "bulkResultsSha256": "55aec9759a08fdef9d8510021afd0b630431758aecdbc12ff35a1643d7195097",
-        "manifestSha256": "159a6311a080fc6509ece54645398a3135295deb47fbc9b9651e54bac478a919",
-        "passedAt": "2026-12-09T10:51:16.543Z",
-        "lastLightPassedAt": "2026-12-09T10:51:16.543Z",
         "reason": "expected-absence",
         "engine": "discourse-json"
       }
@@ -14279,26 +13879,6 @@
         "lastLightPassedAt": "2026-12-09T10:51:40.198Z",
         "reason": "expected-absence",
         "engine": "discourse-html"
-      }
-    },
-    {
-      "id": "bulk-discourse-0926",
-      "engineId": "discourse-json",
-      "baseUrl": "https://community.smartthings.com",
-      "state": "admitted",
-      "approved": true,
-      "automatic": true,
-      "egressPath": "free",
-      "admission": {
-        "admissionKind": "bulk",
-        "status": "passed",
-        "batch": "phase4-bulk-discourse",
-        "bulkResultsSha256": "55aec9759a08fdef9d8510021afd0b630431758aecdbc12ff35a1643d7195097",
-        "manifestSha256": "159a6311a080fc6509ece54645398a3135295deb47fbc9b9651e54bac478a919",
-        "passedAt": "2026-12-09T10:51:41.887Z",
-        "lastLightPassedAt": "2026-12-09T10:51:41.887Z",
-        "reason": "expected-absence",
-        "engine": "discourse-json"
       }
     },
     {
@@ -14659,26 +14239,6 @@
         "lastLightPassedAt": "2026-12-09T10:52:15.852Z",
         "reason": "expected-absence",
         "engine": "discourse-html"
-      }
-    },
-    {
-      "id": "bulk-discourse-0948",
-      "engineId": "discourse-json",
-      "baseUrl": "https://community.stayforever.de",
-      "state": "admitted",
-      "approved": true,
-      "automatic": true,
-      "egressPath": "free",
-      "admission": {
-        "admissionKind": "bulk",
-        "status": "passed",
-        "batch": "phase4-bulk-discourse",
-        "bulkResultsSha256": "55aec9759a08fdef9d8510021afd0b630431758aecdbc12ff35a1643d7195097",
-        "manifestSha256": "159a6311a080fc6509ece54645398a3135295deb47fbc9b9651e54bac478a919",
-        "passedAt": "2026-12-09T10:52:18.037Z",
-        "lastLightPassedAt": "2026-12-09T10:52:18.037Z",
-        "reason": "expected-absence",
-        "engine": "discourse-json"
       }
     },
     {
@@ -15902,26 +15462,6 @@
       }
     },
     {
-      "id": "bulk-discourse-1018",
-      "engineId": "discourse-json",
-      "baseUrl": "https://community.victronenergy.com",
-      "state": "admitted",
-      "approved": true,
-      "automatic": true,
-      "egressPath": "free",
-      "admission": {
-        "admissionKind": "bulk",
-        "status": "passed",
-        "batch": "phase4-bulk-discourse",
-        "bulkResultsSha256": "55aec9759a08fdef9d8510021afd0b630431758aecdbc12ff35a1643d7195097",
-        "manifestSha256": "159a6311a080fc6509ece54645398a3135295deb47fbc9b9651e54bac478a919",
-        "passedAt": "2026-12-09T10:59:26.864Z",
-        "lastLightPassedAt": "2026-12-09T10:59:26.864Z",
-        "reason": "expected-absence",
-        "engine": "discourse-json"
-      }
-    },
-    {
       "id": "bulk-discourse-1019",
       "engineId": "discourse-json",
       "baseUrl": "https://community.vikunja.io",
@@ -15982,26 +15522,6 @@
       }
     },
     {
-      "id": "bulk-discourse-1023",
-      "engineId": "discourse-json",
-      "baseUrl": "https://community.w2g.tv",
-      "state": "admitted",
-      "approved": true,
-      "automatic": true,
-      "egressPath": "free",
-      "admission": {
-        "admissionKind": "bulk",
-        "status": "passed",
-        "batch": "phase4-bulk-discourse",
-        "bulkResultsSha256": "55aec9759a08fdef9d8510021afd0b630431758aecdbc12ff35a1643d7195097",
-        "manifestSha256": "159a6311a080fc6509ece54645398a3135295deb47fbc9b9651e54bac478a919",
-        "passedAt": "2026-12-09T10:59:34.591Z",
-        "lastLightPassedAt": "2026-12-09T10:59:34.591Z",
-        "reason": "expected-absence",
-        "engine": "discourse-json"
-      }
-    },
-    {
       "id": "bulk-discourse-1024",
       "engineId": "discourse-json",
       "baseUrl": "https://community.wappler.io",
@@ -16017,26 +15537,6 @@
         "manifestSha256": "159a6311a080fc6509ece54645398a3135295deb47fbc9b9651e54bac478a919",
         "passedAt": "2026-12-09T10:59:36.617Z",
         "lastLightPassedAt": "2026-12-09T10:59:36.617Z",
-        "reason": "expected-absence",
-        "engine": "discourse-json"
-      }
-    },
-    {
-      "id": "bulk-discourse-1026",
-      "engineId": "discourse-json",
-      "baseUrl": "https://community.wayfarer.scopely.com",
-      "state": "admitted",
-      "approved": true,
-      "automatic": true,
-      "egressPath": "free",
-      "admission": {
-        "admissionKind": "bulk",
-        "status": "passed",
-        "batch": "phase4-bulk-discourse",
-        "bulkResultsSha256": "55aec9759a08fdef9d8510021afd0b630431758aecdbc12ff35a1643d7195097",
-        "manifestSha256": "159a6311a080fc6509ece54645398a3135295deb47fbc9b9651e54bac478a919",
-        "passedAt": "2026-12-09T10:59:38.120Z",
-        "lastLightPassedAt": "2026-12-09T10:59:38.120Z",
         "reason": "expected-absence",
         "engine": "discourse-json"
       }
@@ -16922,26 +16422,6 @@
       }
     },
     {
-      "id": "bulk-discourse-1092",
-      "engineId": "discourse-json",
-      "baseUrl": "https://dastereo.ru",
-      "state": "admitted",
-      "approved": true,
-      "automatic": true,
-      "egressPath": "free",
-      "admission": {
-        "admissionKind": "bulk",
-        "status": "passed",
-        "batch": "phase4-bulk-discourse",
-        "bulkResultsSha256": "55aec9759a08fdef9d8510021afd0b630431758aecdbc12ff35a1643d7195097",
-        "manifestSha256": "159a6311a080fc6509ece54645398a3135295deb47fbc9b9651e54bac478a919",
-        "passedAt": "2026-12-09T11:00:59.472Z",
-        "lastLightPassedAt": "2026-12-09T11:00:59.472Z",
-        "reason": "expected-absence",
-        "engine": "discourse-json"
-      }
-    },
-    {
       "id": "bulk-discourse-1093",
       "engineId": "discourse-json",
       "baseUrl": "https://datalore-forum.jetbrains.com",
@@ -17282,26 +16762,6 @@
       }
     },
     {
-      "id": "bulk-discourse-1115",
-      "engineId": "discourse-json",
-      "baseUrl": "https://devcommunity.amd.com",
-      "state": "admitted",
-      "approved": true,
-      "automatic": true,
-      "egressPath": "free",
-      "admission": {
-        "admissionKind": "bulk",
-        "status": "passed",
-        "batch": "phase4-bulk-discourse",
-        "bulkResultsSha256": "55aec9759a08fdef9d8510021afd0b630431758aecdbc12ff35a1643d7195097",
-        "manifestSha256": "159a6311a080fc6509ece54645398a3135295deb47fbc9b9651e54bac478a919",
-        "passedAt": "2026-12-09T11:01:32.228Z",
-        "lastLightPassedAt": "2026-12-09T11:01:32.228Z",
-        "reason": "expected-absence",
-        "engine": "discourse-json"
-      }
-    },
-    {
       "id": "bulk-discourse-1117",
       "engineId": "discourse-json",
       "baseUrl": "https://developer-forum.veeqo.com",
@@ -17419,26 +16879,6 @@
         "lastLightPassedAt": "2026-12-09T11:01:42.794Z",
         "reason": "expected-absence",
         "engine": "discourse-json"
-      }
-    },
-    {
-      "id": "bulk-discourse-1123",
-      "engineId": "discourse-json",
-      "baseUrl": "https://devtalk.kakao.com",
-      "state": "admitted",
-      "approved": true,
-      "automatic": true,
-      "egressPath": "free",
-      "admission": {
-        "admissionKind": "bulk",
-        "status": "passed",
-        "batch": "phase4-bulk-discourse",
-        "bulkResultsSha256": "55aec9759a08fdef9d8510021afd0b630431758aecdbc12ff35a1643d7195097",
-        "manifestSha256": "159a6311a080fc6509ece54645398a3135295deb47fbc9b9651e54bac478a919",
-        "passedAt": "2026-12-09T11:01:44.735Z",
-        "lastLightPassedAt": "2026-12-09T11:01:44.735Z",
-        "reason": "expected-absence",
-        "engine": "discourse-html"
       }
     },
     {
@@ -19102,26 +18542,6 @@
       }
     },
     {
-      "id": "bulk-discourse-1219",
-      "engineId": "discourse-json",
-      "baseUrl": "https://discourse.llvm.org",
-      "state": "admitted",
-      "approved": true,
-      "automatic": true,
-      "egressPath": "free",
-      "admission": {
-        "admissionKind": "bulk",
-        "status": "passed",
-        "batch": "phase4-bulk-discourse",
-        "bulkResultsSha256": "55aec9759a08fdef9d8510021afd0b630431758aecdbc12ff35a1643d7195097",
-        "manifestSha256": "159a6311a080fc6509ece54645398a3135295deb47fbc9b9651e54bac478a919",
-        "passedAt": "2026-12-09T11:10:06.159Z",
-        "lastLightPassedAt": "2026-12-09T11:10:06.159Z",
-        "reason": "expected-absence",
-        "engine": "discourse-json"
-      }
-    },
-    {
       "id": "bulk-discourse-1220",
       "engineId": "discourse-json",
       "baseUrl": "https://discourse.luncgoblins.com",
@@ -19219,26 +18639,6 @@
         "lastLightPassedAt": "2026-12-09T11:10:15.764Z",
         "reason": "expected-absence",
         "engine": "discourse-html"
-      }
-    },
-    {
-      "id": "bulk-discourse-1225",
-      "engineId": "discourse-json",
-      "baseUrl": "https://discourse.mcneel.com",
-      "state": "admitted",
-      "approved": true,
-      "automatic": true,
-      "egressPath": "free",
-      "admission": {
-        "admissionKind": "bulk",
-        "status": "passed",
-        "batch": "phase4-bulk-discourse",
-        "bulkResultsSha256": "55aec9759a08fdef9d8510021afd0b630431758aecdbc12ff35a1643d7195097",
-        "manifestSha256": "159a6311a080fc6509ece54645398a3135295deb47fbc9b9651e54bac478a919",
-        "passedAt": "2026-12-09T11:10:17.653Z",
-        "lastLightPassedAt": "2026-12-09T11:10:17.653Z",
-        "reason": "expected-absence",
-        "engine": "discourse-json"
       }
     },
     {
@@ -19419,26 +18819,6 @@
         "lastLightPassedAt": "2026-12-09T11:10:34.445Z",
         "reason": "expected-absence",
         "engine": "discourse-html"
-      }
-    },
-    {
-      "id": "bulk-discourse-1235",
-      "engineId": "discourse-json",
-      "baseUrl": "https://discourse.nixos.org",
-      "state": "admitted",
-      "approved": true,
-      "automatic": true,
-      "egressPath": "free",
-      "admission": {
-        "admissionKind": "bulk",
-        "status": "passed",
-        "batch": "phase4-bulk-discourse",
-        "bulkResultsSha256": "55aec9759a08fdef9d8510021afd0b630431758aecdbc12ff35a1643d7195097",
-        "manifestSha256": "159a6311a080fc6509ece54645398a3135295deb47fbc9b9651e54bac478a919",
-        "passedAt": "2026-12-09T11:10:36.528Z",
-        "lastLightPassedAt": "2026-12-09T11:10:36.528Z",
-        "reason": "expected-absence",
-        "engine": "discourse-json"
       }
     },
     {
@@ -20082,26 +19462,6 @@
       }
     },
     {
-      "id": "bulk-discourse-1278",
-      "engineId": "discourse-json",
-      "baseUrl": "https://discourse.shapr3d.com",
-      "state": "admitted",
-      "approved": true,
-      "automatic": true,
-      "egressPath": "free",
-      "admission": {
-        "admissionKind": "bulk",
-        "status": "passed",
-        "batch": "phase4-bulk-discourse",
-        "bulkResultsSha256": "55aec9759a08fdef9d8510021afd0b630431758aecdbc12ff35a1643d7195097",
-        "manifestSha256": "159a6311a080fc6509ece54645398a3135295deb47fbc9b9651e54bac478a919",
-        "passedAt": "2026-12-09T11:11:41.500Z",
-        "lastLightPassedAt": "2026-12-09T11:11:41.500Z",
-        "reason": "expected-absence",
-        "engine": "discourse-json"
-      }
-    },
-    {
       "id": "bulk-discourse-1280",
       "engineId": "discourse-json",
       "baseUrl": "https://discourse.slicer.org",
@@ -20182,26 +19542,6 @@
       }
     },
     {
-      "id": "bulk-discourse-1284",
-      "engineId": "discourse-json",
-      "baseUrl": "https://discourse.stashapp.cc",
-      "state": "admitted",
-      "approved": true,
-      "automatic": true,
-      "egressPath": "free",
-      "admission": {
-        "admissionKind": "bulk",
-        "status": "passed",
-        "batch": "phase4-bulk-discourse",
-        "bulkResultsSha256": "55aec9759a08fdef9d8510021afd0b630431758aecdbc12ff35a1643d7195097",
-        "manifestSha256": "159a6311a080fc6509ece54645398a3135295deb47fbc9b9651e54bac478a919",
-        "passedAt": "2026-12-09T11:11:50.851Z",
-        "lastLightPassedAt": "2026-12-09T11:11:50.851Z",
-        "reason": "expected-absence",
-        "engine": "discourse-html"
-      }
-    },
-    {
       "id": "bulk-discourse-1285",
       "engineId": "discourse-json",
       "baseUrl": "https://discourse.stonehearth.net",
@@ -20262,26 +19602,6 @@
       }
     },
     {
-      "id": "bulk-discourse-1290",
-      "engineId": "discourse-json",
-      "baseUrl": "https://discourse.threejs.org",
-      "state": "admitted",
-      "approved": true,
-      "automatic": true,
-      "egressPath": "free",
-      "admission": {
-        "admissionKind": "bulk",
-        "status": "passed",
-        "batch": "phase4-bulk-discourse",
-        "bulkResultsSha256": "55aec9759a08fdef9d8510021afd0b630431758aecdbc12ff35a1643d7195097",
-        "manifestSha256": "159a6311a080fc6509ece54645398a3135295deb47fbc9b9651e54bac478a919",
-        "passedAt": "2026-12-09T11:11:58.654Z",
-        "lastLightPassedAt": "2026-12-09T11:11:58.654Z",
-        "reason": "expected-absence",
-        "engine": "discourse-json"
-      }
-    },
-    {
       "id": "bulk-discourse-1292",
       "engineId": "discourse-json",
       "baseUrl": "https://discourse.turbo.chat",
@@ -20299,26 +19619,6 @@
         "lastLightPassedAt": "2026-12-09T11:12:01.923Z",
         "reason": "expected-absence",
         "engine": "discourse-html"
-      }
-    },
-    {
-      "id": "bulk-discourse-1293",
-      "engineId": "discourse-json",
-      "baseUrl": "https://discourse.ubuntu.com",
-      "state": "admitted",
-      "approved": true,
-      "automatic": true,
-      "egressPath": "free",
-      "admission": {
-        "admissionKind": "bulk",
-        "status": "passed",
-        "batch": "phase4-bulk-discourse",
-        "bulkResultsSha256": "55aec9759a08fdef9d8510021afd0b630431758aecdbc12ff35a1643d7195097",
-        "manifestSha256": "159a6311a080fc6509ece54645398a3135295deb47fbc9b9651e54bac478a919",
-        "passedAt": "2026-12-09T11:12:03.871Z",
-        "lastLightPassedAt": "2026-12-09T11:12:03.871Z",
-        "reason": "expected-absence",
-        "engine": "discourse-json"
       }
     },
     {
@@ -20542,26 +19842,6 @@
       }
     },
     {
-      "id": "bulk-discourse-1307",
-      "engineId": "discourse-json",
-      "baseUrl": "https://discuss.ai.google.dev",
-      "state": "admitted",
-      "approved": true,
-      "automatic": true,
-      "egressPath": "free",
-      "admission": {
-        "admissionKind": "bulk",
-        "status": "passed",
-        "batch": "phase4-bulk-discourse",
-        "bulkResultsSha256": "55aec9759a08fdef9d8510021afd0b630431758aecdbc12ff35a1643d7195097",
-        "manifestSha256": "159a6311a080fc6509ece54645398a3135295deb47fbc9b9651e54bac478a919",
-        "passedAt": "2026-12-09T11:12:30.391Z",
-        "lastLightPassedAt": "2026-12-09T11:12:30.391Z",
-        "reason": "expected-absence",
-        "engine": "discourse-json"
-      }
-    },
-    {
       "id": "bulk-discourse-1308",
       "engineId": "discourse-json",
       "baseUrl": "https://discuss.ampl.com",
@@ -20762,26 +20042,6 @@
       }
     },
     {
-      "id": "bulk-discourse-1321",
-      "engineId": "discourse-json",
-      "baseUrl": "https://discuss.cachyos.org",
-      "state": "admitted",
-      "approved": true,
-      "automatic": true,
-      "egressPath": "free",
-      "admission": {
-        "admissionKind": "bulk",
-        "status": "passed",
-        "batch": "phase4-bulk-discourse",
-        "bulkResultsSha256": "55aec9759a08fdef9d8510021afd0b630431758aecdbc12ff35a1643d7195097",
-        "manifestSha256": "159a6311a080fc6509ece54645398a3135295deb47fbc9b9651e54bac478a919",
-        "passedAt": "2026-12-09T11:12:52.448Z",
-        "lastLightPassedAt": "2026-12-09T11:12:52.448Z",
-        "reason": "expected-absence",
-        "engine": "discourse-json"
-      }
-    },
-    {
       "id": "bulk-discourse-1322",
       "engineId": "discourse-json",
       "baseUrl": "https://discuss.checkvist.com",
@@ -20799,26 +20059,6 @@
         "lastLightPassedAt": "2026-12-09T11:12:55.058Z",
         "reason": "expected-absence",
         "engine": "discourse-html"
-      }
-    },
-    {
-      "id": "bulk-discourse-1326",
-      "engineId": "discourse-json",
-      "baseUrl": "https://discuss.codechef.com",
-      "state": "admitted",
-      "approved": true,
-      "automatic": true,
-      "egressPath": "free",
-      "admission": {
-        "admissionKind": "bulk",
-        "status": "passed",
-        "batch": "phase4-bulk-discourse",
-        "bulkResultsSha256": "55aec9759a08fdef9d8510021afd0b630431758aecdbc12ff35a1643d7195097",
-        "manifestSha256": "159a6311a080fc6509ece54645398a3135295deb47fbc9b9651e54bac478a919",
-        "passedAt": "2026-12-09T11:12:57.256Z",
-        "lastLightPassedAt": "2026-12-09T11:12:57.256Z",
-        "reason": "expected-absence",
-        "engine": "discourse-json"
       }
     },
     {
@@ -21202,26 +20442,6 @@
       }
     },
     {
-      "id": "bulk-discourse-1357",
-      "engineId": "discourse-json",
-      "baseUrl": "https://discuss.huggingface.co",
-      "state": "admitted",
-      "approved": true,
-      "automatic": true,
-      "egressPath": "free",
-      "admission": {
-        "admissionKind": "bulk",
-        "status": "passed",
-        "batch": "phase4-bulk-discourse",
-        "bulkResultsSha256": "55aec9759a08fdef9d8510021afd0b630431758aecdbc12ff35a1643d7195097",
-        "manifestSha256": "159a6311a080fc6509ece54645398a3135295deb47fbc9b9651e54bac478a919",
-        "passedAt": "2026-12-09T11:13:41.294Z",
-        "lastLightPassedAt": "2026-12-09T11:13:41.294Z",
-        "reason": "expected-absence",
-        "engine": "discourse-json"
-      }
-    },
-    {
       "id": "bulk-discourse-1358",
       "engineId": "discourse-json",
       "baseUrl": "https://discuss.iaqi.org",
@@ -21317,26 +20537,6 @@
         "manifestSha256": "159a6311a080fc6509ece54645398a3135295deb47fbc9b9651e54bac478a919",
         "passedAt": "2026-12-09T11:13:51.221Z",
         "lastLightPassedAt": "2026-12-09T11:13:51.221Z",
-        "reason": "expected-absence",
-        "engine": "discourse-json"
-      }
-    },
-    {
-      "id": "bulk-discourse-1365",
-      "engineId": "discourse-json",
-      "baseUrl": "https://discuss.kde.org",
-      "state": "admitted",
-      "approved": true,
-      "automatic": true,
-      "egressPath": "free",
-      "admission": {
-        "admissionKind": "bulk",
-        "status": "passed",
-        "batch": "phase4-bulk-discourse",
-        "bulkResultsSha256": "55aec9759a08fdef9d8510021afd0b630431758aecdbc12ff35a1643d7195097",
-        "manifestSha256": "159a6311a080fc6509ece54645398a3135295deb47fbc9b9651e54bac478a919",
-        "passedAt": "2026-12-09T11:13:53.353Z",
-        "lastLightPassedAt": "2026-12-09T11:13:53.353Z",
         "reason": "expected-absence",
         "engine": "discourse-json"
       }
@@ -21822,26 +21022,6 @@
       }
     },
     {
-      "id": "bulk-discourse-1394",
-      "engineId": "discourse-json",
-      "baseUrl": "https://discuss.python.org",
-      "state": "admitted",
-      "approved": true,
-      "automatic": true,
-      "egressPath": "free",
-      "admission": {
-        "admissionKind": "bulk",
-        "status": "passed",
-        "batch": "phase4-bulk-discourse",
-        "bulkResultsSha256": "55aec9759a08fdef9d8510021afd0b630431758aecdbc12ff35a1643d7195097",
-        "manifestSha256": "159a6311a080fc6509ece54645398a3135295deb47fbc9b9651e54bac478a919",
-        "passedAt": "2026-12-09T11:14:51.610Z",
-        "lastLightPassedAt": "2026-12-09T11:14:51.610Z",
-        "reason": "expected-absence",
-        "engine": "discourse-json"
-      }
-    },
-    {
       "id": "bulk-discourse-1395",
       "engineId": "discourse-json",
       "baseUrl": "https://discuss.quaddicted.com",
@@ -21879,26 +21059,6 @@
         "lastLightPassedAt": "2026-12-09T11:14:57.373Z",
         "reason": "expected-absence",
         "engine": "discourse-html"
-      }
-    },
-    {
-      "id": "bulk-discourse-1397",
-      "engineId": "discourse-json",
-      "baseUrl": "https://discuss.rapid7.com",
-      "state": "admitted",
-      "approved": true,
-      "automatic": true,
-      "egressPath": "free",
-      "admission": {
-        "admissionKind": "bulk",
-        "status": "passed",
-        "batch": "phase4-bulk-discourse",
-        "bulkResultsSha256": "55aec9759a08fdef9d8510021afd0b630431758aecdbc12ff35a1643d7195097",
-        "manifestSha256": "159a6311a080fc6509ece54645398a3135295deb47fbc9b9651e54bac478a919",
-        "passedAt": "2026-12-09T11:14:59.242Z",
-        "lastLightPassedAt": "2026-12-09T11:14:59.242Z",
-        "reason": "expected-absence",
-        "engine": "discourse-json"
       }
     },
     {
@@ -22219,26 +21379,6 @@
         "lastLightPassedAt": "2026-12-09T11:19:03.851Z",
         "reason": "expected-absence",
         "engine": "discourse-html"
-      }
-    },
-    {
-      "id": "bulk-discourse-1420",
-      "engineId": "discourse-json",
-      "baseUrl": "https://discussion.fedoraproject.org",
-      "state": "admitted",
-      "approved": true,
-      "automatic": true,
-      "egressPath": "free",
-      "admission": {
-        "admissionKind": "bulk",
-        "status": "passed",
-        "batch": "phase4-bulk-discourse",
-        "bulkResultsSha256": "55aec9759a08fdef9d8510021afd0b630431758aecdbc12ff35a1643d7195097",
-        "manifestSha256": "159a6311a080fc6509ece54645398a3135295deb47fbc9b9651e54bac478a919",
-        "passedAt": "2026-12-09T11:19:05.583Z",
-        "lastLightPassedAt": "2026-12-09T11:19:05.583Z",
-        "reason": "expected-absence",
-        "engine": "discourse-json"
       }
     },
     {
@@ -23077,26 +22217,6 @@
         "manifestSha256": "159a6311a080fc6509ece54645398a3135295deb47fbc9b9651e54bac478a919",
         "passedAt": "2026-12-09T11:20:25.292Z",
         "lastLightPassedAt": "2026-12-09T11:20:25.292Z",
-        "reason": "expected-absence",
-        "engine": "discourse-html"
-      }
-    },
-    {
-      "id": "bulk-discourse-1478",
-      "engineId": "discourse-json",
-      "baseUrl": "https://feuniverse.us",
-      "state": "admitted",
-      "approved": true,
-      "automatic": true,
-      "egressPath": "free",
-      "admission": {
-        "admissionKind": "bulk",
-        "status": "passed",
-        "batch": "phase4-bulk-discourse",
-        "bulkResultsSha256": "55aec9759a08fdef9d8510021afd0b630431758aecdbc12ff35a1643d7195097",
-        "manifestSha256": "159a6311a080fc6509ece54645398a3135295deb47fbc9b9651e54bac478a919",
-        "passedAt": "2026-12-09T11:20:27.031Z",
-        "lastLightPassedAt": "2026-12-09T11:20:27.031Z",
         "reason": "expected-absence",
         "engine": "discourse-html"
       }
@@ -24822,26 +23942,6 @@
       }
     },
     {
-      "id": "bulk-discourse-1591",
-      "engineId": "discourse-json",
-      "baseUrl": "https://forum.asana.com",
-      "state": "admitted",
-      "approved": true,
-      "automatic": true,
-      "egressPath": "free",
-      "admission": {
-        "admissionKind": "bulk",
-        "status": "passed",
-        "batch": "phase4-bulk-discourse",
-        "bulkResultsSha256": "55aec9759a08fdef9d8510021afd0b630431758aecdbc12ff35a1643d7195097",
-        "manifestSha256": "159a6311a080fc6509ece54645398a3135295deb47fbc9b9651e54bac478a919",
-        "passedAt": "2026-12-09T11:23:13.673Z",
-        "lastLightPassedAt": "2026-12-09T11:23:13.673Z",
-        "reason": "expected-absence",
-        "engine": "discourse-html"
-      }
-    },
-    {
       "id": "bulk-discourse-1594",
       "engineId": "discourse-json",
       "baseUrl": "https://forum.asqatasun.org",
@@ -25322,26 +24422,6 @@
       }
     },
     {
-      "id": "bulk-discourse-1622",
-      "engineId": "discourse-json",
-      "baseUrl": "https://forum.bambulab.com",
-      "state": "admitted",
-      "approved": true,
-      "automatic": true,
-      "egressPath": "free",
-      "admission": {
-        "admissionKind": "bulk",
-        "status": "passed",
-        "batch": "phase4-bulk-discourse",
-        "bulkResultsSha256": "55aec9759a08fdef9d8510021afd0b630431758aecdbc12ff35a1643d7195097",
-        "manifestSha256": "159a6311a080fc6509ece54645398a3135295deb47fbc9b9651e54bac478a919",
-        "passedAt": "2026-12-09T11:28:05.481Z",
-        "lastLightPassedAt": "2026-12-09T11:28:05.481Z",
-        "reason": "expected-absence",
-        "engine": "discourse-json"
-      }
-    },
-    {
       "id": "bulk-discourse-1623",
       "engineId": "discourse-json",
       "baseUrl": "https://forum.bananapeel.dev",
@@ -25419,26 +24499,6 @@
         "lastLightPassedAt": "2026-12-09T11:28:15.704Z",
         "reason": "expected-absence",
         "engine": "discourse-html"
-      }
-    },
-    {
-      "id": "bulk-discourse-1628",
-      "engineId": "discourse-json",
-      "baseUrl": "https://forum.becomealivinggod.com",
-      "state": "admitted",
-      "approved": true,
-      "automatic": true,
-      "egressPath": "free",
-      "admission": {
-        "admissionKind": "bulk",
-        "status": "passed",
-        "batch": "phase4-bulk-discourse",
-        "bulkResultsSha256": "55aec9759a08fdef9d8510021afd0b630431758aecdbc12ff35a1643d7195097",
-        "manifestSha256": "159a6311a080fc6509ece54645398a3135295deb47fbc9b9651e54bac478a919",
-        "passedAt": "2026-12-09T11:28:17.765Z",
-        "lastLightPassedAt": "2026-12-09T11:28:17.765Z",
-        "reason": "expected-absence",
-        "engine": "discourse-json"
       }
     },
     {
@@ -25802,26 +24862,6 @@
       }
     },
     {
-      "id": "bulk-discourse-1650",
-      "engineId": "discourse-json",
-      "baseUrl": "https://forum.breadtopia.com",
-      "state": "admitted",
-      "approved": true,
-      "automatic": true,
-      "egressPath": "free",
-      "admission": {
-        "admissionKind": "bulk",
-        "status": "passed",
-        "batch": "phase4-bulk-discourse",
-        "bulkResultsSha256": "55aec9759a08fdef9d8510021afd0b630431758aecdbc12ff35a1643d7195097",
-        "manifestSha256": "159a6311a080fc6509ece54645398a3135295deb47fbc9b9651e54bac478a919",
-        "passedAt": "2026-12-09T11:29:00.644Z",
-        "lastLightPassedAt": "2026-12-09T11:29:00.644Z",
-        "reason": "expected-absence",
-        "engine": "discourse-html"
-      }
-    },
-    {
       "id": "bulk-discourse-1651",
       "engineId": "discourse-json",
       "baseUrl": "https://forum.breakthrought1d.org",
@@ -25839,26 +24879,6 @@
         "lastLightPassedAt": "2026-12-09T11:29:02.775Z",
         "reason": "expected-absence",
         "engine": "discourse-json"
-      }
-    },
-    {
-      "id": "bulk-discourse-1652",
-      "engineId": "discourse-json",
-      "baseUrl": "https://forum.breastcancernow.org",
-      "state": "admitted",
-      "approved": true,
-      "automatic": true,
-      "egressPath": "free",
-      "admission": {
-        "admissionKind": "bulk",
-        "status": "passed",
-        "batch": "phase4-bulk-discourse",
-        "bulkResultsSha256": "55aec9759a08fdef9d8510021afd0b630431758aecdbc12ff35a1643d7195097",
-        "manifestSha256": "159a6311a080fc6509ece54645398a3135295deb47fbc9b9651e54bac478a919",
-        "passedAt": "2026-12-09T11:29:05.230Z",
-        "lastLightPassedAt": "2026-12-09T11:29:05.230Z",
-        "reason": "expected-absence",
-        "engine": "discourse-html"
       }
     },
     {
@@ -26222,26 +25242,6 @@
       }
     },
     {
-      "id": "bulk-discourse-1675",
-      "engineId": "discourse-json",
-      "baseUrl": "https://forum.casinoworld.com",
-      "state": "admitted",
-      "approved": true,
-      "automatic": true,
-      "egressPath": "free",
-      "admission": {
-        "admissionKind": "bulk",
-        "status": "passed",
-        "batch": "phase4-bulk-discourse",
-        "bulkResultsSha256": "55aec9759a08fdef9d8510021afd0b630431758aecdbc12ff35a1643d7195097",
-        "manifestSha256": "159a6311a080fc6509ece54645398a3135295deb47fbc9b9651e54bac478a919",
-        "passedAt": "2026-12-09T11:29:49.878Z",
-        "lastLightPassedAt": "2026-12-09T11:29:49.878Z",
-        "reason": "expected-absence",
-        "engine": "discourse-json"
-      }
-    },
-    {
       "id": "bulk-discourse-1676",
       "engineId": "discourse-json",
       "baseUrl": "https://forum.castle-engine.io",
@@ -26562,26 +25562,6 @@
       }
     },
     {
-      "id": "bulk-discourse-1695",
-      "engineId": "discourse-json",
-      "baseUrl": "https://forum.choiceofgames.com",
-      "state": "admitted",
-      "approved": true,
-      "automatic": true,
-      "egressPath": "free",
-      "admission": {
-        "admissionKind": "bulk",
-        "status": "passed",
-        "batch": "phase4-bulk-discourse",
-        "bulkResultsSha256": "55aec9759a08fdef9d8510021afd0b630431758aecdbc12ff35a1643d7195097",
-        "manifestSha256": "159a6311a080fc6509ece54645398a3135295deb47fbc9b9651e54bac478a919",
-        "passedAt": "2026-12-09T11:30:29.313Z",
-        "lastLightPassedAt": "2026-12-09T11:30:29.313Z",
-        "reason": "expected-absence",
-        "engine": "discourse-json"
-      }
-    },
-    {
       "id": "bulk-discourse-1696",
       "engineId": "discourse-json",
       "baseUrl": "https://forum.chordie.com",
@@ -26859,26 +25839,6 @@
         "lastLightPassedAt": "2026-12-09T11:30:59.685Z",
         "reason": "expected-absence",
         "engine": "discourse-json"
-      }
-    },
-    {
-      "id": "bulk-discourse-1714",
-      "engineId": "discourse-json",
-      "baseUrl": "https://forum.codingame.com",
-      "state": "admitted",
-      "approved": true,
-      "automatic": true,
-      "egressPath": "free",
-      "admission": {
-        "admissionKind": "bulk",
-        "status": "passed",
-        "batch": "phase4-bulk-discourse",
-        "bulkResultsSha256": "55aec9759a08fdef9d8510021afd0b630431758aecdbc12ff35a1643d7195097",
-        "manifestSha256": "159a6311a080fc6509ece54645398a3135295deb47fbc9b9651e54bac478a919",
-        "passedAt": "2026-12-09T11:31:01.824Z",
-        "lastLightPassedAt": "2026-12-09T11:31:01.824Z",
-        "reason": "expected-absence",
-        "engine": "discourse-html"
       }
     },
     {
@@ -27382,26 +26342,6 @@
       }
     },
     {
-      "id": "bulk-discourse-1746",
-      "engineId": "discourse-json",
-      "baseUrl": "https://forum.creality.com",
-      "state": "admitted",
-      "approved": true,
-      "automatic": true,
-      "egressPath": "free",
-      "admission": {
-        "admissionKind": "bulk",
-        "status": "passed",
-        "batch": "phase4-bulk-discourse",
-        "bulkResultsSha256": "55aec9759a08fdef9d8510021afd0b630431758aecdbc12ff35a1643d7195097",
-        "manifestSha256": "159a6311a080fc6509ece54645398a3135295deb47fbc9b9651e54bac478a919",
-        "passedAt": "2026-12-09T11:32:05.356Z",
-        "lastLightPassedAt": "2026-12-09T11:32:05.356Z",
-        "reason": "expected-absence",
-        "engine": "discourse-json"
-      }
-    },
-    {
       "id": "bulk-discourse-1747",
       "engineId": "discourse-json",
       "baseUrl": "https://forum.creamontblanc.org",
@@ -27579,26 +26519,6 @@
         "lastLightPassedAt": "2026-12-09T11:32:25.783Z",
         "reason": "expected-absence",
         "engine": "discourse-html"
-      }
-    },
-    {
-      "id": "bulk-discourse-1759",
-      "engineId": "discourse-json",
-      "baseUrl": "https://forum.cursor.com",
-      "state": "admitted",
-      "approved": true,
-      "automatic": true,
-      "egressPath": "free",
-      "admission": {
-        "admissionKind": "bulk",
-        "status": "passed",
-        "batch": "phase4-bulk-discourse",
-        "bulkResultsSha256": "55aec9759a08fdef9d8510021afd0b630431758aecdbc12ff35a1643d7195097",
-        "manifestSha256": "159a6311a080fc6509ece54645398a3135295deb47fbc9b9651e54bac478a919",
-        "passedAt": "2026-12-09T11:32:27.894Z",
-        "lastLightPassedAt": "2026-12-09T11:32:27.894Z",
-        "reason": "expected-absence",
-        "engine": "discourse-json"
       }
     },
     {
@@ -29102,26 +28022,6 @@
       }
     },
     {
-      "id": "bulk-discourse-1856",
-      "engineId": "discourse-json",
-      "baseUrl": "https://forum.ewelink.cc",
-      "state": "admitted",
-      "approved": true,
-      "automatic": true,
-      "egressPath": "free",
-      "admission": {
-        "admissionKind": "bulk",
-        "status": "passed",
-        "batch": "phase4-bulk-discourse",
-        "bulkResultsSha256": "55aec9759a08fdef9d8510021afd0b630431758aecdbc12ff35a1643d7195097",
-        "manifestSha256": "159a6311a080fc6509ece54645398a3135295deb47fbc9b9651e54bac478a919",
-        "passedAt": "2026-12-09T11:40:49.622Z",
-        "lastLightPassedAt": "2026-12-09T11:40:49.622Z",
-        "reason": "expected-absence",
-        "engine": "discourse-json"
-      }
-    },
-    {
       "id": "bulk-discourse-1857",
       "engineId": "discourse-json",
       "baseUrl": "https://forum.exbackpermanently.com",
@@ -29819,26 +28719,6 @@
         "lastLightPassedAt": "2026-12-09T11:42:15.179Z",
         "reason": "expected-absence",
         "engine": "discourse-html"
-      }
-    },
-    {
-      "id": "bulk-discourse-1900",
-      "engineId": "discourse-json",
-      "baseUrl": "https://forum.freemdict.com",
-      "state": "admitted",
-      "approved": true,
-      "automatic": true,
-      "egressPath": "free",
-      "admission": {
-        "admissionKind": "bulk",
-        "status": "passed",
-        "batch": "phase4-bulk-discourse",
-        "bulkResultsSha256": "55aec9759a08fdef9d8510021afd0b630431758aecdbc12ff35a1643d7195097",
-        "manifestSha256": "159a6311a080fc6509ece54645398a3135295deb47fbc9b9651e54bac478a919",
-        "passedAt": "2026-12-09T11:42:18.110Z",
-        "lastLightPassedAt": "2026-12-09T11:42:18.110Z",
-        "reason": "expected-absence",
-        "engine": "discourse-json"
       }
     },
     {
@@ -30542,26 +29422,6 @@
       }
     },
     {
-      "id": "bulk-discourse-1941",
-      "engineId": "discourse-json",
-      "baseUrl": "https://forum.gl-inet.com",
-      "state": "admitted",
-      "approved": true,
-      "automatic": true,
-      "egressPath": "free",
-      "admission": {
-        "admissionKind": "bulk",
-        "status": "passed",
-        "batch": "phase4-bulk-discourse",
-        "bulkResultsSha256": "55aec9759a08fdef9d8510021afd0b630431758aecdbc12ff35a1643d7195097",
-        "manifestSha256": "159a6311a080fc6509ece54645398a3135295deb47fbc9b9651e54bac478a919",
-        "passedAt": "2026-12-09T11:43:41.547Z",
-        "lastLightPassedAt": "2026-12-09T11:43:41.547Z",
-        "reason": "expected-absence",
-        "engine": "discourse-html"
-      }
-    },
-    {
       "id": "bulk-discourse-1942",
       "engineId": "discourse-json",
       "baseUrl": "https://forum.glasswire.com",
@@ -30739,26 +29599,6 @@
         "lastLightPassedAt": "2026-12-09T11:44:03.410Z",
         "reason": "expected-absence",
         "engine": "discourse-html"
-      }
-    },
-    {
-      "id": "bulk-discourse-1951",
-      "engineId": "discourse-json",
-      "baseUrl": "https://forum.godotengine.org",
-      "state": "admitted",
-      "approved": true,
-      "automatic": true,
-      "egressPath": "free",
-      "admission": {
-        "admissionKind": "bulk",
-        "status": "passed",
-        "batch": "phase4-bulk-discourse",
-        "bulkResultsSha256": "55aec9759a08fdef9d8510021afd0b630431758aecdbc12ff35a1643d7195097",
-        "manifestSha256": "159a6311a080fc6509ece54645398a3135295deb47fbc9b9651e54bac478a919",
-        "passedAt": "2026-12-09T11:44:06.182Z",
-        "lastLightPassedAt": "2026-12-09T11:44:06.182Z",
-        "reason": "expected-absence",
-        "engine": "discourse-json"
       }
     },
     {
@@ -31059,26 +29899,6 @@
         "lastLightPassedAt": "2026-12-09T11:44:42.092Z",
         "reason": "expected-absence",
         "engine": "discourse-html"
-      }
-    },
-    {
-      "id": "bulk-discourse-1972",
-      "engineId": "discourse-json",
-      "baseUrl": "https://forum.hacf.fr",
-      "state": "admitted",
-      "approved": true,
-      "automatic": true,
-      "egressPath": "free",
-      "admission": {
-        "admissionKind": "bulk",
-        "status": "passed",
-        "batch": "phase4-bulk-discourse",
-        "bulkResultsSha256": "55aec9759a08fdef9d8510021afd0b630431758aecdbc12ff35a1643d7195097",
-        "manifestSha256": "159a6311a080fc6509ece54645398a3135295deb47fbc9b9651e54bac478a919",
-        "passedAt": "2026-12-09T11:44:44.701Z",
-        "lastLightPassedAt": "2026-12-09T11:44:44.701Z",
-        "reason": "expected-absence",
-        "engine": "discourse-json"
       }
     },
     {
@@ -31822,66 +30642,6 @@
       }
     },
     {
-      "id": "bulk-discourse-2021",
-      "engineId": "discourse-json",
-      "baseUrl": "https://forum.inaturalist.org",
-      "state": "admitted",
-      "approved": true,
-      "automatic": true,
-      "egressPath": "free",
-      "admission": {
-        "admissionKind": "bulk",
-        "status": "passed",
-        "batch": "phase4-bulk-discourse",
-        "bulkResultsSha256": "55aec9759a08fdef9d8510021afd0b630431758aecdbc12ff35a1643d7195097",
-        "manifestSha256": "159a6311a080fc6509ece54645398a3135295deb47fbc9b9651e54bac478a919",
-        "passedAt": "2026-12-09T11:52:29.058Z",
-        "lastLightPassedAt": "2026-12-09T11:52:29.058Z",
-        "reason": "expected-absence",
-        "engine": "discourse-json"
-      }
-    },
-    {
-      "id": "bulk-discourse-2022",
-      "engineId": "discourse-json",
-      "baseUrl": "https://forum.inderes.com",
-      "state": "admitted",
-      "approved": true,
-      "automatic": true,
-      "egressPath": "free",
-      "admission": {
-        "admissionKind": "bulk",
-        "status": "passed",
-        "batch": "phase4-bulk-discourse",
-        "bulkResultsSha256": "55aec9759a08fdef9d8510021afd0b630431758aecdbc12ff35a1643d7195097",
-        "manifestSha256": "159a6311a080fc6509ece54645398a3135295deb47fbc9b9651e54bac478a919",
-        "passedAt": "2026-12-09T11:52:31.811Z",
-        "lastLightPassedAt": "2026-12-09T11:52:31.811Z",
-        "reason": "expected-absence",
-        "engine": "discourse-json"
-      }
-    },
-    {
-      "id": "bulk-discourse-2025",
-      "engineId": "discourse-json",
-      "baseUrl": "https://forum.inductiveautomation.com",
-      "state": "admitted",
-      "approved": true,
-      "automatic": true,
-      "egressPath": "free",
-      "admission": {
-        "admissionKind": "bulk",
-        "status": "passed",
-        "batch": "phase4-bulk-discourse",
-        "bulkResultsSha256": "55aec9759a08fdef9d8510021afd0b630431758aecdbc12ff35a1643d7195097",
-        "manifestSha256": "159a6311a080fc6509ece54645398a3135295deb47fbc9b9651e54bac478a919",
-        "passedAt": "2026-12-09T11:52:34.750Z",
-        "lastLightPassedAt": "2026-12-09T11:52:34.750Z",
-        "reason": "expected-absence",
-        "engine": "discourse-json"
-      }
-    },
-    {
       "id": "bulk-discourse-2026",
       "engineId": "discourse-json",
       "baseUrl": "https://forum.infinityfree.com",
@@ -31977,26 +30737,6 @@
         "manifestSha256": "159a6311a080fc6509ece54645398a3135295deb47fbc9b9651e54bac478a919",
         "passedAt": "2026-12-09T11:52:47.096Z",
         "lastLightPassedAt": "2026-12-09T11:52:47.096Z",
-        "reason": "expected-absence",
-        "engine": "discourse-json"
-      }
-    },
-    {
-      "id": "bulk-discourse-2032",
-      "engineId": "discourse-json",
-      "baseUrl": "https://forum.intervals.icu",
-      "state": "admitted",
-      "approved": true,
-      "automatic": true,
-      "egressPath": "free",
-      "admission": {
-        "admissionKind": "bulk",
-        "status": "passed",
-        "batch": "phase4-bulk-discourse",
-        "bulkResultsSha256": "55aec9759a08fdef9d8510021afd0b630431758aecdbc12ff35a1643d7195097",
-        "manifestSha256": "159a6311a080fc6509ece54645398a3135295deb47fbc9b9651e54bac478a919",
-        "passedAt": "2026-12-09T11:52:49.270Z",
-        "lastLightPassedAt": "2026-12-09T11:52:49.270Z",
         "reason": "expected-absence",
         "engine": "discourse-json"
       }
@@ -32822,26 +31562,6 @@
       }
     },
     {
-      "id": "bulk-discourse-2090",
-      "engineId": "discourse-json",
-      "baseUrl": "https://forum.leasehackr.com",
-      "state": "admitted",
-      "approved": true,
-      "automatic": true,
-      "egressPath": "free",
-      "admission": {
-        "admissionKind": "bulk",
-        "status": "passed",
-        "batch": "phase4-bulk-discourse",
-        "bulkResultsSha256": "55aec9759a08fdef9d8510021afd0b630431758aecdbc12ff35a1643d7195097",
-        "manifestSha256": "159a6311a080fc6509ece54645398a3135295deb47fbc9b9651e54bac478a919",
-        "passedAt": "2026-12-09T11:54:31.303Z",
-        "lastLightPassedAt": "2026-12-09T11:54:31.303Z",
-        "reason": "expected-absence",
-        "engine": "discourse-json"
-      }
-    },
-    {
       "id": "bulk-discourse-2091",
       "engineId": "discourse-json",
       "baseUrl": "https://forum.leclub404.com",
@@ -33117,26 +31837,6 @@
         "manifestSha256": "159a6311a080fc6509ece54645398a3135295deb47fbc9b9651e54bac478a919",
         "passedAt": "2026-12-09T11:55:06.952Z",
         "lastLightPassedAt": "2026-12-09T11:55:06.952Z",
-        "reason": "expected-absence",
-        "engine": "discourse-html"
-      }
-    },
-    {
-      "id": "bulk-discourse-2106",
-      "engineId": "discourse-json",
-      "baseUrl": "https://forum.linxea.com",
-      "state": "admitted",
-      "approved": true,
-      "automatic": true,
-      "egressPath": "free",
-      "admission": {
-        "admissionKind": "bulk",
-        "status": "passed",
-        "batch": "phase4-bulk-discourse",
-        "bulkResultsSha256": "55aec9759a08fdef9d8510021afd0b630431758aecdbc12ff35a1643d7195097",
-        "manifestSha256": "159a6311a080fc6509ece54645398a3135295deb47fbc9b9651e54bac478a919",
-        "passedAt": "2026-12-09T11:55:09.296Z",
-        "lastLightPassedAt": "2026-12-09T11:55:09.296Z",
         "reason": "expected-absence",
         "engine": "discourse-html"
       }
@@ -34522,26 +33222,6 @@
       }
     },
     {
-      "id": "bulk-discourse-2190",
-      "engineId": "discourse-json",
-      "baseUrl": "https://forum.mx5oc.co.uk",
-      "state": "admitted",
-      "approved": true,
-      "automatic": true,
-      "egressPath": "free",
-      "admission": {
-        "admissionKind": "bulk",
-        "status": "passed",
-        "batch": "phase4-bulk-discourse",
-        "bulkResultsSha256": "55aec9759a08fdef9d8510021afd0b630431758aecdbc12ff35a1643d7195097",
-        "manifestSha256": "159a6311a080fc6509ece54645398a3135295deb47fbc9b9651e54bac478a919",
-        "passedAt": "2026-12-09T11:57:59.016Z",
-        "lastLightPassedAt": "2026-12-09T11:57:59.016Z",
-        "reason": "expected-absence",
-        "engine": "discourse-html"
-      }
-    },
-    {
       "id": "bulk-discourse-2193",
       "engineId": "discourse-json",
       "baseUrl": "https://forum.nacouk.com",
@@ -34559,26 +33239,6 @@
         "lastLightPassedAt": "2026-12-09T11:58:01.194Z",
         "reason": "expected-absence",
         "engine": "discourse-html"
-      }
-    },
-    {
-      "id": "bulk-discourse-2197",
-      "engineId": "discourse-json",
-      "baseUrl": "https://forum.navigraph.com",
-      "state": "admitted",
-      "approved": true,
-      "automatic": true,
-      "egressPath": "free",
-      "admission": {
-        "admissionKind": "bulk",
-        "status": "passed",
-        "batch": "phase4-bulk-discourse",
-        "bulkResultsSha256": "55aec9759a08fdef9d8510021afd0b630431758aecdbc12ff35a1643d7195097",
-        "manifestSha256": "159a6311a080fc6509ece54645398a3135295deb47fbc9b9651e54bac478a919",
-        "passedAt": "2026-12-09T11:58:03.780Z",
-        "lastLightPassedAt": "2026-12-09T11:58:03.780Z",
-        "reason": "expected-absence",
-        "engine": "discourse-json"
       }
     },
     {
@@ -36162,26 +34822,6 @@
       }
     },
     {
-      "id": "bulk-discourse-2292",
-      "engineId": "discourse-json",
-      "baseUrl": "https://forum.playinzoi.com",
-      "state": "admitted",
-      "approved": true,
-      "automatic": true,
-      "egressPath": "free",
-      "admission": {
-        "admissionKind": "bulk",
-        "status": "passed",
-        "batch": "phase4-bulk-discourse",
-        "bulkResultsSha256": "55aec9759a08fdef9d8510021afd0b630431758aecdbc12ff35a1643d7195097",
-        "manifestSha256": "159a6311a080fc6509ece54645398a3135295deb47fbc9b9651e54bac478a919",
-        "passedAt": "2026-12-09T12:07:41.408Z",
-        "lastLightPassedAt": "2026-12-09T12:07:41.408Z",
-        "reason": "expected-absence",
-        "engine": "discourse-json"
-      }
-    },
-    {
       "id": "bulk-discourse-2293",
       "engineId": "discourse-json",
       "baseUrl": "https://forum.plcnext-community.net",
@@ -37377,26 +36017,6 @@
         "manifestSha256": "159a6311a080fc6509ece54645398a3135295deb47fbc9b9651e54bac478a919",
         "passedAt": "2026-12-09T12:10:17.663Z",
         "lastLightPassedAt": "2026-12-09T12:10:17.663Z",
-        "reason": "expected-absence",
-        "engine": "discourse-json"
-      }
-    },
-    {
-      "id": "bulk-discourse-2366",
-      "engineId": "discourse-json",
-      "baseUrl": "https://forum.revopoint3d.com",
-      "state": "admitted",
-      "approved": true,
-      "automatic": true,
-      "egressPath": "free",
-      "admission": {
-        "admissionKind": "bulk",
-        "status": "passed",
-        "batch": "phase4-bulk-discourse",
-        "bulkResultsSha256": "55aec9759a08fdef9d8510021afd0b630431758aecdbc12ff35a1643d7195097",
-        "manifestSha256": "159a6311a080fc6509ece54645398a3135295deb47fbc9b9651e54bac478a919",
-        "passedAt": "2026-12-09T12:10:19.994Z",
-        "lastLightPassedAt": "2026-12-09T12:10:19.994Z",
         "reason": "expected-absence",
         "engine": "discourse-json"
       }
@@ -40082,26 +38702,6 @@
       }
     },
     {
-      "id": "bulk-discourse-2525",
-      "engineId": "discourse-json",
-      "baseUrl": "https://forum.trae.cn",
-      "state": "admitted",
-      "approved": true,
-      "automatic": true,
-      "egressPath": "free",
-      "admission": {
-        "admissionKind": "bulk",
-        "status": "passed",
-        "batch": "phase4-bulk-discourse",
-        "bulkResultsSha256": "55aec9759a08fdef9d8510021afd0b630431758aecdbc12ff35a1643d7195097",
-        "manifestSha256": "159a6311a080fc6509ece54645398a3135295deb47fbc9b9651e54bac478a919",
-        "passedAt": "2026-12-09T12:23:34.602Z",
-        "lastLightPassedAt": "2026-12-09T12:23:34.602Z",
-        "reason": "expected-absence",
-        "engine": "discourse-json"
-      }
-    },
-    {
       "id": "bulk-discourse-2526",
       "engineId": "discourse-json",
       "baseUrl": "https://forum.trains.com",
@@ -40422,26 +39022,6 @@
       }
     },
     {
-      "id": "bulk-discourse-2545",
-      "engineId": "discourse-json",
-      "baseUrl": "https://forum.uit.edu.vn",
-      "state": "admitted",
-      "approved": true,
-      "automatic": true,
-      "egressPath": "free",
-      "admission": {
-        "admissionKind": "bulk",
-        "status": "passed",
-        "batch": "phase4-bulk-discourse",
-        "bulkResultsSha256": "55aec9759a08fdef9d8510021afd0b630431758aecdbc12ff35a1643d7195097",
-        "manifestSha256": "159a6311a080fc6509ece54645398a3135295deb47fbc9b9651e54bac478a919",
-        "passedAt": "2026-12-09T12:24:22.323Z",
-        "lastLightPassedAt": "2026-12-09T12:24:22.323Z",
-        "reason": "expected-absence",
-        "engine": "discourse-json"
-      }
-    },
-    {
       "id": "bulk-discourse-2546",
       "engineId": "discourse-json",
       "baseUrl": "https://forum.ultraball2100.net",
@@ -40559,26 +39139,6 @@
         "lastLightPassedAt": "2026-12-09T12:24:39.760Z",
         "reason": "expected-absence",
         "engine": "discourse-html"
-      }
-    },
-    {
-      "id": "bulk-discourse-2556",
-      "engineId": "discourse-json",
-      "baseUrl": "https://forum.valuepickr.com",
-      "state": "admitted",
-      "approved": true,
-      "automatic": true,
-      "egressPath": "free",
-      "admission": {
-        "admissionKind": "bulk",
-        "status": "passed",
-        "batch": "phase4-bulk-discourse",
-        "bulkResultsSha256": "55aec9759a08fdef9d8510021afd0b630431758aecdbc12ff35a1643d7195097",
-        "manifestSha256": "159a6311a080fc6509ece54645398a3135295deb47fbc9b9651e54bac478a919",
-        "passedAt": "2026-12-09T12:24:43.230Z",
-        "lastLightPassedAt": "2026-12-09T12:24:43.230Z",
-        "reason": "expected-absence",
-        "engine": "discourse-json"
       }
     },
     {
@@ -40862,26 +39422,6 @@
       }
     },
     {
-      "id": "bulk-discourse-2572",
-      "engineId": "discourse-json",
-      "baseUrl": "https://forum.vmp.ir",
-      "state": "admitted",
-      "approved": true,
-      "automatic": true,
-      "egressPath": "free",
-      "admission": {
-        "admissionKind": "bulk",
-        "status": "passed",
-        "batch": "phase4-bulk-discourse",
-        "bulkResultsSha256": "55aec9759a08fdef9d8510021afd0b630431758aecdbc12ff35a1643d7195097",
-        "manifestSha256": "159a6311a080fc6509ece54645398a3135295deb47fbc9b9651e54bac478a919",
-        "passedAt": "2026-12-09T12:25:30.749Z",
-        "lastLightPassedAt": "2026-12-09T12:25:30.749Z",
-        "reason": "expected-absence",
-        "engine": "discourse-html"
-      }
-    },
-    {
       "id": "bulk-discourse-2573",
       "engineId": "discourse-json",
       "baseUrl": "https://forum.voicemap.me",
@@ -41077,26 +39617,6 @@
         "manifestSha256": "159a6311a080fc6509ece54645398a3135295deb47fbc9b9651e54bac478a919",
         "passedAt": "2026-12-09T12:26:00.649Z",
         "lastLightPassedAt": "2026-12-09T12:26:00.649Z",
-        "reason": "expected-absence",
-        "engine": "discourse-html"
-      }
-    },
-    {
-      "id": "bulk-discourse-2593",
-      "engineId": "discourse-json",
-      "baseUrl": "https://forum.webostv.developer.lge.com",
-      "state": "admitted",
-      "approved": true,
-      "automatic": true,
-      "egressPath": "free",
-      "admission": {
-        "admissionKind": "bulk",
-        "status": "passed",
-        "batch": "phase4-bulk-discourse",
-        "bulkResultsSha256": "55aec9759a08fdef9d8510021afd0b630431758aecdbc12ff35a1643d7195097",
-        "manifestSha256": "159a6311a080fc6509ece54645398a3135295deb47fbc9b9651e54bac478a919",
-        "passedAt": "2026-12-09T12:26:03.892Z",
-        "lastLightPassedAt": "2026-12-09T12:26:03.892Z",
         "reason": "expected-absence",
         "engine": "discourse-html"
       }
@@ -41742,26 +40262,6 @@
       }
     },
     {
-      "id": "bulk-discourse-2639",
-      "engineId": "discourse-json",
-      "baseUrl": "https://forumcdn.freemdict.com",
-      "state": "admitted",
-      "approved": true,
-      "automatic": true,
-      "egressPath": "free",
-      "admission": {
-        "admissionKind": "bulk",
-        "status": "passed",
-        "batch": "phase4-bulk-discourse",
-        "bulkResultsSha256": "55aec9759a08fdef9d8510021afd0b630431758aecdbc12ff35a1643d7195097",
-        "manifestSha256": "159a6311a080fc6509ece54645398a3135295deb47fbc9b9651e54bac478a919",
-        "passedAt": "2026-12-09T12:33:01.050Z",
-        "lastLightPassedAt": "2026-12-09T12:33:01.050Z",
-        "reason": "expected-absence",
-        "engine": "discourse-html"
-      }
-    },
-    {
       "id": "bulk-discourse-2640",
       "engineId": "discourse-json",
       "baseUrl": "https://forume.ch",
@@ -42042,26 +40542,6 @@
       }
     },
     {
-      "id": "bulk-discourse-2656",
-      "engineId": "discourse-json",
-      "baseUrl": "https://forums.ankiweb.net",
-      "state": "admitted",
-      "approved": true,
-      "automatic": true,
-      "egressPath": "free",
-      "admission": {
-        "admissionKind": "bulk",
-        "status": "passed",
-        "batch": "phase4-bulk-discourse",
-        "bulkResultsSha256": "55aec9759a08fdef9d8510021afd0b630431758aecdbc12ff35a1643d7195097",
-        "manifestSha256": "159a6311a080fc6509ece54645398a3135295deb47fbc9b9651e54bac478a919",
-        "passedAt": "2026-12-09T12:33:35.983Z",
-        "lastLightPassedAt": "2026-12-09T12:33:35.983Z",
-        "reason": "expected-absence",
-        "engine": "discourse-json"
-      }
-    },
-    {
       "id": "bulk-discourse-2658",
       "engineId": "discourse-json",
       "baseUrl": "https://forums.apparance.uk",
@@ -42199,26 +40679,6 @@
         "lastLightPassedAt": "2026-12-09T12:33:52.432Z",
         "reason": "expected-absence",
         "engine": "discourse-html"
-      }
-    },
-    {
-      "id": "bulk-discourse-2666",
-      "engineId": "discourse-json",
-      "baseUrl": "https://forums.chaos.com",
-      "state": "admitted",
-      "approved": true,
-      "automatic": true,
-      "egressPath": "free",
-      "admission": {
-        "admissionKind": "bulk",
-        "status": "passed",
-        "batch": "phase4-bulk-discourse",
-        "bulkResultsSha256": "55aec9759a08fdef9d8510021afd0b630431758aecdbc12ff35a1643d7195097",
-        "manifestSha256": "159a6311a080fc6509ece54645398a3135295deb47fbc9b9651e54bac478a919",
-        "passedAt": "2026-12-09T12:33:54.839Z",
-        "lastLightPassedAt": "2026-12-09T12:33:54.839Z",
-        "reason": "expected-absence",
-        "engine": "discourse-json"
       }
     },
     {
@@ -42562,26 +41022,6 @@
       }
     },
     {
-      "id": "bulk-discourse-2687",
-      "engineId": "discourse-json",
-      "baseUrl": "https://forums.eveonline.com",
-      "state": "admitted",
-      "approved": true,
-      "automatic": true,
-      "egressPath": "free",
-      "admission": {
-        "admissionKind": "bulk",
-        "status": "passed",
-        "batch": "phase4-bulk-discourse",
-        "bulkResultsSha256": "55aec9759a08fdef9d8510021afd0b630431758aecdbc12ff35a1643d7195097",
-        "manifestSha256": "159a6311a080fc6509ece54645398a3135295deb47fbc9b9651e54bac478a919",
-        "passedAt": "2026-12-09T12:34:36.547Z",
-        "lastLightPassedAt": "2026-12-09T12:34:36.547Z",
-        "reason": "expected-absence",
-        "engine": "discourse-json"
-      }
-    },
-    {
       "id": "bulk-discourse-2688",
       "engineId": "discourse-json",
       "baseUrl": "https://forums.fast.ai",
@@ -42862,26 +41302,6 @@
       }
     },
     {
-      "id": "bulk-discourse-2704",
-      "engineId": "discourse-json",
-      "baseUrl": "https://forums.gregmat.com",
-      "state": "admitted",
-      "approved": true,
-      "automatic": true,
-      "egressPath": "free",
-      "admission": {
-        "admissionKind": "bulk",
-        "status": "passed",
-        "batch": "phase4-bulk-discourse",
-        "bulkResultsSha256": "55aec9759a08fdef9d8510021afd0b630431758aecdbc12ff35a1643d7195097",
-        "manifestSha256": "159a6311a080fc6509ece54645398a3135295deb47fbc9b9651e54bac478a919",
-        "passedAt": "2026-12-09T12:35:12.279Z",
-        "lastLightPassedAt": "2026-12-09T12:35:12.279Z",
-        "reason": "expected-absence",
-        "engine": "discourse-html"
-      }
-    },
-    {
       "id": "bulk-discourse-2705",
       "engineId": "discourse-json",
       "baseUrl": "https://forums.ham2k.com",
@@ -43019,26 +41439,6 @@
         "lastLightPassedAt": "2026-12-09T12:35:29.417Z",
         "reason": "expected-absence",
         "engine": "discourse-html"
-      }
-    },
-    {
-      "id": "bulk-discourse-2713",
-      "engineId": "discourse-json",
-      "baseUrl": "https://forums.jag-lovers.com",
-      "state": "admitted",
-      "approved": true,
-      "automatic": true,
-      "egressPath": "free",
-      "admission": {
-        "admissionKind": "bulk",
-        "status": "passed",
-        "batch": "phase4-bulk-discourse",
-        "bulkResultsSha256": "55aec9759a08fdef9d8510021afd0b630431758aecdbc12ff35a1643d7195097",
-        "manifestSha256": "159a6311a080fc6509ece54645398a3135295deb47fbc9b9651e54bac478a919",
-        "passedAt": "2026-12-09T12:35:31.677Z",
-        "lastLightPassedAt": "2026-12-09T12:35:31.677Z",
-        "reason": "expected-absence",
-        "engine": "discourse-json"
       }
     },
     {
@@ -43502,26 +41902,6 @@
       }
     },
     {
-      "id": "bulk-discourse-2749",
-      "engineId": "discourse-json",
-      "baseUrl": "https://forums.pega.com",
-      "state": "admitted",
-      "approved": true,
-      "automatic": true,
-      "egressPath": "free",
-      "admission": {
-        "admissionKind": "bulk",
-        "status": "passed",
-        "batch": "phase4-bulk-discourse",
-        "bulkResultsSha256": "55aec9759a08fdef9d8510021afd0b630431758aecdbc12ff35a1643d7195097",
-        "manifestSha256": "159a6311a080fc6509ece54645398a3135295deb47fbc9b9651e54bac478a919",
-        "passedAt": "2026-12-09T12:36:29.940Z",
-        "lastLightPassedAt": "2026-12-09T12:36:29.940Z",
-        "reason": "expected-absence",
-        "engine": "discourse-json"
-      }
-    },
-    {
       "id": "bulk-discourse-2750",
       "engineId": "discourse-json",
       "baseUrl": "https://forums.percona.com",
@@ -43682,26 +42062,6 @@
       }
     },
     {
-      "id": "bulk-discourse-2761",
-      "engineId": "discourse-json",
-      "baseUrl": "https://forums.remodelai.app",
-      "state": "admitted",
-      "approved": true,
-      "automatic": true,
-      "egressPath": "free",
-      "admission": {
-        "admissionKind": "bulk",
-        "status": "passed",
-        "batch": "phase4-bulk-discourse",
-        "bulkResultsSha256": "55aec9759a08fdef9d8510021afd0b630431758aecdbc12ff35a1643d7195097",
-        "manifestSha256": "159a6311a080fc6509ece54645398a3135295deb47fbc9b9651e54bac478a919",
-        "passedAt": "2026-12-09T12:36:50.931Z",
-        "lastLightPassedAt": "2026-12-09T12:36:50.931Z",
-        "reason": "expected-absence",
-        "engine": "discourse-html"
-      }
-    },
-    {
       "id": "bulk-discourse-2763",
       "engineId": "discourse-json",
       "baseUrl": "https://forums.rewards1.com",
@@ -43797,26 +42157,6 @@
         "manifestSha256": "159a6311a080fc6509ece54645398a3135295deb47fbc9b9651e54bac478a919",
         "passedAt": "2026-12-09T12:37:02.245Z",
         "lastLightPassedAt": "2026-12-09T12:37:02.245Z",
-        "reason": "expected-absence",
-        "engine": "discourse-json"
-      }
-    },
-    {
-      "id": "bulk-discourse-2769",
-      "engineId": "discourse-json",
-      "baseUrl": "https://forums.sketchup.com",
-      "state": "admitted",
-      "approved": true,
-      "automatic": true,
-      "egressPath": "free",
-      "admission": {
-        "admissionKind": "bulk",
-        "status": "passed",
-        "batch": "phase4-bulk-discourse",
-        "bulkResultsSha256": "55aec9759a08fdef9d8510021afd0b630431758aecdbc12ff35a1643d7195097",
-        "manifestSha256": "159a6311a080fc6509ece54645398a3135295deb47fbc9b9651e54bac478a919",
-        "passedAt": "2026-12-09T12:37:04.326Z",
-        "lastLightPassedAt": "2026-12-09T12:37:04.326Z",
         "reason": "expected-absence",
         "engine": "discourse-json"
       }
@@ -43922,26 +42262,6 @@
       }
     },
     {
-      "id": "bulk-discourse-2778",
-      "engineId": "discourse-json",
-      "baseUrl": "https://forums.steinberg.net",
-      "state": "admitted",
-      "approved": true,
-      "automatic": true,
-      "egressPath": "free",
-      "admission": {
-        "admissionKind": "bulk",
-        "status": "passed",
-        "batch": "phase4-bulk-discourse",
-        "bulkResultsSha256": "55aec9759a08fdef9d8510021afd0b630431758aecdbc12ff35a1643d7195097",
-        "manifestSha256": "159a6311a080fc6509ece54645398a3135295deb47fbc9b9651e54bac478a919",
-        "passedAt": "2026-12-09T12:37:19.174Z",
-        "lastLightPassedAt": "2026-12-09T12:37:19.174Z",
-        "reason": "expected-absence",
-        "engine": "discourse-json"
-      }
-    },
-    {
       "id": "bulk-discourse-2779",
       "engineId": "discourse-json",
       "baseUrl": "https://forums.stride3d.net",
@@ -43997,26 +42317,6 @@
         "manifestSha256": "159a6311a080fc6509ece54645398a3135295deb47fbc9b9651e54bac478a919",
         "passedAt": "2026-12-09T12:37:26.714Z",
         "lastLightPassedAt": "2026-12-09T12:37:26.714Z",
-        "reason": "expected-absence",
-        "engine": "discourse-json"
-      }
-    },
-    {
-      "id": "bulk-discourse-2782",
-      "engineId": "discourse-json",
-      "baseUrl": "https://forums.talkingpointsmemo.com",
-      "state": "admitted",
-      "approved": true,
-      "automatic": true,
-      "egressPath": "free",
-      "admission": {
-        "admissionKind": "bulk",
-        "status": "passed",
-        "batch": "phase4-bulk-discourse",
-        "bulkResultsSha256": "55aec9759a08fdef9d8510021afd0b630431758aecdbc12ff35a1643d7195097",
-        "manifestSha256": "159a6311a080fc6509ece54645398a3135295deb47fbc9b9651e54bac478a919",
-        "passedAt": "2026-12-09T12:37:28.872Z",
-        "lastLightPassedAt": "2026-12-09T12:37:28.872Z",
         "reason": "expected-absence",
         "engine": "discourse-json"
       }
@@ -44182,26 +42482,6 @@
       }
     },
     {
-      "id": "bulk-discourse-2793",
-      "engineId": "discourse-json",
-      "baseUrl": "https://forums.truenas.com",
-      "state": "admitted",
-      "approved": true,
-      "automatic": true,
-      "egressPath": "free",
-      "admission": {
-        "admissionKind": "bulk",
-        "status": "passed",
-        "batch": "phase4-bulk-discourse",
-        "bulkResultsSha256": "55aec9759a08fdef9d8510021afd0b630431758aecdbc12ff35a1643d7195097",
-        "manifestSha256": "159a6311a080fc6509ece54645398a3135295deb47fbc9b9651e54bac478a919",
-        "passedAt": "2026-12-09T12:37:48.970Z",
-        "lastLightPassedAt": "2026-12-09T12:37:48.970Z",
-        "reason": "expected-absence",
-        "engine": "discourse-json"
-      }
-    },
-    {
       "id": "bulk-discourse-2794",
       "engineId": "discourse-json",
       "baseUrl": "https://forums.tumult.com",
@@ -44237,26 +42517,6 @@
         "manifestSha256": "159a6311a080fc6509ece54645398a3135295deb47fbc9b9651e54bac478a919",
         "passedAt": "2026-12-09T12:37:53.633Z",
         "lastLightPassedAt": "2026-12-09T12:37:53.633Z",
-        "reason": "expected-absence",
-        "engine": "discourse-html"
-      }
-    },
-    {
-      "id": "bulk-discourse-2798",
-      "engineId": "discourse-json",
-      "baseUrl": "https://forums.unrealengine.com",
-      "state": "admitted",
-      "approved": true,
-      "automatic": true,
-      "egressPath": "free",
-      "admission": {
-        "admissionKind": "bulk",
-        "status": "passed",
-        "batch": "phase4-bulk-discourse",
-        "bulkResultsSha256": "55aec9759a08fdef9d8510021afd0b630431758aecdbc12ff35a1643d7195097",
-        "manifestSha256": "159a6311a080fc6509ece54645398a3135295deb47fbc9b9651e54bac478a919",
-        "passedAt": "2026-12-09T12:37:55.904Z",
-        "lastLightPassedAt": "2026-12-09T12:37:55.904Z",
         "reason": "expected-absence",
         "engine": "discourse-html"
       }
@@ -44382,26 +42642,6 @@
       }
     },
     {
-      "id": "bulk-discourse-2807",
-      "engineId": "discourse-json",
-      "baseUrl": "https://forums.wyze.com",
-      "state": "admitted",
-      "approved": true,
-      "automatic": true,
-      "egressPath": "free",
-      "admission": {
-        "admissionKind": "bulk",
-        "status": "passed",
-        "batch": "phase4-bulk-discourse",
-        "bulkResultsSha256": "55aec9759a08fdef9d8510021afd0b630431758aecdbc12ff35a1643d7195097",
-        "manifestSha256": "159a6311a080fc6509ece54645398a3135295deb47fbc9b9651e54bac478a919",
-        "passedAt": "2026-12-09T12:44:28.654Z",
-        "lastLightPassedAt": "2026-12-09T12:44:28.654Z",
-        "reason": "expected-absence",
-        "engine": "discourse-json"
-      }
-    },
-    {
       "id": "bulk-discourse-2808",
       "engineId": "discourse-json",
       "baseUrl": "https://forums.yoyoexpert.com",
@@ -44419,26 +42659,6 @@
         "lastLightPassedAt": "2026-12-09T12:44:31.297Z",
         "reason": "expected-absence",
         "engine": "discourse-json"
-      }
-    },
-    {
-      "id": "bulk-discourse-2809",
-      "engineId": "discourse-json",
-      "baseUrl": "https://forumschinese.quectel.com",
-      "state": "admitted",
-      "approved": true,
-      "automatic": true,
-      "egressPath": "free",
-      "admission": {
-        "admissionKind": "bulk",
-        "status": "passed",
-        "batch": "phase4-bulk-discourse",
-        "bulkResultsSha256": "55aec9759a08fdef9d8510021afd0b630431758aecdbc12ff35a1643d7195097",
-        "manifestSha256": "159a6311a080fc6509ece54645398a3135295deb47fbc9b9651e54bac478a919",
-        "passedAt": "2026-12-09T12:44:35.189Z",
-        "lastLightPassedAt": "2026-12-09T12:44:35.189Z",
-        "reason": "expected-absence",
-        "engine": "discourse-html"
       }
     },
     {
@@ -46482,26 +44702,6 @@
       }
     },
     {
-      "id": "bulk-discourse-2943",
-      "engineId": "discourse-json",
-      "baseUrl": "https://krita-artists.org",
-      "state": "admitted",
-      "approved": true,
-      "automatic": true,
-      "egressPath": "free",
-      "admission": {
-        "admissionKind": "bulk",
-        "status": "passed",
-        "batch": "phase4-bulk-discourse",
-        "bulkResultsSha256": "55aec9759a08fdef9d8510021afd0b630431758aecdbc12ff35a1643d7195097",
-        "manifestSha256": "159a6311a080fc6509ece54645398a3135295deb47fbc9b9651e54bac478a919",
-        "passedAt": "2026-12-09T12:49:45.583Z",
-        "lastLightPassedAt": "2026-12-09T12:49:45.583Z",
-        "reason": "expected-absence",
-        "engine": "discourse-html"
-      }
-    },
-    {
       "id": "bulk-discourse-2944",
       "engineId": "discourse-json",
       "baseUrl": "https://ktvseries.com",
@@ -47157,26 +45357,6 @@
         "manifestSha256": "159a6311a080fc6509ece54645398a3135295deb47fbc9b9651e54bac478a919",
         "passedAt": "2026-12-09T12:51:29.844Z",
         "lastLightPassedAt": "2026-12-09T12:51:29.844Z",
-        "reason": "expected-absence",
-        "engine": "discourse-html"
-      }
-    },
-    {
-      "id": "bulk-discourse-2988",
-      "engineId": "discourse-json",
-      "baseUrl": "https://meta-edge.appinn.com",
-      "state": "admitted",
-      "approved": true,
-      "automatic": true,
-      "egressPath": "free",
-      "admission": {
-        "admissionKind": "bulk",
-        "status": "passed",
-        "batch": "phase4-bulk-discourse",
-        "bulkResultsSha256": "55aec9759a08fdef9d8510021afd0b630431758aecdbc12ff35a1643d7195097",
-        "manifestSha256": "159a6311a080fc6509ece54645398a3135295deb47fbc9b9651e54bac478a919",
-        "passedAt": "2026-12-09T12:51:33.778Z",
-        "lastLightPassedAt": "2026-12-09T12:51:33.778Z",
         "reason": "expected-absence",
         "engine": "discourse-html"
       }
@@ -50862,26 +49042,6 @@
       }
     },
     {
-      "id": "bulk-discourse-3232",
-      "engineId": "discourse-json",
-      "baseUrl": "https://talk.zabanshenas.com",
-      "state": "admitted",
-      "approved": true,
-      "automatic": true,
-      "egressPath": "free",
-      "admission": {
-        "admissionKind": "bulk",
-        "status": "passed",
-        "batch": "phase4-bulk-discourse",
-        "bulkResultsSha256": "55aec9759a08fdef9d8510021afd0b630431758aecdbc12ff35a1643d7195097",
-        "manifestSha256": "159a6311a080fc6509ece54645398a3135295deb47fbc9b9651e54bac478a919",
-        "passedAt": "2026-12-09T13:14:00.748Z",
-        "lastLightPassedAt": "2026-12-09T13:14:00.748Z",
-        "reason": "expected-absence",
-        "engine": "discourse-html"
-      }
-    },
-    {
       "id": "bulk-discourse-3233",
       "engineId": "discourse-json",
       "baseUrl": "https://tamogatas.wphu.org",
@@ -51642,26 +49802,6 @@
       }
     },
     {
-      "id": "bulk-discourse-3289",
-      "engineId": "discourse-json",
-      "baseUrl": "https://users.rust-lang.org",
-      "state": "admitted",
-      "approved": true,
-      "automatic": true,
-      "egressPath": "free",
-      "admission": {
-        "admissionKind": "bulk",
-        "status": "passed",
-        "batch": "phase4-bulk-discourse",
-        "bulkResultsSha256": "55aec9759a08fdef9d8510021afd0b630431758aecdbc12ff35a1643d7195097",
-        "manifestSha256": "159a6311a080fc6509ece54645398a3135295deb47fbc9b9651e54bac478a919",
-        "passedAt": "2026-12-09T13:15:45.019Z",
-        "lastLightPassedAt": "2026-12-09T13:15:45.019Z",
-        "reason": "expected-absence",
-        "engine": "discourse-json"
-      }
-    },
-    {
       "id": "bulk-discourse-3290",
       "engineId": "discourse-json",
       "baseUrl": "https://users.scala-lang.org",
@@ -52202,46 +50342,6 @@
       }
     },
     {
-      "id": "bulk-discourse-3324",
-      "engineId": "discourse-json",
-      "baseUrl": "https://worldguessr.forum",
-      "state": "admitted",
-      "approved": true,
-      "automatic": true,
-      "egressPath": "free",
-      "admission": {
-        "admissionKind": "bulk",
-        "status": "passed",
-        "batch": "phase4-bulk-discourse",
-        "bulkResultsSha256": "55aec9759a08fdef9d8510021afd0b630431758aecdbc12ff35a1643d7195097",
-        "manifestSha256": "159a6311a080fc6509ece54645398a3135295deb47fbc9b9651e54bac478a919",
-        "passedAt": "2026-12-09T13:16:59.038Z",
-        "lastLightPassedAt": "2026-12-09T13:16:59.038Z",
-        "reason": "expected-absence",
-        "engine": "discourse-html"
-      }
-    },
-    {
-      "id": "bulk-discourse-3325",
-      "engineId": "discourse-json",
-      "baseUrl": "https://wowlazymacros.com",
-      "state": "admitted",
-      "approved": true,
-      "automatic": true,
-      "egressPath": "free",
-      "admission": {
-        "admissionKind": "bulk",
-        "status": "passed",
-        "batch": "phase4-bulk-discourse",
-        "bulkResultsSha256": "55aec9759a08fdef9d8510021afd0b630431758aecdbc12ff35a1643d7195097",
-        "manifestSha256": "159a6311a080fc6509ece54645398a3135295deb47fbc9b9651e54bac478a919",
-        "passedAt": "2026-12-09T13:17:01.465Z",
-        "lastLightPassedAt": "2026-12-09T13:17:01.465Z",
-        "reason": "expected-absence",
-        "engine": "discourse-json"
-      }
-    },
-    {
       "id": "bulk-discourse-3326",
       "engineId": "discourse-json",
       "baseUrl": "https://wuhan188.com",
@@ -52397,26 +50497,6 @@
         "manifestSha256": "159a6311a080fc6509ece54645398a3135295deb47fbc9b9651e54bac478a919",
         "passedAt": "2026-12-09T13:17:23.379Z",
         "lastLightPassedAt": "2026-12-09T13:17:23.379Z",
-        "reason": "expected-absence",
-        "engine": "discourse-json"
-      }
-    },
-    {
-      "id": "bulk-discourse-3334",
-      "engineId": "discourse-json",
-      "baseUrl": "https://www.epiusers.help",
-      "state": "admitted",
-      "approved": true,
-      "automatic": true,
-      "egressPath": "free",
-      "admission": {
-        "admissionKind": "bulk",
-        "status": "passed",
-        "batch": "phase4-bulk-discourse",
-        "bulkResultsSha256": "55aec9759a08fdef9d8510021afd0b630431758aecdbc12ff35a1643d7195097",
-        "manifestSha256": "159a6311a080fc6509ece54645398a3135295deb47fbc9b9651e54bac478a919",
-        "passedAt": "2026-12-09T13:17:26.030Z",
-        "lastLightPassedAt": "2026-12-09T13:17:26.030Z",
         "reason": "expected-absence",
         "engine": "discourse-json"
       }
@@ -52682,26 +50762,6 @@
       }
     },
     {
-      "id": "bulk-discourse-3350",
-      "engineId": "discourse-json",
-      "baseUrl": "https://www.sextfun.com",
-      "state": "admitted",
-      "approved": true,
-      "automatic": true,
-      "egressPath": "free",
-      "admission": {
-        "admissionKind": "bulk",
-        "status": "passed",
-        "batch": "phase4-bulk-discourse",
-        "bulkResultsSha256": "55aec9759a08fdef9d8510021afd0b630431758aecdbc12ff35a1643d7195097",
-        "manifestSha256": "159a6311a080fc6509ece54645398a3135295deb47fbc9b9651e54bac478a919",
-        "passedAt": "2026-12-09T13:18:03.196Z",
-        "lastLightPassedAt": "2026-12-09T13:18:03.196Z",
-        "reason": "expected-absence",
-        "engine": "discourse-html"
-      }
-    },
-    {
       "id": "bulk-discourse-3351",
       "engineId": "discourse-json",
       "baseUrl": "https://www.shiqidu.com",
@@ -52842,26 +50902,6 @@
       }
     },
     {
-      "id": "bulk-discourse-3358",
-      "engineId": "discourse-json",
-      "baseUrl": "https://www.uscardforum.com",
-      "state": "admitted",
-      "approved": true,
-      "automatic": true,
-      "egressPath": "free",
-      "admission": {
-        "admissionKind": "bulk",
-        "status": "passed",
-        "batch": "phase4-bulk-discourse",
-        "bulkResultsSha256": "55aec9759a08fdef9d8510021afd0b630431758aecdbc12ff35a1643d7195097",
-        "manifestSha256": "159a6311a080fc6509ece54645398a3135295deb47fbc9b9651e54bac478a919",
-        "passedAt": "2026-12-09T13:18:24.993Z",
-        "lastLightPassedAt": "2026-12-09T13:18:24.993Z",
-        "reason": "expected-absence",
-        "engine": "discourse-html"
-      }
-    },
-    {
       "id": "bulk-discourse-3359",
       "engineId": "discourse-json",
       "baseUrl": "https://www.vint-aide.com",
@@ -52957,26 +50997,6 @@
         "manifestSha256": "159a6311a080fc6509ece54645398a3135295deb47fbc9b9651e54bac478a919",
         "passedAt": "2026-12-09T13:18:39.341Z",
         "lastLightPassedAt": "2026-12-09T13:18:39.341Z",
-        "reason": "expected-absence",
-        "engine": "discourse-html"
-      }
-    },
-    {
-      "id": "bulk-discourse-3365",
-      "engineId": "discourse-json",
-      "baseUrl": "https://xpeng-fahrer.de",
-      "state": "admitted",
-      "approved": true,
-      "automatic": true,
-      "egressPath": "free",
-      "admission": {
-        "admissionKind": "bulk",
-        "status": "passed",
-        "batch": "phase4-bulk-discourse",
-        "bulkResultsSha256": "55aec9759a08fdef9d8510021afd0b630431758aecdbc12ff35a1643d7195097",
-        "manifestSha256": "159a6311a080fc6509ece54645398a3135295deb47fbc9b9651e54bac478a919",
-        "passedAt": "2026-12-09T13:18:42.143Z",
-        "lastLightPassedAt": "2026-12-09T13:18:42.143Z",
         "reason": "expected-absence",
         "engine": "discourse-html"
       }
@@ -53137,26 +51157,6 @@
         "manifestSha256": "159a6311a080fc6509ece54645398a3135295deb47fbc9b9651e54bac478a919",
         "passedAt": "2026-12-09T13:19:04.244Z",
         "lastLightPassedAt": "2026-12-09T13:19:04.244Z",
-        "reason": "expected-absence",
-        "engine": "discourse-html"
-      }
-    },
-    {
-      "id": "bulk-discourse-3376",
-      "engineId": "discourse-json",
-      "baseUrl": "https://ziggit.dev",
-      "state": "admitted",
-      "approved": true,
-      "automatic": true,
-      "egressPath": "free",
-      "admission": {
-        "admissionKind": "bulk",
-        "status": "passed",
-        "batch": "phase4-bulk-discourse",
-        "bulkResultsSha256": "55aec9759a08fdef9d8510021afd0b630431758aecdbc12ff35a1643d7195097",
-        "manifestSha256": "159a6311a080fc6509ece54645398a3135295deb47fbc9b9651e54bac478a919",
-        "passedAt": "2026-12-09T13:19:06.636Z",
-        "lastLightPassedAt": "2026-12-09T13:19:06.636Z",
         "reason": "expected-absence",
         "engine": "discourse-html"
       }
