@@ -52,9 +52,6 @@ function censusCsv(rows) {
 async function runCensus({ outputDir, secret = process.env.STAGING_PROBE_KEY, fetchImpl = fetch,
   wait = ms => new Promise(resolve => setTimeout(resolve, ms)), root = ROOT } = {}) {
   if (typeof secret !== 'string' || Buffer.byteLength(secret) < 32) throw new Error('STAGING_PROBE_KEY is required.');
-  if (process.env.GITHUB_RUN_ATTEMPT && process.env.GITHUB_RUN_ATTEMPT !== '1') {
-    throw new Error('Workflow reruns are forbidden; never restart an ephemeral campaign.');
-  }
   fs.mkdirSync(outputDir, { mode: 0o700 });
   const reportFile = path.join(outputDir, 'campaign.json');
   const csvFile = path.join(outputDir, 'blocked-staging-census.csv');
@@ -175,7 +172,12 @@ async function runCensus({ outputDir, secret = process.env.STAGING_PROBE_KEY, fe
 }
 
 if (require.main === module) {
-  runCensus({ outputDir: process.argv[2] }).catch(error => { console.error(error.message); process.exitCode = 1; });
+  if (process.env.GITHUB_RUN_ATTEMPT && process.env.GITHUB_RUN_ATTEMPT !== '1') {
+    console.error('Workflow reruns are forbidden; never restart an ephemeral campaign.');
+    process.exitCode = 1;
+  } else {
+    runCensus({ outputDir: process.argv[2] }).catch(error => { console.error(error.message); process.exitCode = 1; });
+  }
 }
 
 module.exports = { assertCampaign, censusCsv, runCensus };
