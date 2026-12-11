@@ -771,11 +771,23 @@ function updateNotepad() {
       </div>
       ${metaHtml}
       ${p.captureError ? `<div class="np-pin-meta np-pin-capture-error">${escHtml(p.captureError)}</div>` : ''}
-      <button class="np-capture-meta" data-capture-idx="${i}">Capture metadata (1–2 credits)</button>
+      <button class="np-capture-free" data-capture-idx="${i}">Capture metadata free (512 KiB)</button>
+      <button class="np-capture-meta" data-capture-idx="${i}">Capture metadata paid (1–2 credits)</button>
+      <label class="np-read-limit">Paid read limit
+        <select class="np-read-limit-select" data-capture-idx="${i}">
+          <option value="until-decision" selected>Read until found</option>
+          <option value="512k">512 KiB</option>
+          <option value="1m">1 MiB</option>
+          <option value="5m">5 MiB</option>
+        </select>
+      </label>
     </div>`;
   }).join('');
   npPins.querySelectorAll('.np-capture-meta').forEach(btn => {
     btn.addEventListener('click', () => captureMetadataPin(Number(btn.dataset.captureIdx), btn));
+  });
+  npPins.querySelectorAll('.np-capture-free').forEach(btn => {
+    btn.addEventListener('click', () => captureFreePin(Number(btn.dataset.captureIdx), btn));
   });
   npPins.querySelectorAll('.np-unpin').forEach(btn => {
     btn.addEventListener('click', () => {
@@ -793,6 +805,31 @@ function updateNotepad() {
  * current balance first. The result attaches to this pin only and is
  * rendered escaped as untrusted text. Pins are not persisted (Part B
  * decision 3 is out of scope unless the operator approves it). */
+async function captureFreePin(idx, btn) {
+  const p = pinnedItems[idx];
+  if (!p) return;
+  btn.disabled = true;
+  try {
+    const res = await fetch('/api/capture/free', {
+      method: 'POST', credentials: 'same-origin',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name: p.name, sourceId: p.sourceId, username: p.username }),
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error === 'free_capture_automatic_sources_only'
+      ? 'Free capture covers automatic catalogue sources only; use paid capture for this pin.'
+      : (data.error || 'Free capture failed.'));
+    if (p.url) captures[p.url] = { ...(captures[p.url] || {}), metadata: data.metadata };
+    p.captureError = data.truncated ? 'Free capture truncated at 512 KiB.' : '';
+    p.capturedMetadata = data.metadata;
+  } catch (error) {
+    p.captureError = error.message;
+  } finally {
+    btn.disabled = false;
+    updateNotepad();
+  }
+}
+
 async function captureMetadataPin(idx, btn) {
   const p = pinnedItems[idx];
   if (!p) return;
@@ -806,9 +843,10 @@ async function captureMetadataPin(idx, btn) {
     if (!statusRes.ok) throw new Error('Buy a credit pack first (paid panel), then capture.');
     const balance = status.credits?.balanceCredits ?? 0;
     if (!window.confirm(`Capture metadata for ${p.name}? 1 credit for a regular source, 2 for a hard source (2 reserved, 1 refunded if regular). Your balance is ${balance} credits.`)) return;
+    const readLimit = document.querySelector(`.np-read-limit-select[data-capture-idx="${idx}"]`)?.value || 'until-decision';
     const body = p.sourceId && p.username
-      ? { action: 'metadata', requestKey: crypto.randomUUID(), sourceId: p.sourceId, username: p.username }
-      : { action: 'metadata', requestKey: crypto.randomUUID(), url: p.url };
+      ? { action: 'metadata', requestKey: crypto.randomUUID(), sourceId: p.sourceId, username: p.username, readLimit }
+      : { action: 'metadata', requestKey: crypto.randomUUID(), url: p.url, readLimit };
     const res = await fetch('/api/paid/capture', {
       method: 'POST', credentials: 'same-origin',
       headers: { 'Content-Type': 'application/json', 'X-Probe-CSRF': status.csrf },
