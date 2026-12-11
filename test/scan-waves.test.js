@@ -109,7 +109,7 @@ test('opt-in runs the engine wave only after normal work and reports bounded agg
 
 test('opt-in plan totals remain capped by the source list at 250 and 950 engines', () => {
   const regularSites = getScanSites();
-  assert.equal(regularSites.length, 318);
+  assert.equal(regularSites.length, 322);
   for (const engineCount of [250, 950]) {
     const engineSites = Array.from({ length: engineCount }, (_, i) => source(`engine-${i}`, {
       engineId: 'xenforo',

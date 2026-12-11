@@ -4609,9 +4609,11 @@
     "category": "content",
     "checkMethod": "message",
     "errorMsg": "Błąd 404",
+    "positiveIdentityMarkers": [
+      "<h2 class=\"user-name\">\n                            {}\n                        </h2>"
+    ],
     "expectedStatus": 200,
-    "notFoundStatus": 404,
-    "defunct": true
+    "notFoundStatus": 404
   },
   {
     "name": "jeja.pl",
@@ -4693,9 +4695,11 @@
     "category": "social",
     "checkMethod": "message",
     "errorMsg": "The talent profile was not found",
+    "positiveIdentityMarkers": [
+      "\"username\":\"{}\",\"accountStatus\":\"active\""
+    ],
     "expectedStatus": 200,
-    "notFoundStatus": 404,
-    "defunct": true
+    "notFoundStatus": 404
   },
   {
     "name": "Kotburger",
@@ -4806,9 +4810,11 @@
     "category": "developer",
     "checkMethod": "message",
     "errorMsg": "Пользователя не существует",
+    "positiveIdentityMarkers": [
+      "<span class=\"nickname\">\n        {}</span>"
+    ],
     "expectedStatus": 200,
-    "notFoundStatus": 404,
-    "defunct": true
+    "notFoundStatus": 404
   },
   {
     "name": "livemaster.ru",
@@ -6528,8 +6534,10 @@
     "category": "misc",
     "checkMethod": "message",
     "errorMsg": "\"code\":\"404\"",
-    "expectedStatus": 200,
-    "defunct": true
+    "positiveIdentityMarkers": [
+      "\"error\":null,\"payload\":{\"username\":\"{}\","
+    ],
+    "expectedStatus": 200
   },
   {
     "name": "StackOverflow",
