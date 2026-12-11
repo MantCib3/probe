@@ -1,33 +1,9 @@
 # Core source inventories
 
-The census began at staging commit `9b08d56`; staging advanced to `791b67c`
-during follow-up, with an unchanged catalogue and core probe/classifier code.
-The deployment verification at `791b67c` confirmed 2,977 catalogued sources and
-318 active core sources (274 automatic, 44 manual). These are point-in-time
-inventories, not a claim that the original
-400-automatic or zero-unresolved-block goals have been reached.
+The follow-up was pinned to staging commit `7ad8cd60a1f1d3c83a5906dcb6f515ce7c6669d9`; the live version endpoint and catalogue hash matched that checkout. Staging remains at 2,977 catalogued sources, with 318 active core sources (274 automatic, 44 manual). This branch proposes five core revivals in total (`komi`, `Sports Tracker`, `JBZD`, `linux.org.ru`, and `hoo.be`) and one manual-to-automatic conversion (`Avid Community`): 323 active core sources, 280 automatic, and 43 manual. The public count synchronizer includes the separate engine catalogue and reports 2,982 total, 2,939 automatic, and 43 manual for this proposed branch.
 
-This change proposes reviving `komi`, `Sports Tracker`, `JBZD`, and
-`linux.org.ru` using identity-specific response markers. The proposed core counts are 278
-automatic and 44 manual; the live staging counts remain unchanged until
-deployment. Each revival had two positive and two missing-account controls
-through the guarded production probe from GitHub Actions egress. Their
-response markers intentionally abstain when the identity is missing.
+- `pruned.csv` records the full 317-source prune cohort. The first 85 were screened in the earlier pass; all remaining 232 were screened in eight sequential guarded Actions batches. `hoo.be` was the only new revival candidate: two identity-bearing positive controls and two HTTP 404 missing-account controls passed both the direct classifier and production probe. The other 231 were not revived; their per-source reason and control outcomes are recorded in the table. The other four revivals were already present on this branch.
+- `manual.csv` retains the full original 44-source inventory. Fresh controls were run in two independent passes for Spotify, Redbubble, Avid Community, and Peerlist. Avid passed both; a third guarded pass captured redacted, identity-bearing title templates, which the classifier now requires. Spotify's missing controls were `found` by the production probe; Redbubble and Peerlist were blocked with HTTP 403 by the production probe. Those three remain manual.
+- `blocked.csv` remains the earlier snapshot of 27 blocked responses from GitHub Actions egress. It was not re-run in this follow-up, and its unresolved entries are not claimed as fixed or pack-resolved.
 
-- `blocked.csv` records the 27 blocked responses observed from GitHub Actions
-  during one guarded census. Another 90 sources were held; this is not a
-  complete blocked count and does not measure staging egress. Existing paid
-  allowlist references are not treated as pack resolutions without confirmed
-  execution and rate-card coverage.
-- `manual.csv` records all 44 manual sources, catalogue explanations where
-  available, and bounded diagnostic observations. Single-pass or held
-  observations do not establish a safe conversion.
-- `pruned.csv` records all 317 sources from the bulk prune. Absence of current
-  evidence is not evidence that a source is dead or that the original
-  per-source policy rationale is known. The initial guarded battery screened
-  85 sources; untested rows remain explicitly unmeasured.
-
-The public test run used only operator-authorized public GETs, checked robots
-before source requests, imposed request and time caps, and did not log in.
-Test controls and responses are not published here. Regular source scanning
-does not gain a runtime robots or terms check from this audit.
+All live source requests were operator-authorized public GETs from GitHub Actions, with robots checked first, hard request/deadline caps, no login, and no staging-origin source probes. These results describe GitHub Actions egress, not staging egress. Regular source scanning still has no runtime robots or terms check. No engine/tier or billing changes were made.
