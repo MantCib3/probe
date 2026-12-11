@@ -732,7 +732,9 @@ function togglePin(r, btn) {
     pinnedItems.splice(idx, 1);
     btn.classList.remove('pinned');
   } else {
-    pinnedItems.push({ name: r.name, url: r.url || '', status: r.status, category: r.category || '' });
+    pinnedItems.push({ name: r.name, url: r.url || '', status: r.status, category: r.category || '',
+      sourceId: r.sourceId || null,
+      username: r.username || lastScannedTarget || (usernameInput ? usernameInput.value.trim() : '') });
     btn.classList.add('pinned');
     // Auto-fetch metadata for newly pinned item
     if (r.url) fetchPinMeta(pinnedItems.length - 1);
@@ -768,8 +770,13 @@ function updateNotepad() {
         <button class="np-unpin" data-unpin-idx="${i}" title="Remove">✕</button>
       </div>
       ${metaHtml}
+      ${p.captureError ? `<div class="np-pin-meta np-pin-capture-error">${escHtml(p.captureError)}</div>` : ''}
+      <button class="np-capture-meta" data-capture-idx="${i}">Capture metadata (1–2 credits)</button>
     </div>`;
   }).join('');
+  npPins.querySelectorAll('.np-capture-meta').forEach(btn => {
+    btn.addEventListener('click', () => captureMetadataPin(Number(btn.dataset.captureIdx), btn));
+  });
   npPins.querySelectorAll('.np-unpin').forEach(btn => {
     btn.addEventListener('click', () => {
       const removed = pinnedItems.splice(Number(btn.dataset.unpinIdx), 1)[0];
@@ -780,6 +787,47 @@ function updateNotepad() {
       updateNotepad();
     });
   });
+}
+
+/* Capture metadata on a pin: tiered prepaid credits (1 regular, 2 hard), confirmed with the
+ * current balance first. The result attaches to this pin only and is
+ * rendered escaped as untrusted text. Pins are not persisted (Part B
+ * decision 3 is out of scope unless the operator approves it). */
+async function captureMetadataPin(idx, btn) {
+  const p = pinnedItems[idx];
+  if (!p) return;
+  btn.disabled = true;
+  try {
+    const configRes = await fetch('/api/paid/config', { credentials: 'same-origin' });
+    const config = await configRes.json();
+    if (!config.prepaid?.enabled) throw new Error('Prepaid capture is not enabled yet.');
+    const statusRes = await fetch('/api/paid/status', { credentials: 'same-origin' });
+    const status = await statusRes.json();
+    if (!statusRes.ok) throw new Error('Buy a credit pack first (paid panel), then capture.');
+    const balance = status.credits?.balanceCredits ?? 0;
+    if (!window.confirm(`Capture metadata for ${p.name}? 1 credit for a regular source, 2 for a hard source (2 reserved, 1 refunded if regular). Your balance is ${balance} credits.`)) return;
+    const body = p.sourceId && p.username
+      ? { action: 'metadata', requestKey: crypto.randomUUID(), sourceId: p.sourceId, username: p.username }
+      : { action: 'metadata', requestKey: crypto.randomUUID(), url: p.url };
+    const res = await fetch('/api/paid/capture', {
+      method: 'POST', credentials: 'same-origin',
+      headers: { 'Content-Type': 'application/json', 'X-Probe-CSRF': status.csrf },
+      body: JSON.stringify(body),
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error || 'Capture failed; no credit was charged.');
+    if (p.url) {
+      captures[p.url] = { ...(captures[p.url] || {}), metadata: data.metadata,
+        screenshot: captures[p.url]?.screenshot || '', mimeType: captures[p.url]?.mimeType || '' };
+    }
+    p.captureError = '';
+    p.capturedMetadata = data.metadata;
+  } catch (error) {
+    p.captureError = error.message;
+  } finally {
+    btn.disabled = false;
+    updateNotepad();
+  }
 }
 
 async function capturePin(_idx, btn) {
