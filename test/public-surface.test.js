@@ -47,6 +47,8 @@ test('static server never serves private repository files (GET and HEAD)', t => 
     `/reports/${canaryName}`, '/reports/', '/.git/config', '/.git/HEAD', '/.gitignore', '/.node-version',
     '/.github/workflows/test.yml', '/package.json', '/package-lock.json', '/metadata-hints.json',
     '/render.yaml', '/render.staging.yaml', '/STAGING.md', '/BACKEND_SOURCE_ADAPTERS.md',
+    '/engine-sites.json', '/engine-templates.json', '/public/lab-review.html', '/public/lab-review.css',
+    '/docs/briefs/sherlock-maigret-and-wmn-source-list-application/probe-source-lists/sherlock-data.json',
     '/social/captions.txt', '/social/render-cards.js', '/tools/census-observe.js', '/lib/config.js',
     '/server.js', '/../package.json', '/%2e%2e/package.json', '/%2egit/config',
   ];
