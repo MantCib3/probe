@@ -7,3 +7,5 @@ The follow-up was pinned to staging commit `7ad8cd60a1f1d3c83a5906dcb6f515ce7c66
 - `blocked.csv` remains the earlier snapshot of 27 blocked responses from GitHub Actions egress. It was not re-run in this follow-up, and its unresolved entries are not claimed as fixed or pack-resolved.
 
 All live source requests were operator-authorized public GETs from GitHub Actions, with robots checked first, hard request/deadline caps, no login, and no staging-origin source probes. These results describe GitHub Actions egress, not staging egress. Regular source scanning still has no runtime robots or terms check. No engine/tier or billing changes were made.
+
+Validation on a temporary, unmerged preview against current staging: `npm test` passed 556 tests with 5 skipped; `npm run check` passed.
