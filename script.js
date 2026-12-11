@@ -2734,7 +2734,7 @@ document.addEventListener('DOMContentLoaded', () => {
     .catch(() => {
       // Fallback count — update if site list size changes
       document.querySelectorAll('#heroCount, #siteCount, .step-count').forEach(el => {
-        el.textContent = '2981';
+        el.textContent = '2982';
       });
     });
 

@@ -30,6 +30,12 @@ const fixtures = [
     missing: { status: 404, body: '' },
     reflected: '<p>alice</p>',
   },
+  {
+    name: 'hoo.be',
+    positive: '<meta property="profile:username" content="alice"/>',
+    missing: { status: 404, body: '<h3>Page Not Found</h3>' },
+    reflected: '<p>alice</p>',
+  },
 ];
 
 for (const fixture of fixtures) {
@@ -47,3 +53,15 @@ for (const fixture of fixtures) {
     assert.equal(check(200, 'Please sign in to view this profile'), 'unknown');
   });
 }
+
+test('Avid Community requires one of the two verified title identity forms', () => {
+  const site = sites.find(item => item.name === 'Avid Community');
+  assert.ok(site && !site.undetectable);
+  const check = (username, status, body) =>
+    classify(site, username, site.url.replace('{}', username), status, {}, body, 'http', false, site.expectedStatus).status;
+  assert.equal(check('Thayne', 200, '<title>Thayne Taylor - Avid Community</title>'), 'found');
+  assert.equal(check('Admin', 200, '<title>Admin - Avid Community</title>'), 'found');
+  assert.equal(check('alice', 200, '<title>Thayne Taylor - Avid Community</title>'), 'unknown');
+  assert.equal(check('alice', 200, '<title>Generic profile</title>'), 'unknown');
+  assert.equal(check('alice', 302, ''), 'not_found');
+});
