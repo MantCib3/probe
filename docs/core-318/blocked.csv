@@ -26,3 +26,7 @@
 "VirusTotal",429,"blocked_http_429","unresolved","none","GitHub Actions egress; not a staging-egress result"
 "youpic",403,"blocked_http_403","unresolved","none","GitHub Actions egress; not a staging-egress result"
 "Zillow",403,"blocked_http_403","unresolved","none","GitHub Actions egress; not a staging-egress result"
+"Voices.com",403,"blocked_http_403","unresolved: confirmed blocked on staging egress; paid reachability not established","none","Staging-egress census run 48763391358; blocked on both passes"
+"forum.mx5oc.co.uk forum",403,"blocked_http_403","unresolved: confirmed blocked on staging egress; paid reachability not established","none","Staging-egress census run 48763391358; blocked on both passes"
+"www.sextfun.com forum",403,"blocked_http_403","unresolved: confirmed blocked on staging egress; paid reachability not established","none","Staging-egress census run 48763391358; blocked on both passes"
+"www.uscardforum.com forum",403,"blocked_http_403","unresolved: confirmed blocked on staging egress; paid reachability not established","none","Staging-egress census run 48763391358; blocked on both passes"
