@@ -161,11 +161,21 @@ has a five-hour deadline, and stops on identity, budget, deployment or
 transport uncertainty.
 
 Prepare `docs/core-318/guarded-controls-manifest.json` in the reviewed run
-commit. It is not supplied with this job: do not run without independently
-verified fresh controls. Use only public test controls, never customer searches
-or credentials. Every source must have two distinct positive and two distinct
-missing controls, each attested as independently verified. For example, the
-following placeholders are intentionally invalid until replaced:
+commit. Verification mode accepts one to three sources with four distinct
+candidate controls each. Candidates start with
+`independentlyVerified:false`; the guarded run records their public profile URL,
+result, and whether the expected outcome was confirmed. A positive control is
+confirmed for repeatability only when the classifier reports
+`site_positive_message` and the source has explicit `positiveIdentityMarkers`.
+Generic page text, username reflection, and bare HTTP 200 are not identity
+evidence. Sources that fail verification are held, while other listed sources
+are still checked; only verified sources enter the two repeatability passes.
+Use only public test controls, never customer searches or credentials.
+
+For already independently verified controls outside candidate-verification
+mode, every source must have two distinct positive and two distinct missing
+controls, each attested as independently verified. For example, the following
+placeholders are intentionally invalid until replaced:
 
 ```json
 {
@@ -188,14 +198,14 @@ provide a single independently verified `n1` missing control; it is checked
 in both passes. This re-check is not conversion evidence. Credentialed Trakt
 remains held unless an eligible public GET is independently implemented.
 
-After review, deploy the exact run commit to staging without merging, then,
-only with separate authorization, push that commit to a new
+After review, deploy the matching runtime to staging without merging, then,
+only with separate authorization, push the run commit to a new
 `guarded-controls/run-*` ref. The workflow uses the existing
 `STAGING_PROBE_KEY` secret and retains `campaign.json` and
-`guarded-controls.csv`; neither contains control usernames or response
-bodies. A partial report's usage is only the last confirmed reservation count.
-The job records diagnostic classifier outcomes, not conversion approval:
-positive identity-specific markers, independent controls, repeatability and
+`guarded-controls.csv`; they contain candidate URLs and classifier outcomes,
+but never response bodies. A partial report's usage is only the last confirmed
+reservation count. The job records diagnostic outcomes, not conversion
+approval: identity-specific markers, independent controls, repeatability and
 regression tests remain mandatory before changing the catalogue.
 
 ## Authenticated integrated source benchmark

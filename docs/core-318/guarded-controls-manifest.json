@@ -3,15 +3,6 @@
   "schemaVersion": 1,
   "sources": [
     {
-      "source": "Spotify",
-      "controls": [
-        { "id": "p1", "username": "spotify", "expected": "found", "independentlyVerified": false },
-        { "id": "p2", "username": "spotifycharts", "expected": "found", "independentlyVerified": false },
-        { "id": "n1", "username": "missingqv8n5r2xk1m4", "expected": "not_found", "independentlyVerified": false },
-        { "id": "n2", "username": "missingjx6c9p2w7n1", "expected": "not_found", "independentlyVerified": false }
-      ]
-    },
-    {
       "source": "Redbubble",
       "controls": [
         { "id": "p1", "username": "redbubble", "expected": "found", "independentlyVerified": false },
