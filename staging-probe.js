@@ -3,13 +3,114 @@
 const crypto = require('node:crypto');
 const { HONEST_USER_AGENT } = require('./source-request-adapter');
 const census = require('./tools/census-observe');
-const { isGuardedControlSource } = require('./tools/guarded-control-scope');
+const {
+  isGuardedControlSource, isVerificationCandidate, isJsonIdentityCandidate,
+} = require('./tools/guarded-control-scope');
 
 const CONTROL_HEADERS = new Set([
   'user-agent', 'accept', 'accept-language', 'referer', 'cache-control', 'connection',
   'upgrade-insecure-requests', 'sec-fetch-dest', 'sec-fetch-mode', 'sec-fetch-site',
   'sec-fetch-user', 'sec-ch-ua', 'sec-ch-ua-mobile', 'sec-ch-ua-platform',
 ]);
+const IDENTITY_JSON_FIELDS = new Set([
+  'handle', 'login', 'nick', 'nickname', 'user_nick', 'user_name', 'username',
+]);
+
+function emptyControlMarkerEvidence() {
+  return { positiveIdentityMarkers: [], jsonIdentityPaths: [] };
+}
+
+function escapeRegExp(value) {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+function extractControlMarkerEvidence(capture, username) {
+  if (!capture || !Buffer.isBuffer(capture.body) || !capture.complete || capture.truncated) {
+    return emptyControlMarkerEvidence();
+  }
+  const body = capture.body.toString('utf8');
+  const markers = [];
+  const lowerUsername = username.toLowerCase();
+  const usernamePattern = new RegExp(escapeRegExp(username), 'gi');
+  for (const match of body.matchAll(/<title\b[^>]*>[\s\S]*?<\/title\s*>/gi)) {
+    const occurrences = [...match[0].matchAll(usernamePattern)];
+    if (occurrences.length !== 1) continue;
+    const marker = match[0].replace(usernamePattern, '{}');
+    if (marker.length <= 256 && marker.replace('{}', '').trim().length >= 8 &&
+        !marker.toLowerCase().includes(lowerUsername)) markers.push(marker);
+  }
+
+  const jsonIdentityPaths = new Set();
+  let document;
+  try { document = JSON.parse(body); } catch (_) {
+    return { positiveIdentityMarkers: [...new Set(markers)].slice(0, 4), jsonIdentityPaths: [] };
+  }
+  let visited = 0;
+  const visit = (value, path = '', depth = 0) => {
+    if (++visited > 5000 || depth > 10 || value === null || typeof value !== 'object') return;
+    for (const [key, child] of Object.entries(value)) {
+      if (typeof child === 'string' && IDENTITY_JSON_FIELDS.has(key.toLowerCase()) &&
+          child.toLowerCase() === lowerUsername) {
+        const pointer = `${path}/${key.replace(/~/g, '~0').replace(/\//g, '~1')}`;
+        if (pointer.length <= 256 && !pointer.toLowerCase().includes(lowerUsername)) {
+          jsonIdentityPaths.add(pointer);
+        }
+      }
+      if (child && typeof child === 'object') {
+        const segment = Array.isArray(value) ? String(key) : key.replace(/~/g, '~0').replace(/\//g, '~1');
+        visit(child, `${path}/${segment}`, depth + 1);
+      }
+    }
+  };
+  visit(document);
+  return {
+    positiveIdentityMarkers: [...new Set(markers)].slice(0, 4),
+    jsonIdentityPaths: [...jsonIdentityPaths].slice(0, 4),
+  };
+}
+
+function validJsonIdentityPath(pointer, username) {
+  return typeof pointer === 'string' && pointer.length <= 256 && pointer.startsWith('/') &&
+    !pointer.toLowerCase().includes(username.toLowerCase()) &&
+    !pointer.slice(1).split('/').some(part => /~(?![01])/.test(part) ||
+      ['__proto__', 'prototype', 'constructor'].includes(part.replace(/~1/g, '/').replace(/~0/g, '~')));
+}
+
+function applyControlIdentityEvidence(site, username, evidence) {
+  if (evidence === undefined) return site;
+  if (!isVerificationCandidate(site.name) || !evidence || typeof evidence !== 'object' ||
+      Array.isArray(evidence)) return null;
+  if (isJsonIdentityCandidate(site.name)) {
+    if (Object.keys(evidence).join(',') !== 'jsonPositivePath' ||
+        !validJsonIdentityPath(evidence.jsonPositivePath, username) ||
+        site.positiveMsg || site.positiveIdentityMarkers) return null;
+    const adapter = site.requestAdapter || { method: 'GET' };
+    if (adapter.method !== 'GET' || adapter.response?.json?.positive) return null;
+    return {
+      ...site,
+      requestAdapter: {
+        ...adapter,
+        response: {
+          ...adapter.response,
+          json: {
+            ...adapter.response?.json,
+            positive: { path: evidence.jsonPositivePath, op: 'equals', value: username },
+          },
+        },
+      },
+    };
+  }
+  if (Object.keys(evidence).join(',') !== 'positiveIdentityMarkers' ||
+      !Array.isArray(evidence.positiveIdentityMarkers) ||
+      evidence.positiveIdentityMarkers.length < 1 || evidence.positiveIdentityMarkers.length > 4 ||
+      site.positiveMsg || site.positiveIdentityMarkers ||
+      evidence.positiveIdentityMarkers.some(marker =>
+        typeof marker !== 'string' || marker.length > 256 || marker.split('{}').length !== 2 ||
+        marker.replace('{}', '').trim().length < 8 || marker.toLowerCase().includes(username.toLowerCase()))) {
+    return null;
+  }
+  return { ...site, positiveIdentityMarkers: [...evidence.positiveIdentityMarkers] };
+}
 
 function publicControlGuard(guard) {
   return request => {
@@ -330,7 +431,10 @@ function createStagingHandler(options) {
         }
       }
       if (body && Object.hasOwn(body, 'census')) {
-        if (body.guardedCensus !== undefined || body.guardedControls !== undefined) return send(400, { ok: false, error: 'Conflicting census modes.' });
+        if (body.guardedCensus !== undefined || body.guardedControls !== undefined ||
+            body.captureControlMarkers !== undefined || body.controlIdentityEvidence !== undefined) {
+          return send(400, { ok: false, error: 'Conflicting census modes.' });
+        }
         const request = parseCensus(body.census, domains, isValidUsername);
         if (!request) return send(400, { ok: false, error: 'Invalid census request.' });
         const observation = await observe({ ...request, timeoutMs: Math.min(deadlineMs, 15000) });
@@ -338,23 +442,36 @@ function createStagingHandler(options) {
       }
       const isControl = body?.guardedControls === true;
       if (body && Object.hasOwn(body, 'guardedControls') && (!isControl ||
-          Object.keys(body).some(key => !['site', 'username', 'guardedControls', 'instanceId', 'campaignId'].includes(key)))) {
+          Object.keys(body).some(key => ![
+            'site', 'username', 'guardedControls', 'instanceId', 'campaignId',
+            'captureControlMarkers', 'controlIdentityEvidence',
+          ].includes(key)))) {
         return send(400, { ok: false, error: 'Invalid guarded control request.' });
       }
       const catalogSite = body && sites.find(candidate => candidate.name === body.site &&
         (isControl ? isGuardedControlSource(candidate) : !candidate.undetectable));
-      const site = catalogSite && applyVariant(isControl ? { ...catalogSite, undetectable: false } : catalogSite, body.variant);
+      const baseSite = catalogSite && applyVariant(isControl ? { ...catalogSite, undetectable: false } : catalogSite, body.variant);
+      const site = baseSite && (isControl && body.controlIdentityEvidence !== undefined
+        ? typeof body.username === 'string'
+          ? applyControlIdentityEvidence(baseSite, body.username, body.controlIdentityEvidence)
+          : null
+        : baseSite);
       if (!site || typeof body.username !== 'string' || !isValidUsername(body.username) ||
           (body.captureLabBody !== undefined && typeof body.captureLabBody !== 'boolean') ||
+          (body.captureControlMarkers !== undefined && typeof body.captureControlMarkers !== 'boolean') ||
+          (body.captureControlMarkers !== undefined && !isControl) ||
+          (body.controlIdentityEvidence !== undefined && !isControl) ||
           (body.guardedCensus !== undefined && typeof body.guardedCensus !== 'boolean')) {
         return send(400, { ok: false, error: 'Invalid automatic source, variant or username.' });
       }
       if (body.guardedCensus === true &&
           (!options.censusCampaign || site.engineId || site.credential || site.requiresAuth ||
-           body.captureLabBody === true || body.variant !== undefined)) {
+           body.captureLabBody === true || body.captureControlMarkers === true ||
+           body.controlIdentityEvidence !== undefined || body.variant !== undefined)) {
         return send(400, { ok: false, error: 'Source is not eligible for guarded census.' });
       }
-      if (isControl && (!options.controlCampaign || site.engineId || site.credential || site.requiresAuth)) {
+      if (isControl && (!options.controlCampaign || site.engineId || site.credential || site.requiresAuth ||
+          (body.captureControlMarkers === true && !isVerificationCandidate(site.name)))) {
         return send(400, { ok: false, error: 'Source is not eligible for guarded controls.' });
       }
       if (res.destroyed) return;
@@ -364,23 +481,32 @@ function createStagingHandler(options) {
       } else if (isControl) {
         campaignProbe = options.controlCampaign.beginProbe(site, body.username, body);
       }
-      const probeOptions = campaignProbe ? { requestGuard: isControl ? publicControlGuard(campaignProbe.requestGuard) : campaignProbe.requestGuard }
+      const probeOptions = campaignProbe ? {
+        requestGuard: isControl ? publicControlGuard(campaignProbe.requestGuard) : campaignProbe.requestGuard,
+        ...(isControl && body.captureControlMarkers === true ? { captureLabBody: true } : {}),
+      }
         : body.captureLabBody === true ? { captureLabBody: true } : undefined;
       probe = probeWithDeadline(site, body.username, deadlineMs, probeOptions);
       const result = await probe.promise;
       const probeDurationMs = performance.now() - startedProbe;
       let labBody;
       let captureWaitMs;
+      let controlMarkers;
       if (body.captureLabBody === true) {
         const startedWaiting = performance.now();
         const captured = await probe.labBody;
         captureWaitMs = performance.now() - startedWaiting;
         labBody = captured ? { ...captured, body: captured.body.toString('base64') } : null;
       }
+      if (isControl && body.captureControlMarkers === true) {
+        const captured = result.status === 'found' ? await probe.labBody : null;
+        controlMarkers = extractControlMarkerEvidence(captured, body.username);
+      }
       send(200, { ok: true, runtimeFingerprint, variant: body.variant || 'catalog',
         result: options.normalizeResult(result),
         ...(campaignProbe ? isControl ? { guardedControls: options.controlCampaign.status(body) }
           : { guardedCampaign: options.censusCampaign.status(body) } : {}),
+        ...(controlMarkers ? { controlMarkerEvidence: controlMarkers } : {}),
         ...(body.captureLabBody === true ? { labBody, probeDurationMs, captureWaitMs } : {}) });
     } catch (error) {
       console.error(`[staging-probe] execution failed (${error.code || error.name || 'Error'})`);
@@ -394,4 +520,4 @@ function createStagingHandler(options) {
   };
 }
 
-module.exports = { applyVariant, createStagingHandler };
+module.exports = { applyVariant, createStagingHandler, extractControlMarkerEvidence };

@@ -6,18 +6,29 @@ const os = require('node:os');
 const path = require('node:path');
 const { EventEmitter } = require('node:events');
 const test = require('node:test');
-const { validateManifest, assertCampaign, runControls } = require('../tools/run-guarded-controls');
+const {
+  validateManifest, validateVerificationManifest, assertCampaign, runControls,
+} = require('../tools/run-guarded-controls');
+const { isGuardedControlSource, isVerificationCandidate } = require('../tools/guarded-control-scope');
 const { createControlCampaign } = require('../tools/guarded-census-campaign');
 const { createStagingHandler } = require('../staging-probe');
 
-const site = { name: 'Example', url: 'https://example.com/{}', checkMethod: 'message', undetectable: true };
+const site = {
+  name: 'BuzzFeed', url: 'https://example.com/{}', checkMethod: 'message', expectedStatus: 200, defunct: true,
+};
 const controls = [
   { id: 'p1', username: 'positiveOne', expected: 'found', independentlyVerified: true },
   { id: 'p2', username: 'positiveTwo', expected: 'found', independentlyVerified: true },
   { id: 'n1', username: 'missingOne', expected: 'not_found', independentlyVerified: true },
   { id: 'n2', username: 'missingTwo', expected: 'not_found', independentlyVerified: true },
 ];
-const manifest = { schemaVersion: 1, sources: [{ source: 'Example', controls }] };
+const candidateNames = [
+  'BuzzFeed', 'darudar', 'Discord (User)', 'Eyeem', 'freesound', 'Gitea',
+  'Iconfinder', 'InsaneJournal', 'Kwai', 'LeetCode', 'medyczka.pl',
+  'Minecraft List', 'Myspreadshop', 'Topcoder', 'Ubisoft', 'uwu.ai',
+  'VIP-blog', 'wego', 'Чатовка.net', 'Myspace',
+];
+const manifest = { schemaVersion: 1, sources: [{ source: site.name, controls }] };
 
 function fixture(t, { blocked = false, credential = false } = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'guarded-controls-test-'));
@@ -49,7 +60,10 @@ function fixture(t, { blocked = false, credential = false } = {}) {
       const expected = controls.find(item => item.username === body.username).expected;
       payload = { ok: true, guardedControls: snapshot(), runtimeFingerprint: fingerprint,
         result: { status: blocked ? 'blocked' : expected, statusCode: blocked ? 403 : expected === 'found' ? 200 : 404,
-          reasonCodes: [blocked ? 'blocked_http_403' : 'fixture_reason'] } };
+          reasonCodes: [blocked ? 'blocked_http_403' : expected === 'found' ? 'site_positive_message' : 'http_404'] },
+        ...(body.captureControlMarkers ? { controlMarkerEvidence: {
+          positiveIdentityMarkers: ['<title>{} - Example profile</title>'], jsonIdentityPaths: [],
+        } } : {}) };
     }
     return { ok: true, json: async () => payload };
   };
@@ -70,9 +84,36 @@ test('manifest requires four distinct attested controls and holds Figma', () => 
   const held = { schemaVersion: 1, sources: [{ source: 'Figma', controls }] };
   assert.throws(() => validateManifest(held, [{ ...site, name: 'Figma' }]), /held/);
   const recheck = { schemaVersion: 1, sources: [{ source: 'Patreon', mode: 'recheck', controls: [controls[2]] }] };
-  assert.equal(validateManifest(recheck, [{ ...site, name: 'Patreon', undetectable: false }]).length, 1);
+  assert.equal(validateManifest(recheck, [{ ...site, name: 'Patreon', defunct: false, undetectable: false }]).length, 1);
   recheck.sources[0].source = 'Example';
   assert.throws(() => validateManifest(recheck, [site]), /invalid/i);
+});
+
+test('guarded-control scope admits only the 20 explicit defunct candidates and preserves active eligibility', () => {
+  assert.equal(candidateNames.length, 20);
+  for (const name of candidateNames) {
+    assert.equal(isVerificationCandidate(name), true);
+    assert.equal(isGuardedControlSource({ name, defunct: true }), true, name);
+  }
+  assert.equal(isGuardedControlSource({ name: 'Other defunct source', defunct: true }), false);
+  assert.equal(isGuardedControlSource({ name: 'Figma', undetectable: true }), false);
+  assert.equal(isGuardedControlSource({ name: 'PyPI', defunct: false }), true);
+  assert.equal(isGuardedControlSource({ name: 'Manual', undetectable: true }), true);
+  assert.equal(isGuardedControlSource({ name: 'Manual', defunct: true, undetectable: true }), false);
+});
+
+test('verification manifests accept the full candidate pool and reject duplicate handles or excess sources', () => {
+  const sites = candidateNames.map(name => ({ ...site, name, defunct: true }));
+  const sourceControls = controls.map(control => ({ ...control, independentlyVerified: false }));
+  const pool = { mode: 'verification', schemaVersion: 1,
+    sources: candidateNames.map(source => ({ source, controls: structuredClone(sourceControls) })) };
+  assert.equal(validateVerificationManifest(pool, sites).length, 20);
+  const duplicateHandle = structuredClone(pool);
+  duplicateHandle.sources[0].controls[1].username = duplicateHandle.sources[0].controls[0].username;
+  assert.throws(() => validateVerificationManifest(duplicateHandle, sites), /unverified control candidate/);
+  const tooMany = structuredClone(pool);
+  tooMany.sources.push({ source: 'BuzzFeed duplicate', controls: structuredClone(sourceControls) });
+  assert.throws(() => validateVerificationManifest(tooMany, sites), /Invalid verification manifest/);
 });
 
 test('campaign rejects a changed or increased budget and identity', () => {
@@ -97,6 +138,24 @@ test('controls run two passes, retain no usernames and wait out the host cap', a
     const text = fs.readFileSync(path.join(f.options.outputDir, file), 'utf8');
     for (const control of controls) assert.equal(text.includes(control.username), false);
   }
+});
+
+test('bare 200 outcomes are not confirmed as identity-positive evidence', async t => {
+  const f = fixture(t);
+  const originalFetch = f.options.fetchImpl;
+  f.options.fetchImpl = async (url, request) => {
+    const body = request.body && JSON.parse(request.body);
+    const response = await originalFetch(url, request);
+    if (!body?.guardedControls || !body.username.startsWith('positive')) return response;
+    const payload = await response.json();
+    payload.result.reasonCodes = ['site_status_code_200'];
+    return { ...response, json: async () => payload };
+  };
+  const report = await runControls(f.options);
+  const positives = report.rows.filter(row => row.pass === 1 || row.pass === 2)
+    .filter(row => row.expected === 'found');
+  assert.equal(positives.length, 4);
+  assert.ok(positives.every(row => row.status === 'found' && row.confirmed === false));
 });
 
 test('two blocked controls hold the remainder without more requests', async t => {
@@ -180,7 +239,7 @@ test('runner and staging endpoint share the real guarded 500-request campaign', 
 
 test('verified controls are not replayed until the host cap window has elapsed', async t => {
   const f = fixture(t);
-  const secondSite = { ...site, name: 'Other', url: 'https://other.example/{}' };
+  const secondSite = { ...site, name: 'darudar', url: 'https://other.example/{}' };
   f.options.sites.push(secondSite);
   f.options.manifest = {
     mode: 'verification',
@@ -191,27 +250,36 @@ test('verified controls are not replayed until the host cap window has elapsed',
   };
   const report = await runControls(f.options);
   assert.equal(report.complete, true);
+  assert.equal(report.used, 24);
+  assert.equal(f.profileCalls(), 24);
   const verified = report.rows.filter(row => row.pass === 'verification');
   assert.equal(verified.length, 8);
   assert.equal(report.rows.filter(row => row.pass === 1).length, 8);
   assert.equal(report.rows.filter(row => row.pass === 2).length, 8);
-  assert.ok(verified.every(row => row.confirmed === true && row.candidateUrl));
+  assert.ok(verified.every(row => row.confirmed === true));
+  assert.ok(verified.filter(row => row.controlId.startsWith('p'))
+    .every(row => Array.isArray(row.markerEvidence.positiveIdentityMarkers)));
+  assert.ok(verified.every(row => !Object.hasOwn(row, 'candidateUrl')));
+  const csvText = fs.readFileSync(path.join(f.options.outputDir, 'guarded-controls.csv'), 'utf8');
+  assert.equal(csvText.includes('candidateUrl'), false);
+  for (const control of controls) assert.equal(csvText.includes(control.username), false);
   assert.ok(f.time() >= 2_000_000_000 + (2 * 65 * 60 * 1000));
+  assert.ok(f.time() < 2_000_000_000 + (2 * 65 * 60 * 1000) + (10 * 60 * 1000));
 });
 
-test('failed control verification stops before another source or repeatability pass', async t => {
+test('failed control verification is held while the next source proceeds', async t => {
   const f = fixture(t);
   const second = structuredClone(manifest.sources[0]);
-  second.source = 'Other';
+  second.source = 'darudar';
   f.options.manifest = { mode: 'verification', schemaVersion: 1,
     sources: [manifest.sources[0], second].map(entry => ({ ...entry, controls: entry.controls.map(control => ({
       ...control, independentlyVerified: false,
     })) })) };
-  f.options.sites.push({ ...site, name: 'Other', url: 'https://other.example/{}' });
+  f.options.sites.push({ ...site, name: 'darudar', url: 'https://other.example/{}' });
   const originalFetch = f.options.fetchImpl;
   f.options.fetchImpl = async (url, request) => {
     const body = request.body && JSON.parse(request.body);
-    if (body?.site === 'Example' && body.username.startsWith('missing')) {
+    if (body?.site === 'BuzzFeed' && body.username.startsWith('missing')) {
       const current = await originalFetch(url, request);
       const payload = await current.json();
       payload.result.status = 'found';
@@ -220,12 +288,42 @@ test('failed control verification stops before another source or repeatability p
     }
     return originalFetch(url, request);
   };
-  await assert.rejects(runControls(f.options), /Could not verify two positive and two missing controls/);
-  const report = JSON.parse(fs.readFileSync(path.join(f.options.outputDir, 'campaign.json'), 'utf8'));
-  assert.equal(report.rows.filter(row => row.pass === 'verification').length, 5);
-  assert.equal(report.rows.filter(row => row.pass === 'verification').filter(row => row.confirmed).length, 2);
-  assert.equal(report.rows.some(row => row.source === 'Other'), false);
-  assert.equal(report.rows.some(row => row.pass === 1 || row.pass === 2), false);
+  const report = await runControls(f.options);
+  assert.equal(report.complete, true);
+  assert.equal(report.rows.filter(row => row.pass === 'verification' && row.source === 'BuzzFeed').length, 5);
+  assert.equal(report.rows.filter(row => row.pass === 'verification' && row.source === 'BuzzFeed').filter(row => row.confirmed).length, 2);
+  assert.equal(report.rows.some(row => row.source === 'darudar' && row.pass === 'verification'), true);
+  assert.equal(report.rows.some(row => row.source === 'darudar' && row.pass === 1), true);
+  assert.equal(report.used, 16);
+  assert.equal(f.profileCalls(), 16);
+  const artifact = fs.readFileSync(path.join(f.options.outputDir, 'campaign.json'), 'utf8');
+  for (const control of controls) assert.equal(artifact.includes(control.username), false);
+});
+
+test('two blocked verification controls hold one source without aborting the campaign', async t => {
+  const f = fixture(t);
+  const secondSite = { ...site, name: 'darudar', url: 'https://other.example/{}' };
+  f.options.sites.push(secondSite);
+  f.options.manifest = { mode: 'verification', schemaVersion: 1,
+    sources: [site.name, secondSite.name].map(source => ({
+      source, controls: controls.map(control => ({ ...control, independentlyVerified: false })),
+    })) };
+  const originalFetch = f.options.fetchImpl;
+  f.options.fetchImpl = async (url, request) => {
+    const body = request.body && JSON.parse(request.body);
+    const response = await originalFetch(url, request);
+    if (body?.site !== site.name || !body.guardedControls) return response;
+    const payload = await response.json();
+    payload.result = { status: 'blocked', statusCode: 403, reasonCodes: ['blocked_http_403'] };
+    return { ...response, json: async () => payload };
+  };
+  const report = await runControls(f.options);
+  assert.equal(report.complete, true);
+  assert.equal(report.used, 14);
+  assert.equal(f.profileCalls(), 14);
+  assert.equal(report.rows.filter(row => row.source === site.name && row.status === 'blocked').length, 2);
+  assert.equal(report.rows.filter(row => row.source === site.name && row.status === 'held').length, 2);
+  assert.equal(report.rows.some(row => row.source === 'darudar' && row.pass === 2), true);
 });
 
 test('verification manifest rejects duplicate sources before making requests', async t => {

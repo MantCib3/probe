@@ -383,6 +383,115 @@ let quickCheckAbort = null;
 let caseEvents = [];
 let pinnedItems = [];       // cards pinned to case notepad
 let captures    = {};       // { [url]: { metadata, screenshot, mimeType } }
+
+/* Pin + capture persistence (IndexedDB, client-side only). */
+const PIN_RETENTION_DAYS = 90;
+const CAPTURE_PER_ITEM_CAP_BYTES = 2 * 1024 * 1024;
+const CAPTURE_TOTAL_CAP_BYTES = 25 * 1024 * 1024;
+function captureBytes(c) {
+  return (c.screenshot ? c.screenshot.length : 0) + JSON.stringify(c.metadata || {}).length;
+}
+function planEviction(records, incomingBytes, totalCap = CAPTURE_TOTAL_CAP_BYTES) {
+  const sorted = [...records].filter(r => r.screenshot && !r.screenshotEvicted)
+    .sort((a, b) => (a.capturedAt || 0) - (b.capturedAt || 0));
+  let total = records.reduce((sum, r) => sum + (r.bytes || captureBytes(r)), 0) + incomingBytes;
+  const evict = [];
+  for (const r of sorted) {
+    if (total <= totalCap) break;
+    evict.push(r.url); total -= (r.screenshot ? r.screenshot.length : 0);
+  }
+  return evict;
+}
+const pinStore = (() => {
+  let dbPromise = null;
+  function open() {
+    if (!window.indexedDB) return Promise.reject(new Error('indexeddb_unavailable'));
+    if (!dbPromise) dbPromise = new Promise((resolve, reject) => {
+      const req = indexedDB.open('probe-case', 1);
+      req.onupgradeneeded = () => {
+        req.result.createObjectStore('pins', { keyPath: 'key' });
+        req.result.createObjectStore('captures', { keyPath: 'url' });
+      };
+      req.onsuccess = () => resolve(req.result);
+      req.onerror = () => reject(req.error);
+    });
+    return dbPromise;
+  }
+  async function tx(store, mode, fn) {
+    const db = await open();
+    return new Promise((resolve, reject) => {
+      const t = db.transaction(store, mode);
+      const req = fn(t.objectStore(store));
+      t.oncomplete = () => resolve(req && req.result);
+      t.onerror = () => reject(t.error);
+      t.onabort = () => reject(t.error);
+    });
+  }
+  const pinKey = pin => pin.url || pin.id || (pin.id = `pin-${Date.now()}-${Math.random().toString(36).slice(2)}`);
+  return {
+    async putPin(pin) {
+      try { await tx('pins', 'readwrite', st => st.put({ ...pin, key: pinKey(pin), pinnedAt: pin.pinnedAt || Date.now() })); } catch (_) {}
+    },
+    async deletePin(pin) {
+      try { await tx('pins', 'readwrite', st => st.delete(pin.url || pin.id)); } catch (_) {}
+    },
+    async putCapture(url, capture, onTooLarge) {
+      try {
+        const record = { url, metadata: capture.metadata || {}, mimeType: capture.mimeType || '',
+          capturedAt: Date.parse(capture.metadata?.capturedAt) || Date.now(),
+          screenshot: capture.screenshot || '', screenshotEvicted: !!capture.screenshotEvicted };
+        if (record.screenshot.length > CAPTURE_PER_ITEM_CAP_BYTES) {
+          record.screenshot = ''; record.screenshotEvicted = true;
+          if (onTooLarge) onTooLarge();
+        }
+        record.bytes = captureBytes(record);
+        const existing = await tx('captures', 'readonly', st => st.getAll()) || [];
+        const others = existing.filter(r => r.url !== url);
+        for (const evictUrl of planEviction(others, record.bytes)) {
+          const old = others.find(r => r.url === evictUrl);
+          if (old) { old.screenshot = ''; old.screenshotEvicted = true; old.bytes = captureBytes(old);
+            if (captures[evictUrl]) captures[evictUrl].screenshotEvicted = true;
+            await tx('captures', 'readwrite', st => st.put(old)); }
+        }
+        try { await tx('captures', 'readwrite', st => st.put(record)); }
+        catch (e) {
+          if (e && e.name === 'QuotaExceededError') {
+            record.screenshot = ''; record.screenshotEvicted = true; record.bytes = captureBytes(record);
+            await tx('captures', 'readwrite', st => st.put(record));
+            if (onTooLarge) onTooLarge();
+          } else throw e;
+        }
+      } catch (_) { /* persistence failure never fails a capture */ }
+    },
+    async deleteCapture(url) {
+      try { await tx('captures', 'readwrite', st => st.delete(url)); } catch (_) {}
+    },
+    async loadAll() {
+      const cutoff = Date.now() - PIN_RETENTION_DAYS * 86400000;
+      const pins = await tx('pins', 'readonly', st => st.getAll()) || [];
+      const caps = await tx('captures', 'readonly', st => st.getAll()) || [];
+      for (const pin of pins) if ((pin.pinnedAt || 0) < cutoff) await this.deletePin(pin);
+      for (const cap of caps) if ((cap.capturedAt || 0) < cutoff) await this.deleteCapture(cap.url);
+      return { pins: pins.filter(p => (p.pinnedAt || 0) >= cutoff),
+        captures: caps.filter(c => (c.capturedAt || 0) >= cutoff) };
+    },
+    async clearAll() {
+      try { await tx('pins', 'readwrite', st => st.clear()); } catch (_) {}
+      try { await tx('captures', 'readwrite', st => st.clear()); } catch (_) {}
+    },
+  };
+})();
+async function restorePins() {
+  try {
+    const { pins, captures: caps } = await pinStore.loadAll();
+    if (pins.length && !pinnedItems.length) pinnedItems = pins;
+    for (const c of caps) captures[c.url] = { metadata: c.metadata, screenshot: c.screenshot,
+      mimeType: c.mimeType, screenshotEvicted: c.screenshotEvicted };
+    updateNotepad();
+  } catch (_) { /* in-memory fallback */ }
+}
+document.addEventListener('DOMContentLoaded', restorePins);
+
 let lastScannedTarget = ''; // current dork panel target
 let activeDorkEngine  = 'google'; // active tab in dork panel
 let activePivotMode = 'email';
@@ -729,12 +838,17 @@ function updateDorkPanel(target) {
 function togglePin(r, btn) {
   const idx = pinnedItems.findIndex(p => p.name === r.name);
   if (idx >= 0) {
-    pinnedItems.splice(idx, 1);
+    const [removedPin] = pinnedItems.splice(idx, 1);
+    pinStore.deletePin(removedPin);
+    if (removedPin.url && !pinnedItems.some(p => p.url === removedPin.url)) {
+      delete captures[removedPin.url]; pinStore.deleteCapture(removedPin.url);
+    }
     btn.classList.remove('pinned');
   } else {
     pinnedItems.push({ name: r.name, url: r.url || '', status: r.status, category: r.category || '',
       sourceId: r.sourceId || null,
       username: r.username || lastScannedTarget || (usernameInput ? usernameInput.value.trim() : '') });
+    pinStore.putPin(pinnedItems[pinnedItems.length - 1]);
     btn.classList.add('pinned');
     // Auto-fetch metadata for newly pinned item
     if (r.url) fetchPinMeta(pinnedItems.length - 1);
@@ -749,6 +863,9 @@ function updateNotepad() {
   npPinCount.textContent = pinnedItems.length;
   if (!pinnedItems.length) {
     npPins.innerHTML = '<span class="np-empty">No pins yet — click 📌 on a result card</span>';
+    const clearBtn = $('npClearSaved');
+    if (clearBtn) clearBtn.style.display = Object.keys(captures).length ? '' : 'none';
+    renderCaptures();
     return;
   }
   npPins.innerHTML = pinnedItems.map((p, i) => {
@@ -770,7 +887,8 @@ function updateNotepad() {
         <button class="np-unpin" data-unpin-idx="${i}" title="Remove">✕</button>
       </div>
       ${metaHtml}
-      ${cap && cap.screenshot ? `<img class="np-pin-shot" alt="Page screenshot" src="data:${escHtml(cap.mimeType || 'image/jpeg')};base64,${cap.screenshot}">` : ''}
+      ${cap && cap.screenshot ? `<img class="np-pin-shot" alt="Page screenshot" src="data:${escHtml(cap.mimeType || 'image/jpeg')};base64,${cap.screenshot}"><button class="np-capture-dl" data-dl-pin-image="${escHtml(p.url)}">↓ image</button>` : ''}
+      ${cap && cap.screenshotEvicted ? '<div class="np-pin-meta">screenshot cleared to save space — download to keep</div>' : ''}
       ${p.captureError ? `<div class="np-pin-meta np-pin-capture-error">${escHtml(p.captureError)}</div>` : ''}
       <button class="np-capture-free" data-capture-idx="${i}">Capture metadata free (512 KiB)</button>
       <button class="np-capture-meta" data-capture-idx="${i}">Capture metadata paid (1–2 credits)</button>
@@ -785,6 +903,12 @@ function updateNotepad() {
       </label>
     </div>`;
   }).join('');
+  npPins.querySelectorAll('[data-dl-pin-image]').forEach(btn => {
+    btn.addEventListener('click', () => downloadCaptureImage(btn.dataset.dlPinImage));
+  });
+  const clearBtn = $('npClearSaved');
+  if (clearBtn) clearBtn.style.display = (pinnedItems.length || Object.keys(captures).length) ? '' : 'none';
+  renderCaptures();
   npPins.querySelectorAll('.np-capture-meta').forEach(btn => {
     btn.addEventListener('click', () => captureMetadataPin(Number(btn.dataset.captureIdx), btn, 'metadata'));
   });
@@ -798,6 +922,10 @@ function updateNotepad() {
     btn.addEventListener('click', () => {
       const removed = pinnedItems.splice(Number(btn.dataset.unpinIdx), 1)[0];
       if (removed) {
+        pinStore.deletePin(removed);
+        if (removed.url && !pinnedItems.some(p => p.url === removed.url)) {
+          delete captures[removed.url]; pinStore.deleteCapture(removed.url);
+        }
         const pb = resultsGrid.querySelector(`.pin-btn[data-pin-name="${CSS.escape(removed.name)}"]`);
         if (pb) pb.classList.remove('pinned');
       }
@@ -824,7 +952,7 @@ async function captureFreePin(idx, btn) {
     if (!res.ok) throw new Error(data.error === 'free_capture_automatic_sources_only'
       ? 'Free capture covers automatic catalogue sources only; use paid capture for this pin.'
       : (data.error || 'Free capture failed.'));
-    if (p.url) captures[p.url] = { ...(captures[p.url] || {}), metadata: data.metadata };
+    if (p.url) { captures[p.url] = { ...(captures[p.url] || {}), metadata: data.metadata }; pinStore.putCapture(p.url, captures[p.url]); }
     p.captureError = data.truncated ? 'Free capture truncated at 512 KiB.' : '';
     p.capturedMetadata = data.metadata;
   } catch (error) {
@@ -866,6 +994,9 @@ async function captureMetadataPin(idx, btn, action = 'metadata') {
       captures[p.url] = { ...(captures[p.url] || {}), metadata: data.metadata,
         screenshot: data.screenshot || captures[p.url]?.screenshot || '',
         mimeType: data.mimeType || captures[p.url]?.mimeType || '' };
+      pinStore.putCapture(p.url, captures[p.url], () => {
+        p.captureError = 'Screenshot too large to save in browser — download it to keep it.';
+      });
     }
     p.captureError = '';
     p.capturedMetadata = data.metadata;
@@ -972,6 +1103,8 @@ function renderCaptures() {
         ${extras ? `<div class="np-cap-extras">${extras}</div>` : ''}
         <div class="np-capture-dl-row">
           <button class="np-capture-dl" data-dl-meta="${escHtml(url)}" title="Download metadata JSON">↓ meta</button>
+          ${c.screenshot && !c.screenshotEvicted ? `<button class="np-capture-dl" data-dl-image="${escHtml(url)}" title="Download screenshot">↓ image</button>` : ''}
+          ${c.screenshotEvicted ? '<span class="np-cap-field">screenshot cleared to save space — download to keep</span>' : ''}
           <button class="np-capture-dl np-preview-btn" data-preview-url="${escHtml(url)}" title="Preview metadata">👁 preview</button>
         </div>
       </div>
@@ -979,6 +1112,9 @@ function renderCaptures() {
   }).join('');
   container.querySelectorAll('[data-dl-meta]').forEach(btn => {
     btn.addEventListener('click', () => downloadCaptureMeta(btn.dataset.dlMeta));
+  });
+  container.querySelectorAll('[data-dl-image]').forEach(btn => {
+    btn.addEventListener('click', () => downloadCaptureImage(btn.dataset.dlImage));
   });
   container.querySelectorAll('[data-preview-url]').forEach(btn => {
     btn.addEventListener('click', () => previewMeta(btn.dataset.previewUrl));
@@ -998,6 +1134,18 @@ function downloadCaptureMeta(url) {
   setTimeout(() => URL.revokeObjectURL(a.href), 5000);
 }
 
+function downloadCaptureImage(url) {
+  const c = captures[url];
+  if (!c || !c.screenshot) return;
+  const domain = (() => { try { return new URL(url).hostname.replace(/\./g, '-'); } catch { return 'capture'; } })();
+  const bytes = Uint8Array.from(atob(c.screenshot), ch => ch.charCodeAt(0));
+  const blob = new Blob([bytes], { type: c.mimeType || 'image/jpeg' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = `capture-${domain}.jpg`;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+}
 function previewMeta(url) {
   const c = captures[url];
   if (!c) return;
@@ -1395,6 +1543,7 @@ function initSidePanel() {
     if (pinnedItems.some(p => p.url === t)) return false;
     const label = t.replace(/^https?:\/\//, '').replace(/\/$/, '').substring(0, 55);
     pinnedItems.push({ name: label, url: t, status: 'found', category: source || 'manual' });
+    pinStore.putPin(pinnedItems[pinnedItems.length - 1]);
     updateNotepad();
     fetchPinMeta(pinnedItems.length - 1);
     return true;
@@ -1431,6 +1580,13 @@ function initSidePanel() {
   const npUrlInput = $('npUrlInput');
   if (npAddUrl)   npAddUrl.addEventListener('click', () => { if (addPinFromUrl(npUrlInput ? npUrlInput.value : '', 'manual')) { if (npUrlInput) npUrlInput.value = ''; } });
   if (npUrlInput) npUrlInput.addEventListener('keydown', (e) => { if (e.key === 'Enter' && addPinFromUrl(npUrlInput.value, 'manual')) npUrlInput.value = ''; });
+  const npClearSaved = $('npClearSaved');
+  if (npClearSaved) npClearSaved.addEventListener('click', async () => {
+    if (!window.confirm('Delete all saved pins and captures from this browser? This cannot be undone. Case title and notes are not deleted.')) return;
+    pinnedItems = []; captures = {};
+    await pinStore.clearAll();
+    updateNotepad();
+  });
 
   updateDorkPanel('');
   updateNotepad();

@@ -50,7 +50,7 @@ async function grantPack(store, guestId, eventId = `evt_${randomUUID()}`) {
   const checkout = { id: `cs_${purchase.id}`, amount_total: 500,
     metadata: { probe_pack: purchase.id, probe_guest: guestId, probe_credits: '50' } };
   const intent = { id: `pi_${purchase.id}`, amount: 500 };
-  const result = await store.grantPack({ id: eventId, type: 'checkout.session.completed' }, checkout, intent);
+  const result = await store.grantPack({ id: eventId, type: 'checkout.session.completed' }, checkout, intent, prepaid);
   return { purchase, checkout, intent, result };
 }
 
@@ -62,14 +62,14 @@ test('prepaid ledger: grant once, reserve/settle/refund, used key, stale release
   assert.equal(result.granted, true);
   assert.equal((await store.creditStatus(guestId)).balanceCredits, 50);
   // Duplicate webhook grants once.
-  const again = await store.grantPack({ id: 'evt_fixture_1', type: 'checkout.session.completed' }, checkout, intent);
+  const again = await store.grantPack({ id: 'evt_fixture_1', type: 'checkout.session.completed' }, checkout, intent, prepaid);
   assert.equal(again.granted, false);
   assert.equal((await store.creditStatus(guestId)).balanceCredits, 50);
 
   const key1 = randomUUID();
   await store.reserveCredit(guestId, key1, 1, prepaid);
   assert.deepEqual(await store.creditStatus(guestId),
-    { balanceCredits: 49, reservedCredits: 1, consentVersion: PREPAID_CONSENT_VERSION });
+    { balanceCredits: 49, reservedCredits: 1, consentVersion: PREPAID_CONSENT_VERSION, packPurchase: null });
   // Used request key refused before any fetch, whatever the target.
   await assert.rejects(store.reserveCredit(guestId, key1, 1, prepaid), /request_key_used/);
   await store.settleCredit(guestId, key1);
@@ -378,4 +378,34 @@ test('fetchCaptureHtml honours editable limit with 512 KiB floor', async () => {
   const floored = await fetchCaptureHtml(site, 'alice', rate, 'key', makeFetch(headMeta), async () => {}, 1024);
   assert.ok(floored.body.length > 1024 && floored.body.length <= 512 * 1024);
   assert.match(floored.body, /Alice profile/);
+});
+
+test('webhook cap re-check parks, redelivery stays parked, refund closes with 0 removed', async t => {
+  const { db, store } = await fixtureDb(t);
+  const guestId = await store.createGuest(hashOf(randomUUID()), hashOf(randomUUID()));
+  const balancePrepaid = { ...prepaid, capMode: 'balance', creditsPerPack: 50 };
+  const purchase = await store.preparePackPurchase(guestId, balancePrepaid);
+  await store.packReady(purchase.id, { id: `cs_${purchase.id}`, url: 'https://checkout.stripe.com/x' });
+  // Balance raised between creation and webhook (test-only DB update).
+  await db.query('UPDATE probe_billing.credit_accounts SET balance_credits=200 WHERE guest_id=$1', [guestId]);
+  const checkout = { id: `cs_${purchase.id}`, amount_total: 500,
+    metadata: { probe_pack: purchase.id, probe_guest: guestId, probe_credits: '50' } };
+  const intent = { id: `pi_${purchase.id}`, amount: 500 };
+  const parked = await store.grantPack({ id: 'evt_cap_1', type: 'checkout.session.completed' },
+    checkout, intent, balancePrepaid);
+  assert.equal(parked.parked, true);
+  assert.equal(parked.newlyParked, true);
+  assert.equal((await store.creditStatus(guestId)).balanceCredits, 200);
+  assert.equal((await store.creditStatus(guestId)).packPurchase.reviewReason, 'cap_exceeded');
+  const again = await store.grantPack({ id: 'evt_cap_2', type: 'checkout.session.async_payment_succeeded' },
+    checkout, intent, balancePrepaid);
+  assert.equal(again.parked, true);
+  assert.equal(again.newlyParked, false);
+  await assert.rejects(store.preparePackPurchase(guestId, balancePrepaid),
+    /pack_cap_exceeded_operator_review/);
+  const closed = await store.revokePackCredits(
+    { id: 'evt_refund_1', type: 'charge.refunded' }, intent.id, 'refund');
+  assert.equal(closed.removedCredits, 0);
+  assert.equal((await store.creditStatus(guestId)).balanceCredits, 200);
+  assert.equal((await store.creditStatus(guestId)).packPurchase, null);
 });

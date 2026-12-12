@@ -150,21 +150,28 @@ reservation checks, six-per-host hourly limit and guarded public GET path as
 the census. Do not retry, resume, replace its budget, start parallel campaigns,
 or restart/redeploy staging during the job.
 
-The authenticated controls route accepts current manual catalogue sources and
-the 31 blocked-inventory entries for diagnostics, not the general catalogue.
-Figma, defunct, credentialed, authenticated and engine sources are held;
+The authenticated controls route accepts the existing guarded scope plus the
+20 explicitly allowlisted defunct verification candidates. Figma, every other
+defunct source, credentialed, authenticated and engine sources are held;
 custom request variants, bodies, cookies and authentication headers are not
-allowed. Regular scans do not use this guard.
+allowed. During verification only, the handler can return redacted title
+templates or JSON identity-field paths, then apply those identity predicates to
+repeatability probes without changing the catalog. This remains inside the
+same guarded campaign and request budget. Regular scans do not use this guard.
 The runner stops probing a source after two blocked observations and marks the
 remaining controls held. It waits at least 65 minutes before revisiting a host,
 has a five-hour deadline, and stops on identity, budget, deployment or
 transport uncertainty.
 
-Prepare `docs/core-318/guarded-controls-manifest.json` in the reviewed run
-commit. It is not supplied with this job: do not run without independently
-verified fresh controls. Use only public test controls, never customer searches
-or credentials. Every source must have two distinct positive and two distinct
-missing controls, each attested as independently verified. For example, the
+Store the private JSON manifest in the protected `guarded-controls` GitHub
+Actions environment as `GUARDED_CONTROLS_MANIFEST_JSON`. The workflow writes
+it with owner-only permissions to runner temp and deletes it after the job;
+never commit real control handles or include them in uploaded artifacts. Do
+not run without independently verified fresh controls. Use only public test
+controls, never customer searches or credentials. Verification accepts up to
+20 allowlisted sources with four controls each; repeatability uses two positive
+and two missing controls. For independently verified, non-verification
+manifests, each control is attested with `independentlyVerified: true`. The
 following placeholders are intentionally invalid until replaced:
 
 ```json
@@ -190,7 +197,7 @@ remains held unless an eligible public GET is independently implemented.
 
 After review, deploy the exact run commit to staging without merging, then,
 only with separate authorization, push that commit to a new
-`guarded-controls/run-*` ref. The workflow uses the existing
+`guarded-controls/run-*` ref. The workflow uses the protected environment's
 `STAGING_PROBE_KEY` secret and retains `campaign.json` and
 `guarded-controls.csv`; neither contains control usernames or response
 bodies. A partial report's usage is only the last confirmed reservation count.
