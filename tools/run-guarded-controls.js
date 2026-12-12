@@ -112,15 +112,17 @@ async function runControls({ manifest, sites, outputDir, secret = process.env.ST
   let entries;
   if (verification) {
     if (!manifest || manifest.schemaVersion !== 1 || Object.keys(manifest).sort().join(',') !== 'mode,schemaVersion,sources' ||
-        !Array.isArray(manifest.sources) || manifest.sources.length !== 3) {
+        !Array.isArray(manifest.sources) || manifest.sources.length !== 2) {
       throw new Error('Invalid verification manifest.');
     }
+    const seenSources = new Set();
     entries = manifest.sources.map(entry => {
       if (!entry || Object.keys(entry).sort().join(',') !== 'controls,source' ||
-          typeof entry.source !== 'string' || !Array.isArray(entry.controls) ||
+          typeof entry.source !== 'string' || seenSources.has(entry.source) || !Array.isArray(entry.controls) ||
           entry.controls.length !== 4) throw new Error('Invalid verification source.');
       const site = sites.find(item => item.name === entry.source && isGuardedControlSource(item));
       if (!site) throw new Error('Verification source is out of scope.');
+      seenSources.add(entry.source);
       const ids = new Set();
       for (const control of entry.controls) {
         if (!control || Object.keys(control).sort().join(',') !== 'expected,id,independentlyVerified,username' ||
