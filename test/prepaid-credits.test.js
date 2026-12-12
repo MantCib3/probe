@@ -357,6 +357,29 @@ test('screenshot browserHtml respects editable paid read limit; image unaffected
   assert.equal(uncapped.screenshot, shot);
 });
 
+test('fetchCaptureHtml honours editable limit with 512 KiB floor', async () => {
+  const { fetchCaptureHtml } = require('../lib/billing/zyte');
+  const rate = { sourceId: 'fixture', mode: 'http', hosts: ['example.com'] };
+  const makeFetch = html => async (url, init) => {
+    const req = JSON.parse(init.body);
+    return new Response(JSON.stringify({ url: req.url, statusCode: 200,
+      httpResponseBody: Buffer.from(html).toString('base64'),
+      httpResponseHeaders: [{ name: 'content-type', value: 'text/html' }],
+      echoData: req.echoData }), { status: 200, headers: { 'content-type': 'application/json' } });
+  };
+  const headMeta = HTML + 'x'.repeat(600 * 1024);
+  const capped = await fetchCaptureHtml(site, 'alice', rate, 'key', makeFetch(headMeta), async () => {}, 512 * 1024);
+  assert.ok(capped.body.length <= 512 * 1024);
+  assert.equal(capped.truncated, true);
+  assert.match(capped.body, /Alice profile/);
+  const lateMeta = 'x'.repeat(600 * 1024) + HTML;
+  const uncapped = await fetchCaptureHtml(site, 'alice', rate, 'key', makeFetch(lateMeta), async () => {}, null);
+  assert.match(uncapped.body, /Alice profile/);
+  const floored = await fetchCaptureHtml(site, 'alice', rate, 'key', makeFetch(headMeta), async () => {}, 1024);
+  assert.ok(floored.body.length > 1024 && floored.body.length <= 512 * 1024);
+  assert.match(floored.body, /Alice profile/);
+});
+
 test('webhook cap re-check parks, redelivery stays parked, refund closes with 0 removed', async t => {
   const { db, store } = await fixtureDb(t);
   const guestId = await store.createGuest(hashOf(randomUUID()), hashOf(randomUUID()));
