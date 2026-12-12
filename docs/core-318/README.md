@@ -19,3 +19,7 @@ The completed [guarded staging census](https://github.com/MantCib3/probe/actions
 The census adds Voices.com, forum.mx5oc.co.uk forum, www.sextfun.com forum and www.uscardforum.com forum to the blocked inventory. It did not establish Trakt.tv's status: that source was held as ineligible. Patreon, DeviantArt and Geocaching returned not-found responses. These four earlier inventory entries remain pending the required guarded re-check; their presence does not imply they were blocked by this census. The newly added sources have not been established as reachable by Zyte and are not pre-approved for a paid path.
 
 The earlier follow-up recorded fresh controls and two guarded passes for Spotify, Redbubble and Peerlist, rather than only a single pass as described in the current brief. A staging-egress re-check on 12 December confirmed Spotify's two positive controls, but both proposed missing controls returned `found` (HTTP 200); Spotify remains manual and is excluded from the current verification manifest. Redbubble and Peerlist's staging-egress re-checks remain outstanding; none has been converted.
+
+## Guarded-controls manifest handling
+
+The guarded-controls workflow reads `GUARDED_CONTROLS_MANIFEST_JSON` from the protected `guarded-controls` Actions environment and materializes it with owner-only permissions in runner temp. Do not commit control handles or retain the manifest in the uploaded campaign artifact. The one-shot workflow remains operator-authorized and requires the deployed staging commit to equal the run's reviewed commit.

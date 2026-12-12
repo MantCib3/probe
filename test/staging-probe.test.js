@@ -3,9 +3,27 @@
 const assert = require('node:assert/strict');
 const { EventEmitter } = require('node:events');
 const test = require('node:test');
-const { createStagingHandler } = require('../staging-probe');
+const { createStagingHandler, extractControlMarkerEvidence } = require('../staging-probe');
 
 const secret = 'a'.repeat(64);
+
+test('marker discovery returns only redacted title templates and identity JSON paths', () => {
+  const titleEvidence = extractControlMarkerEvidence({
+    body: Buffer.from('<title>Alice Profile - Example</title>'), complete: true, truncated: false,
+  }, 'Alice');
+  assert.deepEqual(titleEvidence, {
+    positiveIdentityMarkers: ['<title>{} Profile - Example</title>'], jsonIdentityPaths: [],
+  });
+  const jsonEvidence = extractControlMarkerEvidence({
+    body: Buffer.from('{"user":{"login":"alice","name":"Alice Example"},"bio":"alice"}'),
+    complete: true, truncated: false,
+  }, 'alice');
+  assert.deepEqual(jsonEvidence, { positiveIdentityMarkers: [], jsonIdentityPaths: ['/user/login'] });
+  assert.equal(JSON.stringify(jsonEvidence).includes('alice'), false);
+  assert.deepEqual(extractControlMarkerEvidence({
+    body: Buffer.from('<title>Alice - Example</title>'), complete: false, truncated: false,
+  }, 'Alice'), { positiveIdentityMarkers: [], jsonIdentityPaths: [] });
+});
 function setup(overrides = {}) {
   let calls = 0;
   const handler = createStagingHandler({
@@ -130,6 +148,105 @@ test('guarded controls are opt-in, exclude held and credentialed sources, and fo
   }
   assert.equal((await fixture.request({ body: body.replace('true,', 'true,\"captureLabBody\":true,') })).status, 400);
   assert.equal((await fixture.request({ body: body.replace('true,', 'true,\"guardedCensus\":true,') })).status, 400);
+});
+
+test('defunct verification captures redacted identity markers under the same guarded campaign', async () => {
+  const site = { name: 'BuzzFeed', url: 'https://example.com/{}', defunct: true, expectedStatus: 200 };
+  let probeOptions;
+  const fixture = setup({
+    sites: [site],
+    controlCampaign: {
+      beginProbe: () => ({ requestGuard: () => 'reserved', finish() {} }),
+      status: () => ({ used: 1 }),
+    },
+    probeWithDeadline: (_site, _username, _deadline, options) => {
+      probeOptions = options;
+      return {
+        promise: Promise.resolve({ status: 'found', statusCode: 200, reasonCodes: ['site_expected_status'] }),
+        labBody: Promise.resolve({
+          body: Buffer.from('<title>Alice Profile - BuzzFeed</title>'), complete: true, truncated: false,
+        }),
+        cancel() {},
+      };
+    },
+  });
+  const response = await fixture.request({ body: JSON.stringify({
+    site: site.name, username: 'Alice', guardedControls: true, captureControlMarkers: true,
+    instanceId: 'instance', campaignId: 'campaign',
+  }) });
+  assert.equal(response.status, 200);
+  assert.equal(typeof probeOptions.requestGuard, 'function');
+  assert.equal(probeOptions.captureLabBody, true);
+  assert.deepEqual(response.payload.controlMarkerEvidence, {
+    positiveIdentityMarkers: ['<title>{} Profile - BuzzFeed</title>'], jsonIdentityPaths: [],
+  });
+  assert.equal(JSON.stringify(response.payload).includes('Alice'), false);
+  assert.equal(response.payload.labBody, undefined);
+});
+
+test('guarded verification overlays identity markers without changing the catalog', async () => {
+  const { classify } = require('../lib/classifier');
+  const site = { name: 'BuzzFeed', url: 'https://example.com/{}', defunct: true, expectedStatus: 200 };
+  let probedSite;
+  const fixture = setup({
+    sites: [site],
+    controlCampaign: {
+      beginProbe: () => ({ requestGuard: () => 'reserved', finish() {} }),
+      status: () => ({ used: 1 }),
+    },
+    probeWithDeadline: (candidate, _username, _deadline, options) => {
+      probedSite = candidate;
+      assert.equal(typeof options.requestGuard, 'function');
+      return { promise: Promise.resolve({ status: 'found', statusCode: 200, reasonCodes: ['site_positive_message'] }), cancel() {} };
+    },
+  });
+  const response = await fixture.request({ body: JSON.stringify({
+    site: site.name, username: 'alice', guardedControls: true,
+    controlIdentityEvidence: { positiveIdentityMarkers: ['<title>{} Profile - BuzzFeed</title>'] },
+    instanceId: 'instance', campaignId: 'campaign',
+  }) });
+  assert.equal(response.status, 200);
+  assert.deepEqual(probedSite.positiveIdentityMarkers, ['<title>{} Profile - BuzzFeed</title>']);
+  assert.equal(site.positiveIdentityMarkers, undefined);
+  const classifyBody = (username, body) => classify(probedSite, username,
+    probedSite.url.replace('{}', username), 200, {}, body, 'https', false, probedSite.expectedStatus).status;
+  assert.equal(classifyBody('alice', '<title>alice Profile - BuzzFeed</title>'), 'found');
+  assert.equal(classifyBody('bob', '<title>alice Profile - BuzzFeed</title>'), 'unknown');
+});
+
+test('API identity evidence requires a guarded JSON equality predicate for the requested username', async () => {
+  const { classifyJsonResponse } = require('../source-request-adapter');
+  const site = { name: 'Gitea', url: 'https://gitea.com/api/v1/users/{}', defunct: true, expectedStatus: 200 };
+  let probedSite;
+  const fixture = setup({
+    sites: [site],
+    controlCampaign: {
+      beginProbe: () => ({ requestGuard: () => 'reserved', finish() {} }),
+      status: () => ({ used: 1 }),
+    },
+    probeWithDeadline: candidate => {
+      probedSite = candidate;
+      return { promise: Promise.resolve({ status: 'found', statusCode: 200, reasonCodes: ['adapter_json_positive'] }), cancel() {} };
+    },
+  });
+  const response = await fixture.request({ body: JSON.stringify({
+    site: site.name, username: 'alice', guardedControls: true,
+    controlIdentityEvidence: { jsonPositivePath: '/login' },
+    instanceId: 'instance', campaignId: 'campaign',
+  }) });
+  assert.equal(response.status, 200);
+  const predicate = probedSite.requestAdapter.response.json.positive;
+  assert.deepEqual(predicate, { path: '/login', op: 'equals', value: 'alice' });
+  assert.deepEqual(classifyJsonResponse(probedSite.requestAdapter, '{"login":"alice"}'),
+    { status: 'found', reason: 'adapter_json_positive' });
+  assert.deepEqual(classifyJsonResponse(probedSite.requestAdapter, '{"login":"someone-else"}'),
+    { status: 'unknown', reason: 'adapter_json_inconclusive' });
+  const invalid = await fixture.request({ body: JSON.stringify({
+    site: site.name, username: 'alice', guardedControls: true,
+    controlIdentityEvidence: { jsonPositivePath: '/alice/login' },
+    instanceId: 'instance', campaignId: 'campaign',
+  }) });
+  assert.equal(invalid.status, 400);
 });
 
 test('guarded control campaign commands require staging authentication and no conflicting fields', async () => {
