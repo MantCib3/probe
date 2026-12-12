@@ -78,9 +78,9 @@ function assertCampaign(actual, identity, previousUsed, state = 'active') {
 }
 
 function csv(rows) {
-  return [['source', 'status', 'statusCode', 'reasons', 'pass', 'controlId', 'expected'],
+  return [['source', 'status', 'statusCode', 'reasons', 'pass', 'controlId', 'candidateUrl', 'expected', 'confirmed'],
     ...rows.map(row => [row.source, row.status, row.statusCode, row.reasons.join('|'),
-      row.pass, row.controlId, row.expected])]
+      row.pass, row.controlId, row.candidateUrl || '', row.expected, row.confirmed ?? ''])]
     .map(row => row.map(value => `"${String(value).replace(/"/g, '""')}"`).join(',')).join('\n') + '\n';
 }
 
@@ -210,8 +210,12 @@ async function runControls({ manifest, sites, outputDir, secret = process.env.ST
     if (verification) {
       verifiedEntries = [];
       for (const { site, controls } of entries) {
+        const hosts = hostsFor(site);
         const positives = [];
         const negatives = [];
+        let blocks = 0;
+        const delay = Math.max(0, ...hosts.map(host => (lastHost.get(host) || 0) + GAP - now()));
+        if (delay) await waitWithinDeadline(delay);
         for (const control of controls) {
           await waitWithinDeadline(15000);
           monitor(await call({ controlCampaign: { action: 'status', ...identity } }));
@@ -221,8 +225,14 @@ async function runControls({ manifest, sites, outputDir, secret = process.env.ST
           if (!result || typeof result.status !== 'string' || !Number.isInteger(result.statusCode) ||
               !Array.isArray(result.reasonCodes)) throw new Error('Invalid verification response.');
           report.rows.push({ source: site.name, status: result.status, statusCode: result.statusCode,
-            reasons: result.reasonCodes, pass: 'verification', controlId: control.id, expected: control.expected });
+            reasons: result.reasonCodes, pass: 'verification', controlId: control.id,
+            candidateUrl: site.url.replace(/\{\}/g, encodeURIComponent(control.username)),
+            expected: control.expected, confirmed: result.status === control.expected });
           save();
+          if (result.status === 'blocked' && ++blocks >= 2) {
+            stoppedSources.add(site.name);
+            throw new Error(`Controls blocked twice for ${site.name}; stop without further requests.`);
+          }
           if (result.status === control.expected) {
             (control.expected === 'found' ? positives : negatives).push({
               ...control, independentlyVerified: true,
@@ -240,7 +250,10 @@ async function runControls({ manifest, sites, outputDir, secret = process.env.ST
             reasons: [`verification_failed_positive_${positives.length}_negative_${negatives.length}`],
             pass: 'verification', controlId: 'selection', expected: 'found_and_not_found' });
           save();
+          for (const host of hosts) lastHost.set(host, now());
+          throw new Error(`Could not verify two positive and two missing controls for ${site.name}.`);
         }
+        for (const host of hosts) lastHost.set(host, now());
       }
     }
     entries = verifiedEntries;
