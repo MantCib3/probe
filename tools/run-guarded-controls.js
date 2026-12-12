@@ -78,9 +78,11 @@ function assertCampaign(actual, identity, previousUsed, state = 'active') {
 }
 
 function csv(rows) {
-  return [['source', 'status', 'statusCode', 'reasons', 'pass', 'controlId', 'candidateUrl', 'expected', 'confirmed'],
+  return [['source', 'status', 'statusCode', 'reasons', 'pass', 'controlId', 'candidateUrl',
+    'expected', 'confirmed', 'identitySpecificPositive'],
     ...rows.map(row => [row.source, row.status, row.statusCode, row.reasons.join('|'),
-      row.pass, row.controlId, row.candidateUrl || '', row.expected, row.confirmed ?? ''])]
+      row.pass, row.controlId, row.candidateUrl || '', row.expected, row.confirmed ?? '',
+      row.identitySpecificPositive ?? ''])]
     .map(row => row.map(value => `"${String(value).replace(/"/g, '""')}"`).join(',')).join('\n') + '\n';
 }
 
@@ -140,6 +142,7 @@ async function runControls({ manifest, sites, outputDir, secret = process.env.ST
   } else {
     entries = validateManifest(manifest, sites);
   }
+  const verificationSourceCount = verification ? entries.length : null;
   const { commit, fingerprint } = identityInfo || repositoryIdentity(root);
   fs.mkdirSync(outputDir, { mode: 0o700 });
   const reportFile = path.join(outputDir, 'campaign.json');
@@ -215,6 +218,8 @@ async function runControls({ manifest, sites, outputDir, secret = process.env.ST
         const hosts = hostsFor(site);
         const positives = [];
         const negatives = [];
+        let genericPositiveSignal = false;
+        let blockedTwice = false;
         let blocks = 0;
         const delay = Math.max(0, ...hosts.map(host => (lastHost.get(host) || 0) + GAP - now()));
         if (delay) await waitWithinDeadline(delay);
@@ -226,22 +231,37 @@ async function runControls({ manifest, sites, outputDir, secret = process.env.ST
           const result = payload.result;
           if (!result || typeof result.status !== 'string' || !Number.isInteger(result.statusCode) ||
               !Array.isArray(result.reasonCodes)) throw new Error('Invalid verification response.');
+          const identitySpecificPositive = control.expected === 'found'
+            ? result.status === 'found' && result.reasonCodes.includes('site_positive_message') &&
+              Array.isArray(site.positiveIdentityMarkers) && site.positiveIdentityMarkers.length > 0
+            : null;
+          const confirmed = result.status === control.expected &&
+            (control.expected !== 'found' || identitySpecificPositive);
+          if (control.expected === 'found' && result.status === 'found' && !identitySpecificPositive) {
+            genericPositiveSignal = true;
+          }
           report.rows.push({ source: site.name, status: result.status, statusCode: result.statusCode,
             reasons: result.reasonCodes, pass: 'verification', controlId: control.id,
             candidateUrl: site.url.replace(/\{\}/g, encodeURIComponent(control.username)),
-            expected: control.expected, confirmed: result.status === control.expected });
+            expected: control.expected, confirmed, identitySpecificPositive });
           save();
           if (result.status === 'blocked' && ++blocks >= 2) {
             stoppedSources.add(site.name);
-            throw new Error(`Controls blocked twice for ${site.name}; stop without further requests.`);
+            blockedTwice = true;
+            break;
           }
-          if (result.status === control.expected) {
+          if (confirmed) {
             (control.expected === 'found' ? positives : negatives).push({
               ...control, independentlyVerified: true,
             });
           }
         }
-        if (positives.length >= 2 && negatives.length >= 2) {
+        if (blockedTwice) {
+          report.rows.push({ source: site.name, status: 'held', statusCode: 0,
+            reasons: ['verification_blocked_twice'], pass: 'verification',
+            controlId: 'selection', expected: 'found_and_not_found' });
+          save();
+        } else if (positives.length >= 2 && negatives.length >= 2) {
           const selected = [
             ...positives.slice(0, 2).map((control, index) => ({ ...control, id: `p${index + 1}` })),
             ...negatives.slice(0, 2).map((control, index) => ({ ...control, id: `n${index + 1}` })),
@@ -249,11 +269,10 @@ async function runControls({ manifest, sites, outputDir, secret = process.env.ST
           verifiedEntries.push({ site, controls: selected });
         } else {
           report.rows.push({ source: site.name, status: 'held', statusCode: 0,
-            reasons: [`verification_failed_positive_${positives.length}_negative_${negatives.length}`],
+            reasons: [`verification_failed_positive_${positives.length}_negative_${negatives.length}`,
+              ...(genericPositiveSignal ? ['identity_specific_positive_signal_unverified'] : [])],
             pass: 'verification', controlId: 'selection', expected: 'found_and_not_found' });
           save();
-          for (const host of hosts) lastHost.set(host, now());
-          throw new Error(`Could not verify two positive and two missing controls for ${site.name}.`);
         }
         for (const host of hosts) lastHost.set(host, now());
       }
@@ -297,7 +316,7 @@ async function runControls({ manifest, sites, outputDir, secret = process.env.ST
     const finish = await call({ controlCampaign: { action: 'finish', ...identity } });
     assertCampaign(finish.guardedControls, identity, report.used, 'finished');
     if (finish.guardedControls.used !== report.used) throw new Error('Control campaign finish count mismatched.');
-    report.complete = true;
+    report.complete = !verification || verifiedEntries.length === verificationSourceCount;
   } catch (error) {
     report.failure = error.message;
     if (started && identity) {
