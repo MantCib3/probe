@@ -32,7 +32,7 @@ const candidateNames = [
 ];
 const manifest = { schemaVersion: 1, sources: [{ source: site.name, controls }] };
 
-function fixture(t, { blocked = false, credential = false } = {}) {
+function fixture(t, { blocked = false, credential = false, restartOnHeartbeat = false } = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'guarded-controls-test-'));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   let time = 2_000_000_000;
@@ -40,15 +40,23 @@ function fixture(t, { blocked = false, credential = false } = {}) {
   let used = 0;
   let campaignId;
   let profileCalls = 0;
-  const instanceId = 'instance';
+  let healthCalls = 0;
+  let instanceId = 'instance';
   const fingerprint = { test: 'fingerprint' };
   const snapshot = () => ({ instanceId, campaignId, state, requestLimit: 500, used, remaining: 500 - used });
   const fetchImpl = async (_url, request) => {
     const body = request.body && JSON.parse(request.body);
     let payload;
     if (!body) {
+      healthCalls++;
+      if (restartOnHeartbeat && healthCalls === 2) {
+        instanceId = 'restarted';
+        campaignId = undefined;
+        state = 'not_started';
+      }
       payload = { ok: true, deployment: { commit: 'commit' }, guardedCampaign: null,
-        guardedControls: { instanceId, state }, runtimeFingerprint: fingerprint };
+        guardedControls: state === 'not_started' ? { instanceId, state } : snapshot(),
+        runtimeFingerprint: fingerprint };
     } else if (body.controlCampaign) {
       if (body.controlCampaign.action === 'start') {
         campaignId = body.controlCampaign.campaignId;
@@ -72,7 +80,7 @@ function fixture(t, { blocked = false, credential = false } = {}) {
   const options = { manifest, sites: [{ ...site, ...(credential ? { credential: { env: 'TOKEN' } } : {}) }],
     outputDir: path.join(dir, 'output'), secret: 'a'.repeat(32), identityInfo: { commit: 'commit', fingerprint },
     fetchImpl, now: () => time, wait: async ms => { time += ms; } };
-  return { options, profileCalls: () => profileCalls, time: () => time };
+  return { options, profileCalls: () => profileCalls, healthCalls: () => healthCalls, time: () => time };
 }
 
 test('manifest requires four distinct attested controls and holds Figma', () => {
@@ -147,6 +155,7 @@ test('controls run two passes, retain no usernames and wait out the host cap', a
   assert.equal(report.complete, true);
   assert.equal(report.used, 8);
   assert.equal(f.profileCalls(), 8);
+  assert.equal(f.healthCalls(), 7);
   assert.equal(report.rows.length, 8);
   assert.deepEqual(report.rows.map(row => row.pass), [1, 1, 1, 1, 2, 2, 2, 2]);
   assert.ok(f.time() >= 2_000_000_000 + 65 * 60 * 1000);
@@ -154,6 +163,13 @@ test('controls run two passes, retain no usernames and wait out the host cap', a
     const text = fs.readFileSync(path.join(f.options.outputDir, file), 'utf8');
     for (const control of controls) assert.equal(text.includes(control.username), false);
   }
+});
+
+test('campaign aborts if the staging process restarts during a host cooldown', async t => {
+  const f = fixture(t, { restartOnHeartbeat: true });
+  await assert.rejects(runControls(f.options), /identity, state or budget mismatch/);
+  assert.equal(f.profileCalls(), 4);
+  assert.equal(f.healthCalls(), 2);
 });
 
 test('bare 200 outcomes are not confirmed as identity-positive evidence', async t => {

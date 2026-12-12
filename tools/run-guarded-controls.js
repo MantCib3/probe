@@ -15,6 +15,7 @@ const ROOT = path.join(__dirname, '..');
 const ORIGIN = 'https://probe-staging.onrender.com';
 const LIMIT = 500;
 const GAP = 65 * 60 * 1000;
+const KEEPALIVE_INTERVAL = 10 * 60 * 1000;
 const MAX_VERIFICATION_SOURCES = 20;
 const POSITIVE_REASON_CODES = new Set(['site_positive_message', 'adapter_json_positive']);
 const NEGATIVE_REASON_CODES = new Set([
@@ -225,7 +226,20 @@ async function runControls({ manifest, sites, outputDir, secret = process.env.ST
   const deadline = now() + 300 * 60 * 1000;
   const waitWithinDeadline = async ms => {
     if (now() + ms > deadline) throw new Error('Control job deadline reached; do not resume.');
-    await wait(ms);
+    let remaining = ms;
+    while (remaining > 0) {
+      const interval = Math.min(remaining, KEEPALIVE_INTERVAL);
+      await wait(interval);
+      remaining -= interval;
+      if (remaining > 0) {
+        const payload = await call();
+        const actual = payload.guardedControls;
+        if (!actual || actual.instanceId !== identity.instanceId ||
+            actual.campaignId !== identity.campaignId || actual.state !== 'active') {
+          throw new Error('Control campaign identity, state or budget mismatch; stop without resuming.');
+        }
+      }
+    }
   };
   const save = () => {
     const fd = fs.openSync(reportFile, 'w', 0o600);
