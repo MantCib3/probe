@@ -177,3 +177,63 @@ test('runner and staging endpoint share the real guarded 500-request campaign', 
   assert.deepEqual(report.rows.map(row => row.status), ['not_found', 'not_found']);
   assert.equal(campaign.identity().state, 'finished');
 });
+
+test('verified controls are not replayed until the host cap window has elapsed', async t => {
+  const f = fixture(t);
+  const secondSite = { ...site, name: 'Other', url: 'https://other.example/{}' };
+  f.options.sites.push(secondSite);
+  f.options.manifest = {
+    mode: 'verification',
+    schemaVersion: 1,
+    sources: [site.name, secondSite.name].map(source => ({
+      source, controls: controls.map(control => ({ ...control, independentlyVerified: false })),
+    })),
+  };
+  const report = await runControls(f.options);
+  assert.equal(report.complete, true);
+  const verified = report.rows.filter(row => row.pass === 'verification');
+  assert.equal(verified.length, 8);
+  assert.equal(report.rows.filter(row => row.pass === 1).length, 8);
+  assert.equal(report.rows.filter(row => row.pass === 2).length, 8);
+  assert.ok(verified.every(row => row.confirmed === true && row.candidateUrl));
+  assert.ok(f.time() >= 2_000_000_000 + (2 * 65 * 60 * 1000));
+});
+
+test('failed control verification stops before another source or repeatability pass', async t => {
+  const f = fixture(t);
+  const second = structuredClone(manifest.sources[0]);
+  second.source = 'Other';
+  f.options.manifest = { mode: 'verification', schemaVersion: 1,
+    sources: [manifest.sources[0], second].map(entry => ({ ...entry, controls: entry.controls.map(control => ({
+      ...control, independentlyVerified: false,
+    })) })) };
+  f.options.sites.push({ ...site, name: 'Other', url: 'https://other.example/{}' });
+  const originalFetch = f.options.fetchImpl;
+  f.options.fetchImpl = async (url, request) => {
+    const body = request.body && JSON.parse(request.body);
+    if (body?.site === 'Example' && body.username.startsWith('missing')) {
+      const current = await originalFetch(url, request);
+      const payload = await current.json();
+      payload.result.status = 'found';
+      payload.result.statusCode = 200;
+      return { ...current, json: async () => payload };
+    }
+    return originalFetch(url, request);
+  };
+  await assert.rejects(runControls(f.options), /Could not verify two positive and two missing controls/);
+  const report = JSON.parse(fs.readFileSync(path.join(f.options.outputDir, 'campaign.json'), 'utf8'));
+  assert.equal(report.rows.filter(row => row.pass === 'verification').length, 5);
+  assert.equal(report.rows.filter(row => row.pass === 'verification').filter(row => row.confirmed).length, 2);
+  assert.equal(report.rows.some(row => row.source === 'Other'), false);
+  assert.equal(report.rows.some(row => row.pass === 1 || row.pass === 2), false);
+});
+
+test('verification manifest rejects duplicate sources before making requests', async t => {
+  const f = fixture(t);
+  f.options.manifest = { mode: 'verification', schemaVersion: 1,
+    sources: [manifest.sources[0], manifest.sources[0]].map(entry => ({
+      ...entry, controls: entry.controls.map(control => ({ ...control, independentlyVerified: false })),
+    })) };
+  await assert.rejects(runControls(f.options), /Invalid verification source/);
+  assert.equal(f.profileCalls(), 0);
+});

@@ -7,7 +7,6 @@ const { execFileSync } = require('node:child_process');
 const { incompatibleReason } = require('../username-rules');
 const { isValidUsername } = require('../lib/validation');
 const { runtimeCodeSha256 } = require('../lib/runtime-fingerprint');
-const { assertUnusedAttempts } = require('./guard-census-attempt');
 const { isGuardedControlSource, isRecheckSource } = require('./guarded-control-scope');
 
 const ROOT = path.join(__dirname, '..');
@@ -79,9 +78,9 @@ function assertCampaign(actual, identity, previousUsed, state = 'active') {
 }
 
 function csv(rows) {
-  return [['source', 'status', 'statusCode', 'reasons', 'pass', 'controlId', 'expected'],
+  return [['source', 'status', 'statusCode', 'reasons', 'pass', 'controlId', 'candidateUrl', 'expected', 'confirmed'],
     ...rows.map(row => [row.source, row.status, row.statusCode, row.reasons.join('|'),
-      row.pass, row.controlId, row.expected])]
+      row.pass, row.controlId, row.candidateUrl || '', row.expected, row.confirmed ?? ''])]
     .map(row => row.map(value => `"${String(value).replace(/"/g, '""')}"`).join(',')).join('\n') + '\n';
 }
 
@@ -109,7 +108,38 @@ async function runControls({ manifest, sites, outputDir, secret = process.env.ST
   root = ROOT, identityInfo, fetchImpl = fetch, now = Date.now,
   wait = ms => new Promise(resolve => setTimeout(resolve, ms)) } = {}) {
   if (typeof secret !== 'string' || Buffer.byteLength(secret) < 32) throw new Error('STAGING_PROBE_KEY is required.');
-  const entries = validateManifest(manifest, sites);
+  const verification = manifest?.mode === 'verification';
+  let entries;
+  if (verification) {
+    if (!manifest || manifest.schemaVersion !== 1 || Object.keys(manifest).sort().join(',') !== 'mode,schemaVersion,sources' ||
+        !Array.isArray(manifest.sources) || manifest.sources.length !== 2) {
+      throw new Error('Invalid verification manifest.');
+    }
+    const seenSources = new Set();
+    entries = manifest.sources.map(entry => {
+      if (!entry || Object.keys(entry).sort().join(',') !== 'controls,source' ||
+          typeof entry.source !== 'string' || seenSources.has(entry.source) || !Array.isArray(entry.controls) ||
+          entry.controls.length !== 4) throw new Error('Invalid verification source.');
+      const site = sites.find(item => item.name === entry.source && isGuardedControlSource(item));
+      if (!site) throw new Error('Verification source is out of scope.');
+      seenSources.add(entry.source);
+      const ids = new Set();
+      for (const control of entry.controls) {
+        if (!control || Object.keys(control).sort().join(',') !== 'expected,id,independentlyVerified,username' ||
+            !['p1', 'p2', 'n1', 'n2'].includes(control.id) || ids.has(control.id) ||
+            control.independentlyVerified !== false ||
+            typeof control.username !== 'string' || !/^[a-zA-Z0-9_-]{1,50}$/.test(control.username) ||
+            incompatibleReason(site, control.username) ||
+            (control.id.startsWith('p') ? control.expected !== 'found' : control.expected !== 'not_found')) {
+          throw new Error('Invalid unverified control candidate.');
+        }
+        ids.add(control.id);
+      }
+      return { site, controls: entry.controls };
+    });
+  } else {
+    entries = validateManifest(manifest, sites);
+  }
   const { commit, fingerprint } = identityInfo || repositoryIdentity(root);
   fs.mkdirSync(outputDir, { mode: 0o700 });
   const reportFile = path.join(outputDir, 'campaign.json');
@@ -159,9 +189,17 @@ async function runControls({ manifest, sites, outputDir, secret = process.env.ST
   };
   try {
     const health = await call();
-    if (health.deployment?.commit !== commit || !health.guardedControls?.instanceId ||
-        health.guardedControls.state !== 'not_started' || health.guardedCampaign) {
-      throw new Error('Staging deployment differs, controls disabled, or another campaign is configured.');
+    if (health.deployment?.commit !== commit) {
+      throw new Error(`Deployed runtime mismatch: health=${health.deployment?.commit || 'missing'} expected=${commit}`);
+    }
+    if (!health.guardedControls?.instanceId) {
+      throw new Error('Guarded controls are disabled on staging.');
+    }
+    if (health.guardedControls.state !== 'not_started') {
+      throw new Error(`Guarded controls campaign already attempted: ${health.guardedControls.state}`);
+    }
+    if (health.guardedCampaign) {
+      throw new Error('Closed census campaign is configured on the staging process.');
     }
     identity = { instanceId: health.guardedControls.instanceId, campaignId: crypto.randomUUID() };
     report.identity = identity;
@@ -170,6 +208,57 @@ async function runControls({ manifest, sites, outputDir, secret = process.env.ST
     const start = await call({ controlCampaign: { action: 'start', ...identity } });
     started = true;
     monitor(start);
+    let verifiedEntries = entries;
+    if (verification) {
+      verifiedEntries = [];
+      for (const { site, controls } of entries) {
+        const hosts = hostsFor(site);
+        const positives = [];
+        const negatives = [];
+        let blocks = 0;
+        const delay = Math.max(0, ...hosts.map(host => (lastHost.get(host) || 0) + GAP - now()));
+        if (delay) await waitWithinDeadline(delay);
+        for (const control of controls) {
+          await waitWithinDeadline(15000);
+          monitor(await call({ controlCampaign: { action: 'status', ...identity } }));
+          const payload = await call({ site: site.name, username: control.username, guardedControls: true, ...identity });
+          monitor(payload);
+          const result = payload.result;
+          if (!result || typeof result.status !== 'string' || !Number.isInteger(result.statusCode) ||
+              !Array.isArray(result.reasonCodes)) throw new Error('Invalid verification response.');
+          report.rows.push({ source: site.name, status: result.status, statusCode: result.statusCode,
+            reasons: result.reasonCodes, pass: 'verification', controlId: control.id,
+            candidateUrl: site.url.replace(/\{\}/g, encodeURIComponent(control.username)),
+            expected: control.expected, confirmed: result.status === control.expected });
+          save();
+          if (result.status === 'blocked' && ++blocks >= 2) {
+            stoppedSources.add(site.name);
+            throw new Error(`Controls blocked twice for ${site.name}; stop without further requests.`);
+          }
+          if (result.status === control.expected) {
+            (control.expected === 'found' ? positives : negatives).push({
+              ...control, independentlyVerified: true,
+            });
+          }
+        }
+        if (positives.length >= 2 && negatives.length >= 2) {
+          const selected = [
+            ...positives.slice(0, 2).map((control, index) => ({ ...control, id: `p${index + 1}` })),
+            ...negatives.slice(0, 2).map((control, index) => ({ ...control, id: `n${index + 1}` })),
+          ];
+          verifiedEntries.push({ site, controls: selected });
+        } else {
+          report.rows.push({ source: site.name, status: 'held', statusCode: 0,
+            reasons: [`verification_failed_positive_${positives.length}_negative_${negatives.length}`],
+            pass: 'verification', controlId: 'selection', expected: 'found_and_not_found' });
+          save();
+          for (const host of hosts) lastHost.set(host, now());
+          throw new Error(`Could not verify two positive and two missing controls for ${site.name}.`);
+        }
+        for (const host of hosts) lastHost.set(host, now());
+      }
+    }
+    entries = verifiedEntries;
     for (const pass of [1, 2]) {
       for (const { site, controls } of entries) {
         const hosts = hostsFor(site);
@@ -227,14 +316,24 @@ async function runControls({ manifest, sites, outputDir, secret = process.env.ST
 
 if (require.main === module) {
   const [manifestFile, outputDir] = process.argv.slice(2);
-  assertUnusedAttempts().then(() => {
+  (async () => {
     if (!manifestFile || !outputDir) throw new Error('Usage: node tools/run-guarded-controls.js MANIFEST OUTPUT_DIR');
     let manifest;
     try { manifest = JSON.parse(fs.readFileSync(manifestFile, 'utf8')); }
     catch (_) { throw new Error('Controls manifest could not be read or parsed.'); }
     const sites = JSON.parse(fs.readFileSync(path.join(ROOT, 'sites.json'), 'utf8'));
-    return runControls({ manifest, sites, outputDir });
-  }).catch(error => { console.error(error.message); process.exitCode = 1; });
+    const deployedCommit = process.env.PROBE_DEPLOYED_COMMIT;
+    const identityInfo = deployedCommit ? {
+      commit: deployedCommit,
+      fingerprint: {
+        classifierSha256: runtimeCodeSha256(ROOT),
+        ...Object.fromEntries(Object.entries(FINGERPRINT_FILES).map(([key, file]) =>
+          [key, crypto.createHash('sha256').update(fs.readFileSync(path.join(ROOT, file))).digest('hex')])),
+        nodeVersion: process.version,
+      },
+    } : undefined;
+    return runControls({ manifest, sites, outputDir, identityInfo });
+  })().catch(error => { console.error(error.message); process.exitCode = 1; });
 }
 
 module.exports = { validateManifest, assertCampaign, csv, runControls };

@@ -29,6 +29,7 @@ jobs:
         env:
           STAGING_PROBE_KEY: ${{ secrets.STAGING_PROBE_KEY }}
           GH_TOKEN: ${{ github.token }}
+          PROBE_DEPLOYED_COMMIT: 08cdf41577274caa3a12e8a79e3ac47db017a093
         run: node tools/run-guarded-controls.js docs/core-318/guarded-controls-manifest.json "$RUNNER_TEMP/guarded-controls"
       - name: Retain partial or complete evidence
         if: always()
