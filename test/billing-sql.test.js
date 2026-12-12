@@ -34,7 +34,7 @@ test('embedded PostgreSQL executes migration, legacy freeze and exact allocation
   const pool = { query: client.query, async connect() { return client; } };
   const directory = path.join(__dirname, '..', 'migrations', 'billing');
   const migrations = (await fs.readdir(directory)).filter(file => /^\d+.*\.sql$/.test(file)).sort();
-  for (const file of migrations.slice(0, -3)) await db.exec(await fs.readFile(path.join(directory, file), 'utf8'));
+  for (const file of migrations.slice(0, -4)) await db.exec(await fs.readFile(path.join(directory, file), 'utf8'));
   const legacy = randomUUID();
   const oldJob = randomUUID();
   await db.query(`INSERT INTO probe_billing.guests(id,token_hash,csrf_hash,debt_micros)
@@ -43,7 +43,7 @@ test('embedded PostgreSQL executes migration, legacy freeze and exact allocation
     (id,guest_id,request_key,source,rate,terms_hash,reservation_micros,state)
     VALUES($1,$2,$1,'LegacyFixture','{}',$3,1,'reconcile')`, [oldJob, legacy, hash('old terms')]);
   await db.query("INSERT INTO probe_billing.attempts(id,job_id,state) VALUES($1,$1,'uncertain')", [oldJob]);
-  for (const file of migrations.slice(-3)) await db.exec(await fs.readFile(path.join(directory, file), 'utf8'));
+  for (const file of migrations.slice(-4)) await db.exec(await fs.readFile(path.join(directory, file), 'utf8'));
 
   await t.test('legacy AUD values are preserved and frozen at database level', async () => {
     const row = (await db.query('SELECT * FROM probe_billing.guests WHERE id=$1', [legacy])).rows[0];
