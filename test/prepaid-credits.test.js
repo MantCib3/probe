@@ -334,3 +334,25 @@ test('prepaid consent wording reflects tiered pricing at version v2', () => {
   assert.match(PREPAID_CONSENT_TEXT,
     /A regular capture costs 1 credit and a hard capture costs 2 credits/);
 });
+
+test('screenshot browserHtml respects editable paid read limit; image unaffected', async () => {
+  const { fetchUrlScreenshot } = require('../lib/billing/zyte');
+  const shot = Buffer.alloc(4096, 7).toString('base64');
+  const html = 'x'.repeat(600 * 1024) + '<title>Late</title>';
+  const fetchImpl = async (url, init) => {
+    const req = JSON.parse(init.body);
+    return new Response(JSON.stringify({ url: req.url, statusCode: 200,
+      browserHtml: html, screenshot: shot, echoData: req.echoData,
+      httpResponseHeaders: [{ name: 'content-type', value: 'text/html' }] }),
+      { status: 200, headers: { 'content-type': 'application/json' } });
+  };
+  const capped = await fetchUrlScreenshot('https://example.com/alice', 'key',
+    fetchImpl, async () => {}, 512 * 1024);
+  assert.equal(capped.body.length, 512 * 1024);
+  assert.doesNotMatch(capped.body, /Late/);
+  assert.equal(capped.screenshot, shot);
+  const uncapped = await fetchUrlScreenshot('https://example.com/alice', 'key',
+    fetchImpl, async () => {}, null);
+  assert.match(uncapped.body, /Late/);
+  assert.equal(uncapped.screenshot, shot);
+});
