@@ -169,14 +169,16 @@ it with owner-only permissions to runner temp and deletes it after the job;
 never commit real control handles or include them in uploaded artifacts. Do
 not run without independently verified fresh controls. Use only public test
 controls, never customer searches or credentials. Verification accepts up to
-20 allowlisted sources with four controls each; repeatability uses two positive
-and two missing controls. For independently verified, non-verification
-manifests, each control is attested with `independentlyVerified: true`. The
-following placeholders are intentionally invalid until replaced:
+20 allowlisted sources with two positive and two missing controls each.
+Every control must be attested with `independentlyVerified: true`, including in
+verification mode. Record the independent basis privately; classifier results
+do not establish it. Hold sources without independently verified controls
+before the run. The following placeholders are intentionally invalid:
 
 ```json
 {
   "schemaVersion": 1,
+  "mode": "verification",
   "sources": [{
     "source": "REPLACE_WITH_CATALOGUE_SOURCE",
     "controls": [

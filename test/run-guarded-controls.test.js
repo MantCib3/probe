@@ -102,18 +102,32 @@ test('guarded-control scope admits only the 20 explicit defunct candidates and p
   assert.equal(isGuardedControlSource({ name: 'Manual', defunct: true, undetectable: true }), false);
 });
 
-test('verification manifests accept the full candidate pool and reject duplicate handles or excess sources', () => {
+test('verification manifests require independent attestations and reject duplicate handles or excess sources', () => {
   const sites = candidateNames.map(name => ({ ...site, name, defunct: true }));
-  const sourceControls = controls.map(control => ({ ...control, independentlyVerified: false }));
+  const sourceControls = controls;
   const pool = { mode: 'verification', schemaVersion: 1,
     sources: candidateNames.map(source => ({ source, controls: structuredClone(sourceControls) })) };
   assert.equal(validateVerificationManifest(pool, sites).length, 20);
+  const unattested = structuredClone(pool);
+  unattested.sources[0].controls[0].independentlyVerified = false;
+  assert.throws(() => validateVerificationManifest(unattested, sites), /non-independent/);
   const duplicateHandle = structuredClone(pool);
   duplicateHandle.sources[0].controls[1].username = duplicateHandle.sources[0].controls[0].username;
-  assert.throws(() => validateVerificationManifest(duplicateHandle, sites), /unverified control candidate/);
+  assert.throws(() => validateVerificationManifest(duplicateHandle, sites), /non-independent/);
   const tooMany = structuredClone(pool);
   tooMany.sources.push({ source: 'BuzzFeed duplicate', controls: structuredClone(sourceControls) });
   assert.throws(() => validateVerificationManifest(tooMany, sites), /Invalid verification manifest/);
+});
+
+test('unattested verification controls are rejected before contacting staging', async t => {
+  const f = fixture(t);
+  f.options.manifest = { mode: 'verification', schemaVersion: 1,
+    sources: [{ source: site.name, controls: structuredClone(controls) }] };
+  f.options.manifest.sources[0].controls[0].independentlyVerified = false;
+  let calls = 0;
+  f.options.fetchImpl = async () => { calls++; };
+  await assert.rejects(runControls(f.options), /non-independent/);
+  assert.equal(calls, 0);
 });
 
 test('campaign rejects a changed or increased budget and identity', () => {
@@ -245,7 +259,7 @@ test('verified controls are not replayed until the host cap window has elapsed',
     mode: 'verification',
     schemaVersion: 1,
     sources: [site.name, secondSite.name].map(source => ({
-      source, controls: controls.map(control => ({ ...control, independentlyVerified: false })),
+      source, controls: structuredClone(controls),
     })),
   };
   const report = await runControls(f.options);
@@ -272,9 +286,7 @@ test('failed control verification is held while the next source proceeds', async
   const second = structuredClone(manifest.sources[0]);
   second.source = 'darudar';
   f.options.manifest = { mode: 'verification', schemaVersion: 1,
-    sources: [manifest.sources[0], second].map(entry => ({ ...entry, controls: entry.controls.map(control => ({
-      ...control, independentlyVerified: false,
-    })) })) };
+    sources: [manifest.sources[0], second] };
   f.options.sites.push({ ...site, name: 'darudar', url: 'https://other.example/{}' });
   const originalFetch = f.options.fetchImpl;
   f.options.fetchImpl = async (url, request) => {
@@ -306,7 +318,7 @@ test('two blocked verification controls hold one source without aborting the cam
   f.options.sites.push(secondSite);
   f.options.manifest = { mode: 'verification', schemaVersion: 1,
     sources: [site.name, secondSite.name].map(source => ({
-      source, controls: controls.map(control => ({ ...control, independentlyVerified: false })),
+      source, controls: structuredClone(controls),
     })) };
   const originalFetch = f.options.fetchImpl;
   f.options.fetchImpl = async (url, request) => {
@@ -329,9 +341,7 @@ test('two blocked verification controls hold one source without aborting the cam
 test('verification manifest rejects duplicate sources before making requests', async t => {
   const f = fixture(t);
   f.options.manifest = { mode: 'verification', schemaVersion: 1,
-    sources: [manifest.sources[0], manifest.sources[0]].map(entry => ({
-      ...entry, controls: entry.controls.map(control => ({ ...control, independentlyVerified: false })),
-    })) };
+    sources: [manifest.sources[0], manifest.sources[0]] };
   await assert.rejects(runControls(f.options), /Invalid verification source/);
   assert.equal(f.profileCalls(), 0);
 });
