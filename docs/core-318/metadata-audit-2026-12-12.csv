@@ -1,0 +1,424 @@
+name,category,manual,decompiled,notFoundStatus,expectedStatus,errorMsg,apiUrl,cors,requestAdapter,positiveMsg,undetectable,usernameRule,cfProxy,caveat,checkUrl,sourceId,skipBodyCheck,positiveMissingStatus,positiveIdentityMarkers,description
+X (Twitter),social,False,False,missing,missing,missing,missing,present,present,missing,missing,present,missing,present,present,missing,missing,missing,missing,missing
+Instagram,social,False,False,missing,present,missing,missing,missing,missing,missing,missing,missing,missing,missing,present,missing,missing,missing,missing,missing
+Facebook,social,True,False,missing,missing,missing,missing,missing,missing,missing,present,missing,missing,present,missing,missing,missing,missing,missing,missing
+TikTok,social,False,False,present,missing,present,present,present,missing,present,missing,missing,missing,present,present,missing,missing,missing,missing,missing
+VK,social,False,False,present,present,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,present,missing,missing,missing
+Mastodon,social,False,False,missing,missing,missing,missing,missing,missing,missing,missing,present,missing,missing,missing,missing,missing,missing,missing,missing
+Bluesky,social,False,False,present,missing,missing,missing,present,missing,missing,missing,missing,missing,present,present,missing,missing,missing,missing,missing
+Threads,social,False,False,missing,present,present,missing,missing,missing,present,missing,missing,missing,present,present,missing,missing,missing,missing,missing
+Minds,social,False,False,missing,present,present,present,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing
+Plurk,social,False,False,missing,present,present,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing
+LiveJournal,social,False,False,present,present,missing,missing,missing,missing,missing,missing,present,missing,missing,missing,missing,missing,missing,missing,missing
+Flickr,social,False,False,present,present,missing,missing,missing,present,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing
+GitHub,developer,False,False,missing,missing,missing,present,present,missing,missing,missing,present,missing,missing,missing,missing,present,missing,missing,missing
+GitLab,developer,False,False,missing,present,missing,present,present,missing,present,missing,present,missing,missing,missing,missing,missing,present,missing,missing
+Bitbucket,developer,False,False,present,present,missing,present,present,missing,missing,missing,missing,missing,missing,missing,missing,present,missing,missing,missing
+npm,developer,False,False,present,present,present,present,present,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing
+PyPI,developer,False,False,present,missing,missing,present,present,missing,missing,missing,present,missing,missing,missing,missing,missing,missing,missing,missing
+Hacker News,developer,False,False,missing,present,missing,present,present,missing,present,missing,missing,missing,missing,missing,missing,missing,present,missing,missing
+Dev.to,developer,False,False,present,present,missing,missing,missing,missing,missing,missing,present,missing,missing,missing,missing,missing,missing,missing,missing
+CodePen,developer,False,False,present,present,present,missing,missing,missing,present,missing,missing,present,missing,missing,present,missing,missing,missing,missing
+Replit,developer,False,False,present,present,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing
+Keybase,developer,False,False,missing,missing,missing,present,present,present,missing,missing,present,missing,missing,missing,missing,present,missing,missing,missing
+HuggingFace,developer,False,False,present,present,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing
+Kaggle,developer,False,False,present,present,present,missing,missing,present,present,missing,missing,present,missing,missing,missing,missing,missing,missing,missing
+Exercism,developer,False,False,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing
+Hashnode,developer,False,False,missing,present,present,missing,missing,missing,missing,missing,missing,present,missing,missing,missing,missing,missing,missing,missing
+Codeberg,developer,False,False,present,present,missing,present,present,present,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing
+CodeWars,developer,False,False,present,present,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing
+HackerEarth,developer,False,False,present,missing,missing,present,missing,missing,missing,missing,missing,missing,missing,missing,missing,present,missing,missing,missing
+SourceForge,developer,False,False,present,present,present,missing,missing,present,present,missing,missing,present,missing,present,missing,missing,missing,missing,missing
+Steam,gaming,False,False,missing,present,present,present,present,missing,present,missing,missing,missing,missing,missing,missing,present,missing,missing,missing
+Chess.com,gaming,False,False,present,present,missing,missing,present,missing,missing,missing,missing,missing,missing,present,missing,missing,missing,missing,missing
+Lichess,gaming,False,False,missing,missing,missing,missing,present,missing,missing,missing,missing,missing,missing,present,missing,missing,missing,missing,missing
+Speedrun.com,gaming,False,False,missing,missing,missing,present,present,present,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing
+Kongregate,gaming,False,False,present,present,present,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing
+Newgrounds,gaming,False,False,present,present,present,missing,missing,present,missing,missing,present,missing,missing,missing,present,missing,missing,missing,missing
+Itch.io,gaming,False,False,present,present,missing,missing,missing,missing,missing,missing,present,missing,missing,missing,missing,missing,missing,missing,missing
+PSN Profiles,gaming,False,False,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,present,missing,missing,missing,missing,missing,missing
+Roblox,gaming,False,False,missing,present,present,missing,present,missing,present,missing,missing,missing,missing,present,missing,missing,missing,missing,missing
+Kick,gaming,False,False,present,present,present,missing,present,missing,present,missing,missing,missing,missing,present,missing,missing,missing,missing,missing
+Rumble,gaming,False,False,present,missing,missing,missing,missing,missing,missing,missing,missing,present,missing,missing,missing,missing,missing,missing,missing
+Trakt.tv,gaming,False,False,missing,missing,present,missing,missing,missing,present,missing,missing,present,missing,missing,missing,missing,missing,missing,missing
+YouTube,content,False,False,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,present,missing,missing,missing
+Medium,content,False,False,present,missing,missing,present,present,missing,missing,missing,missing,missing,missing,missing,missing,present,missing,missing,missing
+Substack,content,False,False,present,present,missing,missing,present,present,missing,missing,present,missing,missing,missing,missing,present,missing,missing,missing
+Patreon,content,False,False,present,present,missing,missing,missing,present,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing
+Ko-fi,content,False,False,present,present,present,missing,missing,present,present,missing,missing,present,missing,missing,missing,missing,missing,missing,missing
+Behance,content,False,False,missing,missing,missing,missing,missing,present,missing,missing,missing,missing,missing,missing,missing,present,missing,missing,missing
+Dribbble,content,False,False,present,present,present,missing,missing,present,present,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing
+ArtStation,content,False,False,present,present,present,missing,missing,missing,present,missing,missing,present,missing,missing,missing,missing,missing,missing,missing
+DeviantArt,content,False,False,present,missing,missing,missing,present,missing,missing,missing,missing,missing,missing,missing,missing,present,missing,missing,missing
+500px,content,False,False,missing,missing,missing,present,missing,present,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing
+SoundCloud,content,False,False,present,missing,missing,present,present,missing,missing,missing,missing,missing,missing,missing,missing,present,missing,missing,missing
+Bandcamp,content,False,False,missing,missing,missing,missing,present,present,missing,missing,present,missing,missing,missing,missing,present,missing,missing,missing
+Last.fm,content,False,False,present,present,present,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing
+Unsplash,content,True,False,present,missing,present,present,missing,missing,present,present,missing,present,missing,missing,missing,missing,missing,missing,missing
+Wattpad,content,False,False,present,present,present,missing,present,missing,present,missing,missing,missing,missing,present,missing,missing,missing,missing,missing
+Vimeo,content,False,False,present,missing,missing,missing,present,missing,missing,missing,missing,missing,missing,missing,missing,present,missing,missing,missing
+Dailymotion,content,False,False,missing,missing,missing,present,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing
+Imgur,content,False,False,present,present,present,missing,present,missing,present,missing,missing,missing,missing,present,missing,missing,missing,missing,missing
+Spotify,content,True,False,missing,missing,missing,missing,missing,missing,missing,present,missing,missing,present,missing,missing,missing,missing,missing,missing
+Odysee,content,False,False,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing
+Reddit,forum,False,False,present,missing,present,present,present,missing,missing,missing,present,missing,missing,missing,missing,missing,missing,missing,missing
+Quora,forum,True,False,present,present,present,missing,missing,missing,present,present,missing,present,missing,missing,present,missing,missing,missing,missing
+Disqus,forum,False,False,present,present,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing
+ProductHunt,forum,True,False,present,present,present,missing,missing,missing,present,present,missing,present,missing,missing,missing,missing,missing,missing,missing
+Lobste.rs,forum,False,False,present,present,present,missing,missing,missing,missing,missing,present,missing,missing,missing,missing,missing,missing,missing,missing
+Slashdot,forum,False,False,missing,missing,present,missing,missing,missing,present,missing,missing,present,missing,missing,missing,missing,present,missing,missing
+LinkedIn,professional,False,False,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,present,missing,missing,missing,missing,missing
+Wellfound,professional,False,False,missing,missing,present,missing,missing,missing,missing,missing,missing,present,missing,missing,missing,missing,missing,present,missing
+Fiverr,professional,True,False,missing,present,present,missing,missing,missing,present,present,missing,present,missing,missing,present,missing,missing,missing,missing
+Freelancer,professional,False,False,missing,present,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing
+Upwork,professional,True,False,missing,missing,present,missing,missing,missing,present,present,missing,present,missing,missing,present,missing,missing,missing,missing
+Etsy,shopping,True,False,present,present,present,missing,missing,missing,present,present,missing,present,missing,present,present,missing,missing,missing,missing
+Redbubble,shopping,True,False,present,missing,present,present,missing,missing,present,present,missing,present,missing,present,present,missing,missing,missing,missing
+eBay,shopping,True,False,present,missing,present,missing,missing,missing,present,present,missing,present,missing,missing,missing,missing,missing,missing,missing
+Society6,shopping,True,False,missing,missing,present,missing,missing,missing,present,present,missing,present,missing,missing,missing,missing,missing,missing,missing
+Poshmark,shopping,True,False,present,present,present,missing,missing,missing,present,present,missing,present,missing,missing,present,missing,missing,missing,missing
+Depop,shopping,True,False,present,missing,present,missing,missing,missing,present,present,missing,present,missing,missing,present,missing,missing,missing,missing
+About.me,misc,False,False,present,present,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing
+Linktree,misc,False,False,present,present,present,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing
+Gravatar,misc,False,False,present,missing,missing,present,present,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing
+Wikipedia,misc,False,False,missing,missing,present,present,present,missing,missing,missing,missing,missing,missing,missing,missing,present,missing,missing,missing
+WordPress.org,misc,False,False,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing
+Slideshare,misc,False,False,missing,present,present,missing,missing,present,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing
+Scribd,misc,True,False,missing,missing,present,missing,missing,missing,present,present,missing,present,missing,present,missing,missing,missing,missing,missing
+Telegram,misc,False,False,missing,present,missing,missing,missing,missing,present,missing,present,missing,missing,missing,missing,missing,missing,missing,missing
+Goodreads,misc,False,False,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing
+Letterboxd,misc,False,False,present,present,missing,present,missing,present,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing
+Carrd,misc,False,False,missing,missing,missing,missing,missing,missing,missing,missing,present,missing,missing,missing,missing,missing,missing,missing,missing
+Instructables,misc,False,False,present,missing,missing,present,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing
+Strava,misc,False,False,present,present,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing
+Duolingo,misc,False,False,missing,present,present,present,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing
+Genius,misc,True,False,present,missing,present,missing,missing,missing,present,present,missing,present,missing,present,missing,missing,missing,missing,missing
+Pinterest,social,True,False,present,present,present,missing,missing,missing,present,present,missing,missing,missing,missing,missing,missing,missing,missing,missing
+Snapchat,social,False,False,present,present,present,missing,missing,present,present,missing,present,missing,missing,present,missing,missing,missing,missing,missing
+Docker Hub,developer,False,False,present,present,missing,present,present,present,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing
+Packagist,developer,False,False,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing
+Buy Me a Coffee,content,True,False,missing,present,present,missing,present,missing,present,present,missing,missing,missing,present,missing,missing,missing,missing,missing
+VSCO,content,True,False,present,present,present,missing,missing,missing,present,present,missing,present,missing,missing,present,missing,missing,missing,missing
+Pastebin,misc,False,False,present,present,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing
+Clubhouse,misc,False,False,present,missing,missing,present,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing
+AniList,social,False,False,missing,missing,missing,present,missing,present,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing
+MyAnimeList,social,False,False,present,present,present,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing
+Gettr,social,False,False,present,missing,present,present,present,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing
+KnowYourMeme,social,False,False,present,present,present,missing,missing,missing,present,missing,missing,present,missing,missing,missing,missing,missing,missing,missing
+Neocities,social,False,False,present,present,present,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing
+OpenStreetMap,social,False,False,present,present,present,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing
+Speaker Deck,social,False,False,present,present,present,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing
+Tellonym,social,False,False,missing,missing,missing,missing,present,missing,present,missing,missing,missing,present,missing,missing,missing,present,missing,missing
+Truth Social,social,False,False,present,missing,present,present,present,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing
+Twitcasting,social,False,False,present,present,present,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing
+Wikidot,social,False,False,missing,present,present,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing
+Xing,social,False,False,present,present,present,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing
+YouNow,social,False,False,missing,present,present,present,present,missing,present,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing
+Zomato,social,False,False,present,present,present,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing
+Trello,social,False,False,present,present,present,missing,present,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing
+tripadvisor,social,False,False,present,present,present,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing
+postcrossing,social,False,False,present,present,present,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing
+Anime-Planet,social,True,False,missing,missing,missing,missing,missing,missing,missing,present,missing,present,present,missing,present,missing,missing,missing,missing
+Zepeto,social,False,False,missing,present,present,missing,present,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing
+LINE,social,False,False,present,present,present,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing
+Geocaching,social,False,False,present,present,present,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing
+zhihu,social,False,False,present,present,present,present,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing
+FACEIT,gaming,True,False,missing,missing,missing,missing,missing,missing,missing,present,missing,missing,present,missing,missing,missing,missing,missing,missing
+Fandom,gaming,False,False,missing,present,missing,present,missing,present,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing
+Fortnite Tracker,gaming,True,False,present,present,present,missing,present,missing,missing,present,missing,missing,missing,missing,missing,missing,missing,missing,missing
+Game Jolt,gaming,False,False,present,present,missing,missing,present,missing,present,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing
+Gamespot,gaming,False,False,missing,present,present,missing,missing,missing,present,missing,missing,present,missing,present,missing,missing,missing,missing,missing
+GOG,gaming,False,False,present,present,present,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing
+Habbo.com,gaming,False,False,present,present,present,present,present,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing
+MCUUID (Minecraft),gaming,False,False,present,present,present,missing,present,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing
+Mod DB,gaming,False,False,missing,present,present,missing,present,present,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing
+OPGG,gaming,True,False,missing,missing,missing,missing,missing,missing,missing,present,missing,missing,present,missing,missing,missing,missing,missing,missing
+osu!,gaming,False,False,present,present,present,missing,missing,present,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing
+Playstation Network,gaming,True,False,missing,present,present,missing,present,missing,missing,present,missing,missing,present,missing,present,missing,missing,missing,missing
+pokemonshowdown,gaming,False,False,present,present,present,missing,present,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing
+BoardGameGeek,gaming,False,False,missing,present,missing,present,present,missing,present,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing
+BIGO Live,gaming,False,False,missing,present,missing,missing,missing,present,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing
+Apex Legends,gaming,False,False,present,present,present,present,present,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing
+Xbox Gamertag,gaming,False,False,present,present,present,missing,missing,present,present,missing,missing,missing,missing,missing,missing,missing,present,missing,missing
+TETR.IO,gaming,False,False,present,present,present,present,present,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing
+SteamGifts,gaming,False,False,present,present,present,missing,missing,missing,present,missing,missing,present,missing,missing,missing,missing,missing,missing,missing
+Wowhead,gaming,False,False,present,present,present,missing,missing,present,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing
+Wakatime,developer,False,False,present,present,present,present,present,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing
+HackerRank,developer,False,False,present,present,present,missing,present,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing
+Codecademy,developer,False,False,missing,present,present,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing
+AtCoder,developer,False,False,present,present,present,missing,missing,missing,present,missing,missing,present,missing,missing,missing,missing,missing,missing,missing
+CodeChef,developer,False,False,present,present,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing
+Codeforces,developer,False,False,present,missing,present,present,present,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing
+CodeSandbox,developer,True,False,present,present,present,present,present,missing,missing,present,missing,missing,missing,missing,missing,missing,missing,missing,missing
+devRant,developer,False,False,present,missing,present,present,present,missing,missing,missing,missing,missing,missing,missing,missing,present,missing,missing,missing
+GeeksForGeeks,developer,False,False,present,missing,present,present,present,missing,missing,missing,missing,missing,missing,missing,missing,present,missing,missing,missing
+Hackster,developer,False,False,present,present,present,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing
+JSFiddle,developer,False,False,present,present,missing,missing,missing,missing,missing,missing,missing,present,missing,missing,missing,missing,missing,missing,missing
+Monkeytype,developer,False,False,present,present,present,present,present,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing
+RubyGems.org,developer,False,False,present,present,present,present,present,missing,missing,missing,present,missing,missing,missing,missing,missing,missing,missing,missing
+Scratch,developer,False,False,missing,present,present,present,present,missing,present,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing
+Bugcrowd,developer,False,False,present,present,present,present,present,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing
+HackerOne,developer,False,False,missing,missing,missing,missing,missing,missing,present,missing,missing,missing,present,missing,missing,missing,present,missing,missing
+TryHackMe,developer,False,False,missing,present,present,present,present,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing
+Udemy,developer,True,False,present,present,present,missing,missing,missing,present,present,missing,present,missing,missing,present,missing,missing,missing,missing
+Chocolatey,developer,False,False,present,present,present,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing
+PCPartPicker,developer,True,False,missing,missing,missing,missing,missing,missing,missing,present,missing,present,present,missing,missing,missing,missing,missing,missing
+sporcle,gaming,False,False,present,present,present,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing
+Mixcloud,content,False,False,present,present,present,present,present,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing
+Audiojungle,content,False,False,present,present,present,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing
+Discogs,content,False,False,present,present,present,present,present,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing
+Bandlab,content,False,False,present,present,present,present,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing
+Blogspot,content,False,False,present,present,present,missing,missing,missing,missing,missing,present,missing,missing,missing,missing,missing,missing,missing,missing
+WordPress.com (Public),content,False,False,present,present,present,present,missing,missing,missing,missing,present,missing,missing,missing,missing,missing,missing,missing,missing
+Quizlet,misc,True,False,missing,present,present,present,present,missing,present,present,missing,missing,missing,missing,missing,missing,missing,missing,missing
+carrd.co,professional,False,False,present,present,present,missing,missing,missing,missing,missing,present,missing,missing,missing,missing,missing,missing,missing,missing
+247CTF,developer,False,False,present,present,missing,missing,missing,missing,present,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing
+7cup,social,False,False,present,present,present,missing,missing,missing,missing,missing,missing,missing,missing,missing,present,missing,missing,missing,missing
+ACF,developer,False,False,present,present,present,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,present,missing,missing,missing
+AdmireMe.VIP,misc,False,False,present,present,present,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing
+Alura,developer,False,False,present,present,present,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing
+Ameblo,content,False,False,present,present,present,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing
+Arduino (Forum),developer,False,False,present,present,present,present,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing
+Arduino (Project Hub),developer,False,False,missing,present,present,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing
+Artbreeder,content,False,False,present,present,present,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing
+asciinema,developer,False,False,present,present,present,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing
+Avid Community,content,False,False,present,present,present,missing,missing,missing,missing,missing,missing,missing,missing,missing,present,missing,missing,present,missing
+Beacons,social,True,False,missing,present,present,missing,missing,missing,missing,present,missing,missing,missing,missing,present,missing,missing,missing,missing
+Bimpos,developer,False,False,present,present,present,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing
+Bio Site,social,False,False,present,present,present,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing
+Blogmarks,misc,False,False,missing,present,present,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing
+Bookcrossing,misc,True,False,present,present,present,missing,missing,missing,missing,present,missing,missing,missing,missing,present,missing,missing,missing,missing
+Booth,shopping,False,False,missing,present,missing,missing,missing,present,present,missing,present,missing,missing,present,missing,missing,present,missing,missing
+Bunpro,social,False,False,present,present,present,present,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing
+Cameo,shopping,False,False,present,present,present,present,missing,present,present,missing,missing,missing,missing,present,missing,missing,missing,missing,missing
+Carbonmade,professional,False,False,present,present,present,missing,missing,missing,missing,missing,present,missing,missing,missing,missing,missing,missing,missing,missing
+Career.habr,professional,False,False,present,present,present,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing
+cfx.re,gaming,False,False,present,present,present,present,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing
+championat,content,False,False,present,present,present,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing
+Cloudflare,developer,False,False,present,present,present,present,missing,missing,missing,missing,missing,missing,missing,missing,present,missing,missing,missing,missing
+cnet,content,False,False,present,present,present,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing
+Coda,misc,False,False,present,present,present,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing
+codementor,developer,False,False,present,present,present,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing
+Coderwall,developer,False,False,present,present,present,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing
+Cracked,social,False,False,present,present,missing,missing,missing,missing,present,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing
+crevado,content,False,False,present,present,present,missing,missing,missing,missing,missing,present,missing,missing,missing,missing,missing,missing,missing,missing
+Crowdin,misc,False,False,present,present,present,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing
+Cults3D,misc,False,False,present,present,present,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing
+datezone,misc,False,False,missing,present,present,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing
+diigo,content,False,False,missing,present,present,present,missing,missing,missing,missing,missing,missing,missing,missing,present,missing,missing,missing,missing
+Discourse,misc,False,False,present,present,present,present,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing
+Etoro,misc,True,False,missing,missing,missing,missing,missing,missing,missing,present,missing,missing,present,missing,missing,missing,missing,missing,missing
+Figma,developer,True,False,missing,missing,missing,missing,missing,missing,missing,present,missing,missing,present,missing,missing,missing,missing,missing,missing
+fine_art_america,shopping,False,False,present,present,present,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing
+Fotolog Archived Profile,misc,False,False,missing,present,missing,missing,missing,present,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing
+freeCodeCamp,developer,False,False,present,present,present,present,missing,present,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing
+Garmin connect,misc,False,False,missing,present,present,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing
+Gitee,developer,False,False,present,present,present,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing
+Greasy Fork,developer,False,False,missing,present,present,missing,missing,missing,present,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing
+gumroad,shopping,False,False,present,present,present,missing,missing,missing,missing,missing,present,missing,missing,missing,missing,missing,missing,missing,missing
+Habr (Q&A),developer,False,False,present,present,present,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing
+Hackaday.io,misc,False,False,present,present,present,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing
+HackAdvisor,developer,False,False,present,present,present,present,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing
+hoo.be,professional,False,False,present,present,present,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,present,missing
+Hubski,social,True,False,missing,missing,missing,missing,missing,missing,missing,present,missing,missing,present,missing,missing,missing,missing,missing,missing
+HudsonRock,developer,False,False,missing,present,present,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing
+ifunny,misc,False,False,present,present,present,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing
+inaturalist,misc,False,False,present,present,present,present,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing
+Intigriti,developer,False,False,present,present,present,present,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing
+Issuu,content,False,False,present,present,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing
+JBZD,content,False,False,present,present,present,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,present,missing
+Kickstarter,shopping,False,False,present,present,present,missing,missing,missing,missing,missing,missing,missing,missing,missing,present,missing,missing,missing,missing
+kik,social,False,False,missing,present,present,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing
+komi,social,False,False,present,present,present,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,present,missing
+LeakIX,developer,False,False,present,present,present,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing
+Lemon8,social,False,False,present,present,present,missing,missing,missing,present,missing,missing,missing,missing,missing,missing,missing,present,missing,missing
+Liberapay,misc,False,False,present,present,present,present,missing,present,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing
+linux.org.ru,developer,False,False,present,present,present,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,present,missing
+LoLProfile,gaming,False,False,missing,missing,present,missing,missing,missing,missing,missing,missing,missing,present,missing,missing,missing,missing,missing,missing
+Magix,content,True,False,missing,missing,missing,missing,missing,missing,missing,present,missing,missing,present,missing,missing,missing,missing,missing,missing
+Malpedia Actors,developer,False,False,present,present,present,missing,missing,missing,present,missing,missing,missing,missing,missing,missing,missing,present,missing,missing
+Meta-Wiki (Wikimedia),content,False,False,missing,present,present,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing
+Metacritic,misc,False,False,present,present,present,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing
+Microsoft Learn,developer,False,False,present,present,missing,present,missing,missing,present,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing
+Mixlr,content,False,False,present,present,present,present,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing
+mssg.me,social,False,False,present,present,present,missing,missing,missing,missing,missing,present,missing,missing,missing,missing,missing,missing,missing,missing
+Muck Rack,content,False,False,present,present,present,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing
+MyFitnessPal Community,misc,False,False,present,present,present,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing
+myportfolio,misc,False,False,missing,present,present,missing,missing,missing,present,missing,present,missing,missing,missing,missing,missing,present,missing,missing
+Naver,social,False,False,present,present,present,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing
+Nifty Gateway,social,False,False,present,present,present,present,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing
+Nightbot,social,False,False,present,present,present,present,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing
+ok.ru,social,False,False,present,present,present,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing
+Opencollective,misc,False,False,missing,present,present,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing
+OpenSource,developer,False,False,present,present,present,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing
+Origins.Habbo.com,gaming,False,False,present,present,present,present,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing
+PatientsLikeMe,misc,False,False,present,present,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,present,missing,missing,missing
+Paypal,misc,False,False,missing,present,present,missing,missing,missing,present,missing,missing,missing,missing,missing,missing,missing,present,missing,missing
+Peerlist,developer,True,False,present,present,present,present,missing,missing,missing,present,missing,missing,missing,missing,missing,missing,missing,missing,missing
+peoople (Creator),social,True,False,present,present,present,missing,missing,missing,missing,present,missing,missing,missing,missing,present,missing,missing,missing,missing
+Picsart,content,False,False,missing,present,present,present,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing
+pixelfed.social,social,False,False,present,present,present,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing
+Poe.com,developer,False,False,missing,present,present,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,present,missing,missing,missing
+Polarsteps,misc,True,False,missing,missing,missing,missing,missing,missing,missing,present,missing,missing,present,missing,missing,missing,missing,missing,missing
+Poll Everywhere,developer,False,False,present,present,present,present,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing
+Pr0gramm,social,True,False,missing,missing,missing,missing,missing,missing,missing,present,missing,missing,present,missing,missing,missing,missing,missing,missing
+Pravda.me,social,False,False,present,present,present,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing
+Privacy Guides,developer,False,False,present,present,present,present,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing
+Pronouns.Page,social,False,False,present,present,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing
+Pronouny,social,False,False,present,present,present,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing
+Prose,content,False,False,present,present,present,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing
+Rarible,developer,False,False,present,present,missing,present,missing,present,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing
+Revolut,misc,False,False,present,present,present,present,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing
+rsi,gaming,False,False,present,present,present,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing
+RuneScape,misc,False,False,present,present,missing,present,missing,missing,present,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing
+ScoutWiki,social,False,False,present,present,present,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing
+Sepia Search (PeerTube),content,False,False,missing,present,present,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing
+SFD,misc,False,False,present,present,present,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing
+shopify,shopping,False,False,present,present,present,missing,missing,missing,missing,missing,present,missing,missing,missing,missing,missing,missing,missing,missing
+shutterstock,content,False,False,present,present,present,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing
+skeb,content,True,False,missing,missing,missing,missing,missing,missing,missing,present,missing,missing,present,missing,missing,missing,missing,missing,missing
+slides,social,False,False,present,present,present,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing
+SmugMug,content,False,False,present,present,present,missing,missing,present,present,missing,present,missing,missing,missing,missing,missing,missing,missing,missing
+Snipfeed,misc,False,False,present,present,present,missing,missing,missing,present,missing,missing,missing,present,missing,missing,missing,present,missing,missing
+sofurry,content,False,False,present,present,present,missing,missing,missing,missing,missing,present,missing,missing,missing,missing,missing,missing,missing,missing
+Sports Tracker,misc,False,False,missing,present,present,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,present,missing
+StackOverflow,developer,True,False,missing,present,present,missing,missing,missing,missing,present,missing,missing,missing,missing,missing,missing,missing,missing,missing
+Statuspage,developer,False,False,present,present,present,present,missing,missing,missing,missing,present,missing,missing,missing,missing,missing,missing,missing,missing
+StreamElements,misc,False,False,present,present,present,present,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing
+StreamLabs,misc,False,False,present,present,present,present,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing
+Subscribestar,misc,False,False,present,present,present,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,present,missing,missing,missing
+Suzuri,professional,False,False,present,present,present,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing
+Tagged,social,True,False,missing,missing,missing,missing,missing,missing,missing,present,missing,missing,present,missing,missing,missing,missing,missing,missing
+taskrabbit,professional,False,False,present,present,missing,missing,missing,missing,present,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing
+Teamtreehouse,developer,False,False,missing,present,missing,missing,missing,present,present,missing,missing,missing,missing,missing,missing,missing,present,missing,missing
+Tenor,content,False,False,present,present,present,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing
+TF2 Backpack Examiner,gaming,True,False,present,present,missing,missing,missing,missing,present,present,missing,missing,present,missing,missing,missing,missing,missing,missing
+theguardian,content,False,False,present,present,present,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing
+themeforest,content,False,False,present,present,present,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing
+Thetattooforum,content,False,False,present,present,present,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing
+Tinder,social,False,False,missing,present,present,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing
+toyhou.se,misc,False,False,present,present,present,missing,missing,present,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing
+tradingview,misc,False,False,present,present,present,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing
+TRAKTRAIN,content,False,False,present,present,present,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing
+Twitch,gaming,False,False,present,present,present,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing
+Ultimate Guitar,misc,False,False,present,present,present,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing
+vapenews,misc,True,False,missing,missing,missing,missing,missing,missing,missing,present,missing,missing,present,missing,missing,missing,missing,missing,missing
+Venmo,misc,False,False,present,present,present,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing
+Vero,content,False,False,missing,present,present,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing
+vibilagare,misc,False,False,present,present,present,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing
+VirusTotal,misc,False,False,present,present,present,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing
+Voices.com,professional,False,False,present,present,present,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing
+W3Schools,developer,False,False,present,present,present,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing
+weebly,misc,False,False,present,present,present,missing,missing,missing,missing,missing,present,missing,missing,missing,missing,missing,missing,missing,missing
+Weibo,social,False,False,present,present,present,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing
+WeTransfer,misc,False,False,present,present,missing,missing,missing,missing,present,missing,present,missing,missing,missing,missing,missing,missing,missing,missing
+Wikimapia,social,False,False,missing,present,present,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing
+Wishlistr,shopping,False,False,missing,present,present,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing
+WordPress.org (Forums),content,False,False,present,present,missing,missing,missing,missing,present,missing,missing,missing,missing,missing,missing,missing,present,missing,missing
+Xanga,content,False,False,present,present,missing,missing,missing,missing,present,missing,present,missing,missing,missing,missing,missing,missing,missing,missing
+YesWeHack,developer,False,False,present,present,present,present,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing
+youpic,misc,False,False,present,present,present,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing
+Zenn,developer,False,False,present,present,present,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing
+Zillow,shopping,False,False,present,present,missing,missing,missing,missing,present,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing
+zmarsa.com,misc,False,False,present,present,present,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing
+Znanija,misc,True,False,missing,present,present,missing,missing,missing,missing,present,missing,missing,missing,missing,present,missing,missing,missing,missing
+discuss.ai.google.dev forum,forum,False,True,present,missing,missing,present,present,present,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing
+community.doctolib.fr forum,forum,False,True,present,missing,missing,present,present,present,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing
+forums.unrealengine.com forum,forum,False,True,present,missing,missing,present,present,present,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing
+forum.trae.cn forum,forum,False,True,present,missing,missing,present,present,present,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing
+community.openai.com forum,forum,False,True,present,missing,missing,present,present,present,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing
+www.uscardforum.com forum,forum,False,True,present,missing,missing,present,present,present,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing
+forum.ewelink.cc forum,forum,False,True,present,missing,missing,present,present,present,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing
+discuss.codechef.com forum,forum,False,True,present,missing,missing,present,present,present,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing
+forum.bambulab.com forum,forum,False,True,present,missing,missing,present,present,present,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing
+community.doctolib.de forum,forum,False,True,present,missing,missing,present,present,present,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing
+community.norton.com forum,forum,False,True,present,missing,missing,present,present,present,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing
+forum.leasehackr.com forum,forum,False,True,present,missing,missing,present,present,present,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing
+www.sextfun.com forum,forum,False,True,present,missing,missing,present,present,present,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing
+forums.steinberg.net forum,forum,False,True,present,missing,missing,present,present,present,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing
+forum.inderes.com forum,forum,False,True,present,missing,missing,present,present,present,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing
+forum.linxea.com forum,forum,False,True,present,missing,missing,present,present,present,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing
+forum.choiceofgames.com forum,forum,False,True,present,missing,missing,present,present,present,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing
+forum.intervals.icu forum,forum,False,True,present,missing,missing,present,present,present,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing
+community.shopify.com forum,forum,False,True,present,missing,missing,present,present,present,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing
+forum.cursor.com forum,forum,False,True,present,missing,missing,present,present,present,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing
+worldguessr.forum forum,forum,False,True,present,missing,missing,present,present,present,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing
+community.homey.app forum,forum,False,True,present,missing,missing,present,present,present,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing
+krita-artists.org forum,forum,False,True,present,missing,missing,present,present,present,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing
+community.appinventor.mit.edu forum,forum,False,True,present,missing,missing,present,present,present,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing
+forum.valuepickr.com forum,forum,False,True,present,missing,missing,present,present,present,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing
+community.simon42.com forum,forum,False,True,present,missing,missing,present,present,present,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing
+forumschinese.quectel.com forum,forum,False,True,present,missing,missing,present,present,present,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing
+forum.asana.com forum,forum,False,True,present,missing,missing,present,present,present,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing
+forums.eveonline.com forum,forum,False,True,present,missing,missing,present,present,present,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing
+discourse.stashapp.cc forum,forum,False,True,present,missing,missing,present,present,present,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing
+dastereo.ru forum,forum,False,True,present,missing,missing,present,present,present,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing
+community.smartthings.com forum,forum,False,True,present,missing,missing,present,present,present,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing
+blenderartists.org forum,forum,False,True,present,missing,missing,present,present,present,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing
+discourse.mcneel.com forum,forum,False,True,present,missing,missing,present,present,present,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing
+community.ankihub.net forum,forum,False,True,present,missing,missing,present,present,present,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing
+answers.netlify.com forum,forum,False,True,present,missing,missing,present,present,present,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing
+xpeng-fahrer.de forum,forum,False,True,present,missing,missing,present,present,present,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing
+community.wayfarer.scopely.com forum,forum,False,True,present,missing,missing,present,present,present,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing
+meta-edge.appinn.com forum,forum,False,True,present,missing,missing,present,present,present,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing
+forum.codingame.com forum,forum,False,True,present,missing,missing,present,present,present,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing
+forum.webostv.developer.lge.com forum,forum,False,True,present,missing,missing,present,present,present,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing
+community.victronenergy.com forum,forum,False,True,present,missing,missing,present,present,present,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing
+discuss.cachyos.org forum,forum,False,True,present,missing,missing,present,present,present,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing
+community.frame.work forum,forum,False,True,present,missing,missing,present,present,present,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing
+talk.zabanshenas.com forum,forum,False,True,present,missing,missing,present,present,present,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing
+forum.godotengine.org forum,forum,False,True,present,missing,missing,present,present,present,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing
+community.brave.app forum,forum,False,True,present,missing,missing,present,present,present,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing
+discourse.nixos.org forum,forum,False,True,present,missing,missing,present,present,present,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing
+forums.talkingpointsmemo.com forum,forum,False,True,present,missing,missing,present,present,present,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing
+forums.sketchup.com forum,forum,False,True,present,missing,missing,present,present,present,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing
+club.faxianai.com forum,forum,False,True,present,missing,missing,present,present,present,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing
+discourse.threejs.org forum,forum,False,True,present,missing,missing,present,present,present,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing
+discuss.rapid7.com forum,forum,False,True,present,missing,missing,present,present,present,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing
+forum.creality.com forum,forum,False,True,present,missing,missing,present,present,present,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing
+discourse.ubuntu.com forum,forum,False,True,present,missing,missing,present,present,present,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing
+wowlazymacros.com forum,forum,False,True,present,missing,missing,present,present,present,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing
+forum.vmp.ir forum,forum,False,True,present,missing,missing,present,present,present,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing
+forums.remodelai.app forum,forum,False,True,present,missing,missing,present,present,present,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing
+community.escapecollective.com forum,forum,False,True,present,missing,missing,present,present,present,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing
+forum.uit.edu.vn forum,forum,False,True,present,missing,missing,present,present,present,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing
+discuss.python.org forum,forum,False,True,present,missing,missing,present,present,present,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing
+discuss.huggingface.co forum,forum,False,True,present,missing,missing,present,present,present,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing
+forum.inaturalist.org forum,forum,False,True,present,missing,missing,present,present,present,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing
+forums.wyze.com forum,forum,False,True,present,missing,missing,present,present,present,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing
+forum.inductiveautomation.com forum,forum,False,True,present,missing,missing,present,present,present,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing
+discuss.kde.org forum,forum,False,True,present,missing,missing,present,present,present,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing
+forum.gl-inet.com forum,forum,False,True,present,missing,missing,present,present,present,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing
+community.netwrix.com forum,forum,False,True,present,missing,missing,present,present,present,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing
+forum.hacf.fr forum,forum,False,True,present,missing,missing,present,present,present,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing
+discussion.fedoraproject.org forum,forum,False,True,present,missing,missing,present,present,present,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing
+forum.revopoint3d.com forum,forum,False,True,present,missing,missing,present,present,present,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing
+feuniverse.us forum,forum,False,True,present,missing,missing,present,present,present,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing
+devtalk.kakao.com forum,forum,False,True,present,missing,missing,present,present,present,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing
+www.epiusers.help forum,forum,False,True,present,missing,missing,present,present,present,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing
+bcharts.com.br forum,forum,False,True,present,missing,missing,present,present,present,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing
+forums.gregmat.com forum,forum,False,True,present,missing,missing,present,present,present,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing
+devcommunity.amd.com forum,forum,False,True,present,missing,missing,present,present,present,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing
+forum.breastcancernow.org forum,forum,False,True,present,missing,missing,present,present,present,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing
+forum.breadtopia.com forum,forum,False,True,present,missing,missing,present,present,present,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing
+forum.mx5oc.co.uk forum,forum,False,True,present,missing,missing,present,present,present,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing
+forums.ankiweb.net forum,forum,False,True,present,missing,missing,present,present,present,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing
+forumcdn.freemdict.com forum,forum,False,True,present,missing,missing,present,present,present,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing
+community.w2g.tv forum,forum,False,True,present,missing,missing,present,present,present,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing
+forum.freemdict.com forum,forum,False,True,present,missing,missing,present,present,present,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing
+forums.chaos.com forum,forum,False,True,present,missing,missing,present,present,present,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing
+community.algoriddim.com forum,forum,False,True,present,missing,missing,present,present,present,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing
+ask.vrchat.com forum,forum,False,True,present,missing,missing,present,present,present,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing
+community.stayforever.de forum,forum,False,True,present,missing,missing,present,present,present,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing
+community.e.foundation forum,forum,False,True,present,missing,missing,present,present,present,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing
+forums.jag-lovers.com forum,forum,False,True,present,missing,missing,present,present,present,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing
+discourse.llvm.org forum,forum,False,True,present,missing,missing,present,present,present,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing
+forums.pega.com forum,forum,False,True,present,missing,missing,present,present,present,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing
+discourse.shapr3d.com forum,forum,False,True,present,missing,missing,present,present,present,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing
+forum.casinoworld.com forum,forum,False,True,present,missing,missing,present,present,present,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing
+forums.truenas.com forum,forum,False,True,present,missing,missing,present,present,present,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing
+forum.navigraph.com forum,forum,False,True,present,missing,missing,present,present,present,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing
+users.rust-lang.org forum,forum,False,True,present,missing,missing,present,present,present,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing
+ziggit.dev forum,forum,False,True,present,missing,missing,present,present,present,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing
+forum.playinzoi.com forum,forum,False,True,present,missing,missing,present,present,present,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing
+forum.becomealivinggod.com forum,forum,False,True,present,missing,missing,present,present,present,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing,missing
