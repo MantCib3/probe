@@ -5,8 +5,12 @@ const http = require('node:http');
 const test = require('node:test');
 const { probeWithDeadline } = require('../server');
 const catalog = require('../sites.json');
+const { setTestHostAllowlist } = require('../lib/net-guard');
+// Fixtures serve on 127.0.0.1; the engine's SSRF guard refuses private
+// hosts unless a test allowlists them (see lib/net-guard.js).
+setTestHostAllowlist(['127.0.0.1']);
 
-test('HN query selects bounded profile keys and preserves three positive and three missing decisions', async t => {
+test('HN query selects bounded profile keys and distinguishes present and missing users', async t => {
   const site = catalog.find(candidate => candidate.name === 'Hacker News');
   const endpoint = new URL(site.apiUrl.replace('{}', 'pg'));
   assert.equal(endpoint.origin, 'https://hacker-news.firebaseio.com');
@@ -30,6 +34,10 @@ test('HN query selects bounded profile keys and preserves three positive and thr
   for (const username of ['account1', 'account2', 'account3', 'absent1', 'absent2', 'absent3']) {
     const result = await probeWithDeadline(fixture, username, 15000).promise;
     assert.equal(result.status, username.startsWith('absent') ? 'not_found' : 'found', JSON.stringify(result));
+    if (username.startsWith('absent')) {
+      assert.deepEqual(result.reasonCodes, ['site_positive_message']);
+      assert.equal(result.confidence, 0.9);
+    }
     assert.deepEqual(result.profile, username.startsWith('absent') ? undefined : { bio: 'Account bio', joined: '2021-01-01' });
   }
 });

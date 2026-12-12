@@ -21,3 +21,19 @@ wmn-data.json
 *.log
 test-x-li.js
 PROBE_TECHNICAL_REVIEW.txt
+
+# Private measured rates and authoritative billing evidence
+billing-private/
+
+# Secrets and local state — never commit
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+credentials*.json
+*.sqlite
+*.sqlite3
+*.db
+*.bak
+*.zip

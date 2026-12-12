@@ -4,6 +4,10 @@ const assert = require('node:assert/strict');
 const http = require('node:http');
 const { test } = require('node:test');
 const { probe } = require('../server');
+const { setTestHostAllowlist } = require('../lib/net-guard');
+// Fixtures serve on 127.0.0.1; the engine's SSRF guard refuses private
+// hosts unless a test allowlists them (see lib/net-guard.js).
+setTestHostAllowlist(['127.0.0.1']);
 
 test('redirects without reliable direct evidence abstain instead of becoming found', async t => {
   let loopRequests = 0;

@@ -19,7 +19,12 @@ async function startProbe(t, upstreamPort) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'probe-scan-'));
   const catalog = path.join(dir, 'sites.json');
   fs.writeFileSync(catalog, JSON.stringify([{ name: 'Local', category: 'test', url: `http://127.0.0.1:${upstreamPort}/u/{}`, checkMethod: 'status_code' }]));
-  const env = { ...process.env, PORT: '0', NODE_ENV: 'test', RENDER: '', PROBE_SITES_PATH: catalog, MAX_ACTIVE_SCANS: '1', TURNSTILE_SECRET: '' };
+  const env = { ...process.env, PORT: '0', NODE_ENV: 'test', RENDER: '', PROBE_SITES_PATH: catalog, MAX_ACTIVE_SCANS: '1', TURNSTILE_SECRET: '',
+    // The spawned server is a separate process, so it cannot call the
+    // in-process test seam — seed its guard allowlist from the env
+    // instead (test-only; see lib/net-guard.js). Its catalog points at
+    // the 127.0.0.1 upstream fixture below.
+    PROBE_TEST_ALLOW_PRIVATE_HOSTS: '127.0.0.1' };
   const child = spawn(process.execPath, ['server.js'], { cwd: path.join(__dirname, '..'), env, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
   t.after(async () => {
     if (child.exitCode === null) { const exited = new Promise(resolve => child.once('exit', resolve)); child.kill(); await exited; }

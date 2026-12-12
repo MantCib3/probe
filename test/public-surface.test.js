@@ -5,10 +5,10 @@ const fs = require('node:fs');
 const http = require('node:http');
 const path = require('node:path');
 const test = require('node:test');
-const dnsPromises = require('node:dns').promises;
 const { ROOT_DIR } = require('../lib/config');
 const { serveRequestPath, handleHead } = require('../lib/static');
 const { fetchStatus, fetchText, fetchStatusV } = require('../lib/http-fetch');
+const { setLookupOverride } = require('../lib/net-guard');
 
 function fakeRes() {
   return {
@@ -47,6 +47,8 @@ test('static server never serves private repository files (GET and HEAD)', t => 
     `/reports/${canaryName}`, '/reports/', '/.git/config', '/.git/HEAD', '/.gitignore', '/.node-version',
     '/.github/workflows/test.yml', '/package.json', '/package-lock.json', '/metadata-hints.json',
     '/render.yaml', '/render.staging.yaml', '/STAGING.md', '/BACKEND_SOURCE_ADAPTERS.md',
+    '/engine-sites.json', '/engine-templates.json', '/public/lab-review.html', '/public/lab-review.css',
+    '/docs/briefs/sherlock-maigret-and-wmn-source-list-application/probe-source-lists/sherlock-data.json',
     '/social/captions.txt', '/social/render-cards.js', '/tools/census-observe.js', '/lib/config.js',
     '/server.js', '/../package.json', '/%2e%2e/package.json', '/%2egit/config',
   ];
@@ -94,14 +96,19 @@ test('fetch helpers refuse private IP literals without connecting', async t => {
 
 test('fetch helpers refuse hostnames that resolve to private addresses (DNS-time guard)', async t => {
   const { hits, port } = await internalListener(t);
-  const realLookup = dnsPromises.lookup;
+  // Stub DNS at the layer production code actually uses: the resolver seam
+  // in publicLookup. No ambient resolver is involved, so this test is
+  // hermetic — it passes or fails on the guard's behaviour alone, and it
+  // fails if the guard is ever bypassed again (e.g. a default agent that
+  // never calls the lookup). The stub answers only for the rebinding
+  // hostname and refuses anything else, so a stray lookup is loud.
   let lookups = 0;
-  dnsPromises.lookup = async (hostname, options) => {
-    if (hostname !== 'rebind.example.com') return realLookup.call(dnsPromises, hostname, options);
+  setLookupOverride(async hostname => {
+    if (hostname !== 'rebind.example.com') throw new Error(`unexpected lookup for ${hostname}`);
     lookups++;
     return [{ address: '127.0.0.1', family: 4 }];
-  };
-  t.after(() => { dnsPromises.lookup = realLookup; });
+  });
+  t.after(() => setLookupOverride(null));
 
   const target = `http://rebind.example.com:${port}/`;
   assert.equal((await fetchStatus(target)).statusCode, 0);
@@ -109,4 +116,22 @@ test('fetch helpers refuse hostnames that resolve to private addresses (DNS-time
   await assert.rejects(fetchStatusV(target, 2000), /blocked|address/i);
   assert.ok(lookups >= 3, 'each helper must resolve through the guarded lookup');
   assert.deepEqual(hits, [], 'the internal listener must never be contacted');
+});
+
+test('fetch helpers apply the DNS-time guard over HTTPS too', async t => {
+  // Same guard, HTTPS transport: the lookup must be invoked and the
+  // private resolution refused before any TLS handshake is attempted,
+  // so no certificate or listener is needed.
+  let lookups = 0;
+  setLookupOverride(async hostname => {
+    if (hostname !== 'rebind.example.com') throw new Error(`unexpected lookup for ${hostname}`);
+    lookups++;
+    return [{ address: '127.0.0.1', family: 4 }];
+  });
+  t.after(() => setLookupOverride(null));
+
+  await assert.rejects(fetchText('https://rebind.example.com:8443/', 2000), /blocked|address/i);
+  await assert.rejects(fetchStatusV('https://rebind.example.com:8443/', 2000), /blocked|address/i);
+  assert.equal((await fetchStatus('https://rebind.example.com:8443/')).statusCode, 0);
+  assert.ok(lookups >= 3, 'each HTTPS helper must resolve through the guarded lookup');
 });

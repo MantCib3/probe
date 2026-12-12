@@ -1,0 +1,56 @@
+{
+  "schemaVersion": 1,
+  "templates": {
+    "discourse-json": {
+      "name": "DiscourseJson",
+      "enabled": true,
+      "mode": "found-only",
+      "profilePath": "/u/{username}",
+      "checkPath": "/u/{username}.json",
+      "identity": "discourse-json-username",
+      "positiveJsonPointer": "/user/username",
+      "ambiguousAbsenceStatuses": [404, 410],
+      "allowedOverrides": []
+    },
+    "xenforo": {
+      "name": "XenForo",
+      "enabled": false,
+      "mode": "full",
+      "profilePath": "/members/?username={username}",
+      "checkPath": "/members/?username={username}",
+      "identity": "xenforo-member-link",
+      "positiveMarkers": [
+        "memberHeader-content",
+        "profilePage"
+      ],
+      "absenceMarkers": [
+        "The requested page could not be found.",
+        "Указанный пользователь не найден. Пожалуйста, введите другое имя.",
+        "Le membre spécifié est introuvable. Veuillez saisir le nom complet d'un membre.",
+        "Belirtilen üye bulunamadı. Lütfen bir üyenin tam adını giriniz.",
+        "Das angegebene Mitglied kann nicht gefunden werden. Bitte gib",
+        "Het gespecificeerde lid kan niet gevonden worden."
+      ],
+      "loginWallMarkers": [
+        "Вы должны быть авторизованы, чтобы выполнить это действие или просмотреть эту страницу.",
+        "Для того, чтобы это сделать, нужно сначала войти на форум.",
+        "You must be logged-in to do that.",
+        "You must be logged in to do that.",
+        "הינך נדרש להתחבר כדי לבצע פעולה זו.",
+        "برای انجام این کار باید به انجمن ورود کنید",
+        "Du musst eingeloggt sein, um das zu tun.",
+        "Dazu muss man eingeloggt sein.",
+        "Je moet ingelogd zijn om dat te doen."
+      ],
+      "errorMarkers": [],
+      "allowedOverrides": [
+        "checkPath",
+        "profilePath",
+        "positiveMarkers",
+        "absenceMarkers",
+        "loginWallMarkers",
+        "errorMarkers"
+      ]
+    }
+  }
+}

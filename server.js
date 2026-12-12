@@ -8,7 +8,9 @@
 const http = require('http');
 const path = require('path');
 const { URL } = require('url');
-const { SITES, PORT, LAB_RUNTIME_FINGERPRINT, IS_PRODUCTION } = require('./lib/config');
+const { handleFreeCapture } = require('./lib/routes/free-capture');
+const { SITES, PORT, LAB_RUNTIME_FINGERPRINT, IS_PRODUCTION, getCataloguedCount, getScanSites } = require('./lib/config');
+const { isEngineSource, resolveEngineSites } = require('./lib/scan-waves');
 const { isPrivateHost } = require('./lib/net-guard');
 const {
   hasIntegrityAbstention, makeClassifiedResult, normalizeResult, classify, classifyVerifyResponse,
@@ -35,7 +37,9 @@ const {
 } = require('./lib/routes/page-tools');
 const { handleDorkSearch } = require('./lib/routes/dork-search');
 const { handleNameCheck } = require('./lib/routes/name-check');
-const { handleStaging } = require('./lib/routes/staging');
+const { handleStaging, handleLabView } = require('./lib/routes/staging');
+const { createBillingHandler } = require('./lib/routes/billing');
+const handleBilling = createBillingHandler();
 
 const server = http.createServer((req, res) => {
   setSecurityHeaders(res);
@@ -45,13 +49,18 @@ const server = http.createServer((req, res) => {
 
   const pathname = urlObj.pathname;
 
+  if (pathname.startsWith('/api/paid/')) {
+    void handleBilling(pathname, req, res);
+    return;
+  }
+
   res.on('finish', () => {
     if (res.statusCode < 400) return;
     const ray = String(req.headers['cf-ray'] || '').split('-', 1)[0].slice(0, 32);
     console.warn(`[http] ${req.method} ${pathname} ${res.statusCode}${ray ? ` cf-ray=${ray}` : ''}`);
   });
 
-  if (pathname === '/api/staging-probe' || pathname === '/api/staging-health') {
+  if (['/api/staging-probe', '/api/staging-health', '/api/staging-source-benchmark', '/api/staging-body-retention', '/api/staging-billing-health', '/api/staging-billing-accounting', '/api/staging-billing-recovery', '/api/staging-billing-stripe-health', '/api/staging-billing-stripe-setup', '/api/staging-billing-supplier-trial', '/api/staging-billing-supplier-acceptance'].includes(pathname)) {
     handleStaging(pathname, req, res).catch(error => {
       console.error(`[staging-probe] handler failed (${error.code || error.name || 'Error'})`);
       if (!res.destroyed && !res.writableEnded) {
@@ -60,6 +69,23 @@ const server = http.createServer((req, res) => {
       }
     });
     return;
+  }
+
+  if (pathname === '/lab' || pathname.startsWith('/lab/') ||
+      ['/api/staging-lab-report', '/api/staging-lab-review-sync', '/api/staging-lab-review-export'].includes(pathname)) {
+    handleLabView(pathname, req, res).catch(error => {
+      console.error(`[lab-view] handler failed (${error.code || error.name || 'Error'})`);
+      if (!res.destroyed && !res.writableEnded) {
+        res.writeHead(500, { 'Content-Type': 'text/plain', 'Cache-Control': 'no-store' });
+        res.end('Lab view failed.');
+      }
+    });
+    return;
+  }
+
+  if (['/lab-review.html', '/lab-review.js', '/lab-review.css'].includes(pathname)) {
+    res.writeHead(404, { 'Cache-Control': 'no-store', 'X-Robots-Tag': 'noindex, nofollow' });
+    return res.end('Not found');
   }
 
   const canonicalPath = LEGACY_PAGE_REDIRECTS.get(pathname);
@@ -115,6 +141,8 @@ const server = http.createServer((req, res) => {
 
   if (pathname === '/api/link-preview') return handleLinkPreview(res, urlObj);
 
+  if (pathname === '/api/capture/free') return handleFreeCapture(req, res);
+
   if (pathname === '/api/verify') return handleVerify(res, urlObj);
 
   if (pathname === '/api/og-image') return handleOgImage(res, urlObj);
@@ -131,6 +159,16 @@ const server = http.createServer((req, res) => {
   // Public deploy identity for pipeline verification; contains no secrets.
   if (pathname === '/version.json') {
     if (req.method !== 'GET' && req.method !== 'HEAD') { res.writeHead(405, { Allow: 'GET, HEAD' }); return res.end(); }
+    let activeSites;
+    try {
+      const current = getScanSites();
+      activeSites = current.filter(site => !isEngineSource(site))
+        .concat(resolveEngineSites(current.filter(isEngineSource), 'probe'));
+    } catch (error) {
+      console.error(`[version] Cannot resolve engine policies: ${error.message}`);
+      res.writeHead(503, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
+      return res.end(JSON.stringify({ error: 'Engine policy cache unavailable' }));
+    }
     res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
     return res.end(req.method === 'HEAD' ? undefined : JSON.stringify({
       commit: process.env.RENDER_GIT_COMMIT || null,
@@ -138,7 +176,11 @@ const server = http.createServer((req, res) => {
       classifierSha256: LAB_RUNTIME_FINGERPRINT.classifierSha256,
       sourceRequestAdapterSha256: LAB_RUNTIME_FINGERPRINT.sourceRequestAdapterSha256,
       node: process.version,
-      sources: { active: SITES.length, manual: SITES.filter(site => site.undetectable).length },
+      sources: {
+        active: activeSites.length,
+        manual: activeSites.filter(site => site.undetectable).length,
+        catalogued: getCataloguedCount(),
+      },
     }));
   }
 
@@ -157,7 +199,7 @@ const server = http.createServer((req, res) => {
   serveRequestPath(res, pathname);
 });
 
-const HOST = process.env.RENDER ? '0.0.0.0' : '127.0.0.1';
+const HOST = process.env.HOST || (process.env.RENDER || process.env.RAILWAY_ENVIRONMENT || process.env.RAILWAY_SERVICE_NAME ? '0.0.0.0' : '127.0.0.1');
 let didPortFallback = false;
 
 server.on('error', (err) => {
@@ -171,6 +213,7 @@ server.on('error', (err) => {
 });
 
 if (require.main === module) {
+  require('./scripts/engine-robots-refresh').startScheduledRefresh();
   server.listen(PORT, HOST, () => {
     const addr = server.address();
     const activePort = addr && typeof addr === 'object' ? addr.port : PORT;

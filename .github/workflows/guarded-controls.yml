@@ -1,0 +1,59 @@
+name: Guarded staging controls
+
+# Push this reviewed, deployed commit to a guarded-controls/run-* ref only
+# after the operator separately authorizes the one-shot run.
+on:
+  push:
+    branches: ['guarded-controls/run-*']
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: guarded-staging-controls
+  cancel-in-progress: false
+
+jobs:
+  controls:
+    runs-on: ubuntu-latest
+    environment: guarded-controls
+    timeout-minutes: 360
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24.11.1
+      - name: Run one control campaign; never retry or resume
+        env:
+          STAGING_PROBE_KEY: ${{ secrets.STAGING_PROBE_KEY }}
+          GUARDED_CONTROLS_MANIFEST_JSON: ${{ secrets.GUARDED_CONTROLS_MANIFEST_JSON }}
+          GH_TOKEN: ${{ github.token }}
+          PROBE_DEPLOYED_COMMIT: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          umask 077
+          manifest_file="$RUNNER_TEMP/guarded-controls-manifest.json"
+          trap 'rm -f "$manifest_file"' EXIT
+          node -e '
+            const fs = require("node:fs");
+            let manifest;
+            try {
+              if (!process.env.GUARDED_CONTROLS_MANIFEST_JSON) throw new Error();
+              manifest = JSON.parse(process.env.GUARDED_CONTROLS_MANIFEST_JSON);
+            } catch (_) {
+              console.error("GUARDED_CONTROLS_MANIFEST_JSON is required and must contain valid JSON.");
+              process.exit(1);
+            }
+            fs.writeFileSync(process.argv[1], JSON.stringify(manifest), { flag: "wx", mode: 0o600 });
+          ' "$manifest_file"
+          node tools/run-guarded-controls.js "$manifest_file" "$RUNNER_TEMP/guarded-controls"
+      - name: Retain partial or complete evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: guarded-staging-controls-${{ github.run_id }}
+          path: ${{ runner.temp }}/guarded-controls/
+          if-no-files-found: warn

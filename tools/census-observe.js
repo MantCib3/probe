@@ -5,6 +5,7 @@
 
 const crypto = require('node:crypto');
 const { HONEST_USER_AGENT } = require('../source-request-adapter');
+const { registrableDomain } = require('../lib/registrable-domain');
 
 const BROWSERLIKE_USER_AGENT = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36';
 const MAX_BYTES = 512 * 1024;
@@ -13,14 +14,6 @@ const COOKIE_SIGNALS = {
   _pxvid: 'perimeterx', ak_bmsc: 'akamai', _abck: 'akamai', bm_sz: 'akamai', incap_ses: 'imperva', visid_incap: 'imperva',
   'aws-waf-token': 'aws_waf', kpsdk: 'kasada',
 };
-
-function registrableDomain(hostname) {
-  const labels = String(hostname).toLowerCase().split('.').filter(Boolean);
-  if (labels.length <= 2) return labels.join('.');
-  const second = labels[labels.length - 2];
-  const shortTld = labels[labels.length - 1].length === 2;
-  return labels.slice(shortTld && ['co', 'com', 'org', 'net', 'ac', 'gov', 'ne', 'or'].includes(second) ? -3 : -2).join('.');
-}
 
 function classifyLocation(location, requestUrl, username) {
   if (!location) return null;

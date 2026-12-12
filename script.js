@@ -1,5 +1,259 @@
 'use strict';
 
+function paidUsd(micros) {
+  const value = BigInt(micros || 0);
+  return `USD ${value / 1000000n}.${(value % 1000000n).toString().padStart(6, '0')}`;
+}
+function paidCapMicros(value) {
+  const text = value.trim();
+  if (!text) return null;
+  if (!/^\d{1,6}(?:\.\d{1,2})?$/.test(text)) throw new Error('Use a USD cap with at most two decimal places.');
+  const [whole, decimal = ''] = text.split('.');
+  return Number(BigInt(whole) * 1000000n + BigInt(decimal.padEnd(2, '0')) * 10000n);
+}
+document.addEventListener('DOMContentLoaded', async () => {
+  const panel = document.getElementById('paid');
+  if (!panel) return;
+  const element = id => document.getElementById(id);
+  const notice = element('paidStatus');
+  const optIn = element('paidOptIn');
+  const legacyMessage = 'This is a preserved, frozen AUD session. No amounts have been converted. Use a separate browser profile for a new USD session; contact the operator about the old record.';
+  let config;
+  let csrf;
+  let state = 'new';
+  let busy = false;
+  let collectibleDebt = false;
+  let debtBelowMinimum = false;
+  let recoveryComplete = false;
+  const sync = () => {
+    element('paidRun').disabled = busy || !optIn.checked || state !== 'active';
+    element('paidSetup').disabled = busy || !optIn.checked || !['new', 'consent_required'].includes(state);
+    element('paidRevoke').disabled = busy || !csrf || state === 'revoked';
+    element('paidSaveCap').disabled = busy || !csrf;
+    const recoveryConsent = element('paidRecoveryConsent').checked;
+    element('paidReplace').disabled = busy || !csrf || !recoveryConsent || state !== 'action_required';
+    element('paidSettle').disabled = busy || !csrf || !recoveryConsent || !collectibleDebt || debtBelowMinimum ||
+      !['action_required', 'revoked'].includes(state);
+    element('paidResume').disabled = busy || !optIn.checked || state !== 'action_required' || !recoveryComplete;
+    element('paidCreateCode').disabled = busy || state === 'legacy_frozen' || !element('paidCodeReplaceConsent').checked;
+    element('paidRestoreSession').disabled = busy || state === 'legacy_frozen' || Boolean(csrf);
+    element('paidCopyCode').disabled = busy || !element('paidNewCode').value;
+    element('paidRevealCode').disabled = busy || !element('paidNewCode').value;
+  };
+  async function api(path, body) {
+    const response = await fetch(`/api/paid/${path}`, {
+      method: body === undefined ? 'GET' : 'POST', credentials: 'same-origin',
+      headers: body === undefined ? {} : { 'Content-Type': 'application/json', ...(csrf ? { 'X-Probe-CSRF': csrf } : {}) },
+      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+    });
+    const data = await response.json();
+    if (!response.ok) {
+      const error = new Error(data.error || 'Paid service unavailable.');
+      error.httpStatus = response.status;
+      throw error;
+    }
+    return data;
+  }
+  async function refresh() {
+    let status;
+    try { status = await api('status'); }
+    catch (error) {
+      if (error.httpStatus === 401) {
+        csrf = undefined;
+        state = 'session_missing';
+        optIn.checked = false;
+        element('paidSessionHelp').open = true;
+        element('paidSessionStatus').textContent = 'Session missing or expired. Restore with your saved recovery code. If both cookie and code are lost, contact the operator; debt is not erased.';
+        sync();
+      }
+      if (error.message === 'legacy_currency_frozen') {
+        csrf = undefined;
+        state = 'legacy_frozen';
+        optIn.checked = false;
+        sync();
+      }
+      throw error;
+    }
+    csrf = status.csrf;
+    state = status.state === 'active' && status.termsHash !== config.termsHash ? 'consent_required' : status.state;
+    collectibleDebt = BigInt(status.debtMicros) >= 10000n;
+    debtBelowMinimum = collectibleDebt && BigInt(status.debtMicros) < 500000n;
+    recoveryComplete = !collectibleDebt && BigInt(status.reservedMicros) === 0n &&
+      !status.collections?.length && !['creating', 'ready', 'uncertain'].includes(status.recovery?.state);
+    element('paidRecovery').hidden = !['action_required', 'revoked'].includes(state);
+    element('paidRecoveryStatus').textContent = status.recovery
+      ? `Hosted recovery: ${status.recovery.state}; ${paidUsd(BigInt(status.recovery.amount_cents) * 10000n)}. Refresh after Stripe finishes. New spending stays paused until explicitly resumed; revoked spending cannot resume.`
+      : 'Replace a declined card, or review the fixed debt amount in Stripe checkout. Unknown payments require operator review; do not pay twice.';
+    if (debtBelowMinimum) {
+      element('paidRecoveryStatus').textContent += ' Debt is below Stripe’s USD 0.50 minimum. It carries forward without rounding up or forgiveness; failed-payment spending remains paused.';
+    }
+    if (element('paidCodeOutput').hidden) {
+      element('paidSessionStatus').textContent = status.recoveryCodeConfigured
+        ? 'A private recovery code is configured. Keep your saved copy; PROBE cannot display it again. Restoring replaces browser access but never clears debt or reverses revocation.'
+        : 'No recovery code is configured. Create and save one before losing access to this browser session.';
+    }
+    notice.textContent = `Sandbox: ${state}. A return from Stripe never authorizes spending by itself.`;
+    element('paidMeter').textContent = `Confirmed debt ${paidUsd(status.debtMicros)}; reserved pending usage ${paidUsd(status.reservedMicros)}; collected ${paidUsd(status.paidMicros)}. Lifetime cap: ${status.capMicros === null ? 'none (credit limit still applies)' : paidUsd(status.capMicros)}. Sub-cent balances carry forward.${status.remainder && status.remainder.numerator !== '0' ? ` Additional exact fractional usage carried: ${status.remainder.numerator}/${status.remainder.denominator} of one USD millionth.` : ''}`;
+    element('paidJobs').replaceChildren();
+    for (const job of status.jobs) {
+      const item = document.createElement('li');
+      item.textContent = `${job.source}: ${job.result?.status || 'pending'} — ${job.state}; ${paidUsd(job.reservation_micros)} maximum reserved. ${job.result?.reasonCodes?.join(', ') || ''}`;
+      element('paidJobs').append(item);
+    }
+    sync();
+  }
+  async function session() {
+    if (csrf) return;
+    const cfToken = await acquireTurnstileToken('paid', 'turnstileContainerPaid');
+    if (!cfToken) throw new Error('Security check failed; try again.');
+    const created = await api('session', { cfToken });
+    csrf = created.csrf;
+    if (created.recoveryCode) showRecoveryCode(created.recoveryCode);
+  }
+  function showRecoveryCode(code) {
+    if (typeof code !== 'string' || !/^[A-Za-z0-9_-]{43}$/.test(code)) throw new Error('Invalid recovery code response.');
+    element('paidNewCode').value = code;
+    element('paidNewCode').type = 'password';
+    element('paidCodeOutput').hidden = false;
+    element('paidCodeSaved').checked = false;
+    element('paidCodeReplaceConsent').checked = false;
+    element('paidSessionHelp').open = true;
+    element('paidSessionStatus').textContent = 'Save this code privately now. It is shown only in this response, not stored in the browser. Keep it out of messages, URLs and screenshots.';
+  }
+  function action(id, callback) {
+    element(id).addEventListener('click', async () => {
+      if (busy) return;
+      busy = true;
+      sync();
+      try { await callback(); }
+      catch (error) {
+        const messages = {
+          recovery_pending_operator_review: 'Recovery is pending or uncertain. Refresh; if unresolved, contact the operator before another payment.',
+          payment_uncertain_operator_review: 'The earlier payment outcome is unresolved. Contact the operator; do not pay twice.',
+          recovery_not_complete: 'Debt, pending usage or a hosted checkout still needs resolution before spending can resume.',
+          debt_below_stripe_minimum: 'This debt is below Stripe’s USD 0.50 minimum. It remains owed; contact the operator rather than attempting another payment.',
+          payment_already_settled_refresh: 'Stripe already settled this payment. Refresh the meter; no second payment was created.',
+          spending_suspended: 'Spending cannot resume for this session. Revocation cannot be reversed.',
+          invalid_recovery_code: 'Recovery code not recognized. Check your saved copy. If both code and cookie are lost, contact the operator; never send card details or the code.',
+          existing_session_present: 'This browser already has a billing session. Use a separate browser profile to restore another session without losing the current one.',
+          session_invalid: 'The browser session is invalid or expired. Restore it with your saved recovery code.',
+          session_required: 'Restore your billing session with its saved recovery code.',
+          legacy_currency_frozen: legacyMessage,
+        };
+        notice.textContent = `Sandbox: ${messages[error.message] || error.message}. No automatic paid retry.`;
+      }
+      finally { busy = false; sync(); }
+    });
+  }
+  optIn.addEventListener('change', sync);
+  element('paidRecoveryConsent').addEventListener('change', sync);
+  element('paidCodeReplaceConsent').addEventListener('change', sync);
+  action('paidCreateCode', async () => {
+    if (!element('paidCodeReplaceConsent').checked) throw new Error('Explicit code replacement confirmation required.');
+    const hadSession = Boolean(csrf);
+    await session();
+    if (hadSession || element('paidCodeOutput').hidden) {
+      showRecoveryCode((await api('recovery-code', { replaceRecoveryCode: true })).recoveryCode);
+    }
+    await refresh();
+  });
+  action('paidRevealCode', async () => {
+    element('paidNewCode').type = element('paidNewCode').type === 'password' ? 'text' : 'password';
+  });
+  action('paidCopyCode', async () => {
+    if (!navigator.clipboard?.writeText) throw new Error('Clipboard unavailable. Reveal and save the code privately instead.');
+    await navigator.clipboard.writeText(element('paidNewCode').value);
+    element('paidSessionStatus').textContent = 'Code copied. Save it in your password manager and clear your clipboard when finished.';
+  });
+  action('paidRestoreSession', async () => {
+    const recoveryCode = element('paidRestoreCode').value.trim();
+    if (!/^[A-Za-z0-9_-]{43}$/.test(recoveryCode)) throw new Error('Enter the complete 43-character recovery code.');
+    const cfToken = await acquireTurnstileToken('paid', 'turnstileContainerPaid');
+    if (!cfToken) throw new Error('Security check failed; try again.');
+    const restored = await api('restore-session', { restore: true, recoveryCode, cfToken });
+    csrf = restored.csrf;
+    element('paidRestoreCode').value = '';
+    element('paidNewCode').value = '';
+    element('paidCodeOutput').hidden = true;
+    optIn.checked = false;
+    await refresh();
+    element('paidSessionStatus').textContent = 'Billing session restored; old browser access was replaced. Keep the same saved code. Debt/cap/revocation are unchanged and spending is not resumed automatically.';
+  });
+  const consent = () => ({ consent: true, consentVersion: config.consentVersion, termsHash: config.termsHash });
+  function goToStripe(value) {
+    const url = new URL(value);
+    if (url.protocol !== 'https:' || url.hostname !== 'checkout.stripe.com' || url.username || url.password) {
+      throw new Error('Invalid Stripe checkout URL.');
+    }
+    window.location.assign(url.href);
+  }
+  action('paidSetup', async () => {
+    if (!optIn.checked) throw new Error('Explicit consent required.');
+    await session();
+    if (!element('paidCodeOutput').hidden && !element('paidCodeSaved').checked) {
+      throw new Error('Save your private recovery code and confirm it is saved, then click payment setup again.');
+    }
+    const setup = await api('setup', consent());
+    goToStripe(setup.url);
+  });
+  for (const [id, endpoint] of [['paidReplace', 'replacement'], ['paidSettle', 'recovery']]) {
+    action(id, async () => {
+      if (!element('paidRecoveryConsent').checked) throw new Error('Explicit recovery consent required.');
+      const result = await api(endpoint, { ...consent(), ...(endpoint === 'recovery' ? { settleDebt: true } : {}) });
+      goToStripe(result.url);
+    });
+  }
+  action('paidResume', async () => {
+    if (!optIn.checked) throw new Error('Explicit consent to new spending required.');
+    await api('resume', consent());
+    element('paidRecoveryConsent').checked = false;
+    await refresh();
+  });
+  action('paidSaveCap', async () => {
+    await session();
+    await api('cap', { capMicros: paidCapMicros(element('paidCap').value) });
+    await refresh();
+  });
+  action('paidRefresh', async () => { await refresh(); });
+  action('paidRevoke', async () => {
+    await api('revoke', {});
+    optIn.checked = false;
+    await refresh();
+  });
+  action('paidRun', async () => {
+    if (!optIn.checked || state !== 'active') throw new Error('Verified consent and payment required.');
+    const username = element('usernameInput').value.trim();
+    const invalid = validateUsername(username);
+    if (invalid) throw new Error(invalid);
+    await api('jobs', { sourceId: element('paidSource').value, username, requestKey: crypto.randomUUID() });
+    await refresh();
+  });
+  try {
+    config = await api('config');
+    panel.hidden = false;
+    notice.textContent = config.reason;
+    element('paidTerms').textContent = config.consentText;
+    if (!config.enabled) return;
+    optIn.disabled = false;
+    element('paidControls').hidden = false;
+    element('paidRates').textContent = `${config.rates.map(rate => `${rate.source} (${rate.mode}, ${rate.ipType || 'supplier-selected'} IP): supplier share up to ${paidUsd(rate.supplierMicros)} + margin ${paidUsd(rate.marginMicros)} per Zyte request, up to ${rate.maxRequests} requests per source`).join('; ')}. Credit ${paidUsd(config.creditMicros)}, collection threshold ${paidUsd(config.thresholdMicros)}, minimum collection ${paidUsd(config.minimumCents * 10000)}. Measured pre-credit domain/window usage is shared equally, not priced from rounded individual dashboard rows or PROBE verdicts. PROBE absorbs its own test, duplicate and error shares.`;
+    for (const rate of config.rates) {
+      const option = document.createElement('option');
+      option.value = rate.sourceId;
+      option.textContent = rate.source;
+      element('paidSource').append(option);
+    }
+    sync();
+    try { await refresh(); }
+    catch (error) { if (error.httpStatus !== 401) throw error; }
+  } catch (error) {
+    notice.textContent = error.message === 'legacy_currency_frozen' ? legacyMessage :
+      error.httpStatus === 404 ? 'Paid infrastructure is staging-only. Free scans are unchanged.' : 'Paid infrastructure unavailable. Free scans are unchanged.';
+    optIn.disabled = true;
+    element('paidControls').hidden = true;
+  }
+});
+
 /* ── Constants ───────────────────────────────────────────────────────── */
 const STATUS_LABEL = {
   found       : 'FOUND',
@@ -129,6 +383,115 @@ let quickCheckAbort = null;
 let caseEvents = [];
 let pinnedItems = [];       // cards pinned to case notepad
 let captures    = {};       // { [url]: { metadata, screenshot, mimeType } }
+
+/* Pin + capture persistence (IndexedDB, client-side only). */
+const PIN_RETENTION_DAYS = 90;
+const CAPTURE_PER_ITEM_CAP_BYTES = 2 * 1024 * 1024;
+const CAPTURE_TOTAL_CAP_BYTES = 25 * 1024 * 1024;
+function captureBytes(c) {
+  return (c.screenshot ? c.screenshot.length : 0) + JSON.stringify(c.metadata || {}).length;
+}
+function planEviction(records, incomingBytes, totalCap = CAPTURE_TOTAL_CAP_BYTES) {
+  const sorted = [...records].filter(r => r.screenshot && !r.screenshotEvicted)
+    .sort((a, b) => (a.capturedAt || 0) - (b.capturedAt || 0));
+  let total = records.reduce((sum, r) => sum + (r.bytes || captureBytes(r)), 0) + incomingBytes;
+  const evict = [];
+  for (const r of sorted) {
+    if (total <= totalCap) break;
+    evict.push(r.url); total -= (r.screenshot ? r.screenshot.length : 0);
+  }
+  return evict;
+}
+const pinStore = (() => {
+  let dbPromise = null;
+  function open() {
+    if (!window.indexedDB) return Promise.reject(new Error('indexeddb_unavailable'));
+    if (!dbPromise) dbPromise = new Promise((resolve, reject) => {
+      const req = indexedDB.open('probe-case', 1);
+      req.onupgradeneeded = () => {
+        req.result.createObjectStore('pins', { keyPath: 'key' });
+        req.result.createObjectStore('captures', { keyPath: 'url' });
+      };
+      req.onsuccess = () => resolve(req.result);
+      req.onerror = () => reject(req.error);
+    });
+    return dbPromise;
+  }
+  async function tx(store, mode, fn) {
+    const db = await open();
+    return new Promise((resolve, reject) => {
+      const t = db.transaction(store, mode);
+      const req = fn(t.objectStore(store));
+      t.oncomplete = () => resolve(req && req.result);
+      t.onerror = () => reject(t.error);
+      t.onabort = () => reject(t.error);
+    });
+  }
+  const pinKey = pin => pin.url || pin.id || (pin.id = `pin-${Date.now()}-${Math.random().toString(36).slice(2)}`);
+  return {
+    async putPin(pin) {
+      try { await tx('pins', 'readwrite', st => st.put({ ...pin, key: pinKey(pin), pinnedAt: pin.pinnedAt || Date.now() })); } catch (_) {}
+    },
+    async deletePin(pin) {
+      try { await tx('pins', 'readwrite', st => st.delete(pin.url || pin.id)); } catch (_) {}
+    },
+    async putCapture(url, capture, onTooLarge) {
+      try {
+        const record = { url, metadata: capture.metadata || {}, mimeType: capture.mimeType || '',
+          capturedAt: Date.parse(capture.metadata?.capturedAt) || Date.now(),
+          screenshot: capture.screenshot || '', screenshotEvicted: !!capture.screenshotEvicted };
+        if (record.screenshot.length > CAPTURE_PER_ITEM_CAP_BYTES) {
+          record.screenshot = ''; record.screenshotEvicted = true;
+          if (onTooLarge) onTooLarge();
+        }
+        record.bytes = captureBytes(record);
+        const existing = await tx('captures', 'readonly', st => st.getAll()) || [];
+        const others = existing.filter(r => r.url !== url);
+        for (const evictUrl of planEviction(others, record.bytes)) {
+          const old = others.find(r => r.url === evictUrl);
+          if (old) { old.screenshot = ''; old.screenshotEvicted = true; old.bytes = captureBytes(old);
+            if (captures[evictUrl]) captures[evictUrl].screenshotEvicted = true;
+            await tx('captures', 'readwrite', st => st.put(old)); }
+        }
+        try { await tx('captures', 'readwrite', st => st.put(record)); }
+        catch (e) {
+          if (e && e.name === 'QuotaExceededError') {
+            record.screenshot = ''; record.screenshotEvicted = true; record.bytes = captureBytes(record);
+            await tx('captures', 'readwrite', st => st.put(record));
+            if (onTooLarge) onTooLarge();
+          } else throw e;
+        }
+      } catch (_) { /* persistence failure never fails a capture */ }
+    },
+    async deleteCapture(url) {
+      try { await tx('captures', 'readwrite', st => st.delete(url)); } catch (_) {}
+    },
+    async loadAll() {
+      const cutoff = Date.now() - PIN_RETENTION_DAYS * 86400000;
+      const pins = await tx('pins', 'readonly', st => st.getAll()) || [];
+      const caps = await tx('captures', 'readonly', st => st.getAll()) || [];
+      for (const pin of pins) if ((pin.pinnedAt || 0) < cutoff) await this.deletePin(pin);
+      for (const cap of caps) if ((cap.capturedAt || 0) < cutoff) await this.deleteCapture(cap.url);
+      return { pins: pins.filter(p => (p.pinnedAt || 0) >= cutoff),
+        captures: caps.filter(c => (c.capturedAt || 0) >= cutoff) };
+    },
+    async clearAll() {
+      try { await tx('pins', 'readwrite', st => st.clear()); } catch (_) {}
+      try { await tx('captures', 'readwrite', st => st.clear()); } catch (_) {}
+    },
+  };
+})();
+async function restorePins() {
+  try {
+    const { pins, captures: caps } = await pinStore.loadAll();
+    if (pins.length && !pinnedItems.length) pinnedItems = pins;
+    for (const c of caps) captures[c.url] = { metadata: c.metadata, screenshot: c.screenshot,
+      mimeType: c.mimeType, screenshotEvicted: c.screenshotEvicted };
+    updateNotepad();
+  } catch (_) { /* in-memory fallback */ }
+}
+document.addEventListener('DOMContentLoaded', restorePins);
+
 let lastScannedTarget = ''; // current dork panel target
 let activeDorkEngine  = 'google'; // active tab in dork panel
 let activePivotMode = 'email';
@@ -145,6 +508,7 @@ const _ts = {
   scan   : { token: null, widgetId: null, rendered: false },
   contact: { token: null, widgetId: null, rendered: false },
   report : { token: null, widgetId: null, rendered: false },
+  paid   : { token: null, widgetId: null, rendered: false },
 };
 
 // Mounts the widget for `surface` ('scan' | 'contact' | 'report') into
@@ -205,6 +569,7 @@ async function acquireTurnstileToken(surface, containerId) {
 const $  = (id) => document.getElementById(id);
 const usernameInput     = $('usernameInput');
 const scanBtn           = $('scanBtn');
+const includeEngineSourcesToggle = $('includeEngineSources');
 const quickChecks       = $('quickChecks');
 const searchError       = $('searchError');
 const scanProgressSec   = $('scanProgressSection');
@@ -473,10 +838,17 @@ function updateDorkPanel(target) {
 function togglePin(r, btn) {
   const idx = pinnedItems.findIndex(p => p.name === r.name);
   if (idx >= 0) {
-    pinnedItems.splice(idx, 1);
+    const [removedPin] = pinnedItems.splice(idx, 1);
+    pinStore.deletePin(removedPin);
+    if (removedPin.url && !pinnedItems.some(p => p.url === removedPin.url)) {
+      delete captures[removedPin.url]; pinStore.deleteCapture(removedPin.url);
+    }
     btn.classList.remove('pinned');
   } else {
-    pinnedItems.push({ name: r.name, url: r.url || '', status: r.status, category: r.category || '' });
+    pinnedItems.push({ name: r.name, url: r.url || '', status: r.status, category: r.category || '',
+      sourceId: r.sourceId || null,
+      username: r.username || lastScannedTarget || (usernameInput ? usernameInput.value.trim() : '') });
+    pinStore.putPin(pinnedItems[pinnedItems.length - 1]);
     btn.classList.add('pinned');
     // Auto-fetch metadata for newly pinned item
     if (r.url) fetchPinMeta(pinnedItems.length - 1);
@@ -491,6 +863,9 @@ function updateNotepad() {
   npPinCount.textContent = pinnedItems.length;
   if (!pinnedItems.length) {
     npPins.innerHTML = '<span class="np-empty">No pins yet — click 📌 on a result card</span>';
+    const clearBtn = $('npClearSaved');
+    if (clearBtn) clearBtn.style.display = Object.keys(captures).length ? '' : 'none';
+    renderCaptures();
     return;
   }
   npPins.innerHTML = pinnedItems.map((p, i) => {
@@ -512,18 +887,125 @@ function updateNotepad() {
         <button class="np-unpin" data-unpin-idx="${i}" title="Remove">✕</button>
       </div>
       ${metaHtml}
+      ${cap && cap.screenshot ? `<img class="np-pin-shot" alt="Page screenshot" src="data:${escHtml(cap.mimeType || 'image/jpeg')};base64,${cap.screenshot}"><button class="np-capture-dl" data-dl-pin-image="${escHtml(p.url)}">↓ image</button>` : ''}
+      ${cap && cap.screenshotEvicted ? '<div class="np-pin-meta">screenshot cleared to save space — download to keep</div>' : ''}
+      ${p.captureError ? `<div class="np-pin-meta np-pin-capture-error">${escHtml(p.captureError)}</div>` : ''}
+      <button class="np-capture-free" data-capture-idx="${i}">Capture metadata free (512 KiB)</button>
+      <button class="np-capture-meta" data-capture-idx="${i}">Capture metadata paid (1–2 credits)</button>
+      <button class="np-capture-shot" data-capture-idx="${i}">Screenshot page (2 credits)</button>
+      <label class="np-read-limit">Paid read limit
+        <select class="np-read-limit-select" data-capture-idx="${i}">
+          <option value="until-decision" selected>Read until found</option>
+          <option value="512k">512 KiB</option>
+          <option value="1m">1 MiB</option>
+          <option value="5m">5 MiB</option>
+        </select>
+      </label>
     </div>`;
   }).join('');
+  npPins.querySelectorAll('[data-dl-pin-image]').forEach(btn => {
+    btn.addEventListener('click', () => downloadCaptureImage(btn.dataset.dlPinImage));
+  });
+  const clearBtn = $('npClearSaved');
+  if (clearBtn) clearBtn.style.display = (pinnedItems.length || Object.keys(captures).length) ? '' : 'none';
+  renderCaptures();
+  npPins.querySelectorAll('.np-capture-meta').forEach(btn => {
+    btn.addEventListener('click', () => captureMetadataPin(Number(btn.dataset.captureIdx), btn, 'metadata'));
+  });
+  npPins.querySelectorAll('.np-capture-shot').forEach(btn => {
+    btn.addEventListener('click', () => captureMetadataPin(Number(btn.dataset.captureIdx), btn, 'screenshot'));
+  });
+  npPins.querySelectorAll('.np-capture-free').forEach(btn => {
+    btn.addEventListener('click', () => captureFreePin(Number(btn.dataset.captureIdx), btn));
+  });
   npPins.querySelectorAll('.np-unpin').forEach(btn => {
     btn.addEventListener('click', () => {
       const removed = pinnedItems.splice(Number(btn.dataset.unpinIdx), 1)[0];
       if (removed) {
+        pinStore.deletePin(removed);
+        if (removed.url && !pinnedItems.some(p => p.url === removed.url)) {
+          delete captures[removed.url]; pinStore.deleteCapture(removed.url);
+        }
         const pb = resultsGrid.querySelector(`.pin-btn[data-pin-name="${CSS.escape(removed.name)}"]`);
         if (pb) pb.classList.remove('pinned');
       }
       updateNotepad();
     });
   });
+}
+
+/* Capture metadata on a pin: tiered prepaid credits (1 regular, 2 hard), confirmed with the
+ * current balance first. The result attaches to this pin only and is
+ * rendered escaped as untrusted text. Pins are not persisted (Part B
+ * decision 3 is out of scope unless the operator approves it). */
+async function captureFreePin(idx, btn) {
+  const p = pinnedItems[idx];
+  if (!p) return;
+  btn.disabled = true;
+  try {
+    const res = await fetch('/api/capture/free', {
+      method: 'POST', credentials: 'same-origin',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name: p.name, sourceId: p.sourceId, username: p.username }),
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error === 'free_capture_automatic_sources_only'
+      ? 'Free capture covers automatic catalogue sources only; use paid capture for this pin.'
+      : (data.error || 'Free capture failed.'));
+    if (p.url) { captures[p.url] = { ...(captures[p.url] || {}), metadata: data.metadata }; pinStore.putCapture(p.url, captures[p.url]); }
+    p.captureError = data.truncated ? 'Free capture truncated at 512 KiB.' : '';
+    p.capturedMetadata = data.metadata;
+  } catch (error) {
+    p.captureError = error.message;
+  } finally {
+    btn.disabled = false;
+    updateNotepad();
+  }
+}
+
+async function captureMetadataPin(idx, btn, action = 'metadata') {
+  const p = pinnedItems[idx];
+  if (!p) return;
+  btn.disabled = true;
+  try {
+    const configRes = await fetch('/api/paid/config', { credentials: 'same-origin' });
+    const config = await configRes.json();
+    if (!config.prepaid?.enabled) throw new Error('Prepaid capture is not enabled yet.');
+    const statusRes = await fetch('/api/paid/status', { credentials: 'same-origin' });
+    const status = await statusRes.json();
+    if (!statusRes.ok) throw new Error('Buy a credit pack first (paid panel), then capture.');
+    const balance = status.credits?.balanceCredits ?? 0;
+    const prompt = action === 'screenshot'
+      ? `Screenshot ${p.name} for 2 credits? Your balance is ${balance} credits.`
+      : `Capture metadata for ${p.name}? 1 credit for a regular source, 2 for a hard source (2 reserved, 1 refunded if regular). Your balance is ${balance} credits.`;
+    if (!window.confirm(prompt)) return;
+    const readLimit = document.querySelector(`.np-read-limit-select[data-capture-idx="${idx}"]`)?.value || 'until-decision';
+    const body = p.sourceId && p.username
+      ? { action, requestKey: crypto.randomUUID(), sourceId: p.sourceId, username: p.username, readLimit }
+      : { action, requestKey: crypto.randomUUID(), url: p.url, readLimit };
+    const res = await fetch('/api/paid/capture', {
+      method: 'POST', credentials: 'same-origin',
+      headers: { 'Content-Type': 'application/json', 'X-Probe-CSRF': status.csrf },
+      body: JSON.stringify(body),
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error || 'Capture failed; no credit was charged.');
+    if (p.url) {
+      captures[p.url] = { ...(captures[p.url] || {}), metadata: data.metadata,
+        screenshot: data.screenshot || captures[p.url]?.screenshot || '',
+        mimeType: data.mimeType || captures[p.url]?.mimeType || '' };
+      pinStore.putCapture(p.url, captures[p.url], () => {
+        p.captureError = 'Screenshot too large to save in browser — download it to keep it.';
+      });
+    }
+    p.captureError = '';
+    p.capturedMetadata = data.metadata;
+  } catch (error) {
+    p.captureError = error.message;
+  } finally {
+    btn.disabled = false;
+    updateNotepad();
+  }
 }
 
 async function capturePin(_idx, btn) {
@@ -621,6 +1103,8 @@ function renderCaptures() {
         ${extras ? `<div class="np-cap-extras">${extras}</div>` : ''}
         <div class="np-capture-dl-row">
           <button class="np-capture-dl" data-dl-meta="${escHtml(url)}" title="Download metadata JSON">↓ meta</button>
+          ${c.screenshot && !c.screenshotEvicted ? `<button class="np-capture-dl" data-dl-image="${escHtml(url)}" title="Download screenshot">↓ image</button>` : ''}
+          ${c.screenshotEvicted ? '<span class="np-cap-field">screenshot cleared to save space — download to keep</span>' : ''}
           <button class="np-capture-dl np-preview-btn" data-preview-url="${escHtml(url)}" title="Preview metadata">👁 preview</button>
         </div>
       </div>
@@ -628,6 +1112,9 @@ function renderCaptures() {
   }).join('');
   container.querySelectorAll('[data-dl-meta]').forEach(btn => {
     btn.addEventListener('click', () => downloadCaptureMeta(btn.dataset.dlMeta));
+  });
+  container.querySelectorAll('[data-dl-image]').forEach(btn => {
+    btn.addEventListener('click', () => downloadCaptureImage(btn.dataset.dlImage));
   });
   container.querySelectorAll('[data-preview-url]').forEach(btn => {
     btn.addEventListener('click', () => previewMeta(btn.dataset.previewUrl));
@@ -647,6 +1134,18 @@ function downloadCaptureMeta(url) {
   setTimeout(() => URL.revokeObjectURL(a.href), 5000);
 }
 
+function downloadCaptureImage(url) {
+  const c = captures[url];
+  if (!c || !c.screenshot) return;
+  const domain = (() => { try { return new URL(url).hostname.replace(/\./g, '-'); } catch { return 'capture'; } })();
+  const bytes = Uint8Array.from(atob(c.screenshot), ch => ch.charCodeAt(0));
+  const blob = new Blob([bytes], { type: c.mimeType || 'image/jpeg' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = `capture-${domain}.jpg`;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+}
 function previewMeta(url) {
   const c = captures[url];
   if (!c) return;
@@ -1044,6 +1543,7 @@ function initSidePanel() {
     if (pinnedItems.some(p => p.url === t)) return false;
     const label = t.replace(/^https?:\/\//, '').replace(/\/$/, '').substring(0, 55);
     pinnedItems.push({ name: label, url: t, status: 'found', category: source || 'manual' });
+    pinStore.putPin(pinnedItems[pinnedItems.length - 1]);
     updateNotepad();
     fetchPinMeta(pinnedItems.length - 1);
     return true;
@@ -1080,6 +1580,13 @@ function initSidePanel() {
   const npUrlInput = $('npUrlInput');
   if (npAddUrl)   npAddUrl.addEventListener('click', () => { if (addPinFromUrl(npUrlInput ? npUrlInput.value : '', 'manual')) { if (npUrlInput) npUrlInput.value = ''; } });
   if (npUrlInput) npUrlInput.addEventListener('keydown', (e) => { if (e.key === 'Enter' && addPinFromUrl(npUrlInput.value, 'manual')) npUrlInput.value = ''; });
+  const npClearSaved = $('npClearSaved');
+  if (npClearSaved) npClearSaved.addEventListener('click', async () => {
+    if (!window.confirm('Delete all saved pins and captures from this browser? This cannot be undone. Case title and notes are not deleted.')) return;
+    pinnedItems = []; captures = {};
+    await pinStore.clearAll();
+    updateNotepad();
+  });
 
   updateDorkPanel('');
   updateNotepad();
@@ -1114,7 +1621,7 @@ function applyEdgePos(panel, edge, pos) {
 }
 
 /* ── Platforms grid (static, rendered on load) ───────────────────────── */
-function initPlatformsGrid(sites) {
+function initPlatformsGrid(sites, catalogued) {
   // Platforms to feature in the ticker (order matters for visual variety)
   const FEATURED_ORDER = [
     'GitHub','Instagram','TikTok','Reddit','YouTube','Twitch',
@@ -1159,7 +1666,7 @@ function initPlatformsGrid(sites) {
   track.appendChild(frag);
 
   // Update count placeholders
-  const count = activeSites.length;
+  const count = Number.isSafeInteger(catalogued) && catalogued >= 0 ? catalogued : activeSites.length;
   document.querySelectorAll('#heroCount, #siteCount, .step-count').forEach(el => {
     el.textContent = count;
   });
@@ -1297,6 +1804,9 @@ function makeCard(r, animDelay = 0) {
   const browserBadge = r.resolvedBy === 'browser'
     ? '<span class="sc-badge" title="Resolved by browser rendering" aria-label="Resolved by browser rendering">WEB</span>'
     : '';
+  const verificationBadge = r.verificationLabel === 'not verified'
+    ? '<span class="sc-badge" title="Found-only engine signal; this is not independently verified" aria-label="Not verified">not verified</span>'
+    : '';
 
   const badgeHtml = (r.status === 'found' || r.status === 'deleted')
     ? `<a href="${escHtml(urlAttr)}" target="_blank" rel="noopener noreferrer" class="site-url">${urlDisplay}</a>`
@@ -1325,7 +1835,7 @@ function makeCard(r, animDelay = 0) {
   card.innerHTML = `
     <div class="card-top">
       ${cardHeadingHtml(r)}
-      <div class="card-top-right">${browserBadge}${scBadge}${categoryBadgeHtml(r.category)}<button class="pin-btn${isPinned ? ' pinned' : ''}" data-pin-name="${escHtml(r.name)}" title="Pin to case notepad">📌</button><button class="report-btn" data-report-site="${escHtml(r.name)}" title="Report incorrect result">⚑</button></div>
+      <div class="card-top-right">${verificationBadge}${browserBadge}${scBadge}${categoryBadgeHtml(r.category)}<button class="pin-btn${isPinned ? ' pinned' : ''}" data-pin-name="${escHtml(r.name)}" title="Pin to case notepad">📌</button><button class="report-btn" data-report-site="${escHtml(r.name)}" title="Report incorrect result">⚑</button></div>
     </div>
     ${displayNameHtml}
     ${profileHtml}
@@ -1628,7 +2138,8 @@ function startScan(username, cfToken) {
 
   if (evtSource) { evtSource.close(); evtSource = null; }
   const tokenParam = cfToken ? `&cf-token=${encodeURIComponent(cfToken)}` : '';
-  evtSource = new EventSource(`/api/check?username=${encodeURIComponent(username)}${tokenParam}`);
+  const engineParam = includeEngineSourcesToggle.checked ? '&include-engines=1' : '';
+  evtSource = new EventSource(`/api/check?username=${encodeURIComponent(username)}${tokenParam}${engineParam}`);
 
   evtSource.onmessage = (ev) => {
     let msg;
@@ -1658,6 +2169,11 @@ function startScan(username, cfToken) {
       return;
     }
 
+    if (msg.type === 'phase' && msg.phase === 'engine') {
+      progressStatus.innerHTML = `Standard sources complete. Checking optional engine sources for <strong>${escHtml(username)}</strong>…`;
+      return;
+    }
+
     if (msg.type === 'start') {
       progressStatus.innerHTML = `Scanning <strong>${escHtml(username)}</strong>…`;
       return;
@@ -1680,6 +2196,8 @@ function startScan(username, cfToken) {
         displayName : msg.displayName || null,
         profile     : msg.status === 'found' ? normaliseProfile(msg.profile) : null,
         resolvedBy  : msg.resolvedBy || null,
+        engineMode  : msg.engineMode || null,
+        verificationLabel: msg.verificationLabel || null,
       };
       results.push(result);
       const card = makeCard(result, 0);
@@ -2410,13 +2928,16 @@ async function readApiResponse(response) {
 /* ── Bootstrap ───────────────────────────────────────────────────────── */
 document.addEventListener('DOMContentLoaded', () => {
   // Load sites.json to populate platforms grid + update counts
-  fetch('./sites.json')
-    .then(r => r.ok ? r.json() : Promise.reject())
-    .then(sites => { buildLinkMatchers(sites); initPlatformsGrid(sites); })
+  const version = fetch('/version.json')
+    .then(r => r.ok ? r.json() : Promise.reject(new Error('Version request failed')))
+    .then(data => data.sources?.catalogued)
+    .catch(() => null);
+  Promise.all([fetch('./sites.json').then(r => r.ok ? r.json() : Promise.reject(new Error('Sites request failed'))), version])
+    .then(([sites, catalogued]) => { buildLinkMatchers(sites); initPlatformsGrid(sites, catalogued); })
     .catch(() => {
       // Fallback count — update if site list size changes
       document.querySelectorAll('#heroCount, #siteCount, .step-count').forEach(el => {
-        el.textContent = '318';
+        el.textContent = '423';
       });
     });
 

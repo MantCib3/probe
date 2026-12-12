@@ -4,18 +4,18 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>PROBE | Username Intelligence</title>
-  <meta name="description" content="Search a username across 318 functional social, developer, gaming, forum, and creative sources with evidence-aware results.">
+  <meta name="description" content="Search a username across 423 functional social, developer, gaming, forum, and creative sources with evidence-aware results.">
   <meta name="theme-color" content="#ffffff">
   <link rel="canonical" href="https://usernameprobe.com/">
   <link rel="icon" href="/favicon.svg" type="image/svg+xml">
   <meta property="og:type" content="website">
   <meta property="og:site_name" content="PROBE">
   <meta property="og:title" content="PROBE | Username Intelligence">
-  <meta property="og:description" content="Search a username across 318 functional sources with evidence-aware results.">
+  <meta property="og:description" content="Search a username across 423 functional sources with evidence-aware results.">
   <meta property="og:url" content="https://usernameprobe.com/">
   <meta name="twitter:card" content="summary">
   <meta name="twitter:title" content="PROBE | Username Intelligence">
-  <meta name="twitter:description" content="Search a username across 318 functional sources with evidence-aware results.">
+  <meta name="twitter:description" content="Search a username across 423 functional sources with evidence-aware results.">
   <script type="application/ld+json">
   {
     "@context": "https://schema.org",
@@ -40,7 +40,7 @@
         "url": "https://usernameprobe.com/",
         "applicationCategory": "SecurityApplication",
         "operatingSystem": "Any",
-        "description": "Search a username across 318 functional sources with evidence-aware results.",
+        "description": "Search a username across 423 functional sources with evidence-aware results.",
         "isAccessibleForFree": true,
         "publisher": { "@id": "https://usernameprobe.com/#organization" }
       }
@@ -50,7 +50,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=Outfit:wght@400;500;600;700&family=Bebas+Neue&display=swap">
-  <link rel="stylesheet" href="styles.min.css?v=20">
+  <link rel="stylesheet" href="styles.min.css?v=22">
   <!-- Cloudflare Turnstile — replace data-sitekey with your own key from dash.cloudflare.com -->
   <script src="https://challenges.cloudflare.com/turnstile/v0/api.js" defer></script>
 </head>
@@ -91,10 +91,57 @@
         >
         <button class="btn btn-primary" id="scanBtn">SCAN</button>
       </div>
+      <!-- Engine wave is subscription-only; toggle hidden until billing gates it. -->
+      <label class="toggle-label" hidden>
+        <input type="checkbox" id="includeEngineSources">
+        Include engine sources (second wave, after standard sources)
+      </label>
       <div class="quick-checks" id="quickChecks" aria-live="polite"></div>
 
-      <p class="search-hint" id="searchHint"><span id="siteCount">318</span> platforms <!-- hint updated by JS --></p>
+      <p class="search-hint" id="searchHint"><span id="siteCount">423</span> platforms <!-- hint updated by JS --></p>
       <p class="search-error" id="searchError" style="display:none"></p>
+      <details id="paid" class="paid-panel" hidden>
+        <summary>Optional paid infrastructure — sandbox</summary>
+        <p id="paidStatus" role="status" aria-live="polite">Disabled. No measured paid rates are approved. Free scans are unchanged.</p>
+        <label class="toggle-label"><input type="checkbox" id="paidOptIn" disabled> Allow sandbox paid checks under the terms below (off by default)</label>
+        <p id="paidTerms">USD daily postpaid, with earlier credit-threshold collection. Measured supplier usage before promotional credits is shared equally across comparable requests, plus a separately disclosed margin, including inconclusive results. PROBE test, duplicate and error shares are absorbed, not redistributed. Fractional usage carries forward without per-request rounding up. Your card issuer may charge conversion fees. Revocation stops new spending, not existing debt. Stripe may retain identity/payment records; PROBE stores pseudonymous references, consent and a ledger.</p>
+        <p id="paidRates">Rates unavailable — paid execution disabled.</p>
+        <div id="paidControls" hidden>
+          <details id="paidSessionHelp">
+            <summary>Save a recovery code or restore this billing session</summary>
+            <p>No account or email is required. Keep the code in a password manager: anyone holding it can access this billing session. Lost cookie and lost code require <a href="/#contact">operator assistance</a>; do not send your code or card details in a message.</p>
+            <label><input type="checkbox" id="paidCodeReplaceConsent"> Create a private recovery code; replace and invalidate any previous code</label>
+            <button type="button" class="btn" id="paidCreateCode">Create recovery code</button>
+            <div id="paidCodeOutput" hidden>
+              <label>Private recovery code <input type="password" id="paidNewCode" readonly autocomplete="off" spellcheck="false" aria-label="New private recovery code"></label>
+              <button type="button" class="btn" id="paidRevealCode">Show / hide code</button>
+              <button type="button" class="btn" id="paidCopyCode">Copy code</button>
+              <label><input type="checkbox" id="paidCodeSaved"> I saved this code privately before leaving this page</label>
+            </div>
+            <label>Your saved recovery code <input type="password" id="paidRestoreCode" maxlength="43" autocomplete="off" spellcheck="false"></label>
+            <button type="button" class="btn" id="paidRestoreSession">Restore billing session</button>
+            <p id="paidSessionStatus" role="status" aria-live="polite"></p>
+          </details>
+          <button type="button" class="btn" id="paidSetup">Save sandbox payment method with Stripe</button>
+          <label>Optional lifetime cap (USD) <input type="text" id="paidCap" inputmode="decimal" maxlength="12" placeholder="No customer cap"></label>
+          <button type="button" class="btn" id="paidSaveCap">Save cap</button>
+          <label>Approved source <select id="paidSource"></select></label>
+          <button type="button" class="btn" id="paidRun" disabled>Paid check this username</button>
+          <button type="button" class="btn" id="paidRefresh">Refresh meter</button>
+          <button type="button" class="btn" id="paidRevoke">Revoke new spending</button>
+          <div id="paidRecovery" hidden>
+            <p>Spending is paused. Stripe can authenticate a debt payment or save a replacement card. Paying never resumes spending or reverses revocation. A private saved recovery code can restore a lost browser session; there is no customer account or email recovery.</p>
+            <label><input type="checkbox" id="paidRecoveryConsent"> Agree to the terms above to save a replacement card or pay the disclosed outstanding debt through Stripe</label>
+            <button type="button" class="btn" id="paidReplace">Replace sandbox card only</button>
+            <button type="button" class="btn" id="paidSettle">Review and pay sandbox debt with Stripe</button>
+            <button type="button" class="btn" id="paidResume">Explicitly resume new spending</button>
+            <p id="paidRecoveryStatus" role="status" aria-live="polite"></p>
+          </div>
+        </div>
+        <div id="turnstileContainerPaid"></div>
+        <p id="paidMeter">No paid usage.</p>
+        <ul id="paidJobs" aria-label="Separate paid check results"></ul>
+      </details>
       <!-- Turnstile security widget (invisible mode — only shows UI if challenge needed) -->
       <div id="turnstileContainer" style="margin-top:0.25rem;"></div>
     </div>
@@ -174,7 +221,7 @@
           <button class="filter-pill" data-cat="developer">Developer</button>
           <button class="filter-pill" data-cat="gaming">Gaming</button>
           <button class="filter-pill" data-cat="content">Content</button>
-          <button class="filter-pill" data-cat="forum">Forum</button>
+          <button class="filter-pill" data-cat="forum">Forums and communities</button>
           <button class="filter-pill" data-cat="professional">Professional</button>
           <button class="filter-pill" data-cat="shopping">Shopping</button>
           <button class="filter-pill" data-cat="misc">Misc</button>
@@ -265,7 +312,7 @@
         <h2 class="about-heading">Public clues.<br>Clearer context.</h2>
       </div>
       <div class="about-copy">
-        <p>PROBE helps you find where a public username appears online. It checks <strong id="heroCount">318</strong> sources across social networks, developer communities, forums, gaming platforms, marketplaces, and the wider web.</p>
+        <p>PROBE helps you find where a public username appears online. It checks <strong id="heroCount">423</strong> sources across social networks, developer communities, forums, gaming platforms, marketplaces, and the wider web.</p>
         <p>Each result is a useful lead, not proof that two accounts belong to the same person. When a site does not give us a clear answer, we say so and leave the final check to you.</p>
         <a class="text-link" href="/blog/measuring-username-search-accuracy">Read how we measure accuracy <span aria-hidden="true">↗</span></a>
       </div>
@@ -370,6 +417,8 @@
       <div class="np-pins-section">
         <span class="np-pins-label">pinned <span id="npPinCount">0</span></span>
         <div class="np-pins" id="npPins"><span class="np-empty">No pins yet</span></div>
+        <button class="np-capture-dl" id="npClearSaved" style="display:none">Clear saved pins &amp; captures</button>
+        <div id="npCapturesSection" style="display:none"><span class="np-pins-label">captures <span id="npCaptureCount">0</span></span><div id="npCaptures"></div></div>
         <div class="np-url-row">
           <input class="np-url-input" id="npUrlInput" type="url" placeholder="+ paste URL to pin" autocomplete="off" aria-label="URL to pin">
           <button class="np-url-btn" id="npAddUrl" title="Add" aria-label="Add pinned URL">↵</button>
@@ -378,6 +427,6 @@
     </div>
   </div>
 
-  <script src="script.min.js?v=17" defer></script>
+  <script src="script.min.js?v=28" defer></script>
 </body>
 </html>

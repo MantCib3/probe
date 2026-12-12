@@ -3,9 +3,27 @@
 const assert = require('node:assert/strict');
 const { EventEmitter } = require('node:events');
 const test = require('node:test');
-const { createStagingHandler } = require('../staging-probe');
+const { createStagingHandler, extractControlMarkerEvidence } = require('../staging-probe');
 
 const secret = 'a'.repeat(64);
+
+test('marker discovery returns only redacted title templates and identity JSON paths', () => {
+  const titleEvidence = extractControlMarkerEvidence({
+    body: Buffer.from('<title>Alice Profile - Example</title>'), complete: true, truncated: false,
+  }, 'Alice');
+  assert.deepEqual(titleEvidence, {
+    positiveIdentityMarkers: ['<title>{} Profile - Example</title>'], jsonIdentityPaths: [],
+  });
+  const jsonEvidence = extractControlMarkerEvidence({
+    body: Buffer.from('{"user":{"login":"alice","name":"Alice Example"},"bio":"alice"}'),
+    complete: true, truncated: false,
+  }, 'alice');
+  assert.deepEqual(jsonEvidence, { positiveIdentityMarkers: [], jsonIdentityPaths: ['/user/login'] });
+  assert.equal(JSON.stringify(jsonEvidence).includes('alice'), false);
+  assert.deepEqual(extractControlMarkerEvidence({
+    body: Buffer.from('<title>Alice - Example</title>'), complete: false, truncated: false,
+  }, 'Alice'), { positiveIdentityMarkers: [], jsonIdentityPaths: [] });
+});
 function setup(overrides = {}) {
   let calls = 0;
   const handler = createStagingHandler({
@@ -34,12 +52,266 @@ function setup(overrides = {}) {
   return { request, calls: () => calls };
 }
 
+test('supplier allocation acceptance requires authentication, POST, bounded input and a configured callback', async () => {
+  const route = '/api/staging-billing-supplier-acceptance';
+  let calls = 0;
+  const fixture = setup({ supplierAcceptance: async input => {
+    calls++;
+    assert.equal(input.action, 'status');
+    return { maximumRequests: 2, paidExecutionEnabled: false };
+  } });
+  assert.equal((await fixture.request({ route, authorization: '' })).status, 401);
+  assert.equal((await fixture.request({ route, method: 'GET' })).status, 405);
+  assert.equal(calls, 0);
+  assert.equal((await fixture.request({ route, body: '{invalid' })).status, 400);
+  const result = await fixture.request({ route, body: '{"action":"status"}' });
+  assert.equal(result.status, 200);
+  assert.equal(result.payload.acceptance.maximumRequests, 2);
+  assert.equal(calls, 1);
+  assert.equal((await setup().request({ route })).status, 404);
+  const oversized = setup({ supplierAcceptance: async () => assert.fail('must not execute'),
+    readBody: async (req, limit) => {
+      assert.equal(limit, 16384);
+      throw Object.assign(new Error('large'), { code: 'BODY_TOO_LARGE' });
+    } });
+  assert.equal((await oversized.request({ route })).status, 413);
+});
+
 test('staging is opt-in and refuses a missing or short key', async () => {
   assert.throws(() => setup({ secret: '' }), /at least 32 bytes/);
   assert.throws(() => setup({ secret: 'short' }), /at least 32 bytes/);
   const fixture = setup({ enabled: false, secret: '' });
   assert.equal((await fixture.request()).status, 404);
   assert.equal(fixture.calls(), 0);
+});
+
+test('guarded census requires a configured guard and rejects credentialed sources and body capture', async () => {
+  const guarded = '{"site":"Example","username":"alice","guardedCensus":true}';
+  assert.equal((await setup().request({ body: guarded })).status, 400);
+  let guardOptions;
+  const fixture = setup({
+    sites: [{ name: 'Example' }, { name: 'Credentialed', credential: { env: 'KEY' } }],
+    censusCampaign: {
+      beginProbe: () => ({ requestGuard: () => {}, finish() {} }),
+      status: () => ({ used: 0 }),
+    },
+    probeWithDeadline: (_site, _username, _deadline, options) => {
+      guardOptions = options;
+      return { promise: Promise.resolve({ status: 'unknown' }), cancel() {} };
+    },
+  });
+  assert.equal((await fixture.request({ body: guarded })).status, 200);
+  assert.equal(typeof guardOptions.requestGuard, 'function');
+  assert.equal((await fixture.request({ body: guarded.replace('Example', 'Credentialed') })).status, 400);
+  assert.equal((await fixture.request({ body: guarded.replace('true}', 'true,"captureLabBody":true}') })).status, 400);
+  assert.equal((await fixture.request({ body: '{"guardedCensus":true,"census":{}}' })).status, 400);
+});
+
+test('guarded controls are opt-in, exclude held and credentialed sources, and forbid authenticated headers', async () => {
+  const body = JSON.stringify({ site: 'Manual', username: 'alice', guardedControls: true,
+    instanceId: 'instance', campaignId: 'campaign' });
+  assert.equal((await setup().request({ body })).status, 400);
+  let probeSite;
+  let guard;
+  let finished = 0;
+  const fixture = setup({
+    sites: [
+      { name: 'Manual', undetectable: true },
+      { name: 'Figma', undetectable: true },
+      { name: 'Defunct', defunct: true },
+      { name: 'Credentialed', undetectable: true, credential: { env: 'KEY' } },
+      { name: 'Login', undetectable: true, requiresAuth: true },
+      { name: 'OutsideScope' },
+    ],
+    controlCampaign: {
+      beginProbe: () => ({ requestGuard: () => 'allowed', finish() { finished++; } }),
+      status: () => ({ used: 0 }),
+    },
+    probeWithDeadline: (site, _username, _deadline, options) => {
+      probeSite = site;
+      guard = options.requestGuard;
+      return { promise: Promise.resolve({ status: 'unknown' }), cancel() {} };
+    },
+  });
+  const response = await fixture.request({ body });
+  assert.equal(response.status, 200);
+  assert.equal(response.payload.guardedControls.used, 0);
+  assert.equal(probeSite.undetectable, false);
+  assert.equal(finished, 1);
+  assert.equal(guard({ headers: { 'User-Agent': 'PROBE' } }), 'allowed');
+  for (const header of ['Cookie', 'Authorization', 'x-api-key']) {
+    assert.throws(() => guard({ headers: { [header]: 'secret' } }),
+      { code: 'staging_guard_credentials_or_custom_headers' });
+  }
+  for (const name of ['Figma', 'Defunct', 'Credentialed', 'Login', 'OutsideScope']) {
+    assert.equal((await fixture.request({ body: body.replace('Manual', name) })).status, 400);
+  }
+  assert.equal((await fixture.request({ body: body.replace('true,', 'true,\"captureLabBody\":true,') })).status, 400);
+  assert.equal((await fixture.request({ body: body.replace('true,', 'true,\"guardedCensus\":true,') })).status, 400);
+});
+
+test('defunct verification captures redacted identity markers under the same guarded campaign', async () => {
+  const site = { name: 'BuzzFeed', url: 'https://example.com/{}', defunct: true, expectedStatus: 200 };
+  let probeOptions;
+  const fixture = setup({
+    sites: [site],
+    controlCampaign: {
+      beginProbe: () => ({ requestGuard: () => 'reserved', finish() {} }),
+      status: () => ({ used: 1 }),
+    },
+    probeWithDeadline: (_site, _username, _deadline, options) => {
+      probeOptions = options;
+      return {
+        promise: Promise.resolve({ status: 'found', statusCode: 200, reasonCodes: ['site_expected_status'] }),
+        labBody: Promise.resolve({
+          body: Buffer.from('<title>Alice Profile - BuzzFeed</title>'), complete: true, truncated: false,
+        }),
+        cancel() {},
+      };
+    },
+  });
+  const response = await fixture.request({ body: JSON.stringify({
+    site: site.name, username: 'Alice', guardedControls: true, captureControlMarkers: true,
+    instanceId: 'instance', campaignId: 'campaign',
+  }) });
+  assert.equal(response.status, 200);
+  assert.equal(typeof probeOptions.requestGuard, 'function');
+  assert.equal(probeOptions.captureLabBody, true);
+  assert.deepEqual(response.payload.controlMarkerEvidence, {
+    positiveIdentityMarkers: ['<title>{} Profile - BuzzFeed</title>'], jsonIdentityPaths: [],
+  });
+  assert.equal(JSON.stringify(response.payload).includes('Alice'), false);
+  assert.equal(response.payload.labBody, undefined);
+});
+
+test('guarded verification overlays identity markers without changing the catalog', async () => {
+  const { classify } = require('../lib/classifier');
+  const site = { name: 'BuzzFeed', url: 'https://example.com/{}', defunct: true, expectedStatus: 200 };
+  let probedSite;
+  const fixture = setup({
+    sites: [site],
+    controlCampaign: {
+      beginProbe: () => ({ requestGuard: () => 'reserved', finish() {} }),
+      status: () => ({ used: 1 }),
+    },
+    probeWithDeadline: (candidate, _username, _deadline, options) => {
+      probedSite = candidate;
+      assert.equal(typeof options.requestGuard, 'function');
+      return { promise: Promise.resolve({ status: 'found', statusCode: 200, reasonCodes: ['site_positive_message'] }), cancel() {} };
+    },
+  });
+  const response = await fixture.request({ body: JSON.stringify({
+    site: site.name, username: 'alice', guardedControls: true,
+    controlIdentityEvidence: { positiveIdentityMarkers: ['<title>{} Profile - BuzzFeed</title>'] },
+    instanceId: 'instance', campaignId: 'campaign',
+  }) });
+  assert.equal(response.status, 200);
+  assert.deepEqual(probedSite.positiveIdentityMarkers, ['<title>{} Profile - BuzzFeed</title>']);
+  assert.equal(site.positiveIdentityMarkers, undefined);
+  const classifyBody = (username, body) => classify(probedSite, username,
+    probedSite.url.replace('{}', username), 200, {}, body, 'https', false, probedSite.expectedStatus).status;
+  assert.equal(classifyBody('alice', '<title>alice Profile - BuzzFeed</title>'), 'found');
+  assert.equal(classifyBody('bob', '<title>alice Profile - BuzzFeed</title>'), 'unknown');
+});
+
+test('API identity evidence requires a guarded JSON equality predicate for the requested username', async () => {
+  const { classifyJsonResponse } = require('../source-request-adapter');
+  const site = { name: 'Gitea', url: 'https://gitea.com/api/v1/users/{}', defunct: true, expectedStatus: 200 };
+  let probedSite;
+  const fixture = setup({
+    sites: [site],
+    controlCampaign: {
+      beginProbe: () => ({ requestGuard: () => 'reserved', finish() {} }),
+      status: () => ({ used: 1 }),
+    },
+    probeWithDeadline: candidate => {
+      probedSite = candidate;
+      return { promise: Promise.resolve({ status: 'found', statusCode: 200, reasonCodes: ['adapter_json_positive'] }), cancel() {} };
+    },
+  });
+  const response = await fixture.request({ body: JSON.stringify({
+    site: site.name, username: 'alice', guardedControls: true,
+    controlIdentityEvidence: { jsonPositivePath: '/login' },
+    instanceId: 'instance', campaignId: 'campaign',
+  }) });
+  assert.equal(response.status, 200);
+  const predicate = probedSite.requestAdapter.response.json.positive;
+  assert.deepEqual(predicate, { path: '/login', op: 'equals', value: 'alice' });
+  assert.deepEqual(classifyJsonResponse(probedSite.requestAdapter, '{"login":"alice"}'),
+    { status: 'found', reason: 'adapter_json_positive' });
+  assert.deepEqual(classifyJsonResponse(probedSite.requestAdapter, '{"login":"someone-else"}'),
+    { status: 'unknown', reason: 'adapter_json_inconclusive' });
+  const invalid = await fixture.request({ body: JSON.stringify({
+    site: site.name, username: 'alice', guardedControls: true,
+    controlIdentityEvidence: { jsonPositivePath: '/alice/login' },
+    instanceId: 'instance', campaignId: 'campaign',
+  }) });
+  assert.equal(invalid.status, 400);
+});
+
+test('guarded control campaign commands require staging authentication and no conflicting fields', async () => {
+  const fixture = setup({ controlCampaign: { command: () => ({ used: 0 }) } });
+  const body = '{"controlCampaign":{"action":"start"}}';
+  assert.equal((await fixture.request({ body, authorization: '' })).status, 401);
+  assert.equal((await fixture.request({ body })).payload.guardedControls.used, 0);
+  assert.equal((await fixture.request({ body: '{"controlCampaign":{},"site":"Manual"}' })).status, 400);
+});
+
+test('campaign commands are authenticated, bounded, and do not invoke a profile probe', async () => {
+  const seen = [];
+  const fixture = setup({ censusCampaign: { command: input => { seen.push(input); return { used: 0 }; } } });
+  const body = '{"guardedCampaign":{"action":"start"}}';
+  assert.equal((await fixture.request({ body, authorization: '' })).status, 401);
+  assert.equal((await fixture.request({ body, method: 'GET' })).status, 405);
+  assert.equal((await fixture.request({ body })).payload.guardedCampaign.used, 0);
+  assert.equal(fixture.calls(), 0);
+  assert.deepEqual(seen, [{ action: 'start' }]);
+  assert.equal((await fixture.request({ body: '{"guardedCampaign":{},"site":"Example"}' })).status, 400);
+  assert.equal((await setup().request({ body })).status, 404);
+});
+
+test('body capture is authenticated, explicitly requested and returned separately from the verdict', async () => {
+  let captures = 0;
+  const fixture = setup({ probeWithDeadline: (_site, _username, _deadline, options) => {
+    const enabled = options?.captureLabBody === true;
+    if (enabled) captures++;
+    return {
+      promise: Promise.resolve({ status: 'found', reasonCodes: ['fixture'] }),
+      ...(enabled ? { labBody: Promise.resolve({ body: Buffer.from('profile'), complete: true, truncated: false, statusCode: 200 }) } : {}),
+      cancel() {},
+    };
+  } });
+  const body = '{"site":"Example","username":"alice","captureLabBody":true}';
+  assert.equal((await fixture.request({ body, authorization: '' })).status, 401);
+  assert.equal(captures, 0);
+  const response = await fixture.request({ body });
+  assert.equal(response.payload.result.status, 'found');
+  assert.equal(response.payload.result.labBody, undefined);
+  assert.equal(Buffer.from(response.payload.labBody.body, 'base64').toString(), 'profile');
+  assert.equal(typeof response.payload.captureWaitMs, 'number');
+  assert.equal((await fixture.request()).payload.labBody, undefined);
+  assert.equal((await fixture.request({ body: body.replace('true', '"yes"') })).status, 400);
+});
+
+test('body retention cleanup is authenticated and remains separate from paid execution', async () => {
+  let calls = 0;
+  const fixture = setup({ bodyRetention: async () => { calls++; return { deleted: 2 }; } });
+  const route = '/api/staging-body-retention';
+  assert.equal((await fixture.request({ route, authorization: '' })).status, 401);
+  assert.equal((await fixture.request({ route, method: 'GET' })).status, 405);
+  assert.equal((await fixture.request({ route })).payload.retention.deleted, 2);
+  assert.equal((await fixture.request({ route })).status, 429);
+  assert.equal(calls, 1);
+  assert.equal(fixture.calls(), 0);
+  assert.equal((await setup().request({ route })).status, 404);
+});
+
+test('body retention reports cleanup failures without exposing their details', async () => {
+  const fixture = setup({ bodyRetention: async () => { throw new Error('private database detail'); } });
+  const response = await fixture.request({ route: '/api/staging-body-retention' });
+  assert.equal(response.status, 503);
+  assert.equal(response.payload.error, 'Lab body retention cleanup failed.');
+  assert.equal(JSON.stringify(response.payload).includes('private database detail'), false);
 });
 
 test('unauthenticated, wrong-key, and wrong-method requests do not probe', async () => {
@@ -60,12 +332,200 @@ test('health exposes fingerprints and commit only after authentication', async (
   assert.equal(fixture.calls(), 0);
 });
 
+test('billing health requires authentication, is bounded and reports failures explicitly', async () => {
+  let checks = 0;
+  const fixture = setup({ billingHealth: async () => { checks++; return { tls: true, readOnly: true }; } });
+  const route = '/api/staging-billing-health';
+  assert.equal((await fixture.request({ route, method: 'GET', authorization: '' })).status, 401);
+  assert.equal(checks, 0);
+  assert.equal((await fixture.request({ route })).status, 405);
+  const result = await fixture.request({ route, method: 'GET' });
+  assert.equal(result.status, 200);
+  assert.equal(result.payload.database.readOnly, true);
+  assert.equal((await fixture.request({ route, method: 'GET' })).status, 429);
+  assert.equal(checks, 1);
+  const failed = setup({ billingHealth: async () => { throw new Error('private connection details'); } });
+  const failure = await failed.request({ route, method: 'GET' });
+  assert.equal(failure.status, 503);
+  assert.equal(JSON.stringify(failure.payload).includes('private connection details'), false);
+  assert.equal((await setup().request({ route, method: 'GET' })).status, 404);
+});
+
 test('invalid JSON, arbitrary URLs, manual sources and invalid usernames are rejected', async () => {
   const fixture = setup();
   for (const body of ['null', '{', '{"site":"https://example.com","username":"alice"}', '{"site":"Manual","username":"alice"}', '{"site":"Example","username":"a/b"}']) {
     assert.equal((await fixture.request({ body })).status, 400);
   }
   assert.equal(fixture.calls(), 0);
+});
+
+test('recovery migration/check is authenticated, bounded, separately confirmed and does not invoke accounting or providers', async () => {
+  let checks = 0;
+  const fixture = setup({ billingRecovery: async () => {
+    checks++;
+    return { migrations: 2, checks: ['fixture'], fixturesRemoved: true, providerRequests: 0, paymentRequests: 0 };
+  }, billingAccounting: async () => assert.fail('Original accounting must not run.') });
+  const route = '/api/staging-billing-recovery';
+  const body = '{"confirmation":"migrate-and-uuid-owned-recovery-fixtures-v1"}';
+  assert.equal((await fixture.request({ route, body, authorization: '' })).status, 401);
+  assert.equal((await fixture.request({ route, method: 'GET' })).status, 405);
+  for (const invalid of ['{}','{"confirmation":"uuid-owned-accounting-fixtures-v1"}',
+    '{"confirmation":"migrate-and-uuid-owned-recovery-fixtures-v1","extra":true}']) {
+    assert.equal((await fixture.request({ route, body: invalid })).status, 400);
+  }
+  const result = await fixture.request({ route, body });
+  assert.equal(result.status, 200);
+  assert.equal(result.payload.recovery.fixturesRemoved, true);
+  assert.equal(result.payload.recovery.paymentRequests, 0);
+  assert.equal(checks, 1);
+  assert.equal((await fixture.request({ route, body })).status, 429);
+  assert.equal((await setup().request({ route, body })).status, 404);
+  assert.equal(fixture.calls(), 0);
+});
+test('hosted sandbox recovery action requires its own exact bounded confirmation', async () => {
+  let calls = 0;
+  const fixture = setup({ stripeSetup: async input => { calls++; return { action: input.action, supplierRequests: 0 }; } });
+  const route = '/api/staging-billing-stripe-setup';
+  const body = '{"action":"recovery-start","guestId":"7604ef47-7cb3-4d65-8d48-0ca2f879becd","confirmation":"stripe-test-recovery-one-checkout-v1"}';
+  assert.equal((await fixture.request({ route, body, authorization: '' })).status, 401);
+  assert.equal((await fixture.request({ route, body: body.replace('stripe-test-recovery-one-checkout-v1','stripe-test-setup-only-v1') })).status, 400);
+  assert.equal((await fixture.request({ route, body: body.replace('recovery-start','pay') })).status, 400);
+  assert.equal((await fixture.request({ route, body: body.replace('}', ',"amount":100}') })).status, 400);
+  const result = await fixture.request({ route, body });
+  assert.equal(result.status, 200);
+  assert.equal(result.payload.setup.action, 'recovery-start');
+  assert.equal(calls, 1);
+});
+test('sandbox replacement uses separate confirmation and rejects payment/extra fields', async () => {
+  let calls = 0;
+  const fixture = setup({ stripeSetup: async input => { calls++; return { action: input.action }; } });
+  const route = '/api/staging-billing-stripe-setup';
+  const body = '{"action":"replacement-start","guestId":"7604ef47-7cb3-4d65-8d48-0ca2f879becd","confirmation":"stripe-test-replacement-one-setup-v1"}';
+  assert.equal((await fixture.request({ route, body, authorization: '' })).status, 401);
+  assert.equal((await fixture.request({ route, body: body.replace('replacement-start','pay') })).status, 400);
+  assert.equal((await fixture.request({ route, body: body.replace('}', ',"amount":100}') })).status, 400);
+  assert.equal((await fixture.request({ route, body })).status, 200);
+  assert.equal(calls, 1);
+});
+
+test('accounting writes require authentication, POST, explicit confirmation and a bounded body', async () => {
+  let checks = 0;
+  const fixture = setup({ billingAccounting: async () => { checks++; return { fixtureWrites: true, fixturesRemoved: true }; } });
+  const route = '/api/staging-billing-accounting';
+  const body = '{"confirmation":"uuid-owned-accounting-fixtures-v1"}';
+  assert.equal((await fixture.request({ route, body, authorization: '' })).status, 401);
+  assert.equal((await fixture.request({ route, body, method: 'GET' })).status, 405);
+  for (const invalid of ['null', '{', '[]', '{}', '{"confirmation":"other"}',
+    '{"confirmation":"uuid-owned-accounting-fixtures-v1","url":"https://example.com"}']) {
+    assert.equal((await fixture.request({ route, body: invalid })).status, 400);
+  }
+  assert.equal(checks, 0);
+  assert.equal((await fixture.request({ route, body })).status, 200);
+  assert.equal((await fixture.request({ route, body })).status, 429);
+  assert.equal(checks, 1);
+  assert.equal((await setup().request({ route, body })).status, 404);
+  const large = setup({ billingAccounting: async () => { checks++; },
+    readBody: async () => { throw Object.assign(new Error('large'), { code: 'BODY_TOO_LARGE' }); } });
+  assert.equal((await large.request({ route, body })).status, 413);
+  assert.equal(checks, 1);
+});
+
+test('accounting checks exclude concurrent invocations and report cleanup failures without secrets', async () => {
+  let finish;
+  const route = '/api/staging-billing-accounting';
+  const body = '{"confirmation":"uuid-owned-accounting-fixtures-v1"}';
+  const fixture = setup({ billingAccounting: () => new Promise(resolve => { finish = resolve; }) });
+  const first = fixture.request({ route, body });
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal((await fixture.request({ route, body })).status, 429);
+  finish({ fixturesRemoved: true });
+  assert.equal((await first).status, 200);
+  const failed = setup({ billingAccounting: async () => { throw new Error('private connection details'); } });
+  const result = await failed.request({ route, body });
+  assert.equal(result.status, 503);
+  assert.equal(JSON.stringify(result.payload).includes('private connection details'), false);
+});
+
+test('Stripe readiness requires authentication and shares the bounded database readiness budget', async () => {
+  let checks = 0;
+  const fixture = setup({ stripeHealth: async () => { checks++; return { mode: 'test', paymentRequests: 0 }; },
+    billingHealth: async () => { throw new Error('Shared budget should prevent this call.'); } });
+  const route = '/api/staging-billing-stripe-health';
+  assert.equal((await fixture.request({ route, method: 'GET', authorization: '' })).status, 401);
+  assert.equal((await fixture.request({ route })).status, 405);
+  assert.equal(checks, 0);
+  const response = await fixture.request({ route, method: 'GET' });
+  assert.equal(response.status, 200);
+  assert.equal(response.payload.stripe.mode, 'test');
+  assert.equal((await fixture.request({ route: '/api/staging-billing-health', method: 'GET' })).status, 429);
+  assert.equal((await fixture.request({ route, method: 'GET' })).status, 429);
+  assert.equal(checks, 1);
+  assert.equal((await setup().request({ route, method: 'GET' })).status, 404);
+  const failed = setup({ stripeHealth: async () => { throw new Error('private account details'); } });
+  const failure = await failed.request({ route, method: 'GET' });
+  assert.equal(failure.status, 503);
+  assert.equal(JSON.stringify(failure.payload).includes('private account details'), false);
+});
+
+test('sandbox setup requires authenticated explicit bounded confirmation and excludes concurrent calls', async () => {
+  const route = '/api/staging-billing-stripe-setup';
+  const body = JSON.stringify({ action: 'start', guestId: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
+    confirmation: 'stripe-test-setup-only-v1' });
+  let calls = 0;
+  let finish;
+  const fixture = setup({ stripeSetup: async input => {
+    calls++;
+    assert.equal(input.action, 'start');
+    return new Promise(resolve => { finish = resolve; });
+  } });
+  assert.equal((await fixture.request({ route, body, authorization: '' })).status, 401);
+  assert.equal((await fixture.request({ route, body, method: 'GET' })).status, 405);
+  for (const invalid of ['null', '{}', '[1]', '{', body.replace('start', 'collect'),
+    body.replace('aaaaaaaa-aaaa', 'invalid')]) {
+    assert.equal((await fixture.request({ route, body: invalid })).status, 400);
+  }
+  assert.equal(calls, 0);
+  const first = fixture.request({ route, body });
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal((await fixture.request({ route, body })).status, 429);
+  finish({ sandbox: true });
+  assert.equal((await first).status, 200);
+  assert.equal((await fixture.request({ route, body })).status, 429);
+  assert.equal(calls, 1);
+  assert.equal((await setup().request({ route, body })).status, 404);
+});
+
+test('test-payment action requires its own exact confirmation and fixed scenario', async () => {
+  let calls = 0;
+  const fixture = setup({ stripeSetup: async input => { calls++; return { scenario: input.scenario }; } });
+  const route = '/api/staging-billing-stripe-setup';
+  const input = { action: 'pay', guestId: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
+    scenario: 'success', confirmation: 'stripe-test-payments-v1' };
+  for (const changes of [{ confirmation: 'stripe-test-setup-only-v1' }, { scenario: 'custom' },
+    { amount: 100000 }, { action: 'refund' }]) {
+    assert.equal((await fixture.request({ route, body: JSON.stringify({ ...input, ...changes }) })).status, 400);
+  }
+  assert.equal(calls, 0);
+  assert.equal((await fixture.request({ route, body: JSON.stringify(input) })).status, 200);
+  assert.equal(calls, 1);
+});
+
+test('supplier trial is authenticated, bounded and never accepts caller controls or retries', async () => {
+  let calls = 0;
+  const fixture = setup({ supplierTrial: async () => { calls++; return { maximumRequests: 4 }; } });
+  const route = '/api/staging-billing-supplier-trial';
+  const input = { action: 'start', confirmation: 'four-http-requests-no-retries-v1' };
+  const body = JSON.stringify(input);
+  assert.equal((await fixture.request({ route, body, authorization: '' })).status, 401);
+  assert.equal((await fixture.request({ route, body, method: 'GET' })).status, 405);
+  for (const invalid of ['null', '{', JSON.stringify({ ...input, mode: 'browser' }),
+    JSON.stringify({ ...input, action: 'retry' })]) {
+    assert.equal((await fixture.request({ route, body: invalid })).status, 400);
+  }
+  assert.equal(calls, 0);
+  assert.equal((await fixture.request({ route, body })).status, 200);
+  assert.equal(calls, 1);
+  assert.equal((await setup().request({ route, body })).status, 404);
 });
 
 test('oversized bodies are rejected explicitly', async () => {

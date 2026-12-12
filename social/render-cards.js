@@ -19,9 +19,9 @@ const cards = [
     slug: 'probe-blog', kicker: 'FIELD NOTES', accent: STYLE.lime,
     title: 'THE<br>PROBE<br>LOG',
     deck: 'How PROBE measures results, handles<br>uncertainty, and keeps sources useful.',
-    metric: '318', metricLabel: 'ACTIVE SOURCES',
+    metric: '2977', metricLabel: 'ACTIVE SOURCES',
     foot: 'usernameprobe.com/blog',
-    stats: [['269', 'AUTOMATIC'], ['49', 'MANUAL ONLY']],
+    stats: [['2933', 'AUTOMATIC'], ['44', 'MANUAL ONLY']],
   },
   {
     slug: 'probe-roadmap', kicker: 'BUILD IN PUBLIC', accent: STYLE.yellow,
@@ -65,11 +65,11 @@ const cards = [
   },
   {
     slug: 'maintaining-a-source-catalog', kicker: 'KEEPING SOURCES CURRENT', accent: STYLE.yellow,
-    title: 'MAINTAINING<br>318 ACTIVE<br>SOURCES',
+    title: 'MAINTAINING<br>2977 ACTIVE<br>SOURCES',
     deck: 'Automatic checks and manual links,<br>tested as platforms change.',
-    metric: '318', metricLabel: 'ACTIVE SOURCES',
+    metric: '2977', metricLabel: 'ACTIVE SOURCES',
     foot: 'usernameprobe.com/blog/maintaining-a-source-catalog',
-    stats: [['269', 'AUTOMATIC'], ['49', 'MANUAL ONLY']],
+    stats: [['2933', 'AUTOMATIC'], ['44', 'MANUAL ONLY']],
   },
   {
     slug: 'what-your-username-doesnt-hide', kicker: 'PRIVACY', accent: STYLE.purple,
@@ -126,14 +126,6 @@ const cards = [
     side: '<div class="panel"><strong class="words">DIGITAL<br>DUST</strong><span>FLEETING TRACES</span></div>',
     foot: 'usernameprobe.com/blog/the-internet-isnt-forever',
     stats: [['Present', 'LIVE EVIDENCE'], ['Past', 'UNPROVEN ABSENCE']],
-  },
-  {
-    slug: 'honest-by-default', kicker: 'HOW PROBE WORKS', accent: STYLE.green,
-    title: 'HONEST<br>BY DEFAULT',
-    deck: 'Every request says who it is.<br>Some sources stay manual on purpose.',
-    side: '<div class="panel"><strong class="words">NO<br>MASKS</strong><span>IDENTIFIED REQUESTS</span></div>',
-    foot: 'usernameprobe.com/blog/honest-by-default',
-    stats: [['Named', 'EVERY REQUEST'], ['Terms', 'BEFORE COVERAGE']],
   },
   {
     slug: 'what-were-building-next', kicker: 'BUILD IN PUBLIC', accent: STYLE.blue,

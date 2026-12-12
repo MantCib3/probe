@@ -5,6 +5,10 @@ const http = require('node:http');
 const test = require('node:test');
 const { probeWithDeadline } = require('../server');
 const adapter = require('../source-request-adapter');
+const { setTestHostAllowlist } = require('../lib/net-guard');
+// Fixtures serve on 127.0.0.1; the engine's SSRF guard refuses private
+// hosts unless a test allowlists them (see lib/net-guard.js).
+setTestHostAllowlist(['127.0.0.1']);
 
 test('redirectMeansFound is opt-in, validated, and still yields to challenge and auth redirects', async t => {
   assert.throws(() => adapter.validateCatalog([{ name: 'Bad', url: 'https://x/{}', redirectMeansFound: 'yes' }]), /boolean/);

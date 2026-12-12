@@ -1,0 +1,48 @@
+source,unknown_for_handles,has_positiveMsg,checkMethod,undetectable,priority,caveat
+Facebook,150,False,message,True,login-walled (avoid),Public profile responses are indistinguishable from login/error shells without an authenticated browser session.
+Threads,150,True,message,True,unclear (medium),
+Unsplash,150,True,message,True,unclear (medium),
+Spotify,150,False,status_code,True,unclear (medium),"Manual check: server requests reflected two synthetic missing usernames in HTTP 200 pages, creating false positives. A profile-specific marker also remained inconclusive on the bounded scan body (reviewed 2026-11-03)."
+Quora,150,True,message,True,unclear (medium),
+ProductHunt,150,True,message,True,unclear (medium),
+Fiverr,150,True,message,True,unclear (medium),
+Upwork,150,True,message,True,unclear (medium),
+Etsy,150,True,message,True,unclear (medium),
+Redbubble,150,True,message,True,unclear (medium),
+eBay,150,True,message,True,unclear (medium),
+Society6,150,True,message,True,unclear (medium),
+Poshmark,150,True,message,True,unclear (medium),
+Depop,150,True,message,True,unclear (medium),
+Scribd,150,True,message,True,unclear (medium),
+Genius,150,True,message,True,unclear (medium),
+Pinterest,150,True,message,True,unclear (medium),
+Buy Me a Coffee,150,True,message,True,unclear (medium),
+VSCO,150,True,message,True,unclear (medium),
+Anime-Planet,150,False,status_code,True,bot-blocked (medium),"Manual check: Cloudflare challenges server requests. Real profiles (e.g. zala) load with HTTP 200, so the old mapping of 200 to ""not found"" was inverted, and missing names could not be observed past the challenge (reviewed 2026-11-03)."
+FACEIT,150,False,status_code,True,bot-blocked (medium),The former nickname endpoint returns 404 for existing users and public profiles are challenge-protected.
+Fortnite Tracker,150,False,message,True,unclear (medium),
+OPGG,150,False,message,True,unclear (medium),Summoner pages require the full Riot ID (name and tag); a username alone does not resolve to a profile.
+Playstation Network,150,False,message,True,bot-blocked (medium),"Manual check: the PSNProfiles user search also lists near-matches (searching Hakoom also returns Hakoom_), so a name match cannot be tied to one exact account, and Cloudflare blocks server requests to psnprofiles.com. Use the PSN Profiles source or open the search (reviewed 2026-11-03)."
+CodeSandbox,150,False,message,True,unclear (medium),
+Udemy,150,True,message,True,unclear (medium),
+PCPartPicker,150,False,message,True,login-walled (avoid),Profile pages redirect every visitor to the login page without an authenticated session.
+Quizlet,150,True,message,True,unclear (medium),
+Avid Community,150,False,message,True,unclear (medium),
+Beacons,150,False,message,True,unclear (medium),
+Bookcrossing,150,False,message,True,unclear (medium),
+Etoro,150,False,message,True,terms-blocked (avoid),Manual check only: eToro disallows /api/ in robots.txt and publishes no developer terms (reviewed 2026-10-15).
+Figma,150,False,message,True,terms-blocked (avoid),Manual check only: Figma prohibits programmatic access and disallows /api/ in robots.txt (terms reviewed 2026-10-15).
+Hubski,150,False,message,True,login-walled (avoid),Hubski is invite-only; existing and missing profiles both return the same login page without an authenticated session.
+Magix,150,False,message,True,login-walled (avoid),Profile pages redirect every visitor to the login page without an authenticated session.
+Peerlist,150,False,message,True,unclear (medium),
+peoople (Creator),150,False,message,True,unclear (medium),
+Polarsteps,150,False,status_code,True,JS-shell (prefer),The former username API returns 404 for existing users and public pages use an indistinguishable application shell.
+Pr0gramm,150,False,message,True,terms-blocked (avoid),Manual check only: no public terms permit automated access and the community prohibits bots (reviewed 2026-10-15).
+skeb,150,False,message,True,JS-shell (prefer),"Profiles render client-side; the server response is the same shell for existing and missing users, and the API rate-limits anonymous requests."
+StackOverflow,150,False,message,True,unclear (medium),
+Tagged,150,False,message,True,login-walled (avoid),Profile pages redirect every visitor to the sign-up page without an authenticated session.
+TF2 Backpack Examiner,150,True,message,True,unclear (medium),"Hosted checks are redirected to the home page even for existing profiles, which would read as not found; open the profile manually (reviewed 2026-11-02)."
+vapenews,150,False,message,True,login-walled (avoid),Profile pages redirect every visitor to the home page without an authenticated session.
+Znanija,150,False,message,True,unclear (medium),
+Wellfound,149,True,message,True,unclear (medium),
+Last.fm,143,False,message,False,unclear (medium),

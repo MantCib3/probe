@@ -97,12 +97,11 @@
     "urlMain": "https://www.threads.net",
     "category": "social",
     "checkMethod": "message",
-    "undetectable": true,
     "checkUrl": "https://www.threads.com/@{}",
-    "positiveMsg": "\"username\":",
+    "positiveMsg": "<meta property=\"og:type\" content=\"profile\" />",
     "errorMsg": "Page Not Found",
     "expectedStatus": 200,
-    "notFoundStatus": 302
+    "caveat": "Found-only: login redirects are inconclusive, so missing accounts may return unknown."
   },
   {
     "name": "Ask.fm",
@@ -217,6 +216,7 @@
     "checkMethod": "body",
     "apiUrl": "https://gitlab.com/api/v4/users?username={}",
     "positiveMsg": "\"id\":",
+    "positiveMissingStatus": "not_found",
     "cors": true,
     "expectedStatus": 200
   },
@@ -268,6 +268,7 @@
     "checkMethod": "body",
     "apiUrl": "https://hacker-news.firebaseio.com/v0/user/{}.json?orderBy=%22%24key%22&startAt=%22about%22&endAt=%22id%22",
     "positiveMsg": "\"id\":",
+    "positiveMissingStatus": "not_found",
     "cors": true,
     "expectedStatus": 200
   },
@@ -287,6 +288,7 @@
   },
   {
     "name": "CodePen",
+    "sourceId": "codepen",
     "url": "https://codepen.io/{}",
     "urlMain": "https://codepen.io",
     "category": "developer",
@@ -525,6 +527,7 @@
   },
   {
     "name": "Newgrounds",
+    "sourceId": "newgrounds",
     "url": "https://{}.newgrounds.com/",
     "urlMain": "https://www.newgrounds.com",
     "category": "gaming",
@@ -563,7 +566,9 @@
     "url": "https://psnprofiles.com/{}",
     "urlMain": "https://psnprofiles.com",
     "category": "gaming",
-    "checkMethod": "status_code"
+    "checkMethod": "status_code",
+    "abstainOn200": true,
+    "caveat": "The staged browser benchmark returned HTTP 200 and reflected a reviewed missing username in the body. Username reflection is not profile proof; abstain on 200 until an identity-bound positive rule is verified. Explicit missing and blocked responses remain classified."
   },
   {
     "name": "Roblox",
@@ -924,7 +929,7 @@
     "category": "content",
     "checkMethod": "status_code",
     "undetectable": true,
-    "caveat": "Manual check only: Spotify web pages are for personal, non-commercial use; automation requires the official Web API with registered credentials (reviewed 2026-10-15)."
+    "caveat": "Manual check: server requests reflected two synthetic missing usernames in HTTP 200 pages, creating false positives. A profile-specific marker also remained inconclusive on the bounded scan body (reviewed 2026-11-03)."
   },
   {
     "name": "Odysee",
@@ -963,6 +968,7 @@
   },
   {
     "name": "Quora",
+    "sourceId": "quora",
     "url": "https://www.quora.com/profile/{}",
     "urlMain": "https://www.quora.com",
     "category": "forum",
@@ -1037,13 +1043,16 @@
     "urlMain": "https://wellfound.com",
     "category": "professional",
     "checkMethod": "message",
-    "undetectable": true,
     "cfProxy": true,
-    "positiveMsg": "angellist",
+    "positiveIdentityMarkers": [
+      "<link href=\"https://wellfound.com/u/{}\" rel=\"canonical\">",
+      "<link href=\"https://wellfound.com/p/{}\" rel=\"canonical\">"
+    ],
     "errorMsg": "Page Not Found"
   },
   {
     "name": "Fiverr",
+    "sourceId": "fiverr",
     "url": "https://www.fiverr.com/{}",
     "urlMain": "https://www.fiverr.com",
     "category": "professional",
@@ -1064,6 +1073,7 @@
   },
   {
     "name": "Upwork",
+    "sourceId": "upwork",
     "url": "https://www.upwork.com/freelancers/~{}",
     "urlMain": "https://www.upwork.com",
     "category": "professional",
@@ -1075,6 +1085,7 @@
   },
   {
     "name": "Etsy",
+    "sourceId": "etsy",
     "url": "https://www.etsy.com/people/{}",
     "urlMain": "https://www.etsy.com",
     "category": "shopping",
@@ -1089,6 +1100,7 @@
   },
   {
     "name": "Redbubble",
+    "sourceId": "redbubble",
     "url": "https://www.redbubble.com/people/{}/shop",
     "urlMain": "https://www.redbubble.com",
     "category": "shopping",
@@ -1129,6 +1141,7 @@
   },
   {
     "name": "Poshmark",
+    "sourceId": "poshmark",
     "url": "https://poshmark.com/closet/{}",
     "urlMain": "https://poshmark.com",
     "category": "shopping",
@@ -1142,6 +1155,7 @@
   },
   {
     "name": "Depop",
+    "sourceId": "depop",
     "url": "https://www.depop.com/{}",
     "urlMain": "https://www.depop.com",
     "category": "shopping",
@@ -1394,6 +1408,7 @@
   },
   {
     "name": "VSCO",
+    "sourceId": "vsco",
     "url": "https://vsco.co/{}/gallery",
     "urlMain": "https://vsco.co",
     "category": "content",
@@ -1532,8 +1547,9 @@
     "category": "social",
     "checkMethod": "message",
     "cors": true,
-    "undetectable": true,
-    "caveat": "Manual check only: Tellonym terms prohibit automated access without prior permission (reviewed 2026-10-15)."
+    "positiveMsg": "Send me Anonymous Questions! - @",
+    "positiveMissingStatus": "unknown",
+    "caveat": "Public profiles only. Verified with two existing accounts and two missing controls locally; hosted census confirms profile/404 contrast (reviewed 2026-11-03)."
   },
   {
     "name": "Truth Social",
@@ -1643,6 +1659,7 @@
   },
   {
     "name": "Anime-Planet",
+    "sourceId": "anime-planet",
     "url": "https://www.anime-planet.com/users/{}",
     "urlMain": "https://www.anime-planet.com/users/",
     "category": "social",
@@ -1890,6 +1907,7 @@
   },
   {
     "name": "Playstation Network",
+    "sourceId": "playstation-network",
     "url": "https://psnprofiles.com/xhr/search/users?q={}",
     "urlMain": "https://psnprofiles.com",
     "category": "gaming",
@@ -2284,8 +2302,9 @@
     "urlMain": "https://hackerone.com",
     "category": "developer",
     "checkMethod": "message",
-    "undetectable": true,
-    "caveat": "Manual check only: HackerOne publishes no public API for username lookups; its platform terms do not clearly permit this use (reviewed 2026-10-15)."
+    "positiveMsg": "HackerOne profile - ",
+    "positiveMissingStatus": "unknown",
+    "caveat": "Public profiles only. Verified with two existing accounts and two missing controls locally; hosted census confirms profile/404 contrast (reviewed 2026-11-03)."
   },
   {
     "name": "TryHackMe",
@@ -2301,6 +2320,7 @@
   },
   {
     "name": "Udemy",
+    "sourceId": "udemy",
     "url": "https://www.udemy.com/user/{}/",
     "urlMain": "https://www.udemy.com",
     "category": "developer",
@@ -2513,7 +2533,6 @@
     "category": "developer",
     "checkMethod": "message",
     "positiveMsg": "avatar-container d-flex",
-    "undetectable": true,
     "expectedStatus": 200,
     "notFoundStatus": 302
   },
@@ -2552,6 +2571,7 @@
   },
   {
     "name": "7cup",
+    "sourceId": "7cup",
     "url": "https://www.7cups.com/@{}",
     "urlMain": "https://7cups.com",
     "category": "social",
@@ -2742,14 +2762,18 @@
   },
   {
     "name": "Avid Community",
+    "sourceId": "avid-community",
     "url": "https://community.avid.com/members/{}/default.aspx",
     "urlMain": "https://community.avid.com",
     "category": "content",
     "checkMethod": "message",
     "errorMsg": "The user you requested cannot be found.",
-    "undetectable": true,
     "expectedStatus": 200,
-    "notFoundStatus": 302
+    "notFoundStatus": 302,
+    "positiveIdentityMarkers": [
+      "<title>{} Taylor - Avid Community</title>",
+      "<title>{} - Avid Community</title>"
+    ]
   },
   {
     "name": "babepedia",
@@ -2795,6 +2819,7 @@
   },
   {
     "name": "Beacons",
+    "sourceId": "beacons",
     "url": "https://beacons.ai/{}",
     "urlMain": "https://beacons.ai",
     "category": "social",
@@ -2876,6 +2901,7 @@
   },
   {
     "name": "Bookcrossing",
+    "sourceId": "bookcrossing",
     "url": "https://www.bookcrossing.com/mybookshelf/{}",
     "urlMain": "https://bookcrossing.com",
     "category": "misc",
@@ -3104,6 +3130,7 @@
   },
   {
     "name": "Cloudflare",
+    "sourceId": "cloudflare",
     "url": "https://community.cloudflare.com/u/{}",
     "urlMain": "https://community.cloudflare.com",
     "category": "developer",
@@ -3372,6 +3399,7 @@
   },
   {
     "name": "diigo",
+    "sourceId": "diigo",
     "url": "https://www.diigo.com/profile/{}",
     "urlMain": "https://diigo.com",
     "category": "content",
@@ -3811,8 +3839,21 @@
     "urlMain": "https://archive.org",
     "category": "misc",
     "checkMethod": "message",
-    "errorMsg": "\"archived_snapshots\": {}",
-    "expectedStatus": 200
+    "expectedStatus": 200,
+    "requestAdapter": {
+      "method": "GET",
+      "headers": {
+        "Accept": "application/json"
+      },
+      "response": {
+        "json": {
+          "negative": {
+            "path": "/archived_snapshots",
+            "op": "empty"
+          }
+        }
+      }
+    }
   },
   {
     "name": "freeCodeCamp",
@@ -4340,7 +4381,10 @@
     "errorMsg": "Page Not Found</h3>",
     "expectedStatus": 200,
     "notFoundStatus": 404,
-    "defunct": true
+    "defunct": false,
+    "positiveIdentityMarkers": [
+      "<meta property=\"profile:username\" content=\"{}\"/>"
+    ]
   },
   {
     "name": "Hostux.social (Mastodon Instance)",
@@ -4571,9 +4615,11 @@
     "category": "content",
     "checkMethod": "message",
     "errorMsg": "Błąd 404",
+    "positiveIdentityMarkers": [
+      "<h2 class=\"user-name\">\n                            {}\n                        </h2>"
+    ],
     "expectedStatus": 200,
-    "notFoundStatus": 404,
-    "defunct": true
+    "notFoundStatus": 404
   },
   {
     "name": "jeja.pl",
@@ -4619,6 +4665,7 @@
   },
   {
     "name": "Kickstarter",
+    "sourceId": "kickstarter",
     "url": "https://www.kickstarter.com/profile/{}",
     "urlMain": "https://kickstarter.com",
     "category": "shopping",
@@ -4654,9 +4701,11 @@
     "category": "social",
     "checkMethod": "message",
     "errorMsg": "The talent profile was not found",
+    "positiveIdentityMarkers": [
+      "\"username\":\"{}\",\"accountStatus\":\"active\""
+    ],
     "expectedStatus": 200,
-    "notFoundStatus": 404,
-    "defunct": true
+    "notFoundStatus": 404
   },
   {
     "name": "Kotburger",
@@ -4767,9 +4816,11 @@
     "category": "developer",
     "checkMethod": "message",
     "errorMsg": "Пользователя не существует",
+    "positiveIdentityMarkers": [
+      "<span class=\"nickname\">\n        {}</span>"
+    ],
     "expectedStatus": 200,
-    "notFoundStatus": 404,
-    "defunct": true
+    "notFoundStatus": 404
   },
   {
     "name": "livemaster.ru",
@@ -4789,7 +4840,8 @@
     "category": "gaming",
     "checkMethod": "message",
     "errorMsg": "We could not find any results, please try again later or check your input.",
-    "expectedStatus": 200
+    "abstainOn200": true,
+    "caveat": "The search endpoint reflected a reviewed missing username and returned false positives through Zyte HTTP and browser. Positive detection needs a validated exact-account result rule; HTTP 200 alone is not profile evidence."
   },
   {
     "name": "Lor.sh (Mastodon Instance)",
@@ -5712,6 +5764,7 @@
   },
   {
     "name": "peoople (Creator)",
+    "sourceId": "peoople-creator",
     "url": "https://peoople.app/en/creator/{}/",
     "urlMain": "https://peoople.app",
     "category": "social",
@@ -6121,12 +6174,13 @@
   {
     "name": "RuneScape",
     "url": "https://secure.runescape.com/m=hiscore/compare?user1={}",
-    "urlMain": "https://apps.runescape.com",
+    "urlMain": "https://www.runescape.com",
     "category": "misc",
     "checkMethod": "message",
-    "errorMsg": "\"error\":\"NO_PROFILE\"",
+    "positiveMsg": "\"skills\":[",
     "expectedStatus": 200,
-    "apiUrl": "https://apps.runescape.com/runemetrics/profile/profile?user={}"
+    "notFoundStatus": 404,
+    "apiUrl": "https://secure.runescape.com/m=hiscore/index_lite.json?player={}"
   },
   {
     "name": "RuTracker.org",
@@ -6486,8 +6540,10 @@
     "category": "misc",
     "checkMethod": "message",
     "errorMsg": "\"code\":\"404\"",
-    "expectedStatus": 200,
-    "defunct": true
+    "positiveIdentityMarkers": [
+      "\"error\":null,\"payload\":{\"username\":\"{}\","
+    ],
+    "expectedStatus": 200
   },
   {
     "name": "StackOverflow",
@@ -7553,6 +7609,7 @@
   },
   {
     "name": "Znanija",
+    "sourceId": "znanija",
     "url": "https://znanija.com/graphql/ru?operationName=NickAvailability&query=query%20NickAvailability%28%24nick%3AString%21%29%7BnickAvailability%28nick%3A%24nick%29%7BisAvailable%7D%7D&variables=%7B%22nick%22%3A%22{}%22%7D",
     "urlMain": "https://znanija.com",
     "category": "misc",
@@ -7592,5 +7649,2205 @@
     "errorMsg": "По Вашему запросу люди не найдены.",
     "expectedStatus": 200,
     "defunct": true
+  },
+  {
+    "name": "discuss.ai.google.dev forum",
+    "url": "https://discuss.ai.google.dev/u/{}",
+    "urlMain": "https://discuss.ai.google.dev",
+    "category": "forum",
+    "checkMethod": "message",
+    "apiUrl": "https://discuss.ai.google.dev/u/{}.json",
+    "cors": true,
+    "notFoundStatus": 404,
+    "requestAdapter": {
+      "method": "GET",
+      "response": {
+        "json": {
+          "positive": {
+            "path": "/user/username",
+            "op": "exists"
+          }
+        }
+      }
+    },
+    "decompiledFromEngineInstanceId": "bulk-discourse-1307"
+  },
+  {
+    "name": "community.doctolib.fr forum",
+    "url": "https://community.doctolib.fr/u/{}",
+    "urlMain": "https://community.doctolib.fr",
+    "category": "forum",
+    "checkMethod": "message",
+    "apiUrl": "https://community.doctolib.fr/u/{}.json",
+    "cors": true,
+    "notFoundStatus": 404,
+    "requestAdapter": {
+      "method": "GET",
+      "response": {
+        "json": {
+          "positive": {
+            "path": "/user/username",
+            "op": "exists"
+          }
+        }
+      }
+    },
+    "decompiledFromEngineInstanceId": "bulk-discourse-0571"
+  },
+  {
+    "name": "forums.unrealengine.com forum",
+    "url": "https://forums.unrealengine.com/u/{}",
+    "urlMain": "https://forums.unrealengine.com",
+    "category": "forum",
+    "checkMethod": "message",
+    "apiUrl": "https://forums.unrealengine.com/u/{}.json",
+    "cors": true,
+    "notFoundStatus": 404,
+    "requestAdapter": {
+      "method": "GET",
+      "response": {
+        "json": {
+          "positive": {
+            "path": "/user/username",
+            "op": "exists"
+          }
+        }
+      }
+    },
+    "decompiledFromEngineInstanceId": "bulk-discourse-2798"
+  },
+  {
+    "name": "forum.trae.cn forum",
+    "url": "https://forum.trae.cn/u/{}",
+    "urlMain": "https://forum.trae.cn",
+    "category": "forum",
+    "checkMethod": "message",
+    "apiUrl": "https://forum.trae.cn/u/{}.json",
+    "cors": true,
+    "notFoundStatus": 404,
+    "requestAdapter": {
+      "method": "GET",
+      "response": {
+        "json": {
+          "positive": {
+            "path": "/user/username",
+            "op": "exists"
+          }
+        }
+      }
+    },
+    "decompiledFromEngineInstanceId": "bulk-discourse-2525"
+  },
+  {
+    "name": "community.openai.com forum",
+    "url": "https://community.openai.com/u/{}",
+    "urlMain": "https://community.openai.com",
+    "category": "forum",
+    "checkMethod": "message",
+    "apiUrl": "https://community.openai.com/u/{}.json",
+    "cors": true,
+    "notFoundStatus": 404,
+    "requestAdapter": {
+      "method": "GET",
+      "response": {
+        "json": {
+          "positive": {
+            "path": "/user/username",
+            "op": "exists"
+          }
+        }
+      }
+    },
+    "decompiledFromEngineInstanceId": "bulk-discourse-0807"
+  },
+  {
+    "name": "www.uscardforum.com forum",
+    "url": "https://www.uscardforum.com/u/{}",
+    "urlMain": "https://www.uscardforum.com",
+    "category": "forum",
+    "checkMethod": "message",
+    "apiUrl": "https://www.uscardforum.com/u/{}.json",
+    "cors": true,
+    "notFoundStatus": 404,
+    "requestAdapter": {
+      "method": "GET",
+      "response": {
+        "json": {
+          "positive": {
+            "path": "/user/username",
+            "op": "exists"
+          }
+        }
+      }
+    },
+    "decompiledFromEngineInstanceId": "bulk-discourse-3358"
+  },
+  {
+    "name": "forum.ewelink.cc forum",
+    "url": "https://forum.ewelink.cc/u/{}",
+    "urlMain": "https://forum.ewelink.cc",
+    "category": "forum",
+    "checkMethod": "message",
+    "apiUrl": "https://forum.ewelink.cc/u/{}.json",
+    "cors": true,
+    "notFoundStatus": 404,
+    "requestAdapter": {
+      "method": "GET",
+      "response": {
+        "json": {
+          "positive": {
+            "path": "/user/username",
+            "op": "exists"
+          }
+        }
+      }
+    },
+    "decompiledFromEngineInstanceId": "bulk-discourse-1856"
+  },
+  {
+    "name": "discuss.codechef.com forum",
+    "url": "https://discuss.codechef.com/u/{}",
+    "urlMain": "https://discuss.codechef.com",
+    "category": "forum",
+    "checkMethod": "message",
+    "apiUrl": "https://discuss.codechef.com/u/{}.json",
+    "cors": true,
+    "notFoundStatus": 404,
+    "requestAdapter": {
+      "method": "GET",
+      "response": {
+        "json": {
+          "positive": {
+            "path": "/user/username",
+            "op": "exists"
+          }
+        }
+      }
+    },
+    "decompiledFromEngineInstanceId": "bulk-discourse-1326"
+  },
+  {
+    "name": "forum.bambulab.com forum",
+    "url": "https://forum.bambulab.com/u/{}",
+    "urlMain": "https://forum.bambulab.com",
+    "category": "forum",
+    "checkMethod": "message",
+    "apiUrl": "https://forum.bambulab.com/u/{}.json",
+    "cors": true,
+    "notFoundStatus": 404,
+    "requestAdapter": {
+      "method": "GET",
+      "response": {
+        "json": {
+          "positive": {
+            "path": "/user/username",
+            "op": "exists"
+          }
+        }
+      }
+    },
+    "decompiledFromEngineInstanceId": "bulk-discourse-1622"
+  },
+  {
+    "name": "community.doctolib.de forum",
+    "url": "https://community.doctolib.de/u/{}",
+    "urlMain": "https://community.doctolib.de",
+    "category": "forum",
+    "checkMethod": "message",
+    "apiUrl": "https://community.doctolib.de/u/{}.json",
+    "cors": true,
+    "notFoundStatus": 404,
+    "requestAdapter": {
+      "method": "GET",
+      "response": {
+        "json": {
+          "positive": {
+            "path": "/user/username",
+            "op": "exists"
+          }
+        }
+      }
+    },
+    "decompiledFromEngineInstanceId": "bulk-discourse-0570"
+  },
+  {
+    "name": "community.norton.com forum",
+    "url": "https://community.norton.com/u/{}",
+    "urlMain": "https://community.norton.com",
+    "category": "forum",
+    "checkMethod": "message",
+    "apiUrl": "https://community.norton.com/u/{}.json",
+    "cors": true,
+    "notFoundStatus": 404,
+    "requestAdapter": {
+      "method": "GET",
+      "response": {
+        "json": {
+          "positive": {
+            "path": "/user/username",
+            "op": "exists"
+          }
+        }
+      }
+    },
+    "decompiledFromEngineInstanceId": "bulk-discourse-0790"
+  },
+  {
+    "name": "forum.leasehackr.com forum",
+    "url": "https://forum.leasehackr.com/u/{}",
+    "urlMain": "https://forum.leasehackr.com",
+    "category": "forum",
+    "checkMethod": "message",
+    "apiUrl": "https://forum.leasehackr.com/u/{}.json",
+    "cors": true,
+    "notFoundStatus": 404,
+    "requestAdapter": {
+      "method": "GET",
+      "response": {
+        "json": {
+          "positive": {
+            "path": "/user/username",
+            "op": "exists"
+          }
+        }
+      }
+    },
+    "decompiledFromEngineInstanceId": "bulk-discourse-2090"
+  },
+  {
+    "name": "www.sextfun.com forum",
+    "url": "https://www.sextfun.com/u/{}",
+    "urlMain": "https://www.sextfun.com",
+    "category": "forum",
+    "checkMethod": "message",
+    "apiUrl": "https://www.sextfun.com/u/{}.json",
+    "cors": true,
+    "notFoundStatus": 404,
+    "requestAdapter": {
+      "method": "GET",
+      "response": {
+        "json": {
+          "positive": {
+            "path": "/user/username",
+            "op": "exists"
+          }
+        }
+      }
+    },
+    "decompiledFromEngineInstanceId": "bulk-discourse-3350"
+  },
+  {
+    "name": "forums.steinberg.net forum",
+    "url": "https://forums.steinberg.net/u/{}",
+    "urlMain": "https://forums.steinberg.net",
+    "category": "forum",
+    "checkMethod": "message",
+    "apiUrl": "https://forums.steinberg.net/u/{}.json",
+    "cors": true,
+    "notFoundStatus": 404,
+    "requestAdapter": {
+      "method": "GET",
+      "response": {
+        "json": {
+          "positive": {
+            "path": "/user/username",
+            "op": "exists"
+          }
+        }
+      }
+    },
+    "decompiledFromEngineInstanceId": "bulk-discourse-2778"
+  },
+  {
+    "name": "forum.inderes.com forum",
+    "url": "https://forum.inderes.com/u/{}",
+    "urlMain": "https://forum.inderes.com",
+    "category": "forum",
+    "checkMethod": "message",
+    "apiUrl": "https://forum.inderes.com/u/{}.json",
+    "cors": true,
+    "notFoundStatus": 404,
+    "requestAdapter": {
+      "method": "GET",
+      "response": {
+        "json": {
+          "positive": {
+            "path": "/user/username",
+            "op": "exists"
+          }
+        }
+      }
+    },
+    "decompiledFromEngineInstanceId": "bulk-discourse-2022"
+  },
+  {
+    "name": "forum.linxea.com forum",
+    "url": "https://forum.linxea.com/u/{}",
+    "urlMain": "https://forum.linxea.com",
+    "category": "forum",
+    "checkMethod": "message",
+    "apiUrl": "https://forum.linxea.com/u/{}.json",
+    "cors": true,
+    "notFoundStatus": 404,
+    "requestAdapter": {
+      "method": "GET",
+      "response": {
+        "json": {
+          "positive": {
+            "path": "/user/username",
+            "op": "exists"
+          }
+        }
+      }
+    },
+    "decompiledFromEngineInstanceId": "bulk-discourse-2106"
+  },
+  {
+    "name": "forum.choiceofgames.com forum",
+    "url": "https://forum.choiceofgames.com/u/{}",
+    "urlMain": "https://forum.choiceofgames.com",
+    "category": "forum",
+    "checkMethod": "message",
+    "apiUrl": "https://forum.choiceofgames.com/u/{}.json",
+    "cors": true,
+    "notFoundStatus": 404,
+    "requestAdapter": {
+      "method": "GET",
+      "response": {
+        "json": {
+          "positive": {
+            "path": "/user/username",
+            "op": "exists"
+          }
+        }
+      }
+    },
+    "decompiledFromEngineInstanceId": "bulk-discourse-1695"
+  },
+  {
+    "name": "forum.intervals.icu forum",
+    "url": "https://forum.intervals.icu/u/{}",
+    "urlMain": "https://forum.intervals.icu",
+    "category": "forum",
+    "checkMethod": "message",
+    "apiUrl": "https://forum.intervals.icu/u/{}.json",
+    "cors": true,
+    "notFoundStatus": 404,
+    "requestAdapter": {
+      "method": "GET",
+      "response": {
+        "json": {
+          "positive": {
+            "path": "/user/username",
+            "op": "exists"
+          }
+        }
+      }
+    },
+    "decompiledFromEngineInstanceId": "bulk-discourse-2032"
+  },
+  {
+    "name": "community.shopify.com forum",
+    "url": "https://community.shopify.com/u/{}",
+    "urlMain": "https://community.shopify.com",
+    "category": "forum",
+    "checkMethod": "message",
+    "apiUrl": "https://community.shopify.com/u/{}.json",
+    "cors": true,
+    "notFoundStatus": 404,
+    "requestAdapter": {
+      "method": "GET",
+      "response": {
+        "json": {
+          "positive": {
+            "path": "/user/username",
+            "op": "exists"
+          }
+        }
+      }
+    },
+    "decompiledFromEngineInstanceId": "bulk-discourse-0906"
+  },
+  {
+    "name": "forum.cursor.com forum",
+    "url": "https://forum.cursor.com/u/{}",
+    "urlMain": "https://forum.cursor.com",
+    "category": "forum",
+    "checkMethod": "message",
+    "apiUrl": "https://forum.cursor.com/u/{}.json",
+    "cors": true,
+    "notFoundStatus": 404,
+    "requestAdapter": {
+      "method": "GET",
+      "response": {
+        "json": {
+          "positive": {
+            "path": "/user/username",
+            "op": "exists"
+          }
+        }
+      }
+    },
+    "decompiledFromEngineInstanceId": "bulk-discourse-1759"
+  },
+  {
+    "name": "worldguessr.forum forum",
+    "url": "https://worldguessr.forum/u/{}",
+    "urlMain": "https://worldguessr.forum",
+    "category": "forum",
+    "checkMethod": "message",
+    "apiUrl": "https://worldguessr.forum/u/{}.json",
+    "cors": true,
+    "notFoundStatus": 404,
+    "requestAdapter": {
+      "method": "GET",
+      "response": {
+        "json": {
+          "positive": {
+            "path": "/user/username",
+            "op": "exists"
+          }
+        }
+      }
+    },
+    "decompiledFromEngineInstanceId": "bulk-discourse-3324"
+  },
+  {
+    "name": "community.homey.app forum",
+    "url": "https://community.homey.app/u/{}",
+    "urlMain": "https://community.homey.app",
+    "category": "forum",
+    "checkMethod": "message",
+    "apiUrl": "https://community.homey.app/u/{}.json",
+    "cors": true,
+    "notFoundStatus": 404,
+    "requestAdapter": {
+      "method": "GET",
+      "response": {
+        "json": {
+          "positive": {
+            "path": "/user/username",
+            "op": "exists"
+          }
+        }
+      }
+    },
+    "decompiledFromEngineInstanceId": "bulk-discourse-0685"
+  },
+  {
+    "name": "krita-artists.org forum",
+    "url": "https://krita-artists.org/u/{}",
+    "urlMain": "https://krita-artists.org",
+    "category": "forum",
+    "checkMethod": "message",
+    "apiUrl": "https://krita-artists.org/u/{}.json",
+    "cors": true,
+    "notFoundStatus": 404,
+    "requestAdapter": {
+      "method": "GET",
+      "response": {
+        "json": {
+          "positive": {
+            "path": "/user/username",
+            "op": "exists"
+          }
+        }
+      }
+    },
+    "decompiledFromEngineInstanceId": "bulk-discourse-2943"
+  },
+  {
+    "name": "community.appinventor.mit.edu forum",
+    "url": "https://community.appinventor.mit.edu/u/{}",
+    "urlMain": "https://community.appinventor.mit.edu",
+    "category": "forum",
+    "checkMethod": "message",
+    "apiUrl": "https://community.appinventor.mit.edu/u/{}.json",
+    "cors": true,
+    "notFoundStatus": 404,
+    "requestAdapter": {
+      "method": "GET",
+      "response": {
+        "json": {
+          "positive": {
+            "path": "/user/username",
+            "op": "exists"
+          }
+        }
+      }
+    },
+    "decompiledFromEngineInstanceId": "bulk-discourse-0428"
+  },
+  {
+    "name": "forum.valuepickr.com forum",
+    "url": "https://forum.valuepickr.com/u/{}",
+    "urlMain": "https://forum.valuepickr.com",
+    "category": "forum",
+    "checkMethod": "message",
+    "apiUrl": "https://forum.valuepickr.com/u/{}.json",
+    "cors": true,
+    "notFoundStatus": 404,
+    "requestAdapter": {
+      "method": "GET",
+      "response": {
+        "json": {
+          "positive": {
+            "path": "/user/username",
+            "op": "exists"
+          }
+        }
+      }
+    },
+    "decompiledFromEngineInstanceId": "bulk-discourse-2556"
+  },
+  {
+    "name": "community.simon42.com forum",
+    "url": "https://community.simon42.com/u/{}",
+    "urlMain": "https://community.simon42.com",
+    "category": "forum",
+    "checkMethod": "message",
+    "apiUrl": "https://community.simon42.com/u/{}.json",
+    "cors": true,
+    "notFoundStatus": 404,
+    "requestAdapter": {
+      "method": "GET",
+      "response": {
+        "json": {
+          "positive": {
+            "path": "/user/username",
+            "op": "exists"
+          }
+        }
+      }
+    },
+    "decompiledFromEngineInstanceId": "bulk-discourse-0912"
+  },
+  {
+    "name": "forumschinese.quectel.com forum",
+    "url": "https://forumschinese.quectel.com/u/{}",
+    "urlMain": "https://forumschinese.quectel.com",
+    "category": "forum",
+    "checkMethod": "message",
+    "apiUrl": "https://forumschinese.quectel.com/u/{}.json",
+    "cors": true,
+    "notFoundStatus": 404,
+    "requestAdapter": {
+      "method": "GET",
+      "response": {
+        "json": {
+          "positive": {
+            "path": "/user/username",
+            "op": "exists"
+          }
+        }
+      }
+    },
+    "decompiledFromEngineInstanceId": "bulk-discourse-2809"
+  },
+  {
+    "name": "forum.asana.com forum",
+    "url": "https://forum.asana.com/u/{}",
+    "urlMain": "https://forum.asana.com",
+    "category": "forum",
+    "checkMethod": "message",
+    "apiUrl": "https://forum.asana.com/u/{}.json",
+    "cors": true,
+    "notFoundStatus": 404,
+    "requestAdapter": {
+      "method": "GET",
+      "response": {
+        "json": {
+          "positive": {
+            "path": "/user/username",
+            "op": "exists"
+          }
+        }
+      }
+    },
+    "decompiledFromEngineInstanceId": "bulk-discourse-1591"
+  },
+  {
+    "name": "forums.eveonline.com forum",
+    "url": "https://forums.eveonline.com/u/{}",
+    "urlMain": "https://forums.eveonline.com",
+    "category": "forum",
+    "checkMethod": "message",
+    "apiUrl": "https://forums.eveonline.com/u/{}.json",
+    "cors": true,
+    "notFoundStatus": 404,
+    "requestAdapter": {
+      "method": "GET",
+      "response": {
+        "json": {
+          "positive": {
+            "path": "/user/username",
+            "op": "exists"
+          }
+        }
+      }
+    },
+    "decompiledFromEngineInstanceId": "bulk-discourse-2687"
+  },
+  {
+    "name": "discourse.stashapp.cc forum",
+    "url": "https://discourse.stashapp.cc/u/{}",
+    "urlMain": "https://discourse.stashapp.cc",
+    "category": "forum",
+    "checkMethod": "message",
+    "apiUrl": "https://discourse.stashapp.cc/u/{}.json",
+    "cors": true,
+    "notFoundStatus": 404,
+    "requestAdapter": {
+      "method": "GET",
+      "response": {
+        "json": {
+          "positive": {
+            "path": "/user/username",
+            "op": "exists"
+          }
+        }
+      }
+    },
+    "decompiledFromEngineInstanceId": "bulk-discourse-1284"
+  },
+  {
+    "name": "dastereo.ru forum",
+    "url": "https://dastereo.ru/u/{}",
+    "urlMain": "https://dastereo.ru",
+    "category": "forum",
+    "checkMethod": "message",
+    "apiUrl": "https://dastereo.ru/u/{}.json",
+    "cors": true,
+    "notFoundStatus": 404,
+    "requestAdapter": {
+      "method": "GET",
+      "response": {
+        "json": {
+          "positive": {
+            "path": "/user/username",
+            "op": "exists"
+          }
+        }
+      }
+    },
+    "decompiledFromEngineInstanceId": "bulk-discourse-1092"
+  },
+  {
+    "name": "community.smartthings.com forum",
+    "url": "https://community.smartthings.com/u/{}",
+    "urlMain": "https://community.smartthings.com",
+    "category": "forum",
+    "checkMethod": "message",
+    "apiUrl": "https://community.smartthings.com/u/{}.json",
+    "cors": true,
+    "notFoundStatus": 404,
+    "requestAdapter": {
+      "method": "GET",
+      "response": {
+        "json": {
+          "positive": {
+            "path": "/user/username",
+            "op": "exists"
+          }
+        }
+      }
+    },
+    "decompiledFromEngineInstanceId": "bulk-discourse-0926"
+  },
+  {
+    "name": "blenderartists.org forum",
+    "url": "https://blenderartists.org/u/{}",
+    "urlMain": "https://blenderartists.org",
+    "category": "forum",
+    "checkMethod": "message",
+    "apiUrl": "https://blenderartists.org/u/{}.json",
+    "cors": true,
+    "notFoundStatus": 404,
+    "requestAdapter": {
+      "method": "GET",
+      "response": {
+        "json": {
+          "positive": {
+            "path": "/user/username",
+            "op": "exists"
+          }
+        }
+      }
+    },
+    "decompiledFromEngineInstanceId": "bulk-discourse-0223"
+  },
+  {
+    "name": "discourse.mcneel.com forum",
+    "url": "https://discourse.mcneel.com/u/{}",
+    "urlMain": "https://discourse.mcneel.com",
+    "category": "forum",
+    "checkMethod": "message",
+    "apiUrl": "https://discourse.mcneel.com/u/{}.json",
+    "cors": true,
+    "notFoundStatus": 404,
+    "requestAdapter": {
+      "method": "GET",
+      "response": {
+        "json": {
+          "positive": {
+            "path": "/user/username",
+            "op": "exists"
+          }
+        }
+      }
+    },
+    "decompiledFromEngineInstanceId": "bulk-discourse-1225"
+  },
+  {
+    "name": "community.ankihub.net forum",
+    "url": "https://community.ankihub.net/u/{}",
+    "urlMain": "https://community.ankihub.net",
+    "category": "forum",
+    "checkMethod": "message",
+    "apiUrl": "https://community.ankihub.net/u/{}.json",
+    "cors": true,
+    "notFoundStatus": 404,
+    "requestAdapter": {
+      "method": "GET",
+      "response": {
+        "json": {
+          "positive": {
+            "path": "/user/username",
+            "op": "exists"
+          }
+        }
+      }
+    },
+    "decompiledFromEngineInstanceId": "bulk-discourse-0420"
+  },
+  {
+    "name": "answers.netlify.com forum",
+    "url": "https://answers.netlify.com/u/{}",
+    "urlMain": "https://answers.netlify.com",
+    "category": "forum",
+    "checkMethod": "message",
+    "apiUrl": "https://answers.netlify.com/u/{}.json",
+    "cors": true,
+    "notFoundStatus": 404,
+    "requestAdapter": {
+      "method": "GET",
+      "response": {
+        "json": {
+          "positive": {
+            "path": "/user/username",
+            "op": "exists"
+          }
+        }
+      }
+    },
+    "decompiledFromEngineInstanceId": "bulk-discourse-0088"
+  },
+  {
+    "name": "xpeng-fahrer.de forum",
+    "url": "https://xpeng-fahrer.de/u/{}",
+    "urlMain": "https://xpeng-fahrer.de",
+    "category": "forum",
+    "checkMethod": "message",
+    "apiUrl": "https://xpeng-fahrer.de/u/{}.json",
+    "cors": true,
+    "notFoundStatus": 404,
+    "requestAdapter": {
+      "method": "GET",
+      "response": {
+        "json": {
+          "positive": {
+            "path": "/user/username",
+            "op": "exists"
+          }
+        }
+      }
+    },
+    "decompiledFromEngineInstanceId": "bulk-discourse-3365"
+  },
+  {
+    "name": "community.wayfarer.scopely.com forum",
+    "url": "https://community.wayfarer.scopely.com/u/{}",
+    "urlMain": "https://community.wayfarer.scopely.com",
+    "category": "forum",
+    "checkMethod": "message",
+    "apiUrl": "https://community.wayfarer.scopely.com/u/{}.json",
+    "cors": true,
+    "notFoundStatus": 404,
+    "requestAdapter": {
+      "method": "GET",
+      "response": {
+        "json": {
+          "positive": {
+            "path": "/user/username",
+            "op": "exists"
+          }
+        }
+      }
+    },
+    "decompiledFromEngineInstanceId": "bulk-discourse-1026"
+  },
+  {
+    "name": "meta-edge.appinn.com forum",
+    "url": "https://meta-edge.appinn.com/u/{}",
+    "urlMain": "https://meta-edge.appinn.com",
+    "category": "forum",
+    "checkMethod": "message",
+    "apiUrl": "https://meta-edge.appinn.com/u/{}.json",
+    "cors": true,
+    "notFoundStatus": 404,
+    "requestAdapter": {
+      "method": "GET",
+      "response": {
+        "json": {
+          "positive": {
+            "path": "/user/username",
+            "op": "exists"
+          }
+        }
+      }
+    },
+    "decompiledFromEngineInstanceId": "bulk-discourse-2988"
+  },
+  {
+    "name": "forum.codingame.com forum",
+    "url": "https://forum.codingame.com/u/{}",
+    "urlMain": "https://forum.codingame.com",
+    "category": "forum",
+    "checkMethod": "message",
+    "apiUrl": "https://forum.codingame.com/u/{}.json",
+    "cors": true,
+    "notFoundStatus": 404,
+    "requestAdapter": {
+      "method": "GET",
+      "response": {
+        "json": {
+          "positive": {
+            "path": "/user/username",
+            "op": "exists"
+          }
+        }
+      }
+    },
+    "decompiledFromEngineInstanceId": "bulk-discourse-1714"
+  },
+  {
+    "name": "forum.webostv.developer.lge.com forum",
+    "url": "https://forum.webostv.developer.lge.com/u/{}",
+    "urlMain": "https://forum.webostv.developer.lge.com",
+    "category": "forum",
+    "checkMethod": "message",
+    "apiUrl": "https://forum.webostv.developer.lge.com/u/{}.json",
+    "cors": true,
+    "notFoundStatus": 404,
+    "requestAdapter": {
+      "method": "GET",
+      "response": {
+        "json": {
+          "positive": {
+            "path": "/user/username",
+            "op": "exists"
+          }
+        }
+      }
+    },
+    "decompiledFromEngineInstanceId": "bulk-discourse-2593"
+  },
+  {
+    "name": "community.victronenergy.com forum",
+    "url": "https://community.victronenergy.com/u/{}",
+    "urlMain": "https://community.victronenergy.com",
+    "category": "forum",
+    "checkMethod": "message",
+    "apiUrl": "https://community.victronenergy.com/u/{}.json",
+    "cors": true,
+    "notFoundStatus": 404,
+    "requestAdapter": {
+      "method": "GET",
+      "response": {
+        "json": {
+          "positive": {
+            "path": "/user/username",
+            "op": "exists"
+          }
+        }
+      }
+    },
+    "decompiledFromEngineInstanceId": "bulk-discourse-1018"
+  },
+  {
+    "name": "discuss.cachyos.org forum",
+    "url": "https://discuss.cachyos.org/u/{}",
+    "urlMain": "https://discuss.cachyos.org",
+    "category": "forum",
+    "checkMethod": "message",
+    "apiUrl": "https://discuss.cachyos.org/u/{}.json",
+    "cors": true,
+    "notFoundStatus": 404,
+    "requestAdapter": {
+      "method": "GET",
+      "response": {
+        "json": {
+          "positive": {
+            "path": "/user/username",
+            "op": "exists"
+          }
+        }
+      }
+    },
+    "decompiledFromEngineInstanceId": "bulk-discourse-1321"
+  },
+  {
+    "name": "community.frame.work forum",
+    "url": "https://community.frame.work/u/{}",
+    "urlMain": "https://community.frame.work",
+    "category": "forum",
+    "checkMethod": "message",
+    "apiUrl": "https://community.frame.work/u/{}.json",
+    "cors": true,
+    "notFoundStatus": 404,
+    "requestAdapter": {
+      "method": "GET",
+      "response": {
+        "json": {
+          "positive": {
+            "path": "/user/username",
+            "op": "exists"
+          }
+        }
+      }
+    },
+    "decompiledFromEngineInstanceId": "bulk-discourse-0644"
+  },
+  {
+    "name": "talk.zabanshenas.com forum",
+    "url": "https://talk.zabanshenas.com/u/{}",
+    "urlMain": "https://talk.zabanshenas.com",
+    "category": "forum",
+    "checkMethod": "message",
+    "apiUrl": "https://talk.zabanshenas.com/u/{}.json",
+    "cors": true,
+    "notFoundStatus": 404,
+    "requestAdapter": {
+      "method": "GET",
+      "response": {
+        "json": {
+          "positive": {
+            "path": "/user/username",
+            "op": "exists"
+          }
+        }
+      }
+    },
+    "decompiledFromEngineInstanceId": "bulk-discourse-3232"
+  },
+  {
+    "name": "forum.godotengine.org forum",
+    "url": "https://forum.godotengine.org/u/{}",
+    "urlMain": "https://forum.godotengine.org",
+    "category": "forum",
+    "checkMethod": "message",
+    "apiUrl": "https://forum.godotengine.org/u/{}.json",
+    "cors": true,
+    "notFoundStatus": 404,
+    "requestAdapter": {
+      "method": "GET",
+      "response": {
+        "json": {
+          "positive": {
+            "path": "/user/username",
+            "op": "exists"
+          }
+        }
+      }
+    },
+    "decompiledFromEngineInstanceId": "bulk-discourse-1951"
+  },
+  {
+    "name": "community.brave.app forum",
+    "url": "https://community.brave.app/u/{}",
+    "urlMain": "https://community.brave.app",
+    "category": "forum",
+    "checkMethod": "message",
+    "apiUrl": "https://community.brave.app/u/{}.json",
+    "cors": true,
+    "notFoundStatus": 404,
+    "requestAdapter": {
+      "method": "GET",
+      "response": {
+        "json": {
+          "positive": {
+            "path": "/user/username",
+            "op": "exists"
+          }
+        }
+      }
+    },
+    "decompiledFromEngineInstanceId": "bulk-discourse-0489"
+  },
+  {
+    "name": "discourse.nixos.org forum",
+    "url": "https://discourse.nixos.org/u/{}",
+    "urlMain": "https://discourse.nixos.org",
+    "category": "forum",
+    "checkMethod": "message",
+    "apiUrl": "https://discourse.nixos.org/u/{}.json",
+    "cors": true,
+    "notFoundStatus": 404,
+    "requestAdapter": {
+      "method": "GET",
+      "response": {
+        "json": {
+          "positive": {
+            "path": "/user/username",
+            "op": "exists"
+          }
+        }
+      }
+    },
+    "decompiledFromEngineInstanceId": "bulk-discourse-1235"
+  },
+  {
+    "name": "forums.talkingpointsmemo.com forum",
+    "url": "https://forums.talkingpointsmemo.com/u/{}",
+    "urlMain": "https://forums.talkingpointsmemo.com",
+    "category": "forum",
+    "checkMethod": "message",
+    "apiUrl": "https://forums.talkingpointsmemo.com/u/{}.json",
+    "cors": true,
+    "notFoundStatus": 404,
+    "requestAdapter": {
+      "method": "GET",
+      "response": {
+        "json": {
+          "positive": {
+            "path": "/user/username",
+            "op": "exists"
+          }
+        }
+      }
+    },
+    "decompiledFromEngineInstanceId": "bulk-discourse-2782"
+  },
+  {
+    "name": "forums.sketchup.com forum",
+    "url": "https://forums.sketchup.com/u/{}",
+    "urlMain": "https://forums.sketchup.com",
+    "category": "forum",
+    "checkMethod": "message",
+    "apiUrl": "https://forums.sketchup.com/u/{}.json",
+    "cors": true,
+    "notFoundStatus": 404,
+    "requestAdapter": {
+      "method": "GET",
+      "response": {
+        "json": {
+          "positive": {
+            "path": "/user/username",
+            "op": "exists"
+          }
+        }
+      }
+    },
+    "decompiledFromEngineInstanceId": "bulk-discourse-2769"
+  },
+  {
+    "name": "club.faxianai.com forum",
+    "url": "https://club.faxianai.com/u/{}",
+    "urlMain": "https://club.faxianai.com",
+    "category": "forum",
+    "checkMethod": "message",
+    "apiUrl": "https://club.faxianai.com/u/{}.json",
+    "cors": true,
+    "notFoundStatus": 404,
+    "requestAdapter": {
+      "method": "GET",
+      "response": {
+        "json": {
+          "positive": {
+            "path": "/user/username",
+            "op": "exists"
+          }
+        }
+      }
+    },
+    "decompiledFromEngineInstanceId": "bulk-discourse-0337"
+  },
+  {
+    "name": "discourse.threejs.org forum",
+    "url": "https://discourse.threejs.org/u/{}",
+    "urlMain": "https://discourse.threejs.org",
+    "category": "forum",
+    "checkMethod": "message",
+    "apiUrl": "https://discourse.threejs.org/u/{}.json",
+    "cors": true,
+    "notFoundStatus": 404,
+    "requestAdapter": {
+      "method": "GET",
+      "response": {
+        "json": {
+          "positive": {
+            "path": "/user/username",
+            "op": "exists"
+          }
+        }
+      }
+    },
+    "decompiledFromEngineInstanceId": "bulk-discourse-1290"
+  },
+  {
+    "name": "discuss.rapid7.com forum",
+    "url": "https://discuss.rapid7.com/u/{}",
+    "urlMain": "https://discuss.rapid7.com",
+    "category": "forum",
+    "checkMethod": "message",
+    "apiUrl": "https://discuss.rapid7.com/u/{}.json",
+    "cors": true,
+    "notFoundStatus": 404,
+    "requestAdapter": {
+      "method": "GET",
+      "response": {
+        "json": {
+          "positive": {
+            "path": "/user/username",
+            "op": "exists"
+          }
+        }
+      }
+    },
+    "decompiledFromEngineInstanceId": "bulk-discourse-1397"
+  },
+  {
+    "name": "forum.creality.com forum",
+    "url": "https://forum.creality.com/u/{}",
+    "urlMain": "https://forum.creality.com",
+    "category": "forum",
+    "checkMethod": "message",
+    "apiUrl": "https://forum.creality.com/u/{}.json",
+    "cors": true,
+    "notFoundStatus": 404,
+    "requestAdapter": {
+      "method": "GET",
+      "response": {
+        "json": {
+          "positive": {
+            "path": "/user/username",
+            "op": "exists"
+          }
+        }
+      }
+    },
+    "decompiledFromEngineInstanceId": "bulk-discourse-1746"
+  },
+  {
+    "name": "discourse.ubuntu.com forum",
+    "url": "https://discourse.ubuntu.com/u/{}",
+    "urlMain": "https://discourse.ubuntu.com",
+    "category": "forum",
+    "checkMethod": "message",
+    "apiUrl": "https://discourse.ubuntu.com/u/{}.json",
+    "cors": true,
+    "notFoundStatus": 404,
+    "requestAdapter": {
+      "method": "GET",
+      "response": {
+        "json": {
+          "positive": {
+            "path": "/user/username",
+            "op": "exists"
+          }
+        }
+      }
+    },
+    "decompiledFromEngineInstanceId": "bulk-discourse-1293"
+  },
+  {
+    "name": "wowlazymacros.com forum",
+    "url": "https://wowlazymacros.com/u/{}",
+    "urlMain": "https://wowlazymacros.com",
+    "category": "forum",
+    "checkMethod": "message",
+    "apiUrl": "https://wowlazymacros.com/u/{}.json",
+    "cors": true,
+    "notFoundStatus": 404,
+    "requestAdapter": {
+      "method": "GET",
+      "response": {
+        "json": {
+          "positive": {
+            "path": "/user/username",
+            "op": "exists"
+          }
+        }
+      }
+    },
+    "decompiledFromEngineInstanceId": "bulk-discourse-3325"
+  },
+  {
+    "name": "forum.vmp.ir forum",
+    "url": "https://forum.vmp.ir/u/{}",
+    "urlMain": "https://forum.vmp.ir",
+    "category": "forum",
+    "checkMethod": "message",
+    "apiUrl": "https://forum.vmp.ir/u/{}.json",
+    "cors": true,
+    "notFoundStatus": 404,
+    "requestAdapter": {
+      "method": "GET",
+      "response": {
+        "json": {
+          "positive": {
+            "path": "/user/username",
+            "op": "exists"
+          }
+        }
+      }
+    },
+    "decompiledFromEngineInstanceId": "bulk-discourse-2572"
+  },
+  {
+    "name": "forums.remodelai.app forum",
+    "url": "https://forums.remodelai.app/u/{}",
+    "urlMain": "https://forums.remodelai.app",
+    "category": "forum",
+    "checkMethod": "message",
+    "apiUrl": "https://forums.remodelai.app/u/{}.json",
+    "cors": true,
+    "notFoundStatus": 404,
+    "requestAdapter": {
+      "method": "GET",
+      "response": {
+        "json": {
+          "positive": {
+            "path": "/user/username",
+            "op": "exists"
+          }
+        }
+      }
+    },
+    "decompiledFromEngineInstanceId": "bulk-discourse-2761"
+  },
+  {
+    "name": "community.escapecollective.com forum",
+    "url": "https://community.escapecollective.com/u/{}",
+    "urlMain": "https://community.escapecollective.com",
+    "category": "forum",
+    "checkMethod": "message",
+    "apiUrl": "https://community.escapecollective.com/u/{}.json",
+    "cors": true,
+    "notFoundStatus": 404,
+    "requestAdapter": {
+      "method": "GET",
+      "response": {
+        "json": {
+          "positive": {
+            "path": "/user/username",
+            "op": "exists"
+          }
+        }
+      }
+    },
+    "decompiledFromEngineInstanceId": "bulk-discourse-0612"
+  },
+  {
+    "name": "forum.uit.edu.vn forum",
+    "url": "https://forum.uit.edu.vn/u/{}",
+    "urlMain": "https://forum.uit.edu.vn",
+    "category": "forum",
+    "checkMethod": "message",
+    "apiUrl": "https://forum.uit.edu.vn/u/{}.json",
+    "cors": true,
+    "notFoundStatus": 404,
+    "requestAdapter": {
+      "method": "GET",
+      "response": {
+        "json": {
+          "positive": {
+            "path": "/user/username",
+            "op": "exists"
+          }
+        }
+      }
+    },
+    "decompiledFromEngineInstanceId": "bulk-discourse-2545"
+  },
+  {
+    "name": "discuss.python.org forum",
+    "url": "https://discuss.python.org/u/{}",
+    "urlMain": "https://discuss.python.org",
+    "category": "forum",
+    "checkMethod": "message",
+    "apiUrl": "https://discuss.python.org/u/{}.json",
+    "cors": true,
+    "notFoundStatus": 404,
+    "requestAdapter": {
+      "method": "GET",
+      "response": {
+        "json": {
+          "positive": {
+            "path": "/user/username",
+            "op": "exists"
+          }
+        }
+      }
+    },
+    "decompiledFromEngineInstanceId": "bulk-discourse-1394"
+  },
+  {
+    "name": "discuss.huggingface.co forum",
+    "url": "https://discuss.huggingface.co/u/{}",
+    "urlMain": "https://discuss.huggingface.co",
+    "category": "forum",
+    "checkMethod": "message",
+    "apiUrl": "https://discuss.huggingface.co/u/{}.json",
+    "cors": true,
+    "notFoundStatus": 404,
+    "requestAdapter": {
+      "method": "GET",
+      "response": {
+        "json": {
+          "positive": {
+            "path": "/user/username",
+            "op": "exists"
+          }
+        }
+      }
+    },
+    "decompiledFromEngineInstanceId": "bulk-discourse-1357"
+  },
+  {
+    "name": "forum.inaturalist.org forum",
+    "url": "https://forum.inaturalist.org/u/{}",
+    "urlMain": "https://forum.inaturalist.org",
+    "category": "forum",
+    "checkMethod": "message",
+    "apiUrl": "https://forum.inaturalist.org/u/{}.json",
+    "cors": true,
+    "notFoundStatus": 404,
+    "requestAdapter": {
+      "method": "GET",
+      "response": {
+        "json": {
+          "positive": {
+            "path": "/user/username",
+            "op": "exists"
+          }
+        }
+      }
+    },
+    "decompiledFromEngineInstanceId": "bulk-discourse-2021"
+  },
+  {
+    "name": "forums.wyze.com forum",
+    "url": "https://forums.wyze.com/u/{}",
+    "urlMain": "https://forums.wyze.com",
+    "category": "forum",
+    "checkMethod": "message",
+    "apiUrl": "https://forums.wyze.com/u/{}.json",
+    "cors": true,
+    "notFoundStatus": 404,
+    "requestAdapter": {
+      "method": "GET",
+      "response": {
+        "json": {
+          "positive": {
+            "path": "/user/username",
+            "op": "exists"
+          }
+        }
+      }
+    },
+    "decompiledFromEngineInstanceId": "bulk-discourse-2807"
+  },
+  {
+    "name": "forum.inductiveautomation.com forum",
+    "url": "https://forum.inductiveautomation.com/u/{}",
+    "urlMain": "https://forum.inductiveautomation.com",
+    "category": "forum",
+    "checkMethod": "message",
+    "apiUrl": "https://forum.inductiveautomation.com/u/{}.json",
+    "cors": true,
+    "notFoundStatus": 404,
+    "requestAdapter": {
+      "method": "GET",
+      "response": {
+        "json": {
+          "positive": {
+            "path": "/user/username",
+            "op": "exists"
+          }
+        }
+      }
+    },
+    "decompiledFromEngineInstanceId": "bulk-discourse-2025"
+  },
+  {
+    "name": "discuss.kde.org forum",
+    "url": "https://discuss.kde.org/u/{}",
+    "urlMain": "https://discuss.kde.org",
+    "category": "forum",
+    "checkMethod": "message",
+    "apiUrl": "https://discuss.kde.org/u/{}.json",
+    "cors": true,
+    "notFoundStatus": 404,
+    "requestAdapter": {
+      "method": "GET",
+      "response": {
+        "json": {
+          "positive": {
+            "path": "/user/username",
+            "op": "exists"
+          }
+        }
+      }
+    },
+    "decompiledFromEngineInstanceId": "bulk-discourse-1365"
+  },
+  {
+    "name": "forum.gl-inet.com forum",
+    "url": "https://forum.gl-inet.com/u/{}",
+    "urlMain": "https://forum.gl-inet.com",
+    "category": "forum",
+    "checkMethod": "message",
+    "apiUrl": "https://forum.gl-inet.com/u/{}.json",
+    "cors": true,
+    "notFoundStatus": 404,
+    "requestAdapter": {
+      "method": "GET",
+      "response": {
+        "json": {
+          "positive": {
+            "path": "/user/username",
+            "op": "exists"
+          }
+        }
+      }
+    },
+    "decompiledFromEngineInstanceId": "bulk-discourse-1941"
+  },
+  {
+    "name": "community.netwrix.com forum",
+    "url": "https://community.netwrix.com/u/{}",
+    "urlMain": "https://community.netwrix.com",
+    "category": "forum",
+    "checkMethod": "message",
+    "apiUrl": "https://community.netwrix.com/u/{}.json",
+    "cors": true,
+    "notFoundStatus": 404,
+    "requestAdapter": {
+      "method": "GET",
+      "response": {
+        "json": {
+          "positive": {
+            "path": "/user/username",
+            "op": "exists"
+          }
+        }
+      }
+    },
+    "decompiledFromEngineInstanceId": "bulk-discourse-0779"
+  },
+  {
+    "name": "forum.hacf.fr forum",
+    "url": "https://forum.hacf.fr/u/{}",
+    "urlMain": "https://forum.hacf.fr",
+    "category": "forum",
+    "checkMethod": "message",
+    "apiUrl": "https://forum.hacf.fr/u/{}.json",
+    "cors": true,
+    "notFoundStatus": 404,
+    "requestAdapter": {
+      "method": "GET",
+      "response": {
+        "json": {
+          "positive": {
+            "path": "/user/username",
+            "op": "exists"
+          }
+        }
+      }
+    },
+    "decompiledFromEngineInstanceId": "bulk-discourse-1972"
+  },
+  {
+    "name": "discussion.fedoraproject.org forum",
+    "url": "https://discussion.fedoraproject.org/u/{}",
+    "urlMain": "https://discussion.fedoraproject.org",
+    "category": "forum",
+    "checkMethod": "message",
+    "apiUrl": "https://discussion.fedoraproject.org/u/{}.json",
+    "cors": true,
+    "notFoundStatus": 404,
+    "requestAdapter": {
+      "method": "GET",
+      "response": {
+        "json": {
+          "positive": {
+            "path": "/user/username",
+            "op": "exists"
+          }
+        }
+      }
+    },
+    "decompiledFromEngineInstanceId": "bulk-discourse-1420"
+  },
+  {
+    "name": "forum.revopoint3d.com forum",
+    "url": "https://forum.revopoint3d.com/u/{}",
+    "urlMain": "https://forum.revopoint3d.com",
+    "category": "forum",
+    "checkMethod": "message",
+    "apiUrl": "https://forum.revopoint3d.com/u/{}.json",
+    "cors": true,
+    "notFoundStatus": 404,
+    "requestAdapter": {
+      "method": "GET",
+      "response": {
+        "json": {
+          "positive": {
+            "path": "/user/username",
+            "op": "exists"
+          }
+        }
+      }
+    },
+    "decompiledFromEngineInstanceId": "bulk-discourse-2366"
+  },
+  {
+    "name": "feuniverse.us forum",
+    "url": "https://feuniverse.us/u/{}",
+    "urlMain": "https://feuniverse.us",
+    "category": "forum",
+    "checkMethod": "message",
+    "apiUrl": "https://feuniverse.us/u/{}.json",
+    "cors": true,
+    "notFoundStatus": 404,
+    "requestAdapter": {
+      "method": "GET",
+      "response": {
+        "json": {
+          "positive": {
+            "path": "/user/username",
+            "op": "exists"
+          }
+        }
+      }
+    },
+    "decompiledFromEngineInstanceId": "bulk-discourse-1478"
+  },
+  {
+    "name": "devtalk.kakao.com forum",
+    "url": "https://devtalk.kakao.com/u/{}",
+    "urlMain": "https://devtalk.kakao.com",
+    "category": "forum",
+    "checkMethod": "message",
+    "apiUrl": "https://devtalk.kakao.com/u/{}.json",
+    "cors": true,
+    "notFoundStatus": 404,
+    "requestAdapter": {
+      "method": "GET",
+      "response": {
+        "json": {
+          "positive": {
+            "path": "/user/username",
+            "op": "exists"
+          }
+        }
+      }
+    },
+    "decompiledFromEngineInstanceId": "bulk-discourse-1123"
+  },
+  {
+    "name": "www.epiusers.help forum",
+    "url": "https://www.epiusers.help/u/{}",
+    "urlMain": "https://www.epiusers.help",
+    "category": "forum",
+    "checkMethod": "message",
+    "apiUrl": "https://www.epiusers.help/u/{}.json",
+    "cors": true,
+    "notFoundStatus": 404,
+    "requestAdapter": {
+      "method": "GET",
+      "response": {
+        "json": {
+          "positive": {
+            "path": "/user/username",
+            "op": "exists"
+          }
+        }
+      }
+    },
+    "decompiledFromEngineInstanceId": "bulk-discourse-3334"
+  },
+  {
+    "name": "bcharts.com.br forum",
+    "url": "https://bcharts.com.br/u/{}",
+    "urlMain": "https://bcharts.com.br",
+    "category": "forum",
+    "checkMethod": "message",
+    "apiUrl": "https://bcharts.com.br/u/{}.json",
+    "cors": true,
+    "notFoundStatus": 404,
+    "requestAdapter": {
+      "method": "GET",
+      "response": {
+        "json": {
+          "positive": {
+            "path": "/user/username",
+            "op": "exists"
+          }
+        }
+      }
+    },
+    "decompiledFromEngineInstanceId": "bulk-discourse-0204"
+  },
+  {
+    "name": "forums.gregmat.com forum",
+    "url": "https://forums.gregmat.com/u/{}",
+    "urlMain": "https://forums.gregmat.com",
+    "category": "forum",
+    "checkMethod": "message",
+    "apiUrl": "https://forums.gregmat.com/u/{}.json",
+    "cors": true,
+    "notFoundStatus": 404,
+    "requestAdapter": {
+      "method": "GET",
+      "response": {
+        "json": {
+          "positive": {
+            "path": "/user/username",
+            "op": "exists"
+          }
+        }
+      }
+    },
+    "decompiledFromEngineInstanceId": "bulk-discourse-2704"
+  },
+  {
+    "name": "devcommunity.amd.com forum",
+    "url": "https://devcommunity.amd.com/u/{}",
+    "urlMain": "https://devcommunity.amd.com",
+    "category": "forum",
+    "checkMethod": "message",
+    "apiUrl": "https://devcommunity.amd.com/u/{}.json",
+    "cors": true,
+    "notFoundStatus": 404,
+    "requestAdapter": {
+      "method": "GET",
+      "response": {
+        "json": {
+          "positive": {
+            "path": "/user/username",
+            "op": "exists"
+          }
+        }
+      }
+    },
+    "decompiledFromEngineInstanceId": "bulk-discourse-1115"
+  },
+  {
+    "name": "forum.breastcancernow.org forum",
+    "url": "https://forum.breastcancernow.org/u/{}",
+    "urlMain": "https://forum.breastcancernow.org",
+    "category": "forum",
+    "checkMethod": "message",
+    "apiUrl": "https://forum.breastcancernow.org/u/{}.json",
+    "cors": true,
+    "notFoundStatus": 404,
+    "requestAdapter": {
+      "method": "GET",
+      "response": {
+        "json": {
+          "positive": {
+            "path": "/user/username",
+            "op": "exists"
+          }
+        }
+      }
+    },
+    "decompiledFromEngineInstanceId": "bulk-discourse-1652"
+  },
+  {
+    "name": "forum.breadtopia.com forum",
+    "url": "https://forum.breadtopia.com/u/{}",
+    "urlMain": "https://forum.breadtopia.com",
+    "category": "forum",
+    "checkMethod": "message",
+    "apiUrl": "https://forum.breadtopia.com/u/{}.json",
+    "cors": true,
+    "notFoundStatus": 404,
+    "requestAdapter": {
+      "method": "GET",
+      "response": {
+        "json": {
+          "positive": {
+            "path": "/user/username",
+            "op": "exists"
+          }
+        }
+      }
+    },
+    "decompiledFromEngineInstanceId": "bulk-discourse-1650"
+  },
+  {
+    "name": "forum.mx5oc.co.uk forum",
+    "url": "https://forum.mx5oc.co.uk/u/{}",
+    "urlMain": "https://forum.mx5oc.co.uk",
+    "category": "forum",
+    "checkMethod": "message",
+    "apiUrl": "https://forum.mx5oc.co.uk/u/{}.json",
+    "cors": true,
+    "notFoundStatus": 404,
+    "requestAdapter": {
+      "method": "GET",
+      "response": {
+        "json": {
+          "positive": {
+            "path": "/user/username",
+            "op": "exists"
+          }
+        }
+      }
+    },
+    "decompiledFromEngineInstanceId": "bulk-discourse-2190"
+  },
+  {
+    "name": "forums.ankiweb.net forum",
+    "url": "https://forums.ankiweb.net/u/{}",
+    "urlMain": "https://forums.ankiweb.net",
+    "category": "forum",
+    "checkMethod": "message",
+    "apiUrl": "https://forums.ankiweb.net/u/{}.json",
+    "cors": true,
+    "notFoundStatus": 404,
+    "requestAdapter": {
+      "method": "GET",
+      "response": {
+        "json": {
+          "positive": {
+            "path": "/user/username",
+            "op": "exists"
+          }
+        }
+      }
+    },
+    "decompiledFromEngineInstanceId": "bulk-discourse-2656"
+  },
+  {
+    "name": "forumcdn.freemdict.com forum",
+    "url": "https://forumcdn.freemdict.com/u/{}",
+    "urlMain": "https://forumcdn.freemdict.com",
+    "category": "forum",
+    "checkMethod": "message",
+    "apiUrl": "https://forumcdn.freemdict.com/u/{}.json",
+    "cors": true,
+    "notFoundStatus": 404,
+    "requestAdapter": {
+      "method": "GET",
+      "response": {
+        "json": {
+          "positive": {
+            "path": "/user/username",
+            "op": "exists"
+          }
+        }
+      }
+    },
+    "decompiledFromEngineInstanceId": "bulk-discourse-2639"
+  },
+  {
+    "name": "community.w2g.tv forum",
+    "url": "https://community.w2g.tv/u/{}",
+    "urlMain": "https://community.w2g.tv",
+    "category": "forum",
+    "checkMethod": "message",
+    "apiUrl": "https://community.w2g.tv/u/{}.json",
+    "cors": true,
+    "notFoundStatus": 404,
+    "requestAdapter": {
+      "method": "GET",
+      "response": {
+        "json": {
+          "positive": {
+            "path": "/user/username",
+            "op": "exists"
+          }
+        }
+      }
+    },
+    "decompiledFromEngineInstanceId": "bulk-discourse-1023"
+  },
+  {
+    "name": "forum.freemdict.com forum",
+    "url": "https://forum.freemdict.com/u/{}",
+    "urlMain": "https://forum.freemdict.com",
+    "category": "forum",
+    "checkMethod": "message",
+    "apiUrl": "https://forum.freemdict.com/u/{}.json",
+    "cors": true,
+    "notFoundStatus": 404,
+    "requestAdapter": {
+      "method": "GET",
+      "response": {
+        "json": {
+          "positive": {
+            "path": "/user/username",
+            "op": "exists"
+          }
+        }
+      }
+    },
+    "decompiledFromEngineInstanceId": "bulk-discourse-1900"
+  },
+  {
+    "name": "forums.chaos.com forum",
+    "url": "https://forums.chaos.com/u/{}",
+    "urlMain": "https://forums.chaos.com",
+    "category": "forum",
+    "checkMethod": "message",
+    "apiUrl": "https://forums.chaos.com/u/{}.json",
+    "cors": true,
+    "notFoundStatus": 404,
+    "requestAdapter": {
+      "method": "GET",
+      "response": {
+        "json": {
+          "positive": {
+            "path": "/user/username",
+            "op": "exists"
+          }
+        }
+      }
+    },
+    "decompiledFromEngineInstanceId": "bulk-discourse-2666"
+  },
+  {
+    "name": "community.algoriddim.com forum",
+    "url": "https://community.algoriddim.com/u/{}",
+    "urlMain": "https://community.algoriddim.com",
+    "category": "forum",
+    "checkMethod": "message",
+    "apiUrl": "https://community.algoriddim.com/u/{}.json",
+    "cors": true,
+    "notFoundStatus": 404,
+    "requestAdapter": {
+      "method": "GET",
+      "response": {
+        "json": {
+          "positive": {
+            "path": "/user/username",
+            "op": "exists"
+          }
+        }
+      }
+    },
+    "decompiledFromEngineInstanceId": "bulk-discourse-0408"
+  },
+  {
+    "name": "ask.vrchat.com forum",
+    "url": "https://ask.vrchat.com/u/{}",
+    "urlMain": "https://ask.vrchat.com",
+    "category": "forum",
+    "checkMethod": "message",
+    "apiUrl": "https://ask.vrchat.com/u/{}.json",
+    "cors": true,
+    "notFoundStatus": 404,
+    "requestAdapter": {
+      "method": "GET",
+      "response": {
+        "json": {
+          "positive": {
+            "path": "/user/username",
+            "op": "exists"
+          }
+        }
+      }
+    },
+    "decompiledFromEngineInstanceId": "bulk-discourse-0120"
+  },
+  {
+    "name": "community.stayforever.de forum",
+    "url": "https://community.stayforever.de/u/{}",
+    "urlMain": "https://community.stayforever.de",
+    "category": "forum",
+    "checkMethod": "message",
+    "apiUrl": "https://community.stayforever.de/u/{}.json",
+    "cors": true,
+    "notFoundStatus": 404,
+    "requestAdapter": {
+      "method": "GET",
+      "response": {
+        "json": {
+          "positive": {
+            "path": "/user/username",
+            "op": "exists"
+          }
+        }
+      }
+    },
+    "decompiledFromEngineInstanceId": "bulk-discourse-0948"
+  },
+  {
+    "name": "community.e.foundation forum",
+    "url": "https://community.e.foundation/u/{}",
+    "urlMain": "https://community.e.foundation",
+    "category": "forum",
+    "checkMethod": "message",
+    "apiUrl": "https://community.e.foundation/u/{}.json",
+    "cors": true,
+    "notFoundStatus": 404,
+    "requestAdapter": {
+      "method": "GET",
+      "response": {
+        "json": {
+          "positive": {
+            "path": "/user/username",
+            "op": "exists"
+          }
+        }
+      }
+    },
+    "decompiledFromEngineInstanceId": "bulk-discourse-0588"
+  },
+  {
+    "name": "forums.jag-lovers.com forum",
+    "url": "https://forums.jag-lovers.com/u/{}",
+    "urlMain": "https://forums.jag-lovers.com",
+    "category": "forum",
+    "checkMethod": "message",
+    "apiUrl": "https://forums.jag-lovers.com/u/{}.json",
+    "cors": true,
+    "notFoundStatus": 404,
+    "requestAdapter": {
+      "method": "GET",
+      "response": {
+        "json": {
+          "positive": {
+            "path": "/user/username",
+            "op": "exists"
+          }
+        }
+      }
+    },
+    "decompiledFromEngineInstanceId": "bulk-discourse-2713"
+  },
+  {
+    "name": "discourse.llvm.org forum",
+    "url": "https://discourse.llvm.org/u/{}",
+    "urlMain": "https://discourse.llvm.org",
+    "category": "forum",
+    "checkMethod": "message",
+    "apiUrl": "https://discourse.llvm.org/u/{}.json",
+    "cors": true,
+    "notFoundStatus": 404,
+    "requestAdapter": {
+      "method": "GET",
+      "response": {
+        "json": {
+          "positive": {
+            "path": "/user/username",
+            "op": "exists"
+          }
+        }
+      }
+    },
+    "decompiledFromEngineInstanceId": "bulk-discourse-1219"
+  },
+  {
+    "name": "forums.pega.com forum",
+    "url": "https://forums.pega.com/u/{}",
+    "urlMain": "https://forums.pega.com",
+    "category": "forum",
+    "checkMethod": "message",
+    "apiUrl": "https://forums.pega.com/u/{}.json",
+    "cors": true,
+    "notFoundStatus": 404,
+    "requestAdapter": {
+      "method": "GET",
+      "response": {
+        "json": {
+          "positive": {
+            "path": "/user/username",
+            "op": "exists"
+          }
+        }
+      }
+    },
+    "decompiledFromEngineInstanceId": "bulk-discourse-2749"
+  },
+  {
+    "name": "discourse.shapr3d.com forum",
+    "url": "https://discourse.shapr3d.com/u/{}",
+    "urlMain": "https://discourse.shapr3d.com",
+    "category": "forum",
+    "checkMethod": "message",
+    "apiUrl": "https://discourse.shapr3d.com/u/{}.json",
+    "cors": true,
+    "notFoundStatus": 404,
+    "requestAdapter": {
+      "method": "GET",
+      "response": {
+        "json": {
+          "positive": {
+            "path": "/user/username",
+            "op": "exists"
+          }
+        }
+      }
+    },
+    "decompiledFromEngineInstanceId": "bulk-discourse-1278"
+  },
+  {
+    "name": "forum.casinoworld.com forum",
+    "url": "https://forum.casinoworld.com/u/{}",
+    "urlMain": "https://forum.casinoworld.com",
+    "category": "forum",
+    "checkMethod": "message",
+    "apiUrl": "https://forum.casinoworld.com/u/{}.json",
+    "cors": true,
+    "notFoundStatus": 404,
+    "requestAdapter": {
+      "method": "GET",
+      "response": {
+        "json": {
+          "positive": {
+            "path": "/user/username",
+            "op": "exists"
+          }
+        }
+      }
+    },
+    "decompiledFromEngineInstanceId": "bulk-discourse-1675"
+  },
+  {
+    "name": "forums.truenas.com forum",
+    "url": "https://forums.truenas.com/u/{}",
+    "urlMain": "https://forums.truenas.com",
+    "category": "forum",
+    "checkMethod": "message",
+    "apiUrl": "https://forums.truenas.com/u/{}.json",
+    "cors": true,
+    "notFoundStatus": 404,
+    "requestAdapter": {
+      "method": "GET",
+      "response": {
+        "json": {
+          "positive": {
+            "path": "/user/username",
+            "op": "exists"
+          }
+        }
+      }
+    },
+    "decompiledFromEngineInstanceId": "bulk-discourse-2793"
+  },
+  {
+    "name": "forum.navigraph.com forum",
+    "url": "https://forum.navigraph.com/u/{}",
+    "urlMain": "https://forum.navigraph.com",
+    "category": "forum",
+    "checkMethod": "message",
+    "apiUrl": "https://forum.navigraph.com/u/{}.json",
+    "cors": true,
+    "notFoundStatus": 404,
+    "requestAdapter": {
+      "method": "GET",
+      "response": {
+        "json": {
+          "positive": {
+            "path": "/user/username",
+            "op": "exists"
+          }
+        }
+      }
+    },
+    "decompiledFromEngineInstanceId": "bulk-discourse-2197"
+  },
+  {
+    "name": "users.rust-lang.org forum",
+    "url": "https://users.rust-lang.org/u/{}",
+    "urlMain": "https://users.rust-lang.org",
+    "category": "forum",
+    "checkMethod": "message",
+    "apiUrl": "https://users.rust-lang.org/u/{}.json",
+    "cors": true,
+    "notFoundStatus": 404,
+    "requestAdapter": {
+      "method": "GET",
+      "response": {
+        "json": {
+          "positive": {
+            "path": "/user/username",
+            "op": "exists"
+          }
+        }
+      }
+    },
+    "decompiledFromEngineInstanceId": "bulk-discourse-3289"
+  },
+  {
+    "name": "ziggit.dev forum",
+    "url": "https://ziggit.dev/u/{}",
+    "urlMain": "https://ziggit.dev",
+    "category": "forum",
+    "checkMethod": "message",
+    "apiUrl": "https://ziggit.dev/u/{}.json",
+    "cors": true,
+    "notFoundStatus": 404,
+    "requestAdapter": {
+      "method": "GET",
+      "response": {
+        "json": {
+          "positive": {
+            "path": "/user/username",
+            "op": "exists"
+          }
+        }
+      }
+    },
+    "decompiledFromEngineInstanceId": "bulk-discourse-3376"
+  },
+  {
+    "name": "forum.playinzoi.com forum",
+    "url": "https://forum.playinzoi.com/u/{}",
+    "urlMain": "https://forum.playinzoi.com",
+    "category": "forum",
+    "checkMethod": "message",
+    "apiUrl": "https://forum.playinzoi.com/u/{}.json",
+    "cors": true,
+    "notFoundStatus": 404,
+    "requestAdapter": {
+      "method": "GET",
+      "response": {
+        "json": {
+          "positive": {
+            "path": "/user/username",
+            "op": "exists"
+          }
+        }
+      }
+    },
+    "decompiledFromEngineInstanceId": "bulk-discourse-2292"
+  },
+  {
+    "name": "forum.becomealivinggod.com forum",
+    "url": "https://forum.becomealivinggod.com/u/{}",
+    "urlMain": "https://forum.becomealivinggod.com",
+    "category": "forum",
+    "checkMethod": "message",
+    "apiUrl": "https://forum.becomealivinggod.com/u/{}.json",
+    "cors": true,
+    "notFoundStatus": 404,
+    "requestAdapter": {
+      "method": "GET",
+      "response": {
+        "json": {
+          "positive": {
+            "path": "/user/username",
+            "op": "exists"
+          }
+        }
+      }
+    },
+    "decompiledFromEngineInstanceId": "bulk-discourse-1628"
   }
 ]

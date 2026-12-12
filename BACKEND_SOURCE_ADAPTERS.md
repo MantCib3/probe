@@ -61,6 +61,13 @@ when that string, with the requested name substituted, appears
 verdict stay `found`, with `site_redirect_identity_marker` added. Catalog
 validation requires at least 8 fixed characters around the placeholder.
 
+For positive response evidence, `positiveIdentityMarkers` is a nonempty array
+of reviewed strings, each containing `{}` once and at least eight fixed
+characters. A case-insensitive match for the requested username in any marker
+is required; missing markers abstain by default. These markers do not override
+challenge, authentication, or explicit negative evidence. If `positiveMsg` is
+also configured, both it and an identity marker must match.
+
 The body rate-limit check ignores only exact, reviewed library constants that
 quote a rate-limit message on ordinary pages (currently the New Relic browser
 agent's `TOO_MANY:{message:"429: Too Many Requests",sm:"Too-Many"}`); any other

@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex,nofollow">
+  <title>PROBE · Manual review</title>
+  <link rel="stylesheet" href="/lab/review.css">
+</head>
+<body>
+  <header>
+    <h1>Manual review</h1>
+    <p class="muted">Confirm whether each account exists and whether the extracted details are right. Saved reviews are shared with the lab through its review sync; they do not change source rules or deploy fixes.</p>
+    <p class="muted"><a href="/lab">Nightly lab report</a>. Can't tell saves an uncertain decision; Skip makes no change.</p>
+    <div class="toolbar">
+      <label>Show <select id="status"><option value="week">This week</option><option value="pending">Needs review</option><option value="fields">New details to check</option><option value="reviewed">Reviewed</option><option value="all">All</option></select></label>
+      <label>From <select id="origin"><option value="">All sources of candidates</option></select></label>
+      <span id="counts" class="muted"></span>
+    </div>
+  </header>
+  <main>
+    <section id="card" class="card" hidden>
+      <div class="card-head">
+        <div><div class="site" id="site"></div><div class="username" id="username"></div></div>
+        <a id="open" class="open" target="_blank" rel="noopener noreferrer">Open profile ↗ <kbd>O</kbd></a>
+      </div>
+      <p class="why" id="why"></p>
+      <p class="also" id="also" hidden></p>
+      <dl class="facts">
+        <dt>Proposed label</dt><dd id="proposed"></dd>
+        <dt>PROBE said</dt><dd id="probe"></dd>
+        <dt>Collected by</dt><dd id="origins"></dd>
+      </dl>
+      <div id="fields-wrap" hidden><h2>Extracted details <span class="muted">— mark each one</span></h2><table id="fields"></table></div>
+      <h2>Does this account exist?</h2>
+      <div class="actions">
+        <button id="back" class="ghost" disabled>← Back <kbd>B</kbd></button>
+        <button data-label="found" class="yes">Exists <kbd>1</kbd></button>
+        <button data-label="not_found" class="no">Doesn't exist <kbd>2</kbd></button>
+        <button data-label="unsure">Can't tell <kbd>3</kbd></button>
+        <button id="skip" class="ghost">Skip <kbd>S</kbd></button>
+      </div>
+      <input id="note" type="text" maxlength="500" placeholder="Optional note (e.g. private account, renamed, login wall)">
+      <p class="position muted" id="position"></p>
+    </section>
+    <p id="empty" class="muted" hidden>Nothing to review here.</p>
+    <p id="error" class="error" hidden></p>
+  </main>
+  <script src="/lab/review.js"></script>
+</body>
+</html>

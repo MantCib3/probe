@@ -27,8 +27,8 @@
       "x": 1000,
       "y": 50
     },
-    "sourceSha256": "c9fadb82dc3058361e4832b3348e9824ab7b2343ba8a912802d80f898488e6f6",
-    "imageSha256": "59ab0957a69aa7a49a49bc1ce78c58e7f2750adb4bad71fb27655ad806093630"
+    "sourceSha256": "ad49b7ff3f3498cd7070f2eaec14c53f94946440b679afd3331e0f80d56d22be",
+    "imageSha256": "0d6dc948ee833d6a328690cb3bbfc5ee971c6c81d18ea1e9b3b0e6b9ccea5968"
   },
   {
     "slug": "probe-roadmap",
@@ -213,8 +213,8 @@
       "x": 1000,
       "y": 50
     },
-    "sourceSha256": "a2587f4e8f05af88ea41f9e8f27b2d144634a69d61639df65d98b4569c44838f",
-    "imageSha256": "c5fe9a6fbfd0cd4bc683c88ecea2030fc0b3cb61bd11736cd250ebb6298bdef2"
+    "sourceSha256": "12266ec249953b45752774180334e71f3bce6efa1a0cadf59076ff9cbd1786df",
+    "imageSha256": "94ad19ef59ab591e489ed8b03ee532a737efa9dfa51634d302f34f162834c7c2"
   },
   {
     "slug": "what-your-username-doesnt-hide",
@@ -432,37 +432,6 @@
     },
     "sourceSha256": "4ddf9b4e79fc61cf4cc25a8f96c4d35c1c5b0d41a9c2d4eb9990635e115230a3",
     "imageSha256": "6eaab883d9dea028b7f8f4b15c932033aeefae6de8b994e70060ad65726ea7a3"
-  },
-  {
-    "slug": "honest-by-default",
-    "overflow": [],
-    "headline": {
-      "fontSize": "72px",
-      "fontWeight": "700",
-      "lineHeight": "61.92px"
-    },
-    "deck": {
-      "fontSize": "29px",
-      "fontWeight": "400",
-      "lineHeight": "34.8px"
-    },
-    "kicker": {
-      "fontSize": "20px",
-      "fontWeight": "700",
-      "lineHeight": "normal"
-    },
-    "stats": {
-      "x": 830,
-      "y": 501,
-      "width": 300,
-      "height": 76
-    },
-    "brand": {
-      "x": 1000,
-      "y": 50
-    },
-    "sourceSha256": "155e4bfaf553e01c8744cd7573715a431bf64fd66c9cd3523da01d5cde802287",
-    "imageSha256": "5cbef5326e84e39c822cd138998c5da1d584cddef6dc7aca63941eb8313b1435"
   },
   {
     "slug": "what-were-building-next",
