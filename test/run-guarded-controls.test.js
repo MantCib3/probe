@@ -323,7 +323,7 @@ test('real staging wiring admits defunct candidates only to guarded controls', a
   const { handleStaging } = require('../lib/routes/staging');
   const { SITES, GUARDED_CONTROL_CANDIDATES } = require('../lib/config');
   assert.equal(SITES.some(candidate => candidate.name === 'BuzzFeed'), false);
-  assert.equal(GUARDED_CONTROL_CANDIDATES.length, 20);
+  assert.equal(GUARDED_CONTROL_CANDIDATES.length, 18);
   const request = async (method, route, body) => {
     const req = Readable.from(body ? [Buffer.from(JSON.stringify(body))] : []);
     req.method = method;
