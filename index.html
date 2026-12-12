@@ -417,6 +417,8 @@
       <div class="np-pins-section">
         <span class="np-pins-label">pinned <span id="npPinCount">0</span></span>
         <div class="np-pins" id="npPins"><span class="np-empty">No pins yet</span></div>
+        <button class="np-capture-dl" id="npClearSaved" style="display:none">Clear saved pins &amp; captures</button>
+        <div id="npCapturesSection" style="display:none"><span class="np-pins-label">captures <span id="npCaptureCount">0</span></span><div id="npCaptures"></div></div>
         <div class="np-url-row">
           <input class="np-url-input" id="npUrlInput" type="url" placeholder="+ paste URL to pin" autocomplete="off" aria-label="URL to pin">
           <button class="np-url-btn" id="npAddUrl" title="Add" aria-label="Add pinned URL">↵</button>
@@ -425,6 +427,6 @@
     </div>
   </div>
 
-  <script src="script.min.js?v=27" defer></script>
+  <script src="script.min.js?v=28" defer></script>
 </body>
 </html>
