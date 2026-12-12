@@ -7,12 +7,19 @@ const { execFileSync } = require('node:child_process');
 const { incompatibleReason } = require('../username-rules');
 const { isValidUsername } = require('../lib/validation');
 const { runtimeCodeSha256 } = require('../lib/runtime-fingerprint');
-const { isGuardedControlSource, isRecheckSource } = require('./guarded-control-scope');
+const {
+  isGuardedControlSource, isRecheckSource, isVerificationCandidate, isJsonIdentityCandidate,
+} = require('./guarded-control-scope');
 
 const ROOT = path.join(__dirname, '..');
 const ORIGIN = 'https://probe-staging.onrender.com';
 const LIMIT = 500;
 const GAP = 65 * 60 * 1000;
+const MAX_VERIFICATION_SOURCES = 20;
+const POSITIVE_REASON_CODES = new Set(['site_positive_message', 'adapter_json_positive']);
+const NEGATIVE_REASON_CODES = new Set([
+  'site_specific_not_found_status', 'http_404', 'http_410', 'site_error_message', 'adapter_json_negative',
+]);
 const FINGERPRINT_FILES = {
   sourceRequestAdapterSha256: 'source-request-adapter.js',
   catalogSha256: 'sites.json',
@@ -68,6 +75,43 @@ function validateManifest(manifest, sites) {
   });
 }
 
+function validateVerificationManifest(manifest, sites) {
+  if (!manifest || manifest.schemaVersion !== 1 ||
+      Object.keys(manifest).sort().join(',') !== 'mode,schemaVersion,sources' ||
+      !Array.isArray(manifest.sources) || manifest.sources.length < 1 ||
+      manifest.sources.length > MAX_VERIFICATION_SOURCES) {
+    throw new Error('Invalid verification manifest.');
+  }
+  const seenSources = new Set();
+  return manifest.sources.map(entry => {
+    if (!entry || Object.keys(entry).sort().join(',') !== 'controls,source' ||
+        typeof entry.source !== 'string' || seenSources.has(entry.source) ||
+        !Array.isArray(entry.controls) || entry.controls.length !== 4 ||
+        !isVerificationCandidate(entry.source)) {
+      throw new Error('Invalid verification source.');
+    }
+    const site = sites.find(item => item.name === entry.source && isGuardedControlSource(item));
+    if (!site) throw new Error('Verification source is out of scope.');
+    seenSources.add(entry.source);
+    const ids = new Set();
+    const usernames = new Set();
+    for (const control of entry.controls) {
+      if (!control || Object.keys(control).sort().join(',') !== 'expected,id,independentlyVerified,username' ||
+          !['p1', 'p2', 'n1', 'n2'].includes(control.id) || ids.has(control.id) ||
+          control.independentlyVerified !== false ||
+          typeof control.username !== 'string' || !isValidUsername(control.username) ||
+          usernames.has(control.username.toLowerCase()) ||
+          incompatibleReason(site, control.username) ||
+          (control.id.startsWith('p') ? control.expected !== 'found' : control.expected !== 'not_found')) {
+        throw new Error('Invalid unverified control candidate.');
+      }
+      ids.add(control.id);
+      usernames.add(control.username.toLowerCase());
+    }
+    return { site, controls: entry.controls };
+  });
+}
+
 function assertCampaign(actual, identity, previousUsed, state = 'active') {
   if (!actual || actual.instanceId !== identity.instanceId || actual.campaignId !== identity.campaignId ||
       actual.requestLimit !== LIMIT || !Number.isSafeInteger(actual.used) ||
@@ -78,10 +122,55 @@ function assertCampaign(actual, identity, previousUsed, state = 'active') {
 }
 
 function csv(rows) {
-  return [['source', 'status', 'statusCode', 'reasons', 'pass', 'controlId', 'candidateUrl', 'expected', 'confirmed'],
+  return [['source', 'status', 'statusCode', 'reasons', 'pass', 'controlId', 'expected', 'confirmed'],
     ...rows.map(row => [row.source, row.status, row.statusCode, row.reasons.join('|'),
-      row.pass, row.controlId, row.candidateUrl || '', row.expected, row.confirmed ?? ''])]
+      row.pass, row.controlId, row.expected, row.confirmed ?? ''])]
     .map(row => row.map(value => `"${String(value).replace(/"/g, '""')}"`).join(',')).join('\n') + '\n';
+}
+
+function validJsonPointer(pointer) {
+  return typeof pointer === 'string' && pointer.length <= 256 && pointer.startsWith('/') &&
+    !pointer.slice(1).split('/').some(part => /~(?![01])/.test(part) ||
+      ['__proto__', 'prototype', 'constructor'].includes(part.replace(/~1/g, '/').replace(/~0/g, '~')));
+}
+
+function markerEvidenceFrom(payload, usernames) {
+  const evidence = payload?.controlMarkerEvidence;
+  if (!evidence || Object.keys(evidence).sort().join(',') !== 'jsonIdentityPaths,positiveIdentityMarkers' ||
+      !Array.isArray(evidence.positiveIdentityMarkers) || !Array.isArray(evidence.jsonIdentityPaths)) {
+    return { positiveIdentityMarkers: [], jsonIdentityPaths: [] };
+  }
+  const handles = usernames.map(username => username.toLowerCase());
+  const positiveIdentityMarkers = [...new Set(evidence.positiveIdentityMarkers.filter(marker =>
+    typeof marker === 'string' && marker.length <= 256 && marker.split('{}').length === 2 &&
+    marker.replace('{}', '').trim().length >= 8 &&
+    !handles.some(handle => marker.toLowerCase().includes(handle))))].slice(0, 4);
+  const jsonIdentityPaths = [...new Set(evidence.jsonIdentityPaths.filter(pointer =>
+    validJsonPointer(pointer) && !handles.some(handle => pointer.toLowerCase().includes(handle))))].slice(0, 4);
+  return { positiveIdentityMarkers, jsonIdentityPaths };
+}
+
+function identityEvidenceFor(site, positiveEvidence) {
+  const first = positiveEvidence.get('p1');
+  const second = positiveEvidence.get('p2');
+  if (!first || !second) return null;
+  if (isJsonIdentityCandidate(site.name)) {
+    const sharedPath = first.jsonIdentityPaths.find(pointer => second.jsonIdentityPaths.includes(pointer));
+    return sharedPath ? { jsonPositivePath: sharedPath } : null;
+  }
+  if (!first.positiveIdentityMarkers.length || !second.positiveIdentityMarkers.length) return null;
+  const markers = [...new Set([
+    ...first.positiveIdentityMarkers, ...second.positiveIdentityMarkers,
+  ])];
+  return markers.length ? { positiveIdentityMarkers: markers } : null;
+}
+
+function confirmedByEvidence(control, result) {
+  const reasons = Array.isArray(result.reasonCodes) ? result.reasonCodes : [];
+  if (control.expected === 'found') {
+    return result.status === 'found' && reasons.some(reason => POSITIVE_REASON_CODES.has(reason));
+  }
+  return result.status === 'not_found' && reasons.some(reason => NEGATIVE_REASON_CODES.has(reason));
 }
 
 function repositoryIdentity(root) {
@@ -111,32 +200,7 @@ async function runControls({ manifest, sites, outputDir, secret = process.env.ST
   const verification = manifest?.mode === 'verification';
   let entries;
   if (verification) {
-    if (!manifest || manifest.schemaVersion !== 1 || Object.keys(manifest).sort().join(',') !== 'mode,schemaVersion,sources' ||
-        !Array.isArray(manifest.sources) || manifest.sources.length !== 2) {
-      throw new Error('Invalid verification manifest.');
-    }
-    const seenSources = new Set();
-    entries = manifest.sources.map(entry => {
-      if (!entry || Object.keys(entry).sort().join(',') !== 'controls,source' ||
-          typeof entry.source !== 'string' || seenSources.has(entry.source) || !Array.isArray(entry.controls) ||
-          entry.controls.length !== 4) throw new Error('Invalid verification source.');
-      const site = sites.find(item => item.name === entry.source && isGuardedControlSource(item));
-      if (!site) throw new Error('Verification source is out of scope.');
-      seenSources.add(entry.source);
-      const ids = new Set();
-      for (const control of entry.controls) {
-        if (!control || Object.keys(control).sort().join(',') !== 'expected,id,independentlyVerified,username' ||
-            !['p1', 'p2', 'n1', 'n2'].includes(control.id) || ids.has(control.id) ||
-            control.independentlyVerified !== false ||
-            typeof control.username !== 'string' || !/^[a-zA-Z0-9_-]{1,50}$/.test(control.username) ||
-            incompatibleReason(site, control.username) ||
-            (control.id.startsWith('p') ? control.expected !== 'found' : control.expected !== 'not_found')) {
-          throw new Error('Invalid unverified control candidate.');
-        }
-        ids.add(control.id);
-      }
-      return { site, controls: entry.controls };
-    });
+    entries = validateVerificationManifest(manifest, sites);
   } else {
     entries = validateManifest(manifest, sites);
   }
@@ -181,11 +245,46 @@ async function runControls({ manifest, sites, outputDir, secret = process.env.ST
   let started = false;
   const lastHost = new Map();
   const stoppedSources = new Set();
+  let fatalError = null;
+  let observationTail = Promise.resolve();
   const monitor = payload => {
     assertCampaign(payload.guardedControls, identity, report.used, payload.guardedControls?.state);
     report.used = payload.guardedControls.used;
     save();
     if (payload.guardedControls.state !== 'active') throw new Error('Control campaign stopped; do not resume.');
+  };
+  const observeControl = async body => {
+    const previous = observationTail;
+    let release;
+    observationTail = new Promise(resolve => { release = resolve; });
+    await previous;
+    try {
+      if (fatalError) throw fatalError;
+      await waitWithinDeadline(15000);
+      monitor(await call({ controlCampaign: { action: 'status', ...identity } }));
+      const payload = await call(body);
+      monitor(payload);
+      return payload;
+    } catch (error) {
+      fatalError ||= error;
+      throw error;
+    } finally { release(); }
+  };
+  const runSourceTasks = async tasks => {
+    const results = await Promise.allSettled(tasks.map(async task => {
+      try { return await task(); }
+      catch (error) {
+        fatalError ||= error;
+        throw error;
+      }
+    }));
+    const failure = results.find(result => result.status === 'rejected');
+    if (failure) throw failure.reason;
+  };
+  const waitForHosts = async sourceEntries => {
+    const delay = Math.max(0, ...sourceEntries.flatMap(({ site }) =>
+      hostsFor(site).map(host => (lastHost.get(host) || 0) + GAP - now())));
+    if (delay > 0) await waitWithinDeadline(delay);
   };
   try {
     const health = await call();
@@ -210,30 +309,42 @@ async function runControls({ manifest, sites, outputDir, secret = process.env.ST
     monitor(start);
     let verifiedEntries = entries;
     if (verification) {
-      verifiedEntries = [];
-      for (const { site, controls } of entries) {
+      const verifiedBySource = new Map();
+      await runSourceTasks(entries.map(({ site, controls }) => async () => {
         const hosts = hostsFor(site);
         const positives = [];
         const negatives = [];
+        const positiveEvidence = new Map();
         let blocks = 0;
-        const delay = Math.max(0, ...hosts.map(host => (lastHost.get(host) || 0) + GAP - now()));
-        if (delay) await waitWithinDeadline(delay);
-        for (const control of controls) {
-          await waitWithinDeadline(15000);
-          monitor(await call({ controlCampaign: { action: 'status', ...identity } }));
-          const payload = await call({ site: site.name, username: control.username, guardedControls: true, ...identity });
-          monitor(payload);
+        let heldByBlocks = false;
+        for (let index = 0; index < controls.length; index++) {
+          const control = controls[index];
+          const payload = await observeControl({ site: site.name, username: control.username,
+            guardedControls: true, ...(control.id.startsWith('p') ? { captureControlMarkers: true } : {}),
+            ...identity });
           const result = payload.result;
           if (!result || typeof result.status !== 'string' || !Number.isInteger(result.statusCode) ||
               !Array.isArray(result.reasonCodes)) throw new Error('Invalid verification response.');
-          report.rows.push({ source: site.name, status: result.status, statusCode: result.statusCode,
+          const row = { source: site.name, status: result.status, statusCode: result.statusCode,
             reasons: result.reasonCodes, pass: 'verification', controlId: control.id,
-            candidateUrl: site.url.replace(/\{\}/g, encodeURIComponent(control.username)),
-            expected: control.expected, confirmed: result.status === control.expected });
+            expected: control.expected, confirmed: result.status === control.expected };
+          if (control.id.startsWith('p')) {
+            const evidence = markerEvidenceFrom(payload, controls.map(item => item.username));
+            positiveEvidence.set(control.id, evidence);
+            row.markerEvidence = evidence;
+          }
+          report.rows.push(row);
           save();
           if (result.status === 'blocked' && ++blocks >= 2) {
             stoppedSources.add(site.name);
-            throw new Error(`Controls blocked twice for ${site.name}; stop without further requests.`);
+            heldByBlocks = true;
+            for (const remaining of controls.slice(index + 1)) {
+              report.rows.push({ source: site.name, status: 'held', statusCode: 0,
+                reasons: ['guarded_controls_repeated_block'], pass: 'verification',
+                controlId: remaining.id, expected: remaining.expected, confirmed: false });
+            }
+            save();
+            break;
           }
           if (result.status === control.expected) {
             (control.expected === 'found' ? positives : negatives).push({
@@ -241,32 +352,37 @@ async function runControls({ manifest, sites, outputDir, secret = process.env.ST
             });
           }
         }
+        for (const host of hosts) lastHost.set(host, now());
+        if (heldByBlocks) return;
         if (positives.length >= 2 && negatives.length >= 2) {
+          const identityEvidence = identityEvidenceFor(site, positiveEvidence);
+          if (!identityEvidence) {
+            report.rows.push({ source: site.name, status: 'held', statusCode: 0,
+              reasons: ['verification_missing_identity_marker'], pass: 'verification',
+              controlId: 'selection', expected: 'identity_specific_positive_marker', confirmed: false });
+            save();
+            return;
+          }
           const selected = [
             ...positives.slice(0, 2).map((control, index) => ({ ...control, id: `p${index + 1}` })),
             ...negatives.slice(0, 2).map((control, index) => ({ ...control, id: `n${index + 1}` })),
           ];
-          verifiedEntries.push({ site, controls: selected });
+          verifiedBySource.set(site.name, { site, controls: selected, identityEvidence });
         } else {
           report.rows.push({ source: site.name, status: 'held', statusCode: 0,
             reasons: [`verification_failed_positive_${positives.length}_negative_${negatives.length}`],
             pass: 'verification', controlId: 'selection', expected: 'found_and_not_found' });
           save();
-          for (const host of hosts) lastHost.set(host, now());
-          throw new Error(`Could not verify two positive and two missing controls for ${site.name}.`);
         }
-        for (const host of hosts) lastHost.set(host, now());
-      }
+      }));
+      verifiedEntries = entries.map(({ site }) => verifiedBySource.get(site.name)).filter(Boolean);
     }
     entries = verifiedEntries;
     for (const pass of [1, 2]) {
-      for (const { site, controls } of entries) {
+      await waitForHosts(entries);
+      await runSourceTasks(entries.map(({ site, controls, identityEvidence }) => async () => {
         const hosts = hostsFor(site);
         const eligible = !site.engineId && !site.credential && !site.requiresAuth && !stoppedSources.has(site.name);
-        if (eligible) {
-          const delay = Math.max(0, ...hosts.map(host => (lastHost.get(host) || 0) + GAP - now()));
-          if (delay) await waitWithinDeadline(delay);
-        }
         let blocks = 0;
         for (const control of controls) {
           let result;
@@ -275,10 +391,8 @@ async function runControls({ manifest, sites, outputDir, secret = process.env.ST
               stoppedSources.has(site.name) ? 'guarded_controls_repeated_block' : 'guarded_controls_ineligible_source',
             ] };
           } else {
-            await waitWithinDeadline(15000);
-            monitor(await call({ controlCampaign: { action: 'status', ...identity } }));
-            const payload = await call({ site: site.name, username: control.username, guardedControls: true, ...identity });
-            monitor(payload);
+            const payload = await observeControl({ site: site.name, username: control.username,
+              guardedControls: true, controlIdentityEvidence: identityEvidence, ...identity });
             result = payload.result;
             if (!result || typeof result.status !== 'string' || !Number.isInteger(result.statusCode) ||
                 !Array.isArray(result.reasonCodes) || result.reasonCodes.some(reason => !/^[a-z0-9_]+$/.test(reason))) {
@@ -287,11 +401,12 @@ async function runControls({ manifest, sites, outputDir, secret = process.env.ST
             if (result.status === 'blocked' && ++blocks >= 2) stoppedSources.add(site.name);
           }
           report.rows.push({ source: site.name, status: result.status, statusCode: result.statusCode,
-            reasons: result.reasonCodes, pass, controlId: control.id, expected: control.expected });
+            reasons: result.reasonCodes, pass, controlId: control.id, expected: control.expected,
+            confirmed: confirmedByEvidence(control, result) });
           save();
         }
         if (eligible) for (const host of hosts) lastHost.set(host, now());
-      }
+      }));
     }
     monitor(await call({ controlCampaign: { action: 'status', ...identity } }));
     const finish = await call({ controlCampaign: { action: 'finish', ...identity } });
@@ -336,4 +451,4 @@ if (require.main === module) {
   })().catch(error => { console.error(error.message); process.exitCode = 1; });
 }
 
-module.exports = { validateManifest, assertCampaign, csv, runControls };
+module.exports = { validateManifest, validateVerificationManifest, assertCampaign, csv, runControls };
