@@ -206,7 +206,11 @@ only with separate authorization, push that commit to a new
 `guarded-controls/run-*` ref. The workflow uses the protected environment's
 `STAGING_PROBE_KEY` secret and retains `campaign.json` and
 `guarded-controls.csv`; neither contains control usernames or response
-bodies. A partial report's usage is only the last confirmed reservation count.
+bodies. During the 65-minute per-host cooldown, the controller sends
+authenticated staging-health keepalives every 10 minutes to prevent Render Free
+from sleeping; these do not make source requests or consume the campaign
+budget. A changed process identity still aborts the run. A partial report's
+usage is only the last confirmed reservation count.
 The job records diagnostic classifier outcomes, not conversion approval:
 positive identity-specific markers, independent controls, repeatability and
 regression tests remain mandatory before changing the catalogue.
