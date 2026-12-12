@@ -328,11 +328,11 @@ test('screenshot endpoint: Zyte path charges 2, private target refused before Zy
   assert.equal(blank.state.balance, 5);
 });
 
-test('prepaid consent wording reflects tiered pricing at version v2', () => {
+test('prepaid consent wording reflects tiered pricing, cap and device storage at version v3', () => {
   const { PREPAID_CONSENT_VERSION, PREPAID_CONSENT_TEXT } = require('../lib/billing/config');
-  assert.equal(PREPAID_CONSENT_VERSION, 'prepaid-credits-v2');
+  assert.equal(PREPAID_CONSENT_VERSION, 'prepaid-credits-v3');
   assert.match(PREPAID_CONSENT_TEXT,
-    /A regular capture costs 1 credit and a hard capture costs 2 credits/);
+    /A regular capture costs 1 credit, a hard capture costs 2 credits, and a page screenshot costs 2 credits/);
 });
 
 test('screenshot browserHtml respects editable paid read limit; image unaffected', async () => {
