@@ -98,12 +98,12 @@ function validateVerificationManifest(manifest, sites) {
     for (const control of entry.controls) {
       if (!control || Object.keys(control).sort().join(',') !== 'expected,id,independentlyVerified,username' ||
           !['p1', 'p2', 'n1', 'n2'].includes(control.id) || ids.has(control.id) ||
-          control.independentlyVerified !== false ||
+          control.independentlyVerified !== true ||
           typeof control.username !== 'string' || !isValidUsername(control.username) ||
           usernames.has(control.username.toLowerCase()) ||
           incompatibleReason(site, control.username) ||
           (control.id.startsWith('p') ? control.expected !== 'found' : control.expected !== 'not_found')) {
-        throw new Error('Invalid unverified control candidate.');
+        throw new Error('Invalid or non-independent verification control.');
       }
       ids.add(control.id);
       usernames.add(control.username.toLowerCase());
@@ -347,9 +347,7 @@ async function runControls({ manifest, sites, outputDir, secret = process.env.ST
             break;
           }
           if (result.status === control.expected) {
-            (control.expected === 'found' ? positives : negatives).push({
-              ...control, independentlyVerified: true,
-            });
+            (control.expected === 'found' ? positives : negatives).push(control);
           }
         }
         for (const host of hosts) lastHost.set(host, now());
