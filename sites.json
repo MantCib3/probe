@@ -167,9 +167,11 @@
     "category": "social",
     "checkMethod": "message",
     "errorMsg": "Oops! We couldnÃ¢â‚¬â„¢t find that page.",
-    "defunct": true,
     "expectedStatus": 200,
-    "notFoundStatus": 404
+    "notFoundStatus": 404,
+    "positiveIdentityMarkers": [
+      "<title>{} | Listen and  Stream Free Music, Albums, New Releases, Photos, Videos</title>"
+    ]
   },
   {
     "name": "Foursquare",
@@ -7063,7 +7065,10 @@
     "errorMsg": "Sorry, the requested page could not be found.",
     "expectedStatus": 200,
     "notFoundStatus": 404,
-    "defunct": true
+    "positiveIdentityMarkers": [
+      "<title>{}</title>",
+      "<title>{} Vtuber / Vstreamer</title>"
+    ]
   },
   {
     "name": "Uwumarket",

@@ -23,3 +23,9 @@ The earlier follow-up recorded fresh controls and two guarded passes for Spotify
 ## Guarded-controls manifest handling
 
 The guarded-controls workflow reads `GUARDED_CONTROLS_MANIFEST_JSON` from the protected `guarded-controls` Actions environment and materializes it with owner-only permissions in runner temp. Do not commit control handles or retain the manifest in the uploaded campaign artifact. The one-shot workflow remains operator-authorized and requires the deployed staging commit to equal the run's reviewed commit.
+
+## uwu.ai and Myspace revival, 12 December 2026
+
+Guarded run [48935211000](https://github.com/MantCib3/probe/actions/runs/48935211000) completed using 39 of 500 requests. Verification and two repeatability passes produced 24 correct observations. The wired title markers are `<title>{}</title>` and `<title>{} Vtuber / Vstreamer</title>` for uwu.ai, and `<title>{} | Listen and  Stream Free Music, Albums, New Releases, Photos, Videos</title>` for Myspace. Other customised uwu.ai title forms remain unknown; Myspace's existing mojibake error-message path remains unproven.
+
+Active sources increase from 423 to 425, automatic sources from 380 to 382, and defunct sources decrease from 340 to 338. Manual sources remain at 43 and the catalogue total remains 763.
