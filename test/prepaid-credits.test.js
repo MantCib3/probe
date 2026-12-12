@@ -409,3 +409,118 @@ test('webhook cap re-check parks, redelivery stays parked, refund closes with 0 
   assert.equal((await store.creditStatus(guestId)).balanceCredits, 200);
   assert.equal((await store.creditStatus(guestId)).packPurchase, null);
 });
+
+test('automatic refund: fail once, redelivery retries same key, exactly one refund', async t => {
+  const { processWebhook } = require('../lib/billing/stripe');
+  const { db, store } = await fixtureDb(t);
+  const guestId = await store.createGuest(hashOf(randomUUID()), hashOf(randomUUID()));
+  const balancePrepaid = { ...prepaid, capMode: 'balance', creditsPerPack: 50 };
+  const purchase = await store.preparePackPurchase(guestId, balancePrepaid);
+  await store.packReady(purchase.id, { id: `cs_${purchase.id}`, url: 'https://checkout.stripe.com/x' });
+  await db.query('UPDATE probe_billing.credit_accounts SET balance_credits=200 WHERE guest_id=$1', [guestId]);
+  const checkout = { id: `cs_${purchase.id}`, livemode: false, mode: 'payment', status: 'complete',
+    payment_status: 'paid', currency: 'usd', payment_intent: `pi_${purchase.id}`, amount_total: 500,
+    metadata: { probe_pack: purchase.id, probe_guest: guestId, probe_credits: '50' } };
+  const intent = { id: `pi_${purchase.id}`, livemode: false, status: 'succeeded', amount: 500,
+    amount_received: 500, currency: 'usd',
+    metadata: { probe_pack: purchase.id, probe_guest: guestId } };
+  const refundsByKey = new Map(); let failOnce = true; const keys = [];
+  const stripe = {
+    checkout: { sessions: { retrieve: async () => checkout } },
+    paymentIntents: { retrieve: async () => intent },
+    refunds: { create: async (params, opts) => {
+      keys.push(opts.idempotencyKey);
+      if (refundsByKey.has(opts.idempotencyKey)) return refundsByKey.get(opts.idempotencyKey);
+      const refund = { id: 're_1', livemode: false, payment_intent: params.payment_intent,
+        amount: 500, currency: 'usd', status: 'succeeded' };
+      refundsByKey.set(opts.idempotencyKey, refund);
+      if (failOnce) { failOnce = false; throw new Error('timeout after success'); }
+      return refund;
+    } },
+  };
+  const event = { id: 'evt_auto_1', livemode: false, type: 'checkout.session.completed',
+    data: { object: { id: checkout.id, metadata: checkout.metadata } } };
+  await assert.rejects(processWebhook(store, stripe, event, balancePrepaid), /cap_refund_failed/);
+  assert.equal((await store.creditStatus(guestId)).balanceCredits, 200);
+  // Redelivery: same key returns original refund, exactly one exists.
+  await processWebhook(store, stripe,
+    { ...event, id: 'evt_auto_2', type: 'checkout.session.async_payment_succeeded' }, balancePrepaid);
+  assert.equal(refundsByKey.size, 1);
+  assert.ok(keys.every(k => k === `probe-pack-cap-refund-${purchase.id}`));
+  const closed = await store.revokePackCredits(
+    { id: 'evt_auto_refund', type: 'charge.refunded' }, intent.id, 'refund');
+  assert.equal(closed.removedCredits, 0);
+  assert.equal((await store.creditStatus(guestId)).packPurchase, null);
+});
+
+test('automatic refund: already-refunded guard, verification mismatch, config-unavailable park', async t => {
+  const { processWebhook } = require('../lib/billing/stripe');
+  const balancePrepaid = { ...prepaid, capMode: 'balance', creditsPerPack: 50 };
+  async function parkedFixture(t, { balance = 200 } = {}) {
+    const { db, store } = await fixtureDb(t);
+    const guestId = await store.createGuest(hashOf(randomUUID()), hashOf(randomUUID()));
+    const purchase = await store.preparePackPurchase(guestId, balancePrepaid);
+    await store.packReady(purchase.id, { id: `cs_${purchase.id}`, url: 'https://checkout.stripe.com/x' });
+    await db.query('UPDATE probe_billing.credit_accounts SET balance_credits=$2 WHERE guest_id=$1',
+      [guestId, balance]);
+    const checkout = { id: `cs_${purchase.id}`, livemode: false, mode: 'payment', status: 'complete',
+      payment_status: 'paid', currency: 'usd', payment_intent: `pi_${purchase.id}`, amount_total: 500,
+      metadata: { probe_pack: purchase.id, probe_guest: guestId, probe_credits: '50' } };
+    const intent = { id: `pi_${purchase.id}`, livemode: false, status: 'succeeded', amount: 500,
+      amount_received: 500, currency: 'usd',
+      metadata: { probe_pack: purchase.id, probe_guest: guestId } };
+    const event = { id: `evt_${randomUUID()}`, livemode: false, type: 'checkout.session.completed',
+      data: { object: { id: checkout.id, metadata: checkout.metadata } } };
+    return { db, store, guestId, purchase, checkout, intent, event };
+  }
+  // Already fully refunded: no refunds.create, retrieve expands latest_charge.
+  {
+    const f = await parkedFixture(t);
+    f.intent.latest_charge = { id: 'ch_1', amount: 500, amount_refunded: 500 };
+    let createCalls = 0; let retrieveOpts = null;
+    const stripe = {
+      checkout: { sessions: { retrieve: async () => f.checkout } },
+      paymentIntents: { retrieve: async (id, opts) => { retrieveOpts = opts; return f.intent; } },
+      refunds: { create: async () => { createCalls += 1; throw new Error('must not create'); } },
+    };
+    await processWebhook(f.store, stripe, f.event, balancePrepaid);
+    assert.equal(createCalls, 0);
+    assert.deepEqual(retrieveOpts, { expand: ['latest_charge'] });
+    assert.equal((await f.store.creditStatus(f.guestId)).packPurchase.reviewReason, 'cap_exceeded');
+  }
+  // Verification mismatch (wrong amount): failure, stays parked, no refund recorded.
+  {
+    const f = await parkedFixture(t);
+    const stripe = {
+      checkout: { sessions: { retrieve: async () => f.checkout } },
+      paymentIntents: { retrieve: async () => f.intent },
+      refunds: { create: async params => ({ id: 're_bad', livemode: false,
+        payment_intent: params.payment_intent, amount: 499, currency: 'usd', status: 'succeeded' }) },
+    };
+    await assert.rejects(processWebhook(f.store, stripe, f.event, balancePrepaid), /cap_refund_failed/);
+    const row = (await f.db.query(
+      'SELECT state,refund_id,refund_attempt_count FROM probe_billing.credit_purchases WHERE id=$1',
+      [f.purchase.id])).rows[0];
+    assert.equal(row.state, 'uncertain');
+    assert.equal(row.refund_id, null);
+    assert.equal(row.refund_attempt_count, 1);
+  }
+  // Config-unavailable park (prepaid disabled at webhook) also auto-refunds.
+  {
+    const f = await parkedFixture(t, { balance: 0 });
+    let refundParams = null;
+    const stripe = {
+      checkout: { sessions: { retrieve: async () => f.checkout } },
+      paymentIntents: { retrieve: async () => f.intent },
+      refunds: { create: async params => { refundParams = params;
+        return { id: 're_cfg', livemode: false, payment_intent: params.payment_intent,
+          amount: 500, currency: 'usd', status: 'pending' }; } },
+    };
+    await processWebhook(f.store, stripe, f.event, { ...balancePrepaid, enabled: false });
+    assert.equal(refundParams.payment_intent, f.intent.id);
+    assert.equal((await f.store.creditStatus(f.guestId)).balanceCredits, 0);
+    const row = (await f.db.query(
+      'SELECT refund_id FROM probe_billing.credit_purchases WHERE id=$1', [f.purchase.id])).rows[0];
+    assert.equal(row.refund_id, 're_cfg');
+  }
+});
