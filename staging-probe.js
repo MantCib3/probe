@@ -448,8 +448,9 @@ function createStagingHandler(options) {
           ].includes(key)))) {
         return send(400, { ok: false, error: 'Invalid guarded control request.' });
       }
-      const catalogSite = body && sites.find(candidate => candidate.name === body.site &&
-        (isControl ? isGuardedControlSource(candidate) : !candidate.undetectable));
+      const catalogSite = body && (isControl ? options.controlSites || sites : sites)
+        .find(candidate => candidate.name === body.site &&
+          (isControl ? isGuardedControlSource(candidate) : !candidate.defunct && !candidate.undetectable));
       const baseSite = catalogSite && applyVariant(isControl ? { ...catalogSite, undetectable: false } : catalogSite, body.variant);
       const site = baseSite && (isControl && body.controlIdentityEvidence !== undefined
         ? typeof body.username === 'string'

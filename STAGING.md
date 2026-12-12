@@ -151,8 +151,10 @@ the census. Do not retry, resume, replace its budget, start parallel campaigns,
 or restart/redeploy staging during the job.
 
 The authenticated controls route accepts the existing guarded scope plus the
-20 explicitly allowlisted defunct verification candidates. Figma, every other
-defunct source, credentialed, authenticated and engine sources are held;
+20 explicitly allowlisted defunct verification candidates, loaded separately
+from the active scan catalogue. They remain unavailable to ordinary staging
+probes and scans. Figma, every other defunct source, credentialed,
+authenticated and engine sources are held;
 custom request variants, bodies, cookies and authentication headers are not
 allowed. During verification only, the handler can return redacted title
 templates or JSON identity-field paths, then apply those identity predicates to
@@ -161,7 +163,9 @@ same guarded campaign and request budget. Regular scans do not use this guard.
 The runner stops probing a source after two blocked observations and marks the
 remaining controls held. It waits at least 65 minutes before revisiting a host,
 has a five-hour deadline, and stops on identity, budget, deployment or
-transport uncertainty.
+transport uncertainty. HTTP failures retain recognized, length-capped staging
+error messages in the report; unrecognized or invalid response details are
+withheld to avoid exposing controls or secrets.
 
 Store the private JSON manifest in the protected `guarded-controls` GitHub
 Actions environment as `GUARDED_CONTROLS_MANIFEST_JSON`. The workflow writes

@@ -5,6 +5,8 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { EventEmitter } = require('node:events');
+const { Readable } = require('node:stream');
+const { randomUUID } = require('node:crypto');
 const test = require('node:test');
 const {
   validateManifest, validateVerificationManifest, assertCampaign, runControls,
@@ -208,6 +210,28 @@ test('uncertain transport stops once, preserves partial evidence and does not re
   assert.deepEqual(report.rows, []);
 });
 
+test('staging HTTP errors retain safe diagnostics without leaking controls or secrets', async t => {
+  for (const [message, expected] of [
+    ['Invalid automatic source, variant or username.', 'Invalid automatic source, variant or username.'],
+    [`${controls[0].username} ${'a'.repeat(32)}`, 'error detail unavailable or withheld'],
+  ]) {
+    const f = fixture(t);
+    const originalFetch = f.options.fetchImpl;
+    f.options.fetchImpl = async (url, request) => {
+      const body = request.body && JSON.parse(request.body);
+      if (body?.guardedControls) return { ok: false, status: 400, json: async () => ({ error: message }) };
+      return originalFetch(url, request);
+    };
+    await assert.rejects(runControls(f.options), error => error.message.includes(expected));
+    const report = JSON.parse(fs.readFileSync(path.join(f.options.outputDir, 'campaign.json'), 'utf8'));
+    assert.match(report.failure, /Staging HTTP 400/);
+    assert.ok(report.failure.includes(expected));
+    assert.equal(report.failure.includes(controls[0].username), false);
+    assert.equal(report.failure.includes(f.options.secret), false);
+    assert.equal(report.stopAcknowledged, true);
+  }
+});
+
 test('runner and staging endpoint share the real guarded 500-request campaign', async t => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'controls-integration-'));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
@@ -249,6 +273,76 @@ test('runner and staging endpoint share the real guarded 500-request campaign', 
   assert.equal(report.used, 3);
   assert.deepEqual(report.rows.map(row => row.status), ['not_found', 'not_found']);
   assert.equal(campaign.identity().state, 'finished');
+});
+
+test('real staging wiring admits defunct candidates only to guarded controls', async t => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'controls-route-test-'));
+  const variables = ['NODE_ENV', 'PROBE_STAGING', 'STAGING_PROBE_KEY', 'PROBE_GUARDED_CONTROLS',
+    'PROBE_GUARDED_CONTROLS_BUDGET_PATH', 'PROBE_GUARDED_CENSUS', 'PROBE_GUARDED_CENSUS_BUDGET_PATH'];
+  const previous = Object.fromEntries(variables.map(key => [key, process.env[key]]));
+  Object.assign(process.env, {
+    NODE_ENV: 'test', PROBE_STAGING: '1', STAGING_PROBE_KEY: 'a'.repeat(32),
+    PROBE_GUARDED_CONTROLS: '1', PROBE_GUARDED_CONTROLS_BUDGET_PATH: path.join(dir, 'budget.sqlite'),
+    PROBE_GUARDED_CENSUS: '0',
+  });
+  delete process.env.PROBE_GUARDED_CENSUS_BUDGET_PATH;
+  const engine = require('../lib/probe-engine');
+  const originalProbe = engine.probeWithDeadline;
+  const seen = [];
+  engine.probeWithDeadline = (candidate, _username, _deadline, options) => {
+    seen.push(candidate.name);
+    assert.equal(typeof options.requestGuard, 'function');
+    return { promise: Promise.resolve({ status: 'unknown', statusCode: 0, reasonCodes: ['fixture'] }),
+      cancel() {} };
+  };
+  t.after(() => {
+    engine.probeWithDeadline = originalProbe;
+    for (const key of variables) {
+      if (previous[key] === undefined) delete process.env[key];
+      else process.env[key] = previous[key];
+    }
+    delete require.cache[require.resolve('../lib/routes/staging')];
+    fs.rmSync(dir, { recursive: true, force: true });
+  });
+  const { handleStaging } = require('../lib/routes/staging');
+  const { SITES, GUARDED_CONTROL_CANDIDATES } = require('../lib/config');
+  assert.equal(SITES.some(candidate => candidate.name === 'BuzzFeed'), false);
+  assert.equal(GUARDED_CONTROL_CANDIDATES.length, 20);
+  const request = async (method, route, body) => {
+    const req = Readable.from(body ? [Buffer.from(JSON.stringify(body))] : []);
+    req.method = method;
+    req.headers = { authorization: `Bearer ${'a'.repeat(32)}` };
+    req.setTimeout = () => {};
+    const res = new EventEmitter();
+    res.writeHead = status => { res.status = status; };
+    res.end = text => { res.payload = JSON.parse(text); res.writableEnded = true; };
+    await handleStaging(route, req, res);
+    return res;
+  };
+  const health = await request('GET', '/api/staging-health');
+  const identity = { instanceId: health.payload.guardedControls.instanceId, campaignId: randomUUID() };
+  const start = await request('POST', '/api/staging-probe', {
+    controlCampaign: { action: 'start', ...identity },
+  });
+  assert.equal(start.status, 200);
+  for (const name of ['BuzzFeed', 'Gitea']) {
+    const response = await request('POST', '/api/staging-probe',
+      { site: name, username: 'testuser', guardedControls: true, ...identity });
+    assert.equal(response.status, 200, name);
+  }
+  for (const name of ['Ask.fm', 'Figma']) {
+    const response = await request('POST', '/api/staging-probe',
+      { site: name, username: 'testuser', guardedControls: true, ...identity });
+    assert.equal(response.status, 400, name);
+  }
+  const unguarded = await request('POST', '/api/staging-probe', { site: 'BuzzFeed', username: 'testuser' });
+  assert.equal(unguarded.status, 400);
+  assert.deepEqual(seen, ['BuzzFeed', 'Gitea']);
+  const stop = await request('POST', '/api/staging-probe', {
+    controlCampaign: { action: 'stop', ...identity },
+  });
+  assert.equal(stop.status, 200);
+  assert.equal(stop.payload.guardedControls.used, 0);
 });
 
 test('verified controls are not replayed until the host cap window has elapsed', async t => {

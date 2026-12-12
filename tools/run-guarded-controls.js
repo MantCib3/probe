@@ -20,6 +20,17 @@ const POSITIVE_REASON_CODES = new Set(['site_positive_message', 'adapter_json_po
 const NEGATIVE_REASON_CODES = new Set([
   'site_specific_not_found_status', 'http_404', 'http_410', 'site_error_message', 'adapter_json_negative',
 ]);
+const SAFE_STAGING_ERRORS = new Set([
+  'Not found.', 'Authentication required.', 'GET required.', 'POST required.',
+  'Staging probe limit reached.', 'Request body is too large.', 'Invalid JSON body.',
+  'Guarded controls are disabled.', 'Conflicting campaign fields.',
+  'Invalid guarded control request.', 'Invalid automatic source, variant or username.',
+  'Source is not eligible for guarded controls.', 'Staging probe execution failed.',
+  'staging_campaign_identity_mismatch', 'staging_campaign_not_active',
+  'staging_campaign_invalid_command', 'staging_campaign_start_already_attempted',
+  'staging_campaign_budget_init_failed', 'staging_campaign_busy',
+  'staging_campaign_unavailable', 'staging_guard_budget_unavailable',
+]);
 const FINGERPRINT_FILES = {
   sourceRequestAdapterSha256: 'source-request-adapter.js',
   catalogSha256: 'sites.json',
@@ -233,7 +244,18 @@ async function runControls({ manifest, sites, outputDir, secret = process.env.ST
     } catch (_) {
       throw new Error('Staging transport failed; outcome uncertain. Stop without retrying.');
     }
-    if (!response.ok) throw new Error(`Staging HTTP ${response.status}; stop without retrying.`);
+    if (!response.ok) {
+      let detail = 'error detail unavailable or withheld';
+      try {
+        const payload = await response.json();
+        if (typeof payload?.error === 'string' && SAFE_STAGING_ERRORS.has(payload.error)) {
+          detail = payload.error.slice(0, 160);
+        }
+      } catch (_) {
+        detail = 'error detail unavailable or withheld';
+      }
+      throw new Error(`Staging HTTP ${response.status}: ${detail}; stop without retrying.`);
+    }
     const payload = await response.json();
     if (!payload.ok) throw new Error('Invalid staging response.');
     for (const [key, value] of Object.entries(fingerprint)) {
