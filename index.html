@@ -50,7 +50,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=Outfit:wght@400;500;600;700&family=Bebas+Neue&display=swap">
-  <link rel="stylesheet" href="styles.min.css?v=23">
+  <link rel="stylesheet" href="styles.min.css?v=24">
   <!-- Cloudflare Turnstile — replace data-sitekey with your own key from dash.cloudflare.com -->
   <script src="https://challenges.cloudflare.com/turnstile/v0/api.js" defer></script>
 </head>
@@ -341,6 +341,15 @@
             <label for="cfEmail">Email</label>
             <input type="email" id="cfEmail" name="email" placeholder="you@example.com" maxlength="200" autocomplete="email" required>
           </div>
+        </div>
+        <div class="cf-field">
+          <label for="cfCategory">Category</label>
+          <select id="cfCategory" name="category">
+            <option value="general">General</option>
+            <option value="privacy-removal">Privacy / removal request</option>
+            <option value="security">Security</option>
+            <option value="source-request">Source request</option>
+          </select>
         </div>
         <div class="cf-field">
           <label for="cfMessage">Message</label>

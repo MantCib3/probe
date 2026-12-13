@@ -2920,6 +2920,7 @@ function initContactForm() {
     const name    = (document.getElementById('cfName')?.value    || '').trim();
     const email   = (document.getElementById('cfEmail')?.value   || '').trim();
     const message = (document.getElementById('cfMessage')?.value || '').trim();
+    const category = document.getElementById('cfCategory')?.value || 'general';
     if (!name || !email || !message) {
       status.textContent = 'Please fill in all fields.'; status.className = 'cf-status error'; return;
     }
@@ -2937,7 +2938,7 @@ function initContactForm() {
       const r    = await fetch('/api/contact', {
         method : 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body   : JSON.stringify({ name, email, message, cfToken }),
+        body   : JSON.stringify({ name, email, message, category, cfToken }),
       });
       const data = await readApiResponse(r);
       if (data.ok) {

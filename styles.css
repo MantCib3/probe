@@ -1587,6 +1587,7 @@ a.site-url::after { content: ' ↗'; font-size: 0.7rem; opacity: 0.6; }
 }
 
 .cf-field input,
+.cf-field select,
 .cf-field textarea {
   border: 1.5px solid var(--border);
   border-radius: 10px;
@@ -1601,6 +1602,7 @@ a.site-url::after { content: ' ↗'; font-size: 0.7rem; opacity: 0.6; }
 }
 
 .cf-field input:focus,
+.cf-field select:focus,
 .cf-field textarea:focus {
   border-color: var(--primary);
   background: var(--white);
