@@ -21,9 +21,10 @@ const {
   probeWithDeadline,
 } = require('./lib/probe-engine');
 const {
-  RATE_LIMIT_MAX, AUX_RATE_LIMITED_PATHS, reserveScanSlot, refundScanSlot, MAX_ACTIVE_SCANS,
+  RATE_LIMIT_MAX, PUBLIC_AUX_POLICIES, reservePublicAux, verifyTurnstile, TURNSTILE_ACTIONS,
+  reserveScanSlot, refundScanSlot, MAX_ACTIVE_SCANS,
   MAX_QUEUED_SCANS, acquireScanCapacity, releaseScanCapacity, SOURCE_COOLDOWN_THRESHOLD,
-  sourceCooldownResult, recordSourceHealth, consumeAuxRateLimit,
+  sourceCooldownResult, recordSourceHealth,
 } = require('./lib/scan-scheduler');
 const { getClientIp } = require('./lib/request');
 const {
@@ -36,10 +37,18 @@ const {
   handleLinkPreview, handleVerify, handleOgImage, handleFetchPage, handleSnapshot,
 } = require('./lib/routes/page-tools');
 const { handleDorkSearch } = require('./lib/routes/dork-search');
-const { handleNameCheck } = require('./lib/routes/name-check');
 const { handleStaging, handleLabView } = require('./lib/routes/staging');
 const { createBillingHandler } = require('./lib/routes/billing');
 const handleBilling = createBillingHandler();
+
+function dispatchAux(pathname, req, res, urlObj) {
+  if (pathname === '/api/quick-check') return handleQuickCheck(res, urlObj);
+  if (pathname === '/api/email-check') return handleEmailCheck(req, res, urlObj);
+  if (pathname === '/api/phone-check') return handlePhoneCheck(req, res, urlObj);
+  if (pathname === '/api/domain-check') return handleDomainCheck(req, res, urlObj);
+  if (pathname === '/api/dork-search') return handleDorkSearch(res, urlObj);
+  if (pathname === '/api/link-preview') return handleLinkPreview(res, urlObj);
+}
 
 const server = http.createServer((req, res) => {
   setSecurityHeaders(res);
@@ -115,9 +124,43 @@ const server = http.createServer((req, res) => {
 
   if (req.method === 'HEAD') return handleHead(res, pathname);
 
-  if (AUX_RATE_LIMITED_PATHS.has(pathname) && !consumeAuxRateLimit(getClientIp(req))) {
-    res.writeHead(429, { 'Content-Type': 'application/json', 'Retry-After': '3600' });
-    return res.end(JSON.stringify({ ok: false, error: 'Request limit reached. Try again later.' }));
+  if (Object.hasOwn(PUBLIC_AUX_POLICIES, pathname)) {
+    const ip = getClientIp(req);
+    const reservation = reservePublicAux(ip, pathname);
+    if (!reservation.ok) {
+      const busy = reservation.code === 'aux_busy';
+      res.writeHead(429, { 'Content-Type': 'application/json', 'Retry-After': busy ? '5' : '3600' });
+      return res.end(JSON.stringify({
+        ok: false,
+        error: busy ? 'Auxiliary request limit reached. Try again shortly.' : 'Request limit reached. Try again later.',
+        code: reservation.code,
+      }));
+    }
+    res.once('finish', reservation.release);
+    res.once('close', reservation.release);
+    if (!reservation.turnstile) return dispatchAux(pathname, req, res, urlObj);
+
+    verifyTurnstile(urlObj.searchParams.get('cf-token'), ip, TURNSTILE_ACTIONS.aux, { requireAction: true })
+      .then(valid => {
+        if (!valid || res.destroyed || res.writableEnded) {
+          reservation.refund();
+          if (!res.destroyed && !res.writableEnded) {
+            res.writeHead(403, { 'Content-Type': 'application/json' });
+            res.end(JSON.stringify({ ok: false, error: 'Security check failed. Please refresh and try again.' }));
+          }
+          return;
+        }
+        dispatchAux(pathname, req, res, urlObj);
+      })
+      .catch(error => {
+        reservation.refund();
+        console.error(`[aux] handler failed (${error.code || error.name || 'Error'})`);
+        if (!res.destroyed && !res.writableEnded) {
+          res.writeHead(500, { 'Content-Type': 'application/json' });
+          res.end(JSON.stringify({ ok: false, error: 'Auxiliary request failed.' }));
+        }
+      });
+    return;
   }
 
   if (IS_PRODUCTION && ['/api/verify', '/api/og-image', '/api/fetch-page', '/api/snapshot'].includes(pathname)) {
@@ -128,18 +171,6 @@ const server = http.createServer((req, res) => {
   if (pathname === '/api/lab-probe') return handleLabProbe(req, res, urlObj);
 
   if (pathname === '/api/check') return handleScan(req, res, urlObj);
-
-  if (pathname === '/api/quick-check') return handleQuickCheck(res, urlObj);
-
-  if (pathname === '/api/email-check') return handleEmailCheck(req, res, urlObj);
-
-  if (pathname === '/api/phone-check') return handlePhoneCheck(req, res, urlObj);
-
-  if (pathname === '/api/domain-check') return handleDomainCheck(req, res, urlObj);
-
-  if (pathname === '/api/dork-search') return handleDorkSearch(res, urlObj);
-
-  if (pathname === '/api/link-preview') return handleLinkPreview(res, urlObj);
 
   if (pathname === '/api/capture/free') return handleFreeCapture(req, res);
 
@@ -183,13 +214,6 @@ const server = http.createServer((req, res) => {
       },
     }));
   }
-
-  /* ── Serve name-sites.json for client ───────────────────────────────── */
-  if (pathname === '/name-sites.json') {
-    return serveStatic(res, path.join(__dirname, 'name-sites.json'));
-  }
-
-  if (pathname === '/api/name-check') return handleNameCheck(req, res, urlObj);
 
   if (pathname === '/api' || pathname.startsWith('/api/')) {
     res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' });

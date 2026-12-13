@@ -7,8 +7,7 @@ const test = require('node:test');
 const vm = require('node:vm');
 
 function loadScript(filename) {
-  const pivotLists = Object.fromEntries(
-    ['Email', 'Phone', 'Name', 'Shared'].map(mode => [`pivot${mode}List`, { innerHTML: '' }]));
+  const pivotList = { innerHTML: '' };
   const scanButton = {
     attributes: {},
     classList: { toggle: (name, active) => { scanButton.done = active; } },
@@ -17,7 +16,7 @@ function loadScript(filename) {
   const context = vm.createContext({
     URL,
     document: {
-      getElementById: id => id === 'cancelBtn' ? scanButton : pivotLists[id] || null,
+      getElementById: id => id === 'cancelBtn' ? scanButton : id === 'pivotList' ? pivotList : null,
       addEventListener: () => {},
       createElement: () => ({ dataset: {}, style: {} }),
     },
@@ -37,22 +36,21 @@ for (const filename of ['script.js', 'script.min.js']) {
       ['john', 'phone', ''], ['john', 'email', ''], ['john', 'name', ''],
       ['alice@example.com', 'email', 'alice@example.com'],
       ['+1 (202) 555-0123', 'phone', '+1 (202) 555-0123'],
+      ['Example.TEST', 'domain', 'example.test'], ['not_a_domain', 'domain', ''],
     ]) {
       vm.runInContext(`lastScannedTarget = ${JSON.stringify(target)}`, context);
       assert.equal(vm.runInContext(`pivotTarget(${JSON.stringify(mode)})`, context), expected);
     }
-    vm.runInContext("currentMode = 'name'; lastScannedTarget = 'Jane Doe'", context);
-    assert.equal(vm.runInContext("pivotTarget('name')", context), 'Jane Doe');
-    vm.runInContext("renderPivotSources()", context);
-    const shared = vm.runInContext("$('pivotSharedList').innerHTML", context);
-    assert.equal((shared.match(/class="wmn-source-name"/g) || []).length, 1);
-    assert.ok(shared.includes('results?name=Jane%20Doe'));
-    assert.ok(shared.includes('Phone / Name'));
+    vm.runInContext("lastScannedTarget = '+1 (202) 555-0123'; renderPivotSources()", context);
+    const list = vm.runInContext("$('pivotList').innerHTML", context);
+    assert.equal((list.match(/class="wmn-source-name"/g) || []).length, names.length);
+    assert.ok(list.includes('results?phoneno=12025550123'));
+    assert.equal(list.includes('results?name='), false);
     vm.runInContext("currentMode = 'username'; lastScannedTarget = 'john'; renderPivotSources()", context);
-    const phoneHtml = vm.runInContext("$('pivotPhoneList').innerHTML", context);
-    assert.equal(phoneHtml.includes('/phone/john'), false);
-    assert.equal(phoneHtml.includes('phoneno='), false);
-    assert.ok(phoneHtml.includes('aria-label="Open ThatsThem: enter a phone manually"'));
+    const html = vm.runInContext("$('pivotList').innerHTML", context);
+    assert.equal(html.includes('/phone/john'), false);
+    assert.equal(html.includes('phoneno='), false);
+    assert.ok(html.includes('aria-label="Open ThatsThem: enter a phone manually"'));
   });
   test(`${filename}: scan actions stay icon-only with accessible state labels`, () => {
     for (const done of [false, true, false]) {
@@ -65,7 +63,7 @@ for (const filename of ['script.js', 'script.min.js']) {
     }
   });
   test(`${filename}: all card modes put the source name beside its accessible status dot`, () => {
-    for (const factory of ['makeCard', 'makeIntelCard', 'makeNameCard']) {
+    for (const factory of ['makeCard', 'makeIntelCard']) {
       const card = vm.runInContext(`${factory}({
         name: 'Example <source>', category: 'developer', status: 'found',
         statusCode: 200, url: 'https://example.com/alice'
@@ -77,7 +75,7 @@ for (const filename of ['script.js', 'script.min.js']) {
   });
 
   test(`${filename}: categories use short labels without losing full accessible names`, () => {
-    const categories = ['social', 'developer', 'gaming', 'content', 'forum', 'professional', 'shopping', 'misc', 'intel', 'people-finder'];
+    const categories = ['social', 'developer', 'gaming', 'content', 'forum', 'professional', 'shopping', 'misc', 'intel'];
     for (const category of categories) {
       const html = vm.runInContext(`categoryBadgeHtml(${JSON.stringify(category)})`, context);
       assert.match(html, />[A-Z]{3,4}<\/span>$/);
