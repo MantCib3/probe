@@ -12,6 +12,12 @@ services:
         value: production
       - key: NODE_VERSION
         value: "24.11.1"
+      - key: SUPPRESSION_HMAC_KEY
+        sync: false
+      - key: SUPPRESSION_HASHES
+        sync: false
+      - key: SUPPRESSION_FILE
+        sync: false
       - key: PROBE_STAGING
         value: "1"
       - key: STAGING_PROBE_KEY

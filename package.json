@@ -7,6 +7,7 @@
     "start": "node server.js",
     "billing:check": "node scripts/billing-check.js",
     "billing:migrate": "node scripts/billing-migrate.js",
+    "billing:scrub": "node scripts/billing-scrub.js",
     "billing:worker": "node scripts/billing-worker.js",
     "billing:reconcile": "node scripts/billing-reconcile.js",
     "zyte:stats-import": "node scripts/zyte-stats-import.js",
