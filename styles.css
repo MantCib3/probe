@@ -1,6 +1,10 @@
 /* ── Reset & Root ────────────────────────────────────────────────────── */
 *, *::before, *::after { margin: 0; padding: 0; box-sizing: border-box; }
 
+/* Class display rules (e.g. .toggle-label{display:flex}) otherwise override
+   the UA [hidden] rule and expose gated UI. Hidden must always win. */
+[hidden] { display: none !important; }
+
 html { scroll-padding-top: 16px; scroll-behavior: smooth; overflow-x: clip; }
 
 :root {
