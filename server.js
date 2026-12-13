@@ -51,12 +51,12 @@ function dispatchAux(pathname, req, res, urlObj) {
 }
 
 const server = http.createServer((req, res) => {
-  setSecurityHeaders(res);
   let urlObj;
   try { urlObj = new URL(req.url, `http://localhost:${PORT}`); }
-  catch (_) { res.writeHead(400); return res.end('Bad Request'); }
+  catch (_) { setSecurityHeaders(res); res.writeHead(400); return res.end('Bad Request'); }
 
   const pathname = urlObj.pathname;
+  setSecurityHeaders(res, pathname);
 
   if (pathname.startsWith('/api/paid/')) {
     void handleBilling(pathname, req, res);
