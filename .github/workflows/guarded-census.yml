@@ -1,10 +1,16 @@
 name: Guarded staging census
 
-# Push this reviewed commit to a census/run-* ref only after staging is
-# deployed and the operator explicitly authorizes starting the campaign.
 on:
-  push:
-    branches: ['census/run-*']
+  workflow_dispatch:
+    inputs:
+      expected_commit:
+        description: Full SHA of the reviewed, deployed staging commit
+        required: true
+        type: string
+      confirm:
+        description: Type RUN-CENSUS to authorize the campaign
+        required: true
+        type: string
 
 permissions:
   contents: read
@@ -19,6 +25,13 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 180
     steps:
+      - name: Validate dispatch
+        env:
+          EXPECTED_COMMIT: ${{ inputs.expected_commit }}
+          CONFIRM: ${{ inputs.confirm }}
+          REQUIRED_CONFIRM: RUN-CENSUS
+        run: |
+          node -e 'if (!/^[0-9a-f]{40}$/.test(process.env.EXPECTED_COMMIT || "") || process.env.EXPECTED_COMMIT !== process.env.GITHUB_SHA || process.env.CONFIRM !== process.env.REQUIRED_CONFIRM) { console.error("Invalid dispatch inputs or commit mismatch."); process.exit(1); }'
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
@@ -37,3 +50,20 @@ jobs:
           name: guarded-staging-census-${{ github.run_id }}
           path: ${{ runner.temp }}/guarded-census/
           if-no-files-found: warn
+      - name: Record dispatch audit
+        if: always()
+        env:
+          EXPECTED_COMMIT: ${{ inputs.expected_commit }}
+          CONFIRM: ${{ inputs.confirm }}
+          REQUIRED_CONFIRM: RUN-CENSUS
+          JOB_OUTCOME: ${{ job.status }}
+        run: |
+          node -e 'const fs = require("node:fs"); const path = require("node:path"); const e = process.env; const sha = /^[0-9a-f]{40}$/.test(e.EXPECTED_COMMIT || "") ? e.EXPECTED_COMMIT : null; fs.writeFileSync(path.join(e.RUNNER_TEMP, "dispatch-audit.json"), JSON.stringify({ workflow: e.GITHUB_WORKFLOW, actorId: e.GITHUB_ACTOR_ID, timestamp: new Date().toISOString(), expectedCommit: sha, confirmed: e.CONFIRM === e.REQUIRED_CONFIRM, runId: e.GITHUB_RUN_ID, runUrl: `${e.GITHUB_API_URL}/repositories/${e.GITHUB_REPOSITORY_ID}/actions/runs/${e.GITHUB_RUN_ID}`, outcome: e.JOB_OUTCOME }, null, 2));'
+      - name: Retain dispatch audit
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: guarded-census-audit-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/dispatch-audit.json
+          if-no-files-found: error
+          retention-days: 7

@@ -1,3 +1,105 @@
+# Brief B operator gates
+
+These are operator-only dashboard actions, not completed by this change. Do not
+share secret values, monitor URLs, or screenshots. Paid features remain disabled;
+do not change repository visibility or run campaigns to validate these changes.
+
+Before any staging-to-main merge:
+
+1. On production, confirm `NODE_ENV=production`, `TRUST_PROXY=1`, and
+   `NODE_VERSION=24.11.1`; remove the dead `CF_FRONTEND` typo. Set
+   `CF_FRONTED=1` only if Cloudflare actually proxies the production domain.
+   Confirm production `TURNSTILE_SECRET` and, after checking the domain,
+   configure `TURNSTILE_HOSTNAMES` for its production hostnames.
+2. On staging, remove `RESEND_KEY`; confirm `TRUST_PROXY=1` and
+   `PROBE_STAGING=1`. Create a separate staging Turnstile widget and a separate
+   Resend key; configure `TURNSTILE_SITEKEY`, `TURNSTILE_SECRET`,
+   `TURNSTILE_HOSTNAMES`, `RESEND_API_KEY`, `RESEND_FROM`, and `RESEND_TO`.
+   Do not reuse production secrets. The email-recovery migration is separate.
+3. Record whether each Render service is blueprint-managed, and check any sync
+   will preserve `sync: false` values. If not blueprint-managed, set the health
+   check path to `/version.json` in the service settings.
+4. Run `node scripts/env-check.js production` or `node scripts/env-check.js
+   staging` in the corresponding service environment, or compare the profile's
+   names with the dashboard if a shell is unavailable. The checker only checks
+   names, not values; `NODE_VERSION` is required even if platform-injected.
+   Record pass/fail without values. Missing `NODE_ENV` is configuration drift,
+   not a fail-open. Missing `TRUST_PROXY` can make visitors share one IP limit.
+5. After the changes are deployed with operator approval, verify production and
+   staging scans separately, including the real staging Turnstile widget and
+   the `aux` action, and confirm staging contact delivery. These real-provider
+   proofs have not been performed. Automated tests do not require live Siteverify.
+
+Railway's documented commit variable is `RAILWAY_GIT_COMMIT_SHA`:
+[Railway variables](https://docs.railway.com/reference/variables). Before
+production cutover, verify its proxy chain from two networks, including a
+spoofed `X-Forwarded-For`, and confirm the rightmost trusted hop is the actual
+client before setting `TRUST_PROXY=1`. Keep `CF_FRONTED` unset unless Cloudflare
+actually fronts it. Railway is not considered proven until 14 days including a
+restore and a rollback.
+
+### Guarded dispatch and private conversion
+
+Manual dispatch is the approval act, by the operator or an explicitly
+authorized delegate. `expected_commit` must be the full reviewed deployed SHA,
+matching the workflow ref; `confirm` is `RUN-CENSUS` or `RUN-CONTROLS`.
+Validation precedes checkout and secret use. The seven-day audit artifact
+records a numeric actor ID, validated inputs, a numeric-repository GitHub API
+run link and job status before audit upload; GitHub run history provides
+attribution. The future dashboard must
+add its own append-only audit store. The staging key and controls manifest
+remain repository secrets; verify their scope and do not reuse a production key.
+The census uses the workflow's permission-limited GitHub token.
+
+The operator must inventory push access, secret locations, and protections.
+After the workflows are available, prove wrong confirmation and mismatched SHA
+fail before campaign work. GitHub requires dispatchable workflows to exist on
+the default branch; these workflows are absent from current `main`, so real
+dispatch proof is blocked until that prerequisite is resolved without deploying
+or changing main prematurely. This proof and the pre-merge env work are gates
+for the staging-to-main decision. CI and operator discipline are not technical
+branch protection. No dispatch or source probe was run for this change.
+
+The dashboard may be a follow-on: operator-only strong identity, server-side
+validated dispatch with a minimally scoped credential, append-only audit,
+account billing/minutes and nightly/staging status, with no production mutation
+or secret-value display. Do not convert private until dispatch proof and the
+dashboard are operational, hosting/private checkout compatibility is verified,
+and the operator records a choice of trimmed-free, Pro, or accepted overage.
+Previously public history cannot be made unpublished.
+
+### Account Actions ledger
+
+An operator with appropriate read access may run
+`node scripts/actions-minutes.js <account> [included-compute-credit-usd]`
+with `GITHUB_TOKEN` supplied through their own secure environment. Do not share
+the token. GitHub's account-level billing summary is authoritative and includes
+usage beyond these repositories. The two repository workflow breakdowns are
+estimates, not billed minutes: they include public/self-hosted jobs, exclude
+runs created before the calendar month, and flag incomplete jobs. The calendar
+month may differ from the billing cycle. Unknown compute SKUs suppress threshold
+warnings until reviewed; absent allowance means no threshold warnings.
+The supplied dollar credit produces 50/80/95% warnings against known gross
+compute cost, not a fixed minute quota. Gross costs can include usage that is
+not eligible for the credit, so these warnings are not an authoritative credit
+balance. Verify current plan, billing cycle,
+usage, payment method and spending limit in GitHub; validate ledger numbers
+while still public. See [GitHub Actions billing](https://docs.github.com/en/billing/concepts/product-billing/github-actions)
+and [billing usage API](https://docs.github.com/en/rest/billing/usage).
+
+### Production secret hygiene
+
+The operator should remove `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`,
+`ZYTE_API_KEY`, `ZYTE_STATS_API_KEY`, `PAID_ORIGIN`, `PAID_RATE_CONFIG_PATH`,
+`PROBE_CAPTURE_SECRET` and any other `PAID_*` names from production if present.
+If `DATABASE_URL` is present, stop and confirm no live dependency before
+removing it. Confirm the staging-only and guarded flags listed in
+`scripts/env-check.js` are absent from production. Check staging Stripe mode by
+prefix class only; if live, stop and rotate to test mode before paid work.
+After approved deployment, verify a production scan, disabled paid endpoints,
+and the production env check; record names and dates, never values. Do not
+remove staging sandbox keys or rotate production Turnstile/Resend here.
+
 # Isolated Render testing
 
 This private repository starts from PROBE commit `0cba21b`. Its test harness is

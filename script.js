@@ -501,6 +501,27 @@ let activeStatusFilter = null; // null = no filter, else a status string
 /* ── Turnstile state ─────────────────────────────────────────────────── */
 const TURNSTILE_SITEKEY = '0x4AAAAAADFTcr011fUWBkXS';
 const TURNSTILE_ACTIONS = { scan: 'scan', contact: 'contact', report: 'report', aux: 'aux' };
+let turnstileSitekeyPromise;
+
+function loadTurnstileSitekey() {
+  if (!turnstileSitekeyPromise) {
+    turnstileSitekeyPromise = Promise.resolve().then(() => fetch('/api/public-config', {
+      cache: 'no-store', signal: AbortSignal.timeout(2500),
+    })).then(response => {
+      if (!response.ok) throw new Error('Public config request failed');
+      return response.json();
+    }).then(config => {
+      if (typeof config.turnstileSitekey !== 'string' || !config.turnstileSitekey.trim()) {
+        throw new Error('Public config sitekey is missing');
+      }
+      return config.turnstileSitekey;
+    }).catch(() => {
+      console.warn('[turnstile] public config unavailable; using the production sitekey fallback.');
+      return TURNSTILE_SITEKEY;
+    });
+  }
+  return turnstileSitekeyPromise;
+}
 
 // Per-surface widget state: token from the callback, widget handle (for
 // reset()), and whether it's been mounted yet.
@@ -523,14 +544,14 @@ const _ts = {
 // isn't fully resolved yet at render time). `error-callback` logs to the
 // console so a silent widget failure isn't mistaken for "still waiting".
 // `action` is cross-checked server-side against siteverify's response.
-function mountTurnstile(surface, containerId) {
+function mountTurnstile(surface, containerId, sitekey) {
   const state = _ts[surface];
   if (state.rendered) return;
   const container = document.getElementById(containerId);
   if (!container || !window.turnstile) return;
   state.rendered = true;
   state.widgetId = window.turnstile.render(container, {
-    sitekey             : TURNSTILE_SITEKEY,
+    sitekey             : sitekey,
     action              : TURNSTILE_ACTIONS[surface] || surface,
     callback            : (token) => { state.token = token; },
     'expired-callback'  : ()      => { state.token = null; },
@@ -556,7 +577,7 @@ async function acquireTurnstileToken(surface, containerId) {
     state.token = null;
     try { window.turnstile.reset(state.widgetId); } catch (_) {}
   } else {
-    mountTurnstile(surface, containerId);
+    mountTurnstile(surface, containerId, await loadTurnstileSitekey());
   }
   for (let i = 0; i < 150 && !state.token; i++) {
     await new Promise(r => setTimeout(r, 100));
