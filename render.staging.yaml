@@ -6,6 +6,7 @@ services:
     plan: free
     buildCommand: npm ci --omit=dev
     startCommand: node server.js
+    healthCheckPath: /version.json
     envVars:
       - key: NODE_ENV
         value: production
@@ -20,6 +21,18 @@ services:
       - key: STAGING_PROBE_HOURLY_LIMIT
         value: "300"
       # Set in the dashboard only; never commit values.
+      - key: TURNSTILE_SECRET
+        sync: false
+      - key: TURNSTILE_SITEKEY
+        sync: false
+      - key: TURNSTILE_HOSTNAMES
+        sync: false
+      - key: RESEND_API_KEY
+        sync: false
+      - key: RESEND_FROM
+        sync: false
+      - key: RESEND_TO
+        sync: false
       - key: GITHUB_TOKEN
         sync: false
       # Password for the nightly lab report at /lab (any username).
