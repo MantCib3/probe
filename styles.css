@@ -1094,25 +1094,6 @@ a.site-url::after { content: ' ↗'; font-size: 0.7rem; opacity: 0.6; }
   font-size: 0.72rem;
 }
 
-.name-search-url { font-size: 0.78rem; font-weight: 600; }
-.name-search-url::after { content: ''; }
-
-
-.name-records {
-  font-size: 0.82rem;
-  font-weight: 600;
-  margin-bottom: 0.45rem;
-  border-radius: 6px;
-  padding: 0.22rem 0.55rem;
-  display: inline-block;
-}
-.name-records.found    { background: #dcfce7; color: #15803d; }
-.name-records.not-found { background: #f3f4f6; color: #9ca3af; }
-.name-records.unknown  { background: #f3f4f6; color: #6b7280; }
-
-.result-card.name-card.link { border-color: #bae6fd; }
-.result-card.name-card.link:hover { border-color: #38bdf8; transform: translateY(-3px); box-shadow: 0 8px 28px rgba(0,0,0,0.07); }
-.result-card.name-card { opacity: 1 !important; }
 .result-card.email-card { opacity: 1 !important; }
 
 /* Completion bar */
@@ -1181,38 +1162,6 @@ a.site-url::after { content: ' ↗'; font-size: 0.7rem; opacity: 0.6; }
   max-height: min(60vh, 32rem);
   overflow: auto;
   scrollbar-gutter: stable;
-}
-
-/* Keep reference links compact regardless of search-result height. */
-.pivot-3grid {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 0;
-}
-.pivot-shared-list { margin-top: 0.75rem; }
-.pivot-shared-modes { font-size: 0.65rem; color: var(--muted); white-space: nowrap; }
-
-.pivot-box {
-  display: flex;
-  flex-direction: column;
-  gap: 0.35rem;
-  padding: 0 0.65rem;
-  background: transparent;
-  min-width: 0;
-}
-.pivot-box:not(:last-child) { border-right: 1px solid #ebebeb; }
-.pivot-box:first-child { padding-left: 0; }
-.pivot-box:last-child  { padding-right: 0; }
-
-.pivot-box-title {
-  font-size: 0.65rem;
-  font-weight: 700;
-  letter-spacing: 0.12em;
-  text-transform: uppercase;
-  color: var(--muted);
-  padding-bottom: 0.4rem;
-  border-bottom: 1px solid #f0f0f0;
-  flex-shrink: 0;
 }
 
 .pivot-box-list {
@@ -1353,12 +1302,6 @@ a.site-url::after { content: ' ↗'; font-size: 0.7rem; opacity: 0.6; }
     flex-direction: column;
   }
   .dork-column, .pivot-combined { width: 100%; flex: none; }
-}
-
-@media (max-width: 480px) {
-  .pivot-3grid { grid-template-columns: minmax(0, 1fr); }
-  .pivot-box { padding: 0.5rem 0; }
-  .pivot-box:not(:last-child) { border-right: none; border-bottom: 1px solid #ebebeb; }
 }
 
 /* ── Manual Check Panel ──────────────────────────────────────────────── */

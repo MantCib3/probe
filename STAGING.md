@@ -55,6 +55,26 @@ test routes return 404.
 
 Run `node --test test/staging-probe.test.js` for harness regressions.
 
+### Public auxiliary endpoints
+
+The research panel opens manual links directly. The separate quick, email,
+phone and domain APIs also return links only; they do not check whether an
+account exists or make upstream lookups. Quick uses `username`; the other
+three use `q` and preserve their SSE start/result/done format.
+
+These four APIs require a fresh `cf-token` for the `aux` Turnstile action.
+Configure `TURNSTILE_HOSTNAMES` for the deployment: the aux gate fails closed
+without an allowlist and requires the exact action and an allowed hostname.
+Direct research links do not call these APIs. Dork-search and link-preview
+do not require per-request Turnstile; they remain protected by the limits.
+
+Public auxiliary requests share a 160-unit-per-hour IP budget. The weights and
+per-endpoint hourly limits are quick 8/15, email 6/15, phone 3/20, domain 4/20,
+dork-search 2/40, and link-preview 1/150. In-flight capacity is 24 units
+globally, with at most 8 units and 4 requests per IP. Billing keeps its
+separate existing 200-request hourly bucket. These are conservative admission
+weights, not a count of upstream requests made by the link-only APIs.
+
 ### One-session guarded census on ephemeral staging
 
 An authenticated `/api/staging-probe` request may set `guardedCensus: true`

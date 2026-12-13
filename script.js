@@ -270,7 +270,7 @@ const STATUS_LABEL = {
 const CATEGORY_SHORT = {
   social: 'SOC', developer: 'DEV', gaming: 'GAME', content: 'CONT',
   forum: 'FOR', professional: 'PRO', shopping: 'SHOP', misc: 'MISC',
-  intel: 'INT', 'people-finder': 'PPL',
+  intel: 'INT',
 };
 
 const REASON_LABEL = {
@@ -377,7 +377,7 @@ let foundOnly     = true;
 let scanActive    = false;
 let foundInsertIdx = 0;   // grid insertion cursor for found/deleted cards
 let manualOpen    = false;
-let currentMode   = 'username'; // 'username' | 'email' | 'phone' | 'domain' | 'name'
+let currentMode   = 'username'; // 'username' | 'email' | 'phone' | 'domain'
 let quickCheckTimer = null;
 let quickCheckAbort = null;
 let caseEvents = [];
@@ -500,7 +500,7 @@ let activeStatusFilter = null; // null = no filter, else a status string
 
 /* ── Turnstile state ─────────────────────────────────────────────────── */
 const TURNSTILE_SITEKEY = '0x4AAAAAADFTcr011fUWBkXS';
-const TURNSTILE_ACTIONS = { scan: 'scan', contact: 'contact', report: 'report' };
+const TURNSTILE_ACTIONS = { scan: 'scan', contact: 'contact', report: 'report', aux: 'aux' };
 
 // Per-surface widget state: token from the callback, widget handle (for
 // reset()), and whether it's been mounted yet.
@@ -509,6 +509,7 @@ const _ts = {
   contact: { token: null, widgetId: null, rendered: false },
   report : { token: null, widgetId: null, rendered: false },
   paid   : { token: null, widgetId: null, rendered: false },
+  aux    : { token: null, widgetId: null, rendered: false },
 };
 
 // Mounts the widget for `surface` ('scan' | 'contact' | 'report') into
@@ -1276,11 +1277,12 @@ const PIVOT_SOURCES = {
     { name: 'ThatsThem',   note: 'Reverse phone directory lookup', home: 'https://thatsthem.com/', url: t => `https://thatsthem.com/phone/${encodeURIComponent(t.replace(/[^0-9]/g, ''))}` },
     { name: 'Sync.me',     note: 'Caller ID / reverse phone lookup', home: 'https://sync.me/', url: t => `https://sync.me/search/?number=${encodeURIComponent(t)}` },
     { name: 'NumLookup',   note: 'Carrier and line-type lookup', home: 'https://www.numlookup.com/', url: t => `https://www.numlookup.com/${encodeURIComponent(t.replace(/[^0-9+]/g, ''))}` },
+    { name: 'TruePeopleSearch', note: 'Reverse phone lookup', home: 'https://www.truepeoplesearch.com/', url: t => `https://www.truepeoplesearch.com/results?phoneno=${encodeURIComponent(t.replace(/\D/g, ''))}` },
   ],
-  name: [
-    { name: 'FastPeople',  note: 'Public records and people search', home: 'https://www.fastpeoplesearch.com/', url: t => `https://www.fastpeoplesearch.com/name/${encodeURIComponent(t.trim().replace(/\s+/g, '-').toLowerCase())}` },
-    { name: 'Whitepages',  note: 'Contact and address lookup', home: 'https://www.whitepages.com/', url: t => `https://www.whitepages.com/name/${encodeURIComponent(t.trim().replace(/\s+/g, '-'))}` },
-    { name: 'Spokeo',      note: 'People search aggregator', home: 'https://www.spokeo.com/', url: t => `https://www.spokeo.com/${encodeURIComponent(t.trim().replace(/\s+/g, '-'))}` },
+  domain: [
+    { name: 'WHOIS', note: 'Look up domain registration', home: 'https://who.is/', url: t => `https://who.is/whois/${encodeURIComponent(t)}` },
+    { name: 'DNSdumpster', note: 'Open a domain infrastructure map', home: 'https://dnsdumpster.com/', url: t => `https://dnsdumpster.com/static/map/${encodeURIComponent(t)}.png` },
+    { name: 'VirusTotal', note: 'Look up domain reputation', home: 'https://www.virustotal.com/', url: t => `https://www.virustotal.com/gui/domain/${encodeURIComponent(t)}` },
   ],
 };
 
@@ -1288,16 +1290,16 @@ function pivotTarget(mode) {
   const target = String(lastScannedTarget || '').trim();
   if (mode === 'email') return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(target) ? target : '';
   if (mode === 'phone') return /^\+?[\d\s().-]+$/.test(target) && target.replace(/\D/g, '').length >= 7 ? target : '';
-  return currentMode === 'name' ? target : '';
+  if (mode === 'domain') return /^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/i.test(target) ? target.toLowerCase() : '';
+  return '';
 }
 
 function renderPivotSources() {
-  ['email', 'phone', 'name'].forEach(mode => {
+  const listEl = $('pivotList');
+  if (!listEl) return;
+  listEl.innerHTML = ['email', 'phone', 'domain'].flatMap(mode => {
     const target = pivotTarget(mode);
-    const listEl = $(`pivot${mode.charAt(0).toUpperCase() + mode.slice(1)}List`);
-    if (!listEl) return;
-    const sources = PIVOT_SOURCES[mode] || [];
-    listEl.innerHTML = sources.map(source => {
+    return PIVOT_SOURCES[mode].map(source => {
       const href = safeUrl(target ? source.url(target) : source.home);
       return `
         <div class="wmn-source-card">
@@ -1307,22 +1309,8 @@ function renderPivotSources() {
           </div>
         </div>
       `;
-    }).join('');
-  });
-  const shared = $('pivotSharedList');
-  if (shared) {
-    const phone = pivotTarget('phone');
-    const name = pivotTarget('name');
-    const home = 'https://www.truepeoplesearch.com/';
-    const href = phone ? `${home}results?phoneno=${encodeURIComponent(phone.replace(/\D/g, ''))}`
-      : name ? `${home}results?name=${encodeURIComponent(name)}` : home;
-    shared.innerHTML = `<div class="wmn-source-card"><div class="wmn-source-row">
-      <span class="wmn-source-name">TruePeopleSearch</span>
-      <span class="pivot-shared-modes">Phone / Name</span>
-      <a class="wmn-source-link" href="${escHtml(href)}" target="_blank" rel="noopener noreferrer"
-        title="Open TruePeopleSearch for phone or name lookup" aria-label="Open TruePeopleSearch for phone or name lookup">↗</a>
-    </div></div>`;
-  }
+    });
+  }).join('');
 }
 
 /* ── Dork results — rendered as a search-engine results page (SERP):
@@ -1891,32 +1879,6 @@ function makeIntelCard(r, animDelay = 0) {
   return card;
 }
 
-/* ── People-finder card (name search mode) ───────────────────────────── */
-function makeNameCard(r, animDelay = 0) {
-  const card = document.createElement('div');
-  card.className = `result-card name-card ${r.status}`;
-  card.dataset.site     = r.name;
-  card.dataset.category = 'people-finder';
-  card.dataset.status   = r.status;
-  card.style.animationDelay = `${animDelay}ms`;
-
-  const urlAttr = safeUrl(r.url || '');
-  const summaryHtml = r.summary ? `<div class="display-name">${escHtml(r.summary)}</div>` : '';
-  const detailHtml = r.detail ? `<div class="reason-codes">${escHtml(r.detail)}</div>` : '';
-  const linkLabel = r.status === 'found' ? 'Open source ↗' : 'Open search ↗';
-
-  card.innerHTML = `
-    <div class="card-top">
-      ${cardHeadingHtml(r)}
-      <div class="card-top-right">${categoryBadgeHtml('people-finder')}</div>
-    </div>
-    ${summaryHtml}
-    ${detailHtml}
-    <a href="${escHtml(urlAttr)}" target="_blank" rel="noopener noreferrer" class="site-url name-search-url">${linkLabel}</a>
-  `;
-  return card;
-}
-
 /* ── Client-side verification ─────────────────────────────────────────
  *  The server resolves every site itself now (direct request, WMN dual-
  *  signal check, stealth-browser fallback, Wayback Machine fallback are
@@ -2221,19 +2183,7 @@ function startScan(username, cfToken) {
 }
 
 
-/* ── Name / Email / Phone / Domain scans (not available in static mode) ─ */
-async function startNameScan(fullName) {
-  scanActive = false;
-  if (pivotNameBtn) {
-    pivotNameBtn.disabled = true;
-    pivotNameBtn.textContent = 'OPENING…';
-  }
-  await runPivotQuery('name', fullName);
-  if (pivotNameBtn) {
-    pivotNameBtn.disabled = false;
-    pivotNameBtn.textContent = 'Run name pivot';
-  }
-}
+/* ── Email / Phone / Domain scans (not available in static mode) ──────── */
 async function startEmailScan(email) {
   scanActive = false;
   if (pivotEmailBtn) {
@@ -2311,18 +2261,6 @@ function populateManualPanel() {
   }
 }
 
-function finishNameScan(name, done, total) {
-  if (evtSource) { evtSource.close(); evtSource = null; }
-  progressBarFill.parentElement.classList.remove('scanning');
-  progressBarFill.style.width = '100%';
-
-  progressStatus.innerHTML = `Ready — <strong>${escHtml(name)}</strong>`;
-  pushCaseEvent(`Name investigation complete: ${total} sources processed`, 'done');
-  setScanAction(true);
-
-  resetNameScanControls();
-}
-
 function finishEmailScan(email, done, total) {
   if (evtSource) { evtSource.close(); evtSource = null; }
   progressBarFill.parentElement.classList.remove('scanning');
@@ -2365,8 +2303,7 @@ function cancelScan() {
   progressStatus.textContent = 'Scan cancelled.';
   pushCaseEvent('Investigation cancelled by user', 'warn');
   setScanAction(true);
-  if (currentMode === 'name') resetNameScanControls();
-  else if (currentMode === 'email') resetEmailScanControls();
+  if (currentMode === 'email') resetEmailScanControls();
   else if (currentMode === 'phone') resetPhoneScanControls();
   else if (currentMode === 'domain') resetDomainScanControls();
   else resetScanControls();
@@ -2377,12 +2314,6 @@ function resetScanControls() {
   document.body.classList.remove('scan-running');
   scanBtn.disabled = false;
   scanBtn.textContent = 'SCAN';
-}
-
-function resetNameScanControls() {
-  scanActive = false;
-  nameScanBtn.disabled = false;
-  nameScanBtn.textContent = 'SCAN';
 }
 
 function resetEmailScanControls() {
@@ -2446,15 +2377,13 @@ function exportCsvFound() {
 
 function exportJson() {
   const payload = {
-    query: currentMode === 'name'
-      ? (nameInput ? nameInput.value.trim() : '')
-      : currentMode === 'email'
-        ? (emailInput ? emailInput.value.trim() : '')
-        : currentMode === 'phone'
-          ? (phoneInput ? phoneInput.value.trim() : '')
-          : currentMode === 'domain'
-            ? (domainInput ? domainInput.value.trim() : '')
-        : usernameInput.value.trim(),
+    query: currentMode === 'email'
+      ? (emailInput ? emailInput.value.trim() : '')
+      : currentMode === 'phone'
+        ? (phoneInput ? phoneInput.value.trim() : '')
+        : currentMode === 'domain'
+          ? (domainInput ? domainInput.value.trim() : '')
+          : usernameInput.value.trim(),
     mode: currentMode,
     generatedAt: new Date().toISOString(),
     totals: {
@@ -2472,15 +2401,13 @@ function exportJson() {
 
 function exportJsonFound() {
   const found = results.filter(r => r.status === 'found' || r.status === 'deleted');
-  const query = currentMode === 'name'
-    ? (nameInput ? nameInput.value.trim() : '')
-    : currentMode === 'email'
-      ? (emailInput ? emailInput.value.trim() : '')
-      : currentMode === 'phone'
-        ? (phoneInput ? phoneInput.value.trim() : '')
-        : currentMode === 'domain'
-          ? (domainInput ? domainInput.value.trim() : '')
-      : usernameInput.value.trim();
+  const query = currentMode === 'email'
+    ? (emailInput ? emailInput.value.trim() : '')
+    : currentMode === 'phone'
+      ? (phoneInput ? phoneInput.value.trim() : '')
+      : currentMode === 'domain'
+        ? (domainInput ? domainInput.value.trim() : '')
+        : usernameInput.value.trim();
   const payload = {
     query,
     mode: currentMode,

@@ -7,10 +7,11 @@ const path = require('node:path');
 const test = require('node:test');
 
 test('static routes expose only required frontend bundles, not source scripts or maps', async t => {
-  const child = spawn(process.execPath, ['server.js'], {
+  const child = spawn(process.execPath, ['--require', path.join(__dirname, 'helpers', 'turnstile-stub.js'), 'server.js'], {
     cwd: path.join(__dirname, '..'),
-    env: { ...process.env, PORT: '0', RENDER: '' },
-    stdio: ['ignore', 'pipe', 'pipe'],
+    env: { ...process.env, PORT: '0', RENDER: '', NODE_ENV: 'production',
+      TURNSTILE_SECRET: 'fixture-secret', TURNSTILE_HOSTNAMES: 'fixture.example', PROBE_ENGINE_EGRESS_ENABLED: '0' },
+    stdio: ['ignore', 'pipe', 'pipe', 'ipc'],
     windowsHide: true,
   });
   t.after(async () => {
@@ -55,4 +56,46 @@ test('static routes expose only required frontend bundles, not source scripts or
     assert.equal(response.status, 200, route);
     await response.text();
   }
+  for (const route of ['/api/name-check?q=Jane%20Doe&city=Example&state=CA&ageMin=18&ageMax=99', '/name-sites.json']) {
+    const response = await fetch(`${origin}${route}`);
+    assert.equal(response.status, 404, route);
+    await response.text();
+  }
+  for (let i = 0; i < 16; i++) {
+    const response = await fetch(`${origin}/api/quick-check?username=fixture`);
+    assert.equal(response.status, 403);
+    await response.text();
+  }
+  for (const token of ['bad', 'wrong-action', 'no-action']) {
+    const response = await fetch(`${origin}/api/quick-check?username=fixture&cf-token=${token}`);
+    assert.equal(response.status, 403);
+    await response.text();
+  }
+  const quick = await fetch(`${origin}/api/quick-check?username=fixture&cf-token=valid`);
+  assert.equal(quick.status, 200);
+  const payload = await quick.json();
+  assert.ok(payload.results.length > 0);
+  assert.ok(payload.results.every(item => ['link', 'skipped'].includes(item.status)));
+
+  const started = once(child, 'message');
+  const controller = new AbortController();
+  const slow = fetch(`${origin}/api/quick-check?username=fixture&cf-token=slow`, { signal: controller.signal });
+  const aborted = assert.rejects(slow, { name: 'AbortError' });
+  assert.equal((await started)[0], 'verification-started');
+  const busy = await fetch(`${origin}/api/quick-check?username=fixture&cf-token=valid`);
+  assert.equal(busy.status, 429);
+  assert.equal((await busy.json()).code, 'aux_busy');
+  controller.abort();
+  await aborted;
+  let afterClose;
+  for (let i = 0; i < 80; i++) {
+    afterClose = await fetch(`${origin}/api/quick-check?username=fixture&cf-token=valid`);
+    if (afterClose.status === 200) break;
+    assert.equal(afterClose.status, 429);
+    await afterClose.text();
+    await new Promise(resolve => setTimeout(resolve, 25));
+  }
+  assert.equal(afterClose.status, 200);
+  await afterClose.text();
+  child.send('complete-slow');
 });
