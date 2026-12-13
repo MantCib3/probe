@@ -44,6 +44,13 @@ describe('published source counts', () => {
     assert.equal(result.status, 0, result.stderr);
     assert.ok(result.stdout.includes(`${total} total, ${automatic} automatic, ${manual} manual`));
   });
+  test('runtime hero count derives from active sites, never the catalogued total', () => {
+    const script = read('script.js');
+    assert.ok(script.includes('const count = activeSites.length;'),
+      'hero/site/step counts must derive from the active regular catalogue');
+    assert.ok(!script.includes('sources?.catalogued'),
+      'frontend must not overwrite the active count with the catalogued (engine-inclusive) total');
+  });
   for (const [file, expected] of Object.entries(references)) {
     test(`${file} matches sites.json (${total} total, ${automatic} automatic, ${manual} manual)`, () => {
       const content = read(file);
