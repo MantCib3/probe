@@ -23,7 +23,13 @@ const references = {
   'llms.txt': [`across ${total} functional`, `Maintaining ${total} sources`, `${automatic} automatic checks and ${manual} manual-only`, `coverage is ${total} sources`],
   'package.json': [`across ${total} functional`],
   'roadmap.html': [`${total} active sources: ${automatic} automatic checks and ${manual} deliberate`],
-  'blog/index.html': [`with ${total} active sources`, `its ${total} functional`, `Maintaining ${total} Active Sources`, `<strong>${total}</strong>`],
+  'blog/index.html': [
+    `with ${total} active sources`,
+    `its ${total} functional`,
+    `Maintaining ${total} Active Sources`,
+    `<strong>${total}</strong>`,
+    `${total} active sources: ${automatic} automatic checks and ${manual} manual-only links`,
+  ],
   'blog/maintaining-a-source-catalog.html': [
     `Maintaining ${total} Active Sources`,
     `maintains ${total} functional`,
