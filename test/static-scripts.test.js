@@ -10,7 +10,8 @@ test('static routes expose only required frontend bundles, not source scripts or
   const child = spawn(process.execPath, ['--require', path.join(__dirname, 'helpers', 'turnstile-stub.js'), 'server.js'], {
     cwd: path.join(__dirname, '..'),
     env: { ...process.env, PORT: '0', RENDER: '', NODE_ENV: 'production',
-      TURNSTILE_SECRET: 'fixture-secret', TURNSTILE_HOSTNAMES: 'fixture.example', PROBE_ENGINE_EGRESS_ENABLED: '0' },
+      TURNSTILE_SECRET: 'fixture-secret', TURNSTILE_SITEKEY: 'fixture-sitekey',
+      TURNSTILE_HOSTNAMES: 'fixture.example', PROBE_ENGINE_EGRESS_ENABLED: '0' },
     stdio: ['ignore', 'pipe', 'pipe', 'ipc'],
     windowsHide: true,
   });
@@ -56,6 +57,9 @@ test('static routes expose only required frontend bundles, not source scripts or
     assert.equal(response.status, 200, route);
     await response.text();
   }
+  const config = await fetch(`${origin}/api/public-config`);
+  assert.equal(config.headers.get('cache-control'), 'no-store');
+  assert.deepEqual(await config.json(), { turnstileSitekey: 'fixture-sitekey' });
   for (const route of ['/api/name-check?q=Jane%20Doe&city=Example&state=CA&ageMin=18&ageMax=99', '/name-sites.json']) {
     const response = await fetch(`${origin}${route}`);
     assert.equal(response.status, 404, route);

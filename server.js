@@ -27,6 +27,7 @@ const {
   sourceCooldownResult, recordSourceHealth,
 } = require('./lib/scan-scheduler');
 const { getClientIp } = require('./lib/request');
+const { deploymentIdentity } = require('./lib/deployment-identity');
 const {
   setSecurityHeaders, LEGACY_PAGE_REDIRECTS, serveStatic, handleHead, serveRequestPath,
 } = require('./lib/static');
@@ -40,6 +41,10 @@ const { handleDorkSearch } = require('./lib/routes/dork-search');
 const { handleStaging, handleLabView } = require('./lib/routes/staging');
 const { createBillingHandler } = require('./lib/routes/billing');
 const handleBilling = createBillingHandler();
+
+function publicConfig(env = process.env) {
+  return { turnstileSitekey: env.TURNSTILE_SITEKEY || '0x4AAAAAADFTcr011fUWBkXS' };
+}
 
 function dispatchAux(pathname, req, res, urlObj) {
   if (pathname === '/api/quick-check') return handleQuickCheck(res, urlObj);
@@ -202,7 +207,7 @@ const server = http.createServer((req, res) => {
     }
     res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
     return res.end(req.method === 'HEAD' ? undefined : JSON.stringify({
-      commit: process.env.RENDER_GIT_COMMIT || null,
+      commit: deploymentIdentity().commit,
       catalogSha256: LAB_RUNTIME_FINGERPRINT.catalogSha256,
       classifierSha256: LAB_RUNTIME_FINGERPRINT.classifierSha256,
       sourceRequestAdapterSha256: LAB_RUNTIME_FINGERPRINT.sourceRequestAdapterSha256,
@@ -213,6 +218,11 @@ const server = http.createServer((req, res) => {
         catalogued: getCataloguedCount(),
       },
     }));
+  }
+
+  if (pathname === '/api/public-config') {
+    res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
+    return res.end(JSON.stringify(publicConfig()));
   }
 
   if (pathname === '/api' || pathname.startsWith('/api/')) {
@@ -254,6 +264,6 @@ if (require.main === module) {
   });
 }
 
-module.exports = { isPrivateHost, classify, classifyVerifyResponse, makeClassifiedResult, normalizeResult, probe, probeWithDeadline, withProfile, usernamePreflight, planUsernameScan, hasIntegrityAbstention, LAB_RUNTIME_FINGERPRINT,
+module.exports = { publicConfig, isPrivateHost, classify, classifyVerifyResponse, makeClassifiedResult, normalizeResult, probe, probeWithDeadline, withProfile, usernamePreflight, planUsernameScan, hasIntegrityAbstention, LAB_RUNTIME_FINGERPRINT,
   reserveScanSlot, refundScanSlot, acquireScanCapacity, releaseScanCapacity, sourceCooldownResult, recordSourceHealth,
   requestedRetryDelayMs, makeReqOptions, redirectRetainsProfileIdentity, RATE_LIMIT_MAX, MAX_ACTIVE_SCANS, MAX_QUEUED_SCANS, SOURCE_COOLDOWN_THRESHOLD };

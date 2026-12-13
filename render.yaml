@@ -4,6 +4,7 @@ services:
     runtime: node
     buildCommand: npm ci --omit=dev
     startCommand: node server.js
+    healthCheckPath: /version.json
     envVars:
       - key: NODE_ENV
         value: production
@@ -12,6 +13,8 @@ services:
       # Set these in the Render dashboard (Environment tab) — do not commit
       # real values here. See SECURITY notes / conversation for details.
       - key: TURNSTILE_SECRET
+        sync: false
+      - key: TURNSTILE_SITEKEY
         sync: false
       # Optional: restricts which frontend hostnames a Turnstile token can
       # claim to come from, once the production domain is live, e.g.
