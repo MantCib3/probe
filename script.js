@@ -1609,7 +1609,7 @@ function applyEdgePos(panel, edge, pos) {
 }
 
 /* ── Platforms grid (static, rendered on load) ───────────────────────── */
-function initPlatformsGrid(sites, catalogued) {
+function initPlatformsGrid(sites) {
   // Platforms to feature in the ticker (order matters for visual variety)
   const FEATURED_ORDER = [
     'GitHub','Instagram','TikTok','Reddit','YouTube','Twitch',
@@ -1653,8 +1653,10 @@ function initPlatformsGrid(sites, catalogued) {
   featured.forEach(site => frag.appendChild(makeChip(site, true)));
   track.appendChild(frag);
 
-  // Update count placeholders
-  const count = Number.isSafeInteger(catalogued) && catalogued >= 0 ? catalogued : activeSites.length;
+  // Update count placeholders. The published count is the active regular
+  // catalogue derived from sites.json — never the catalogued total from
+  // /version.json, which includes gated engine hosts the hero does not check.
+  const count = activeSites.length;
   document.querySelectorAll('#heroCount, #siteCount, .step-count').forEach(el => {
     el.textContent = count;
   });
@@ -2855,12 +2857,8 @@ async function readApiResponse(response) {
 /* ── Bootstrap ───────────────────────────────────────────────────────── */
 document.addEventListener('DOMContentLoaded', () => {
   // Load sites.json to populate platforms grid + update counts
-  const version = fetch('/version.json')
-    .then(r => r.ok ? r.json() : Promise.reject(new Error('Version request failed')))
-    .then(data => data.sources?.catalogued)
-    .catch(() => null);
-  Promise.all([fetch('./sites.json').then(r => r.ok ? r.json() : Promise.reject(new Error('Sites request failed'))), version])
-    .then(([sites, catalogued]) => { buildLinkMatchers(sites); initPlatformsGrid(sites, catalogued); })
+  fetch('./sites.json').then(r => r.ok ? r.json() : Promise.reject(new Error('Sites request failed')))
+    .then(sites => { buildLinkMatchers(sites); initPlatformsGrid(sites); })
     .catch(() => {
       // Fallback count — update if site list size changes
       document.querySelectorAll('#heroCount, #siteCount, .step-count').forEach(el => {
