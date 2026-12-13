@@ -120,6 +120,15 @@
             </div>
             <label>Your saved recovery code <input type="password" id="paidRestoreCode" maxlength="43" autocomplete="off" spellcheck="false"></label>
             <button type="button" class="btn" id="paidRestoreSession">Restore billing session</button>
+            <p>Optional email recovery: if you give us an email for recovery, we store it only to restore access to your balance. Anyone with a recovery link can restore your balance; treat it like your recovery code.</p>
+            <p id="paidRecoveryEmailStatus" role="status" aria-live="polite">No recovery email is configured.</p>
+            <label>Recovery email <input type="email" id="paidRecoveryEmail" maxlength="254" autocomplete="email" spellcheck="false"></label>
+            <label><input type="checkbox" id="paidRecoveryEmailConsent"> Store this email only to restore access to my balance</label>
+            <button type="button" class="btn" id="paidAttachRecoveryEmail">Add / replace recovery email</button>
+            <button type="button" class="btn" id="paidRemoveRecoveryEmail">Remove recovery email</button>
+            <button type="button" class="btn" id="paidRedeemRecoveryEmail" hidden>Confirm recovery email link</button>
+            <label>Email me a recovery link <input type="email" id="paidRequestRecoveryEmail" maxlength="254" autocomplete="email" spellcheck="false"></label>
+            <button type="button" class="btn" id="paidRequestRecoveryEmailBtn">Email recovery link</button>
             <p id="paidSessionStatus" role="status" aria-live="polite"></p>
           </details>
           <button type="button" class="btn" id="paidSetup">Save sandbox payment method with Stripe</button>
@@ -130,7 +139,7 @@
           <button type="button" class="btn" id="paidRefresh">Refresh meter</button>
           <button type="button" class="btn" id="paidRevoke">Revoke new spending</button>
           <div id="paidRecovery" hidden>
-            <p>Spending is paused. Stripe can authenticate a debt payment or save a replacement card. Paying never resumes spending or reverses revocation. A private saved recovery code can restore a lost browser session; there is no customer account or email recovery.</p>
+            <p>Spending is paused. Stripe can authenticate a debt payment or save a replacement card. Paying never resumes spending or reverses revocation. A private saved recovery code can restore a lost browser session; there is no customer account; optional email recovery can be set up above.</p>
             <label><input type="checkbox" id="paidRecoveryConsent"> Agree to the terms above to save a replacement card or pay the disclosed outstanding debt through Stripe</label>
             <button type="button" class="btn" id="paidReplace">Replace sandbox card only</button>
             <button type="button" class="btn" id="paidSettle">Review and pay sandbox debt with Stripe</button>
