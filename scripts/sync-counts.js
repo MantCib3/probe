@@ -44,6 +44,8 @@ const rules = [
     [/Maintaining \d+ Active Sources/g, `Maintaining ${total} Active Sources`],
     // Only the hero metric <strong>N</strong> immediately before this span.
     [/<strong>\d+<\/strong>(?=\s*<span>active sources we regularly check)/g, `<strong>${total}</strong>`],
+    [/\d+ active sources: \d+ automatic checks and \d+ manual-only links/g,
+      `${total} active sources: ${automatic} automatic checks and ${manual} manual-only links`],
   ]],
   ['blog/maintaining-a-source-catalog.html', [
     [/Maintaining \d+ Active Sources/g, `Maintaining ${total} Active Sources`],
