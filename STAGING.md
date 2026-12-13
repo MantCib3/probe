@@ -1,5 +1,34 @@
 # Isolated Render testing
 
+## Suppression and retention operator gates
+
+Before advertising the removal process, the operator must configure
+`SUPPRESSION_HMAC_KEY` and `SUPPRESSION_HASHES` (possibly empty) on production
+and staging and confirm the configured startup log. An optional
+`SUPPRESSION_FILE` points outside the repository to newline-separated digests;
+the file is checked at most once per minute. Invalid entries are counted only.
+A list without a key is an error and suppression is off. File read errors are
+logged; checks fail closed until the configured file can be read again.
+
+Generate and back up a long-lived key of at least 32 random bytes in the
+operator's secret manager. Losing it orphans the list; rotation requires
+recollecting and re-hashing requests. Use `node scripts/suppression-hash.js
+--help` for stdin-based digest generation; arguments can remain in shell
+history. Values and usernames must not be put into the repository or PR.
+Normalization lowercases usernames, which can over-suppress case-sensitive
+sources. Operator lab and staging measurements bypass suppression. Link-only
+pivots and direct URL captures cannot enforce username suppression.
+Because dork results cannot be reliably restricted to one source, a
+source-scoped entry suppresses the entire dork lookup for that target.
+
+The explicit skipped/error result reveals a suppression exists; operator
+confirmation is required. The operator must approve the privacy wording and
+response targets before merge, and perform an owned synthetic request drill
+before advertising the surface. The scheduled database scrub logs delayed
+terminal and 90-day ceiling counts; these logs are not a proven alert channel.
+`npm run billing:scrub` runs one pass against the configured database.
+Migration 011 is reserved for email recovery; this change uses 012.
+
 This private repository starts from PROBE commit `0cba21b`. Its test harness is
 not deployed to the main production service. Detection, deadlines, username
 rules and detection use the production functions. Source and metadata changes

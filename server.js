@@ -237,6 +237,8 @@ server.on('error', (err) => {
 });
 
 if (require.main === module) {
+  require('./lib/suppression').suppressionConfigured();
+  require('./scripts/billing-scrub').startScheduledScrub();
   require('./scripts/engine-robots-refresh').startScheduledRefresh();
   server.listen(PORT, HOST, () => {
     const addr = server.address();

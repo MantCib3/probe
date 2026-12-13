@@ -1,0 +1,108 @@
+'use strict';
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const { EventEmitter } = require('node:events');
+const { suppressionDigest } = require('../lib/suppression');
+
+const key = 'fixture-key-not-for-production-123456789';
+const whole = 'suppressed-fixture-1';
+const scoped = 'suppressed-fixture-2';
+process.env.SUPPRESSION_HMAC_KEY = key;
+process.env.SUPPRESSION_HASHES = [
+  suppressionDigest(key, whole), suppressionDigest(key, scoped, 'fixture-source'),
+].join(',');
+delete process.env.SUPPRESSION_FILE;
+
+const sites = [
+  { name: 'Fixture one', sourceId: 'fixture-source', category: 'test', url: 'https://example.test/{}' },
+  { name: 'Fixture two', sourceId: 'other-source', category: 'test', url: 'https://example.test/{}' },
+];
+const config = require('../lib/config');
+config.SITES = sites;
+config.getScanSites = () => sites;
+const scheduler = require('../lib/scan-scheduler');
+let reservations = 0;
+let probes = 0;
+let fetches = 0;
+scheduler.reserveScanSlot = () => { reservations++; return true; };
+scheduler.verifyTurnstile = async () => true;
+scheduler.acquireScanCapacity = () => ({ ready: Promise.resolve(true), cancel() {} });
+scheduler.releaseScanCapacity = () => {};
+const engine = require('../lib/probe-engine');
+engine.probeWithDeadline = site => {
+  probes++;
+  return { cancel() {}, promise: Promise.resolve({ name: site.name, status: 'not_found' }) };
+};
+const waves = require('../lib/scan-waves');
+let preflightSkip = false;
+waves.planScanWaves = () => ({
+  normal: { total: sites.length, queue: preflightSkip ? sites.slice(1) : sites,
+    skipped: preflightSkip ? [{ name: sites[0].name, category: 'test',
+      url: 'https://example.test/fixture', status: 'skipped', reasonCodes: ['username_format_incompatible'] }] : [] },
+  engine: { total: 0, queue: [], skipped: [] }, total: sites.length, scheduled: sites.length, skipped: 0,
+});
+waves.runScanWaves = async (plans, options) => {
+  let done = 0;
+  for (const result of plans[0].plan.skipped) options.onResult(result, null, ++done);
+  for (const site of plans[0].plan.queue) options.onResult(await options.probe(site), site, ++done);
+  return done;
+};
+const httpFetch = require('../lib/http-fetch');
+httpFetch.fetchText = async () => { fetches++; return ''; };
+const { handleScan } = require('../lib/routes/scan');
+const { handleDorkSearch } = require('../lib/routes/dork-search');
+
+function response() {
+  const res = new EventEmitter();
+  let resolve;
+  res.finished = new Promise(done => { resolve = done; });
+  res.writeHead = status => { res.status = status; };
+  res.write = chunk => { res.body += chunk; };
+  res.end = chunk => { res.body += chunk || ''; res.writableEnded = true; resolve(); };
+  res.body = '';
+  return res;
+}
+async function scan(username) {
+  const req = new EventEmitter();
+  req.socket = { remoteAddress: '127.0.0.1' };
+  req.headers = {};
+  const res = response();
+  handleScan(req, res, new URL(`http://localhost/api/check?username=${username}`));
+  await res.finished;
+  return res.body.split('\n').filter(line => line.startsWith('data: ')).map(line => JSON.parse(line.slice(6)));
+}
+
+test('whole scan is rejected before quota or source calls', async () => {
+  const events = await scan(whole);
+  assert.equal(events[0].code, 'suppressed_by_request');
+  assert.equal(reservations, 0);
+  assert.equal(probes, 0);
+});
+test('source suppression skips only the selected source', async () => {
+  const events = await scan(scoped);
+  const results = events.filter(event => event.type === 'result');
+  assert.equal(results.length, 2);
+  assert.equal(results[0].status, 'skipped');
+  assert.deepEqual(results[0].reasonCodes, ['suppressed_by_request']);
+  assert.equal(results[1].status, 'not_found');
+  assert.equal(probes, 1);
+});
+test('source suppression also replaces preflight skips without exposing the source URL', async () => {
+  preflightSkip = true;
+  try {
+    const events = await scan(scoped);
+    const result = events.find(event => event.type === 'result' && event.name === sites[0].name);
+    assert.deepEqual(result.reasonCodes, ['suppressed_by_request']);
+    assert.equal(result.url, null);
+  } finally { preflightSkip = false; }
+});
+test('dork search makes no upstream call for whole or source suppression', async () => {
+  for (const target of [whole, scoped]) {
+    const res = response();
+    handleDorkSearch(res, new URL(`http://localhost/api/dork-search?target=${target}`));
+    await res.finished;
+    assert.deepEqual(JSON.parse(res.body), { ok: true, results: [] });
+  }
+  assert.equal(fetches, 0);
+});

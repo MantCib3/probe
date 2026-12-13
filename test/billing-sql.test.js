@@ -34,16 +34,29 @@ test('embedded PostgreSQL executes migration, legacy freeze and exact allocation
   const pool = { query: client.query, async connect() { return client; } };
   const directory = path.join(__dirname, '..', 'migrations', 'billing');
   const migrations = (await fs.readdir(directory)).filter(file => /^\d+.*\.sql$/.test(file)).sort();
-  for (const file of migrations.slice(0, -5)) await db.exec(await fs.readFile(path.join(directory, file), 'utf8'));
+  const usdMigration = migrations.findIndex(file => file.startsWith('006-'));
+  assert.notEqual(usdMigration, -1);
+  assert.equal(migrations.length, migrations.includes('011-email-recovery.sql') ? 12 : 11);
+  for (const file of migrations.slice(0, usdMigration)) await db.exec(await fs.readFile(path.join(directory, file), 'utf8'));
   const legacy = randomUUID();
   const oldJob = randomUUID();
+  const legacyTerminal = randomUUID();
+  const legacyCeiling = randomUUID();
   await db.query(`INSERT INTO probe_billing.guests(id,token_hash,csrf_hash,debt_micros)
     VALUES($1,$2,$2,12345)`, [legacy, hash(legacy)]);
   await db.query(`INSERT INTO probe_billing.jobs
     (id,guest_id,request_key,source,rate,terms_hash,reservation_micros,state)
     VALUES($1,$2,$1,'LegacyFixture','{}',$3,1,'reconcile')`, [oldJob, legacy, hash('old terms')]);
   await db.query("INSERT INTO probe_billing.attempts(id,job_id,state) VALUES($1,$1,'uncertain')", [oldJob]);
-  for (const file of migrations.slice(-5)) await db.exec(await fs.readFile(path.join(directory, file), 'utf8'));
+  for (const [id, state, days] of [[legacyTerminal, 'absorbed', 8], [legacyCeiling, 'reconcile', 91]]) {
+    await db.query(`INSERT INTO probe_billing.jobs
+      (id,guest_id,request_key,source,username,target_url,result,rate,terms_hash,reservation_micros,state,created_at)
+      VALUES($1,$2,$1,'LegacyScrubFixture','suppressed-fixture-1','https://example.test/fixture','{}','{}',$3,1,$4,now()-($5::int * interval '1 day'))`,
+    [id, legacy, hash('old terms'), state, days]);
+  }
+  await db.query(`INSERT INTO probe_billing.ledger(guest_id,job_id,kind,micros,supplier_micros)
+    VALUES($1,$2,'absorbed',0,0)`, [legacy, legacyTerminal]);
+  for (const file of migrations.slice(usdMigration)) await db.exec(await fs.readFile(path.join(directory, file), 'utf8'));
 
   await t.test('legacy AUD values are preserved and frozen at database level', async () => {
     const row = (await db.query('SELECT * FROM probe_billing.guests WHERE id=$1', [legacy])).rows[0];
@@ -62,6 +75,78 @@ test('embedded PostgreSQL executes migration, legacy freeze and exact allocation
 
   const owner = await new Store(pool).createGuest(hash(randomUUID()), hash(randomUUID()));
   const terms = hash('usd terms');
+  await t.test('scrub respects finish time, ceiling and frozen legacy financial records', async () => {
+    const ids = Array.from({ length: 4 }, () => randomUUID());
+    for (const [index, finishedDays, createdDays] of [[0, 8, 8], [1, 6, 6], [2, 1, 40], [3, 15, 15]]) {
+      await db.query(`INSERT INTO probe_billing.jobs
+        (id,guest_id,request_key,source,username,target_url,result,rate,terms_hash,reservation_micros,state,created_at,finished_at)
+        VALUES($1,$2,$1,'ScrubFixture','suppressed-fixture-2','https://example.test/fixture','{}','{}',$3,1,'settled',
+          now()-($4::int * interval '1 day'),now()-($5::int * interval '1 day'))`,
+      [ids[index], owner, terms, createdDays, finishedDays]);
+    }
+    const store = new Store(pool);
+    const counts = await store.scrubExpiredJobs();
+    assert.deepEqual(counts, { terminal: 3, ceiling: 1, delayed: 1 });
+    const rows = (await db.query('SELECT id,username,target_url,result FROM probe_billing.jobs WHERE id=ANY($1::uuid[])',
+      [[...ids, legacyTerminal, legacyCeiling]])).rows;
+    for (const id of [ids[0], ids[3], legacyTerminal, legacyCeiling]) {
+      const row = rows.find(item => item.id === id);
+      assert.equal(row.username, null);
+      assert.equal(row.target_url, null);
+      assert.equal(row.result, null);
+    }
+    assert.ok(rows.find(item => item.id === ids[1]).username);
+    assert.ok(rows.find(item => item.id === ids[2]).username);
+    assert.equal((await db.query('SELECT count(*)::int AS n FROM probe_billing.ledger WHERE job_id=$1', [legacyTerminal])).rows[0].n, 1);
+    assert.deepEqual(await store.scrubExpiredJobs(), { terminal: 0, ceiling: 0, delayed: 0 });
+    await assert.rejects(db.query('UPDATE probe_billing.jobs SET reservation_micros=2 WHERE id=$1', [legacyTerminal]), /legacy_currency_frozen/);
+    await assert.rejects(db.query("UPDATE probe_billing.jobs SET username='changed' WHERE id=$1", [legacyTerminal]), /legacy_currency_frozen/);
+  });
+  await t.test('cancellation and absorption transitions stamp finish time', async () => {
+    const store = new Store(pool);
+    async function jobFor(state) {
+      const guest = await store.createGuest(hash(randomUUID()), hash(randomUUID()));
+      const id = randomUUID();
+      const lease = randomUUID();
+      await db.query('UPDATE probe_billing.guests SET reserved_micros=1 WHERE id=$1', [guest]);
+      await db.query(`INSERT INTO probe_billing.jobs
+        (id,guest_id,request_key,source,rate,terms_hash,reservation_micros,state,lease_id)
+        VALUES($1,$2,$1,'AccountingFixture','{"synthetic":true}',$3,1,$4,$5)`,
+      [id, guest, terms, state, lease]);
+      return { id, guest_id: guest, reservation_micros: 1, lease_id: lease };
+    }
+    async function finished(id, state) {
+      const row = (await db.query('SELECT state,finished_at FROM probe_billing.jobs WHERE id=$1', [id])).rows[0];
+      assert.equal(row.state, state);
+      assert.ok(row.finished_at);
+    }
+    const revoked = await jobFor('queued');
+    await store.revoke(revoked.guest_id);
+    await finished(revoked.id, 'cancelled');
+    const unapproved = await jobFor('queued');
+    assert.equal(await store.claimJob({ termsHash: terms }), null);
+    await finished(unapproved.id, 'cancelled');
+    const failed = await jobFor('leased');
+    await db.query("INSERT INTO probe_billing.attempts(id,job_id,state) VALUES($1,$2,'started')", [randomUUID(), failed.id]);
+    await store.finishJob(failed, { state: 'probe_error', result: { status: 'unknown' } });
+    await finished(failed.id, 'absorbed');
+    const reconciled = await jobFor('reconcile');
+    await db.query("INSERT INTO probe_billing.attempts(id,job_id,state) VALUES($1,$2,'probe_error')", [randomUUID(), reconciled.id]);
+    const previous = ['PROBE_STAGING', 'PAID_INFRA_ENABLED', 'PAID_WORKER_ENABLED',
+      'PAID_MONEY_PATH_VERIFIED', 'PAID_USD_MONEY_PATH_VERIFIED'].map(name => [name, process.env[name]]);
+    try {
+      Object.assign(process.env, { PROBE_STAGING: '1', PAID_INFRA_ENABLED: '0', PAID_WORKER_ENABLED: '0',
+        PAID_MONEY_PATH_VERIFIED: '0', PAID_USD_MONEY_PATH_VERIFIED: '0' });
+      await store.reconcileFixture({ sandboxFixture: true, jobId: reconciled.id, supplierMicros: 0,
+        evidenceReference: 'fixture-usage-export:synthetic', providerReference: 'synthetic-provider',
+        authoritative: true, disposition: 'not_billed' });
+    } finally {
+      for (const [name, value] of previous) {
+        if (value === undefined) delete process.env[name]; else process.env[name] = value;
+      }
+    }
+    await finished(reconciled.id, 'absorbed');
+  });
   await db.query(`UPDATE probe_billing.guests SET state='active',consent_version=$2,terms_hash=$3,
     consent_at=now(),customer_id='cus_sql_fixture',payment_method_id='pm_sql_fixture',reserved_micros=6
     WHERE id=$1`, [owner, CONSENT_VERSION, terms]);
@@ -145,23 +230,24 @@ test('embedded PostgreSQL executes migration, legacy freeze and exact allocation
     assert.equal(row.reserved_micros, 6);
     assert.equal(row.remainder_numerator, '0');
     assert.equal((await db.query('SELECT count(*)::int AS n FROM probe_billing.usage_allocation_postings')).rows[0].n, 0);
-    assert.equal((await db.query('SELECT count(*)::int AS n FROM probe_billing.ledger')).rows[0].n, 0);
+    assert.equal((await db.query('SELECT count(*)::int AS n FROM probe_billing.ledger WHERE guest_id=$1', [owner])).rows[0].n, 0);
     await db.query("UPDATE probe_billing.attempts SET state='response' WHERE job_id=$1", [jobs[2].id]);
   });
 
   await t.test('JSONB evidence, zero-whole-micro usage, carry and replay use real constraints and transactions', async () => {
     const result = await postAllocation(pool, allocated.id);
     assert.equal(result.supplierWholeMicros, '1');
+    assert.ok((await db.query('SELECT finished_at FROM probe_billing.jobs WHERE id=$1', [jobs[0].id])).rows[0].finished_at);
     const row = (await db.query('SELECT * FROM probe_billing.guests WHERE id=$1', [owner])).rows[0];
     assert.equal(row.currency, 'usd');
     assert.equal(row.debt_micros, 1);
     assert.equal(row.reserved_micros, 0);
     assert.equal(row.remainder_numerator, '0');
-    const ledger = (await db.query('SELECT * FROM probe_billing.ledger ORDER BY id')).rows;
+    const ledger = (await db.query('SELECT * FROM probe_billing.ledger WHERE guest_id=$1 ORDER BY id', [owner])).rows;
     assert.deepEqual(ledger.map(entry => entry.micros), [0, 0, 1]);
     assert.ok(ledger.every(entry => entry.kind === 'usage'));
     assert.equal((await postAllocation(pool, allocated.id)).duplicate, true);
-    assert.equal((await db.query('SELECT count(*)::int AS n FROM probe_billing.ledger')).rows[0].n, 3);
+    assert.equal((await db.query('SELECT count(*)::int AS n FROM probe_billing.ledger WHERE guest_id=$1', [owner])).rows[0].n, 3);
     const temporary = await new Store(pool).createGuest(hash(randomUUID()), hash(randomUUID()));
     await db.query('DELETE FROM probe_billing.guests WHERE id=$1', [temporary]);
     assert.equal((await db.query('SELECT count(*)::int AS n FROM probe_billing.guests WHERE id=$1', [temporary])).rows[0].n, 0);
