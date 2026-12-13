@@ -111,3 +111,116 @@ test('paid read limits are editable: 512k truncates, until-decision finds late m
     { paid: true, limitBytes: PAID_READ_LIMITS['until-decision'] });
   assert.match(uncapped.body, /Late/);
 });
+
+// ── Brief D (F-3c-01/F-3c-10): presence may decide early, absence abstains ──
+const { classify } = require('../lib/classifier');
+const { evaluateCapture } = require('../lib/credit-capture');
+const errSite = port => ({ name: 'Error-marker source', category: 'test',
+  url: `http://127.0.0.1:${port}/user/{}`, expectedStatus: 200, errorMsg: 'USER-NOT-FOUND-MARKER' });
+
+test('Brief D §5.1 S1 reproduction: errorMsg beyond 32 KiB returns not_found, not found', async t => {
+  const port = await serve(t, (req, res) => {
+    res.writeHead(200, { 'content-type': 'text/html' });
+    res.write('x'.repeat(40000));
+    res.end('USER-NOT-FOUND-MARKER');
+  });
+  const result = await probeWithDeadline(errSite(port), 'alice', 5000).promise;
+  assert.equal(result.status, 'not_found');
+  assert.deepEqual(result.reasonCodes, ['site_error_message']);
+});
+
+test('Brief D §5.2 bare-status variant: challenge text after 40 KiB pad is not found', async t => {
+  const bare = port => ({ name: 'Bare source', category: 'test',
+    url: `http://127.0.0.1:${port}/user/{}`, expectedStatus: 200 });
+  const port = await serve(t, (req, res) => {
+    res.writeHead(200, { 'content-type': 'text/html' });
+    res.write('x'.repeat(40000));
+    res.end('cf-challenge-running');
+  });
+  const result = await probeWithDeadline(bare(port), 'alice', 5000).promise;
+  assert.equal(result.status, 'blocked');
+  // Partial-body unit check: absence alone abstains with the new reason.
+  const partial = classify(bare(port), 'alice', 'http://x/alice', 200, {},
+    'x'.repeat(40000), 'http', true, 200);
+  assert.equal(partial.status, 'unknown');
+  assert.deepEqual(partial.reasonCodes, ['site_absence_unconfirmed_incomplete_body']);
+});
+
+test('Brief D §5.3 truncated at ceiling: unknown with ceiling reason, never found', async t => {
+  let sent = 0;
+  const port = await serve(t, (req, res) => {
+    res.writeHead(200, { 'content-type': 'text/html' });
+    const iv = setInterval(() => { sent += 65536; res.write('y'.repeat(65536)); }, 2);
+    res.on('close', () => clearInterval(iv));
+  });
+  const result = await probeWithDeadline(errSite(port), 'alice', 10000).promise;
+  assert.equal(result.status, 'unknown');
+  assert.deepEqual(result.reasonCodes, ['site_absence_unconfirmed_read_ceiling']);
+  assert.ok(sent < 1024 * 1024 + 4 * 65536, `read too much: ${sent}`);
+});
+
+test('Brief D §5.4 presence still decides early: errorMsg inside 32 KiB stops the read', async t => {
+  let sent = 0;
+  const port = await serve(t, (req, res) => {
+    res.writeHead(200, { 'content-type': 'text/html' });
+    sent += 21; res.write('USER-NOT-FOUND-MARKER');
+    const iv = setInterval(() => { sent += 65536; res.write('y'.repeat(65536)); }, 5);
+    res.on('close', () => clearInterval(iv));
+  });
+  const result = await probeWithDeadline(errSite(port), 'alice', 5000).promise;
+  assert.equal(result.status, 'not_found');
+  assert.ok(sent < 512 * 1024, `read too much: ${sent}`);
+});
+
+test('Brief D §5.5 complete 40 KiB body is complete: configured not_found, not unknown', async t => {
+  const port = await serve(t, (req, res) => {
+    res.writeHead(200, { 'content-type': 'text/html' });
+    res.end('x'.repeat(40000));
+  });
+  const s = { ...site(port), positiveMissingStatus: 'not_found' };
+  const result = await probeWithDeadline(s, 'alice', 5000).promise;
+  assert.equal(result.status, 'not_found');
+});
+
+test('Brief D §5.6 multibyte body stops at the byte ceiling', async t => {
+  let sentBytes = 0;
+  const chunk = 'é'.repeat(32768); // 64 KiB in UTF-8, 32 Ki chars
+  const port = await serve(t, (req, res) => {
+    res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
+    const iv = setInterval(() => { sentBytes += Buffer.byteLength(chunk); res.write(chunk); }, 2);
+    res.on('close', () => clearInterval(iv));
+  });
+  const result = await probeWithDeadline(errSite(port), 'alice', 10000).promise;
+  assert.equal(result.status, 'unknown');
+  assert.deepEqual(result.reasonCodes, ['site_absence_unconfirmed_read_ceiling']);
+  assert.ok(sentBytes < 1024 * 1024 + 4 * 65536, `read too many bytes: ${sentBytes}`);
+});
+
+test('Brief D §5.7 capture truncation abstains instead of founding by absence', () => {
+  const body = '<title>alice</title><meta name="description" content="p">' + 'x'.repeat(40000);
+  const args = { status: 200, headers: { 'content-type': 'text/html' }, body,
+    url: 'https://example.test/alice', site: errSite(1), username: 'alice' };
+  assert.throws(() => evaluateCapture({ ...args, truncated: true }),
+    err => err.publicCode === 'capture_not_profile');
+  assert.equal(evaluateCapture({ ...args, truncated: false }).title, 'alice');
+});
+
+test('Brief D absence branches abstain incomplete, decide complete', () => {
+  const cases = [
+    [{ name: 'a', category: 't', checkMethod: 'status_code' }, 0],
+    [{ name: 'b', category: 't', skipBodyCheck: true }, 0],
+    [{ name: 'c', category: 't', usernameInBody: true }, 0],
+    [{ name: 'd', category: 't', errorMsg: 'NOPE', expectedStatus: 200 }, 200],
+  ];
+  for (const [s, exp] of cases) {
+    const inc = classify(s, 'alice', 'http://x/alice', 200, {}, 'plain page', 'http', true, exp);
+    assert.equal(inc.status, 'unknown', s.name);
+    assert.deepEqual(inc.reasonCodes, ['site_absence_unconfirmed_incomplete_body'], s.name);
+    const complete = classify(s, 'alice', 'http://x/alice', 200, {}, 'plain page', 'http', false, exp);
+    assert.notEqual(complete.status, 'unknown', s.name);
+  }
+  // Presence on incomplete bodies still decides.
+  assert.equal(classify(cases[3][0], 'alice', 'http://x/a', 200, {}, 'NOPE', 'http', true, 200).status, 'not_found');
+  assert.equal(classify({ name: 'e', category: 't', positiveMsg: 'YES' }, 'alice',
+    'http://x/a', 200, {}, 'YES', 'http', true).status, 'found');
+});

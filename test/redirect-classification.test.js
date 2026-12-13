@@ -96,9 +96,11 @@ test('redirects without reliable direct evidence abstain instead of becoming fou
   assert.equal(configuredNotFound.status, 'not_found');
   assert.deepEqual(configuredNotFound.reasonCodes, ['site_specific_not_found_status']);
 
+  // 40 KiB fully received is a complete body (F-3c-10): size alone no
+  // longer labels it incomplete, so the reason is the complete-body one.
   const truncated = await check('/truncated-positive', { positiveMsg: 'PROFILE_MARKER' });
   assert.equal(truncated.status, 'unknown');
-  assert.deepEqual(truncated.reasonCodes, ['site_positive_message_missing_incomplete_body']);
+  assert.deepEqual(truncated.reasonCodes, ['site_positive_message_missing']);
 
   const interrupted = await check('/interrupted-positive', { positiveMsg: 'PROFILE_MARKER' });
   assert.equal(interrupted.status, 'unknown');
