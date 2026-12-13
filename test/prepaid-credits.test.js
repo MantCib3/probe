@@ -336,6 +336,8 @@ test('prepaid consent wording reflects tiered pricing, cap and device storage at
   assert.match(PREPAID_CONSENT_TEXT,
     /Your held balance is capped at USD 12\. If a purchase would take your balance over the cap, no credits will be added and we will refund the payment in full\./);
   assert.match(PREPAID_CONSENT_TEXT,
+    /losing both loses access to the balance\. If you give us an email for recovery, we store it only to restore access to your balance\./);
+  assert.match(PREPAID_CONSENT_TEXT,
     /Refunds are started automatically; your bank may take 5–10 business days to show it\. If the automatic refund fails, we will refund you manually within 3 business days\./);
 });
 

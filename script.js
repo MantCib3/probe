@@ -25,6 +25,16 @@ document.addEventListener('DOMContentLoaded', async () => {
   let collectibleDebt = false;
   let debtBelowMinimum = false;
   let recoveryComplete = false;
+  // /recover#token=... : keep the single-use token in memory only and
+  // clear the fragment so it never persists in history or logs.
+  let recoveryEmailToken = null;
+  if (window.location.pathname === '/recover') {
+    const match = window.location.hash.match(/^#token=([A-Za-z0-9_-]{43})$/);
+    if (match) recoveryEmailToken = match[1];
+    window.history.replaceState(null, '', '/recover');
+    panel.open = true;
+    element('paidSessionHelp').open = true;
+  }
   const sync = () => {
     element('paidRun').disabled = busy || !optIn.checked || state !== 'active';
     element('paidSetup').disabled = busy || !optIn.checked || !['new', 'consent_required'].includes(state);
@@ -39,6 +49,13 @@ document.addEventListener('DOMContentLoaded', async () => {
     element('paidRestoreSession').disabled = busy || state === 'legacy_frozen' || Boolean(csrf);
     element('paidCopyCode').disabled = busy || !element('paidNewCode').value;
     element('paidRevealCode').disabled = busy || !element('paidNewCode').value;
+    const emailAvailable = Boolean(config?.prepaid?.emailRecoveryAvailable);
+    element('paidAttachRecoveryEmail').disabled = busy || !csrf || !emailAvailable ||
+      !element('paidRecoveryEmailConsent').checked;
+    element('paidRemoveRecoveryEmail').disabled = busy || !csrf || !emailAvailable;
+    element('paidRequestRecoveryEmailBtn').disabled = busy || Boolean(csrf) || !emailAvailable;
+    element('paidRedeemRecoveryEmail').hidden = !recoveryEmailToken;
+    element('paidRedeemRecoveryEmail').disabled = busy || !emailAvailable;
   };
   async function api(path, body) {
     const response = await fetch(`/api/paid/${path}`, {
@@ -92,6 +109,9 @@ document.addEventListener('DOMContentLoaded', async () => {
         ? 'A private recovery code is configured. Keep your saved copy; PROBE cannot display it again. Restoring replaces browser access but never clears debt or reverses revocation.'
         : 'No recovery code is configured. Create and save one before losing access to this browser session.';
     }
+    element('paidRecoveryEmailStatus').textContent = status.recoveryEmail
+      ? `Recovery email ${status.recoveryEmail.maskedEmail} is ${status.recoveryEmail.verified ? 'verified' : 'not verified yet — open the confirmation link while signed in'}.`
+      : 'No recovery email is configured.';
     notice.textContent = `Sandbox: ${state}. A return from Stripe never authorizes spending by itself.`;
     element('paidMeter').textContent = `Confirmed debt ${paidUsd(status.debtMicros)}; reserved pending usage ${paidUsd(status.reservedMicros)}; collected ${paidUsd(status.paidMicros)}. Lifetime cap: ${status.capMicros === null ? 'none (credit limit still applies)' : paidUsd(status.capMicros)}. Sub-cent balances carry forward.${status.remainder && status.remainder.numerator !== '0' ? ` Additional exact fractional usage carried: ${status.remainder.numerator}/${status.remainder.denominator} of one USD millionth.` : ''}`;
     element('paidJobs').replaceChildren();
@@ -138,6 +158,11 @@ document.addEventListener('DOMContentLoaded', async () => {
           existing_session_present: 'This browser already has a billing session. Use a separate browser profile to restore another session without losing the current one.',
           session_invalid: 'The browser session is invalid or expired. Restore it with your saved recovery code.',
           session_required: 'Restore your billing session with its saved recovery code.',
+          invalid_email: 'Enter a valid email address.',
+          email_recovery_unavailable: 'Email recovery is not available yet; your recovery code still works.',
+          invalid_email_token: 'That recovery link is invalid, expired or already used. Request a new one or use your recovery code.',
+          session_required_for_verification: 'Sign in or restore your session first, then confirm the recovery email link.',
+          explicit_recovery_email_consent_required: 'Confirm storing the email only to restore access to your balance.',
           legacy_currency_frozen: legacyMessage,
         };
         notice.textContent = `Sandbox: ${messages[error.message] || error.message}. No automatic paid retry.`;
@@ -179,6 +204,47 @@ document.addEventListener('DOMContentLoaded', async () => {
     await refresh();
     element('paidSessionStatus').textContent = 'Billing session restored; old browser access was replaced. Keep the same saved code. Debt/cap/revocation are unchanged and spending is not resumed automatically.';
   });
+  element('paidRecoveryEmailConsent').addEventListener('change', sync);
+  action('paidAttachRecoveryEmail', async () => {
+    if (!element('paidRecoveryEmailConsent').checked) {
+      throw new Error('Confirm storing the email only to restore access to your balance.');
+    }
+    await api('recovery-email', { email: element('paidRecoveryEmail').value.trim(), consent: true });
+    element('paidRecoveryEmail').value = '';
+    element('paidRecoveryEmailConsent').checked = false;
+    element('paidSessionStatus').textContent = 'If that email can be used for recovery, a confirmation link is on its way. Open it while signed in to verify; until then it cannot restore your balance.';
+    await refresh();
+  });
+  action('paidRemoveRecoveryEmail', async () => {
+    await api('recovery-email/remove', { removeRecoveryEmail: true });
+    element('paidSessionStatus').textContent = 'Recovery email removed. Your recovery code still works.';
+    await refresh();
+  });
+  action('paidRequestRecoveryEmailBtn', async () => {
+    const cfToken = await acquireTurnstileToken('paid', 'turnstileContainerPaid');
+    if (!cfToken) throw new Error('Security check failed; try again.');
+    await api('recovery-email/request',
+      { email: element('paidRequestRecoveryEmail').value.trim(), cfToken });
+    element('paidRequestRecoveryEmail').value = '';
+    element('paidSessionStatus').textContent = 'If that email is verified for recovery, a single-use link is on its way. Anyone with the link can restore the balance.';
+  });
+  async function redeemRecoveryEmailLink() {
+    if (!recoveryEmailToken) return;
+    const cfToken = await acquireTurnstileToken('paid', 'turnstileContainerPaid');
+    if (!cfToken) throw new Error('Security check failed; try again.');
+    const result = await api('recovery-email/redeem', { token: recoveryEmailToken, cfToken });
+    recoveryEmailToken = null;
+    if (result.verified) {
+      element('paidSessionStatus').textContent = `Recovery email ${result.maskedEmail} verified. It can now restore access to your balance.`;
+      await refresh();
+    } else if (result.restored) {
+      csrf = result.csrf;
+      optIn.checked = false;
+      await refresh();
+      element('paidSessionStatus').textContent = 'Balance access restored by email; old browser access was replaced. Save or rotate your recovery code now. Debt/cap/revocation are unchanged.';
+    }
+  }
+  action('paidRedeemRecoveryEmail', redeemRecoveryEmailLink);
   const consent = () => ({ consent: true, consentVersion: config.consentVersion, termsHash: config.termsHash });
   function goToStripe(value) {
     const url = new URL(value);
@@ -233,9 +299,25 @@ document.addEventListener('DOMContentLoaded', async () => {
     panel.hidden = false;
     notice.textContent = config.reason;
     element('paidTerms').textContent = config.consentText;
-    if (!config.enabled) return;
-    optIn.disabled = false;
+    if (!config.enabled && !config.prepaid?.enabled) return;
+    optIn.disabled = !config.enabled;
     element('paidControls').hidden = false;
+    if (!config.enabled) {
+      element('paidRates').textContent = 'Prepaid credit packs only; postpaid paid checks are disabled.';
+      sync();
+      try { await refresh(); }
+      catch (error) { if (error.httpStatus !== 401) throw error; }
+      if (recoveryEmailToken) {
+        try { await redeemRecoveryEmailLink(); }
+        catch (error) {
+          element('paidSessionStatus').textContent = error.message === 'session_required_for_verification'
+            ? 'Sign in or restore your session first, then use the confirm button to finish verifying your recovery email.'
+            : 'That recovery link is invalid, expired or already used. Request a new one or use your recovery code.';
+        }
+        sync();
+      }
+      return;
+    }
     element('paidRates').textContent = `${config.rates.map(rate => `${rate.source} (${rate.mode}, ${rate.ipType || 'supplier-selected'} IP): supplier share up to ${paidUsd(rate.supplierMicros)} + margin ${paidUsd(rate.marginMicros)} per Zyte request, up to ${rate.maxRequests} requests per source`).join('; ')}. Credit ${paidUsd(config.creditMicros)}, collection threshold ${paidUsd(config.thresholdMicros)}, minimum collection ${paidUsd(config.minimumCents * 10000)}. Measured pre-credit domain/window usage is shared equally, not priced from rounded individual dashboard rows or PROBE verdicts. PROBE absorbs its own test, duplicate and error shares.`;
     for (const rate of config.rates) {
       const option = document.createElement('option');
@@ -246,6 +328,15 @@ document.addEventListener('DOMContentLoaded', async () => {
     sync();
     try { await refresh(); }
     catch (error) { if (error.httpStatus !== 401) throw error; }
+    if (recoveryEmailToken && config.prepaid?.enabled) {
+      try { await redeemRecoveryEmailLink(); }
+      catch (error) {
+        element('paidSessionStatus').textContent = error.message === 'session_required_for_verification'
+          ? 'Sign in or restore your session first, then use the confirm button to finish verifying your recovery email.'
+          : 'That recovery link is invalid, expired or already used. Request a new one or use your recovery code.';
+      }
+      sync();
+    }
   } catch (error) {
     notice.textContent = error.message === 'legacy_currency_frozen' ? legacyMessage :
       error.httpStatus === 404 ? 'Paid infrastructure is staging-only. Free scans are unchanged.' : 'Paid infrastructure unavailable. Free scans are unchanged.';
