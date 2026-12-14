@@ -20,8 +20,8 @@ analyzer are separate tools; their mock tests do not demonstrate live readiness.
 
 ## Start the console
 
-From a checkout containing these tools, with Node.js 22 or newer and existing
-project dependencies installed:
+From a checkout containing these tools, with Node.js 24 or newer and existing
+project dependencies installed. CI and deployment use Node.js 24.11.1:
 
 ```powershell
 Set-Location 'C:\path\to\probe'
