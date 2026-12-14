@@ -1,6 +1,8 @@
 'use strict';
 
 const assert = require('node:assert/strict');
+const { execFileSync } = require('node:child_process');
+const path = require('node:path');
 const test = require('node:test');
 const metadata = require('../profile-metadata');
 
@@ -37,6 +39,42 @@ test('page rules need the username in the identity element and read selector, at
   assert.deepEqual(run(hint, page('alice')), { picture: 'https://cdn.x.test/a.jpg', name: 'Alice A', links: ['https://alice.dev/'], joined: '2019-03-01', followers: 1200, verified: true });
   assert.equal(run(hint, page('someoneelse')), null, 'identity mismatch yields nothing');
   assert.equal(run(hint, '<h1 class="name">Sign in</h1>'), null, 'no identity element yields nothing');
+});
+
+test('natural-language calendar dates are timezone-independent', () => {
+  const hint = {
+    page: {
+      identity: { selector: '.handle', pattern: '@?([\\w.-]+)' },
+      fields: { joined: { selector: '.joined', pattern: 'Joined (.+)' } },
+    },
+    fields: { joined: [{ schema: 'page_dom' }] },
+  };
+  const cases = [
+    { value: 'March 2019', expected: '2019-03-01' },
+    { value: 'Mar 2019', expected: '2019-03-01' },
+    { value: 'March 1, 2019', expected: '2019-03-01' },
+    { value: '2019-03-01', expected: '2019-03-01' },
+    { value: '2019-03-01T00:00:00', expected: '2019-03-01' },
+    { value: '2019-03-01T00:00:00Z', expected: '2019-03-01' },
+    { value: '2019-03-01T00:00:00+10:00', expected: '2019-02-28' },
+    { value: 'Fri, 01 Mar 2019 00:00:00 GMT', expected: '2019-03-01' },
+    { value: '1551398400', expected: '2019-03-01' },
+  ];
+  const script = `
+    const metadata = require('./profile-metadata');
+    const hint = ${JSON.stringify(hint)};
+    const cases = ${JSON.stringify(cases)};
+    const site = { name: 'X', url: 'https://x.test/{}' };
+    const values = cases.map(({ value }) => metadata.extractWith(hint, site, 'alice',
+      '<span class="handle">@alice</span><span class="joined">Joined ' + value + '</span>', 'text/html').joined);
+    process.stdout.write(JSON.stringify(values));
+  `;
+  const output = execFileSync(process.execPath, ['-e', script], {
+    cwd: path.resolve(__dirname, '..'),
+    env: { ...process.env, TZ: 'Australia/Brisbane' },
+    encoding: 'utf8',
+  });
+  assert.deepEqual(JSON.parse(output), cases.map(({ expected }) => expected));
 });
 
 test('invalid page and source rules are rejected', () => {
