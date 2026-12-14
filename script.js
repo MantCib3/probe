@@ -1103,15 +1103,18 @@ async function captureMetadataPin(idx, btn, action = 'metadata') {
     });
     const data = await res.json();
     if (!res.ok) throw new Error(data.error || 'Capture failed; no credit was charged.');
+    let screenshotTooLarge = false;
     if (p.url) {
       captures[p.url] = { ...(captures[p.url] || {}), metadata: data.metadata,
         screenshot: data.screenshot || captures[p.url]?.screenshot || '',
         mimeType: data.mimeType || captures[p.url]?.mimeType || '' };
-      pinStore.putCapture(p.url, captures[p.url], () => {
-        p.captureError = 'Screenshot too large to save in browser — download it to keep it.';
+      await pinStore.putCapture(p.url, captures[p.url], () => {
+        screenshotTooLarge = true;
       });
     }
-    p.captureError = '';
+    // Do not overwrite the too-large-to-save message with success.
+    p.captureError = screenshotTooLarge
+      ? 'Screenshot too large to save in browser — download it to keep it.' : '';
     p.capturedMetadata = data.metadata;
   } catch (error) {
     p.captureError = error.message;
