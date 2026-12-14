@@ -292,6 +292,8 @@ test('Brief G consent pin: rate card must match v3 (100 credits, balance cap)', 
   const env = { PAID_PREPAID_ENABLED: '1', STRIPE_SECRET_KEY: 'sk_test_fixture',
     STRIPE_WEBHOOK_SECRET: 'whsec_fixture', DATABASE_URL: 'postgres://fixture',
     ZYTE_API_KEY: 'fixture',
+    RESEND_API_KEY: 'fixture', RESEND_FROM: 'probe@example.test',
+    RESEND_TO: 'operator@example.test', PAID_PREPAID_MIGRATIONS_VERIFIED: '1',
     PAID_ORIGIN: 'https://staging.example.test', TURNSTILE_SECRET: 'fixture',
     TURNSTILE_HOSTNAMES: 'staging.example.test', PAID_RATE_CONFIG_PATH: cardPath };
   for (const [card, enabled] of [
