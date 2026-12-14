@@ -48,7 +48,7 @@ test('offline browser: paid checkbox never spends implicitly, meter and explicit
       headers: { 'Content-Security-Policy': "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:" } });
     if (url.pathname === '/script.min.js') return route.fulfill({ contentType: 'application/javascript', body: prefix });
     if (!url.pathname.startsWith('/api/paid/')) return route.fulfill({ status: 404, body: '' });
-    const endpoint = url.pathname.split('/').pop();
+    const endpoint = url.pathname.slice('/api/paid/'.length);
     calls.push({ endpoint, method: request.method(), body: request.postDataJSON(), headers: request.headers() });
     if (endpoint === 'config') return route.fulfill({ json: { ...config, enabled } });
     if (endpoint === 'status' && legacy) return route.fulfill({ status: 409, json: { error: 'legacy_currency_frozen' } });
@@ -56,6 +56,7 @@ test('offline browser: paid checkbox never spends implicitly, meter and explicit
     if (endpoint === 'status') return route.fulfill({ json: { state: guestState, termsHash: config.termsHash,
       csrf: 'b'.repeat(64), debtMicros, reservedMicros, paidMicros: '10000', capMicros: null,
       jobs, usage: [], collections, recovery, recoveryCodeConfigured,
+      recoveryCodePending: false, recoveryEmail: null, recoveryEmailPending: false,
       currency: 'usd', remainder: { numerator: '1', denominator: '3' } } });
     if (endpoint === 'session') {
       sessionAvailable = true;
@@ -64,8 +65,12 @@ test('offline browser: paid checkbox never spends implicitly, meter and explicit
       return route.fulfill({ json: { csrf: 'b'.repeat(64), recoveryCode } });
     }
     if (endpoint === 'recovery-code') {
+      // Staged replacement (Brief G): pending until confirmed saved.
+      return route.fulfill({ json: { recoveryCode, pendingConfirmation: true } });
+    }
+    if (endpoint === 'recovery-code/confirm') {
       recoveryCodeConfigured = true;
-      return route.fulfill({ json: { recoveryCode } });
+      return route.fulfill({ json: { ok: true, recoveryCodeConfigured: true } });
     }
     if (endpoint === 'restore-session') {
       sessionAvailable = true;
@@ -227,6 +232,16 @@ test('offline browser: paid checkbox never spends implicitly, meter and explicit
   await page.locator('#paidSetup').click();
   await page.waitForFunction(() => document.getElementById('paidStatus').textContent.includes('Invalid Stripe checkout URL'));
   assert.equal(calls.filter(call => call.endpoint === 'setup').length, 1);
+  // Leaving for Stripe first confirms the displayed code is saved
+  // (Brief G), exactly once, before the setup call.
+  const confirmCalls = calls.filter(call => call.endpoint === 'recovery-code/confirm');
+  assert.equal(confirmCalls.length, 1);
+  assert.deepEqual(confirmCalls[0].body, { confirmRecoveryCode: true });
+  assert.equal(confirmCalls[0].headers['x-probe-csrf'], 'b'.repeat(64));
+  assert.ok(calls.indexOf(confirmCalls[0]) <
+    calls.findIndex(call => call.endpoint === 'setup'));
+  assert.equal(await page.locator('#paidNewCode').inputValue(), '');
+  assert.equal(await page.locator('#paidCodeOutput').isHidden(), true);
   legacy = true;
   await page.reload();
   await page.locator('#paid').evaluate(element => { element.open = true; });

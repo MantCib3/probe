@@ -237,6 +237,17 @@ test('Brief G identity: enumeration shape, async mail, squat reclaim/expiry, rep
 test('Brief G recovery code: old valid until new confirmed saved', async t => {
   const f = await fixture(t);
   const guest = await f.guest();
+  // A session-issued code is stored already confirmed, so the
+  // frontend's confirm-before-setup call must succeed as a no-op
+  // rather than 409 and block payment setup / pack checkout.
+  const sessionConfirm = await f.request('recovery-code/confirm',
+    { body: { confirmRecoveryCode: true }, token: guest.token });
+  assert.equal(sessionConfirm.status, 200, JSON.stringify(sessionConfirm.body));
+  // A guest with no code at all still has nothing to confirm.
+  const codelessToken = 'c'.repeat(43);
+  const codeless = await f.store.createGuest(hash(codelessToken), hash(csrfFor(codelessToken)));
+  await assert.rejects(f.store.confirmRecoveryCode(codeless, hash(codelessToken)),
+    /no_pending_recovery_code/);
   const staged = await f.request('recovery-code',
     { body: { replaceRecoveryCode: true }, token: guest.token });
   assert.equal(staged.status, 200);
@@ -262,6 +273,13 @@ test('Brief G recovery code: old valid until new confirmed saved', async t => {
   const newRestore = await f.request('restore-session',
     { body: { restore: true, recoveryCode: newCode, cfToken: 'fixture' } });
   assert.equal(newRestore.status, 200);
+  // Confirm is retryable after a lost response: confirming again
+  // with nothing pending is a no-op, not a 409 dead end.
+  const newSession = newRestore.headers['set-cookie'][0]
+    .match(/__Host-probe_paid=([A-Za-z0-9_-]{43})/)[1];
+  const reconfirmed = await f.request('recovery-code/confirm',
+    { body: { confirmRecoveryCode: true }, token: newSession });
+  assert.equal(reconfirmed.status, 200, JSON.stringify(reconfirmed.body));
 });
 
 test('Brief G consent pin: rate card must match v3 (100 credits, balance cap)', t => {
