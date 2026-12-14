@@ -150,7 +150,7 @@ test('the 1500-request campaign stops exactly at its limit under concurrent fina
   try {
     db.prepare(`WITH RECURSIVE prior(n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM prior WHERE n < 1498)
       INSERT INTO reservations (host, reserved_at) SELECT 'previous.example', ? FROM prior`)
-      .run(Date.now() - 7_200_000);
+      .run(clock.wall - 7_200_000);
   } finally { db.close(); }
   assert.equal(openBudget(file).status().used, 1499);
   const results = await Promise.all(Array.from({ length: 8 }, (_, i) => reserveInChild(file, `final${i}.example`, clock)));
