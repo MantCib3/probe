@@ -16,9 +16,13 @@ The following production environment-variable keys were verified against Render 
 - `GITHUB_TOKEN`
 - `NODE_ENV`
 - `NODE_VERSION`
-- `RESEND_*` (3 keys)
+- `RESEND_API_KEY`
+- `RESEND_FROM`
+- `RESEND_TO`
 - `TRUST_PROXY`
-- `TURNSTILE_*` (3 keys)
+- `TURNSTILE_SECRET`
+- `TURNSTILE_SITEKEY`
+- `TURNSTILE_HOSTNAMES`
 
 The production Render service has no `SUPPRESSION_HMAC_KEY`, `SUPPRESSION_HASHES`, or `SUPPRESSION_FILE`. With those variables absent, the application initializes suppression as unconfigured/off and `isSuppressed()` returns `false`; do not add suppression variables or a volume without operator instruction.
 
