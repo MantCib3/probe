@@ -90,8 +90,8 @@ test('offline browser: paid checkbox never spends implicitly, meter and explicit
     return route.fulfill({ status: 400, json: { error: 'unexpected_test_action' } });
   });
   await page.goto(origin);
-  await page.locator('#paid').evaluate(element => { element.open = true; });
   await page.waitForFunction(() => document.getElementById('paidStatus').textContent === 'Sandbox disabled');
+  assert.equal(await page.locator('#paid').isHidden(), true);
   assert.equal(await page.locator('#paidOptIn').isChecked(), false);
   assert.equal(await page.locator('#paidOptIn').isDisabled(), true);
   assert.deepEqual(calls.map(call => call.endpoint), ['config']);
