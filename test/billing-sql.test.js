@@ -36,7 +36,7 @@ test('embedded PostgreSQL executes migration, legacy freeze and exact allocation
   const migrations = (await fs.readdir(directory)).filter(file => /^\d+.*\.sql$/.test(file)).sort();
   const usdMigration = migrations.findIndex(file => file.startsWith('006-'));
   assert.notEqual(usdMigration, -1);
-  assert.equal(migrations.length, migrations.includes('013-credit-purchase-money-path.sql') ? 13 : 12);
+  assert.equal(migrations.length, 14);
   for (const file of migrations.slice(0, usdMigration)) await db.exec(await fs.readFile(path.join(directory, file), 'utf8'));
   const legacy = randomUUID();
   const oldJob = randomUUID();
