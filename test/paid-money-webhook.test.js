@@ -425,16 +425,21 @@ test('velocity for all guests, per-IP limit, config bound, concurrent and strand
   const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'probe-rate-'));
   t.after(() => fs.rm(directory, { recursive: true, force: true }));
   const ratePath = path.join(directory, 'rates.json');
+  const sites = require('../sites.json').filter(site => site.sourceId === 'quora');
+  const sources = sites.map(site => ({ sourceId: site.sourceId, mode: 'http',
+    hosts: [new URL(site.url.replaceAll('{}', 'probe')).hostname],
+    supplierMicros: 5000, marginMicros: 25000 }));
   const env = { PAID_PREPAID_ENABLED: '1', STRIPE_SECRET_KEY: 'sk_test_fixture',
     STRIPE_WEBHOOK_SECRET: 'whsec_fixture', DATABASE_URL: 'postgres://fixture',
     PAID_ORIGIN: 'https://staging.example.test', TURNSTILE_SECRET: 'fixture',
-    TURNSTILE_HOSTNAMES: 'staging.example.test', PAID_RATE_CONFIG_PATH: ratePath };
+    TURNSTILE_HOSTNAMES: 'staging.example.test', PAID_RATE_CONFIG_PATH: ratePath,
+    ZYTE_API_KEY: 'fixture' };
   await fs.writeFile(ratePath, JSON.stringify({ prepaidCreditsPerPack: 100,
-    prepaidCapMode: 'balance', prepaidNewGuestMaxPacks24h: 6 }));
-  assert.equal(loadPrepaidConfig(env, true).enabled, false);
+    prepaidCapMode: 'balance', prepaidNewGuestMaxPacks24h: 6, sources }));
+  assert.equal(loadPrepaidConfig(env, true, sites).enabled, false);
   await fs.writeFile(ratePath, JSON.stringify({ prepaidCreditsPerPack: 100,
-    prepaidCapMode: 'balance', prepaidNewGuestMaxPacks24h: 5 }));
-  const loaded = loadPrepaidConfig(env, true);
+    prepaidCapMode: 'balance', prepaidNewGuestMaxPacks24h: 5, sources }));
+  const loaded = loadPrepaidConfig(env, true, sites);
   assert.equal(loaded.enabled, true);
   assert.equal(loaded.newGuestMaxPacks24h, 5);
 });

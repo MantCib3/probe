@@ -8,7 +8,7 @@ ALTER TABLE probe_billing.credit_reservations
   DROP CONSTRAINT credit_reservations_state_check;
 ALTER TABLE probe_billing.credit_reservations
   ADD CONSTRAINT credit_reservations_state_check
-  CHECK (state IN ('reserved','delivered','settled','refunded','released'));
+  CHECK (state IN ('reserved','delivered','settled','refunded','released','cancelled'));
 ALTER TABLE probe_billing.credit_reservations
   ADD COLUMN cost_class text CHECK (cost_class IN ('regular','hard','screenshot')),
   ADD COLUMN provider_billed boolean NOT NULL DEFAULT false,
