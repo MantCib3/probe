@@ -183,7 +183,7 @@ function fakeStore(balance) {
 async function captureServer(t, store, options = {}) {
   const config = { staging: true, enabled: false, origin: prepaid.origin, rates: options.rates || [],
     prepaid };
-  const handler = createBillingHandler({ config, sites: [site], store, stripe: {}, ...options.handler });
+  const handler = createBillingHandler({ config, sites: [site], store, stripe: {}, suppression: { suppressionConfigured: () => true, isSuppressed: () => false }, ...options.handler });
   const server = http.createServer((req, res) => { void handler(new URL(req.url, 'http://localhost').pathname, req, res); });
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
   t.after(() => new Promise(resolve => server.close(resolve)));
@@ -275,6 +275,7 @@ test('capture endpoint: client disconnect before write refunds', async t => {
   const { store, state, token } = fakeStore(2);
   const config = { staging: true, enabled: false, origin: prepaid.origin, rates: [], prepaid };
   const handler = createBillingHandler({ config, sites: [site], store, stripe: {},
+    suppression: { suppressionConfigured: () => true, isSuppressed: () => false },
     captureTransport: async () => {
       await new Promise(resolve => setTimeout(resolve, 150));
       return { status: 200, headers: { 'content-type': 'text/html' }, body: HTML };

@@ -573,7 +573,7 @@ test('pack purchase refuses unless operator mail is configured', async t => {
     },
   };
   const config = { staging: true, enabled: false, origin: prepaid.origin, rates: [], prepaid };
-  const body = { consent: true, consentVersion: PREPAID_CONSENT_VERSION };
+  const body = { consent: true, consentVersion: PREPAID_CONSENT_VERSION, cfToken: 'fixture' };
   const headers = { Origin: prepaid.origin, Cookie: `${COOKIE}=${token}`,
     'X-Probe-CSRF': csrfFor(token) };
 
@@ -585,7 +585,7 @@ test('pack purchase refuses unless operator mail is configured', async t => {
   assert.equal(prepareCalls, 0);
 
   const allowed = await signedRequest(t, createBillingHandler({ config, sites: [], store,
-    stripe: {}, env: {}, notifyOperator: async () => {} }));
+    stripe: {}, env: {}, notifyOperator: async () => {}, verifyToken: async () => true }));
   const allowedResponse = await allowed('/api/paid/pack', { body, headers });
   assert.equal(allowedResponse.status, 200);
   assert.equal(allowedResponse.body.url, 'https://checkout.stripe.com/x');

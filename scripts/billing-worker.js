@@ -6,6 +6,7 @@ const { Store } = require('../lib/billing/store');
 const { createStripe, collect } = require('../lib/billing/stripe');
 const { execute } = require('../lib/billing/zyte');
 const { SITES } = require('../lib/config');
+const { paidSuppressionBlock, currentSuppression } = require('../lib/suppression');
 
 async function tick(store, stripe, config, executeJob) {
   if (!config.enabled && !config.prepaid?.enabled) throw new Error('Paid execution disabled.');
@@ -21,7 +22,14 @@ async function tick(store, stripe, config, executeJob) {
   if (collection) await collect(store, stripe, collection);
   const job = await store.claimJob(config);
   if (job) {
-    const outcome = await executeJob(job);
+    // Recheck at execution time (Brief G): suppression added after
+    // claim, or a list that became unavailable/unconfigured, must
+    // not execute. Absorbed as a PROBE-side error, never charged.
+    const block = paidSuppressionBlock(job.username, job.rate?.sourceId || null,
+      store.suppression || currentSuppression());
+    const outcome = block
+      ? { state: 'probe_error', result: { status: 'skipped', reasonCodes: ['suppressed_by_request'] } }
+      : await executeJob(job);
     await store.finishJob(job, outcome);
   }
 }

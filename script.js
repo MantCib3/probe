@@ -56,6 +56,10 @@ document.addEventListener('DOMContentLoaded', async () => {
     element('paidRequestRecoveryEmailBtn').disabled = busy || Boolean(csrf) || !emailAvailable;
     element('paidRedeemRecoveryEmail').hidden = !recoveryEmailToken;
     element('paidRedeemRecoveryEmail').disabled = busy || !emailAvailable;
+    element('paidConfirmCode').disabled = busy || !csrf ||
+      element('paidCodeOutput').hidden || !element('paidCodeSaved').checked;
+    element('paidBuyPack').disabled = busy || !config?.prepaid?.enabled ||
+      !element('paidPackConsent').checked;
   };
   async function api(path, body) {
     const response = await fetch(`/api/paid/${path}`, {
@@ -109,9 +113,18 @@ document.addEventListener('DOMContentLoaded', async () => {
         ? 'A private recovery code is configured. Keep your saved copy; PROBE cannot display it again. Restoring replaces browser access but never clears debt or reverses revocation.'
         : 'No recovery code is configured. Create and save one before losing access to this browser session.';
     }
+    // Generic pending only: status never shows a pending address,
+    // so it cannot reveal whether an attach succeeded or conflicted.
     element('paidRecoveryEmailStatus').textContent = status.recoveryEmail
-      ? `Recovery email ${status.recoveryEmail.maskedEmail} is ${status.recoveryEmail.verified ? 'verified' : 'not verified yet — open the confirmation link while signed in'}.`
-      : 'No recovery email is configured.';
+      ? `Recovery email ${status.recoveryEmail.maskedEmail} is verified.${status.recoveryEmailPending ? ' A replacement is pending verification; the verified address stays valid until the replacement is verified.' : ''}`
+      : status.recoveryEmailPending
+        ? 'A recovery email is pending verification. If that address can be used, open the confirmation link while signed in; until verified it cannot restore your balance.'
+        : 'No recovery email is configured.';
+    if (status.credits) {
+      element('paidPackBalance').textContent =
+        `Prepaid balance: ${status.credits.balanceCredits} credits` +
+        `${status.credits.reservedCredits ? ` (${status.credits.reservedCredits} reserved)` : ''}.`;
+    }
     notice.textContent = `Sandbox: ${state}. A return from Stripe never authorizes spending by itself.`;
     element('paidMeter').textContent = `Confirmed debt ${paidUsd(status.debtMicros)}; reserved pending usage ${paidUsd(status.reservedMicros)}; collected ${paidUsd(status.paidMicros)}. Lifetime cap: ${status.capMicros === null ? 'none (credit limit still applies)' : paidUsd(status.capMicros)}. Sub-cent balances carry forward.${status.remainder && status.remainder.numerator !== '0' ? ` Additional exact fractional usage carried: ${status.remainder.numerator}/${status.remainder.denominator} of one USD millionth.` : ''}`;
     element('paidJobs').replaceChildren();
@@ -155,7 +168,7 @@ document.addEventListener('DOMContentLoaded', async () => {
           payment_already_settled_refresh: 'Stripe already settled this payment. Refresh the meter; no second payment was created.',
           spending_suspended: 'Spending cannot resume for this session. Revocation cannot be reversed.',
           invalid_recovery_code: 'Recovery code not recognized. Check your saved copy. If both code and cookie are lost, contact the operator; never send card details or the code.',
-          existing_session_present: 'This browser already has a billing session. Use a separate browser profile to restore another session without losing the current one.',
+          existing_session_present: 'This browser already has a billing session, so the link was not used. Open it in a private window or a different browser profile to restore the other session; the link stays valid until it expires.',
           session_invalid: 'The browser session is invalid or expired. Restore it with your saved recovery code.',
           session_required: 'Restore your billing session with its saved recovery code.',
           invalid_email: 'Enter a valid email address.',
@@ -189,6 +202,18 @@ document.addEventListener('DOMContentLoaded', async () => {
     if (!navigator.clipboard?.writeText) throw new Error('Clipboard unavailable. Reveal and save the code privately instead.');
     await navigator.clipboard.writeText(element('paidNewCode').value);
     element('paidSessionStatus').textContent = 'Code copied. Save it in your password manager and clear your clipboard when finished.';
+  });
+  element('paidCodeSaved').addEventListener('change', sync);
+  action('paidConfirmCode', async () => {
+    if (!element('paidCodeSaved').checked) {
+      throw new Error('Save the new code privately and confirm it is saved first; your old code stays valid until then.');
+    }
+    await api('recovery-code/confirm', { confirmRecoveryCode: true });
+    element('paidNewCode').value = '';
+    element('paidCodeOutput').hidden = true;
+    element('paidCodeSaved').checked = false;
+    await refresh();
+    element('paidSessionStatus').textContent = 'New recovery code confirmed; the previous code no longer works.';
   });
   action('paidRestoreSession', async () => {
     const recoveryCode = element('paidRestoreCode').value.trim();
@@ -253,11 +278,40 @@ document.addEventListener('DOMContentLoaded', async () => {
     }
     window.location.assign(url.href);
   }
+  element('paidPackConsent').addEventListener('change', sync);
+  action('paidBuyPack', async () => {
+    if (!config?.prepaid?.enabled) throw new Error('Prepaid credit packs are not enabled yet.');
+    if (!element('paidPackConsent').checked) {
+      throw new Error('Agree to the prepaid credit terms above before buying a pack.');
+    }
+    await session();
+    if (!element('paidCodeOutput').hidden && !element('paidCodeSaved').checked) {
+      throw new Error('Save your private recovery code and confirm it is saved, then click buy again.');
+    }
+    if (!element('paidCodeOutput').hidden) {
+      await api('recovery-code/confirm', { confirmRecoveryCode: true });
+      element('paidNewCode').value = '';
+      element('paidCodeOutput').hidden = true;
+      element('paidCodeSaved').checked = false;
+    }
+    const cfToken = await acquireTurnstileToken('paid', 'turnstileContainerPaid');
+    if (!cfToken) throw new Error('Security check failed; try again.');
+    const pack = await api('pack', { consent: true,
+      consentVersion: config.prepaid.consentVersion, cfToken });
+    element('paidPackConsent').checked = false;
+    goToStripe(pack.url);
+  });
   action('paidSetup', async () => {
     if (!optIn.checked) throw new Error('Explicit consent required.');
     await session();
     if (!element('paidCodeOutput').hidden && !element('paidCodeSaved').checked) {
       throw new Error('Save your private recovery code and confirm it is saved, then click payment setup again.');
+    }
+    if (!element('paidCodeOutput').hidden) {
+      await api('recovery-code/confirm', { confirmRecoveryCode: true });
+      element('paidNewCode').value = '';
+      element('paidCodeOutput').hidden = true;
+      element('paidCodeSaved').checked = false;
     }
     const setup = await api('setup', consent());
     goToStripe(setup.url);
@@ -296,24 +350,40 @@ document.addEventListener('DOMContentLoaded', async () => {
   });
   try {
     config = await api('config');
-    panel.hidden = false;
     notice.textContent = config.reason;
-    element('paidTerms').textContent = config.consentText;
+    const prepaidOnly = Boolean(config.prepaid?.enabled) && !config.enabled;
+    // Postpaid terms are never shown in prepaid mode (Brief G): set
+    // the visible terms before unhiding the panel.
+    element('paidTerms').textContent = prepaidOnly
+      ? config.prepaid.consentText : config.consentText;
+    element('paidTerms').hidden = prepaidOnly;
+    optIn.closest('label').hidden = prepaidOnly;
+    if (config.prepaid?.enabled) {
+      element('paidPack').hidden = false;
+      element('paidPackTerms').textContent = config.prepaid.consentText;
+      element('paidBuyPack').textContent =
+        `Buy ${config.prepaid.creditsPerPack} credits for USD ${(config.prepaid.packPriceCents / 100).toFixed(2)} with Stripe`;
+    }
+    panel.hidden = false;
     if (!config.enabled && !config.prepaid?.enabled) return;
     optIn.disabled = !config.enabled;
     element('paidControls').hidden = false;
-    if (!config.enabled) {
+    if (prepaidOnly) {
+      for (const id of ['paidSetup', 'paidCap', 'paidSaveCap', 'paidSource',
+        'paidRun', 'paidRevoke', 'paidRecovery']) {
+        element(id).hidden = true;
+        const label = element(id).closest('label');
+        if (label) label.hidden = true;
+      }
       element('paidRates').textContent = 'Prepaid credit packs only; postpaid paid checks are disabled.';
       sync();
       try { await refresh(); }
       catch (error) { if (error.httpStatus !== 401) throw error; }
+      // No auto-redeem: a recovery link is used only via the
+      // explicit confirm button (or the dedicated /recover page).
       if (recoveryEmailToken) {
-        try { await redeemRecoveryEmailLink(); }
-        catch (error) {
-          element('paidSessionStatus').textContent = error.message === 'session_required_for_verification'
-            ? 'Sign in or restore your session first, then use the confirm button to finish verifying your recovery email.'
-            : 'That recovery link is invalid, expired or already used. Request a new one or use your recovery code.';
-        }
+        element('paidSessionStatus').textContent =
+          'Recovery link received. Use the confirm button to finish; nothing has been redeemed yet.';
         sync();
       }
       return;
@@ -329,12 +399,8 @@ document.addEventListener('DOMContentLoaded', async () => {
     try { await refresh(); }
     catch (error) { if (error.httpStatus !== 401) throw error; }
     if (recoveryEmailToken && config.prepaid?.enabled) {
-      try { await redeemRecoveryEmailLink(); }
-      catch (error) {
-        element('paidSessionStatus').textContent = error.message === 'session_required_for_verification'
-          ? 'Sign in or restore your session first, then use the confirm button to finish verifying your recovery email.'
-          : 'That recovery link is invalid, expired or already used. Request a new one or use your recovery code.';
-      }
+      element('paidSessionStatus').textContent =
+        'Recovery link received. Use the confirm button to finish; nothing has been redeemed yet.';
       sync();
     }
   } catch (error) {
