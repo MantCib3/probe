@@ -26,6 +26,7 @@ PROBE_TECHNICAL_REVIEW.txt
 billing-private/
 
 # Secrets and local state — never commit
+.local/
 .env
 .env.*
 !.env.example
