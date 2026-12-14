@@ -59,7 +59,9 @@ async function captureServer(t, store, token, options = {}) {
   const config = { staging: true, enabled: false, origin: prepaid.origin,
     rates: options.rates || [], prepaid };
   const handler = createBillingHandler({ config, sites: options.sites || [site],
-    store, stripe: {}, env: {}, ...(options.handler || {}) });
+    store, stripe: {}, env: {},
+    suppression: { suppressionConfigured: () => true, isSuppressed: () => false },
+    ...(options.handler || {}) });
   const server = http.createServer((req, res) =>
     void handler(new URL(req.url, 'http://localhost').pathname, req, res));
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
@@ -307,6 +309,15 @@ test('eligibility and block patterns: undetectable, URL pin, free capture, suppr
     url: 'https://example.com/alice' });
   assert.equal(resB.body.error, 'suppressed');
   assert.equal(b.state.reserved, 0);
+
+  const c = fakeStore(5);
+  const captureC = await captureServer(t, c.store, c.token, {
+    handler: { suppression: { suppressionConfigured: () => true,
+      isSuppressed: username => username === 'alice' } } });
+  const resC = await captureC({ action: 'metadata', requestKey: randomUUID(),
+    url: 'https://example.com/?username=alice' });
+  assert.equal(resC.body.error, 'suppressed');
+  assert.equal(c.state.reserved, 0);
 
   const { isSuppressedUrl } = require('../lib/suppression');
   assert.equal(isSuppressedUrl('https://example.com/@alice', [site],
