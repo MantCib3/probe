@@ -148,7 +148,12 @@ test('capture path table and duplicate guard', () => {
   assert.equal(guard.claim('guest', 'metadata', 'url:https://example.com/a'), null);
   assert.ok(guard.claim('guest', 'screenshot', 'url:https://example.com/a'));
   first.fail();
-  assert.ok(guard.claim('guest', 'metadata', 'url:https://example.com/a'));
+  // A failed capture cools down instead of freeing the target at once.
+  assert.equal(guard.claim('guest', 'metadata', 'url:https://example.com/a'), null);
+  const releasable = new DuplicateGuard('fixture-secret');
+  const claim = releasable.claim('guest', 'metadata', 'url:https://example.com/a');
+  claim.release();
+  assert.ok(releasable.claim('guest', 'metadata', 'url:https://example.com/a'));
 });
 
 /* Endpoint tests through the handler with a fake store/transport. */
@@ -304,7 +309,8 @@ test('screenshot endpoint: Zyte path charges 2, private target refused before Zy
     async () => {}), /capture_forbidden_url/);
   assert.equal(zyteCalls, 0);
 
-  const shot = Buffer.alloc(4096, 7).toString('base64');
+  const shot = Buffer.concat([Buffer.from([0xff, 0xd8]), Buffer.alloc(4092, 7),
+    Buffer.from([0xff, 0xd9])]).toString('base64');
   const ok = fakeStore(5);
   const capture = await captureServer(t, ok.store, { token: ok.token,
     handler: { captureScreenshotFetch: async () => ({ status: 200,
@@ -343,7 +349,8 @@ test('prepaid consent wording reflects tiered pricing, cap and device storage at
 
 test('screenshot browserHtml respects editable paid read limit; image unaffected', async () => {
   const { fetchUrlScreenshot } = require('../lib/billing/zyte');
-  const shot = Buffer.alloc(4096, 7).toString('base64');
+  const shot = Buffer.concat([Buffer.from([0xff, 0xd8]), Buffer.alloc(4092, 7),
+    Buffer.from([0xff, 0xd9])]).toString('base64');
   const html = 'x'.repeat(600 * 1024) + '<title>Late</title>';
   const fetchImpl = async (url, init) => {
     const req = JSON.parse(init.body);

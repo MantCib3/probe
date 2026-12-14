@@ -328,14 +328,32 @@ test('amount-aware revoke: partial, dispute, shortfall, reservation cancel, disp
   // Reserve everything, then revoke: reservations cancel, no shortfall.
   const guest2 = await newGuest(store);
   const second = await grantPack(store, guest2);
-  await store.reserveCredit(guest2, randomUUID(), 50, prepaid);
+  const cancelledKey = randomUUID();
+  await store.reserveCredit(guest2, cancelledKey, 50, prepaid);
   const revoked = await store.revokePackCredits(
     { id: 'evt_reserve_all_revoke', type: 'charge.refunded' }, second.intent.id, 'refund', 500);
   assert.equal(revoked.removedCredits, 50);
   assert.equal(revoked.shortfallCredits, 0);
   assert.deepEqual(await store.creditStatus(guest2),
     { balanceCredits: 0, reservedCredits: 0, consentVersion: PREPAID_CONSENT_VERSION, packPurchase: null });
+  await assert.rejects(store.markCaptureDelivered(guest2, cancelledKey, 1), /reservation_not_open/);
+  await assert.rejects(store.settleCapture(guest2, cancelledKey, 1), /reservation_not_open/);
   await reconciliation(db, guest2);
+
+  // A partial revoke may trim a reservation, but F can still mark and
+  // settle the charge that fits the remaining reserved credits.
+  const guestTrimmed = await newGuest(store);
+  const trimmedPack = await grantPack(store, guestTrimmed);
+  const trimmedKey = randomUUID();
+  await store.reserveCredit(guestTrimmed, trimmedKey, 2, prepaid, { costClass: 'hard' });
+  const trimmed = await store.revokePackCredits(
+    { id: 'evt_trimmed_reserve', type: 'charge.refunded' }, trimmedPack.intent.id, 'refund', 490);
+  assert.equal(trimmed.cancelledReservationCredits, 1);
+  await store.markCaptureDelivered(guestTrimmed, trimmedKey, 1);
+  await store.settleCapture(guestTrimmed, trimmedKey, 1);
+  assert.deepEqual(await store.creditStatus(guestTrimmed),
+    { balanceCredits: 0, reservedCredits: 0, consentVersion: PREPAID_CONSENT_VERSION, packPurchase: null });
+  await reconciliation(db, guestTrimmed);
 
   // Proportional floor: floor(50 x 333 / 500) = 33.
   const guest3 = await newGuest(store);
