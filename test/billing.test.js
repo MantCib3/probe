@@ -74,9 +74,8 @@ test('disabled and non-staging endpoints never initialize dependencies or spend'
   for (const endpoint of ['replacement','recovery','resume','recovery-code','restore-session']) {
     assert.equal((await request(endpoint, { method: 'POST', body: {} })).status, 503);
   }
-  // Brief E: POST webhook is exempt from the paid-disabled 503, but
-  // signature verification is mandatory before dependencies load.
-  assert.equal((await request('webhook', { method: 'POST' })).status, 400);
+  // Unsigned webhooks remain closed while paid surfaces are disabled.
+  assert.equal((await request('webhook', { method: 'POST' })).status, 503);
   assert.equal(calls, 0);
   const other = await fixtureServer(t, createBillingHandler({ env: {}, store, stripe: {} }));
   assert.equal((await other('config')).status, 404);

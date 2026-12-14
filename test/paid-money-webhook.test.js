@@ -432,6 +432,8 @@ test('velocity for all guests, per-IP limit, config bound, concurrent and strand
   const env = { PAID_PREPAID_ENABLED: '1', STRIPE_SECRET_KEY: 'sk_test_fixture',
     STRIPE_WEBHOOK_SECRET: 'whsec_fixture', DATABASE_URL: 'postgres://fixture',
     PAID_ORIGIN: 'https://staging.example.test', TURNSTILE_SECRET: 'fixture',
+    RESEND_API_KEY: 'fixture', RESEND_FROM: 'probe@example.test',
+    RESEND_TO: 'operator@example.test', PAID_PREPAID_MIGRATIONS_VERIFIED: '1',
     TURNSTILE_HOSTNAMES: 'staging.example.test', PAID_RATE_CONFIG_PATH: ratePath,
     ZYTE_API_KEY: 'fixture' };
   await fs.writeFile(ratePath, JSON.stringify({ prepaidCreditsPerPack: 100,

@@ -96,6 +96,8 @@ test('prepaid config loads capture rates and requires Zyte key; empty rates disa
   const env = { PAID_PREPAID_ENABLED: '1', STRIPE_SECRET_KEY: 'sk_test_fixture',
     STRIPE_WEBHOOK_SECRET: 'whsec_fixture', DATABASE_URL: 'postgres://fixture',
     ZYTE_API_KEY: 'fixture', PAID_ORIGIN: 'https://staging.example.test',
+    RESEND_API_KEY: 'fixture', RESEND_FROM: 'probe@example.test',
+    RESEND_TO: 'operator@example.test', PAID_PREPAID_MIGRATIONS_VERIFIED: '1',
     PAID_RATE_CONFIG_PATH: file, TURNSTILE_SECRET: 'fixture',
     TURNSTILE_HOSTNAMES: 'staging.example.test' };
   const loaded = loadPrepaidConfig(env, true, sites);
