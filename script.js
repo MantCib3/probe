@@ -1,5 +1,13 @@
 'use strict';
 
+let paidCaptureEnabled = false;
+
+function revealPaidPanelIfEnabled(panel, config) {
+  if (!config.enabled && !config.prepaid?.enabled) return false;
+  panel.hidden = false;
+  return true;
+}
+
 function paidUsd(micros) {
   const value = BigInt(micros || 0);
   return `USD ${value / 1000000n}.${(value % 1000000n).toString().padStart(6, '0')}`;
@@ -364,10 +372,11 @@ document.addEventListener('DOMContentLoaded', async () => {
       element('paidBuyPack').textContent =
         `Buy ${config.prepaid.creditsPerPack} credits for USD ${(config.prepaid.packPriceCents / 100).toFixed(2)} with Stripe`;
     }
-    panel.hidden = false;
-    if (!config.enabled && !config.prepaid?.enabled) return;
+    paidCaptureEnabled = Boolean(config.prepaid?.enabled);
+    if (!revealPaidPanelIfEnabled(panel, config)) return;
     optIn.disabled = !config.enabled;
     element('paidControls').hidden = false;
+    if (paidCaptureEnabled) updateNotepad();
     if (prepaidOnly) {
       for (const id of ['paidSetup', 'paidCap', 'paidSaveCap', 'paidSource',
         'paidRun', 'paidRevoke', 'paidRecovery']) {
@@ -375,6 +384,8 @@ document.addEventListener('DOMContentLoaded', async () => {
         const label = element(id).closest('label');
         if (label) label.hidden = true;
       }
+    }
+    if (!config.enabled) {
       element('paidRates').textContent = 'Prepaid credit packs only; postpaid paid checks are disabled.';
       sync();
       try { await refresh(); }
@@ -532,6 +543,7 @@ let evtSource     = null; // kept for cancelScan compat — not used in static m
 let activeFilter  = 'all';
 let foundOnly     = true;
 let scanActive    = false;
+let scanTotal     = 0;
 let foundInsertIdx = 0;   // grid insertion cursor for found/deleted cards
 let manualOpen    = false;
 let currentMode   = 'username'; // 'username' | 'email' | 'phone' | 'domain'
@@ -812,6 +824,7 @@ function setScanAction(done) {
 const dorkTabs          = $('dorkTabs');
 const dorkResultsList   = $('dorkResultsList');
 const dorkStatus        = $('dorkStatus');
+const dorkSearchBtn     = $('dorkSearchBtn');
 const searchHint        = $('searchHint');
 
 /* ── Security helpers ────────────────────────────────────────────────── */
@@ -1004,12 +1017,13 @@ function makeDraggable(panel, handle) {
 function updateDorkPanel(target) {
   lastScannedTarget = target || '';
   const tabs = $('dorkTabs');
+  if (dorkSearchBtn) dorkSearchBtn.disabled = !lastScannedTarget;
   if (target) {
     if (tabs) tabs.querySelectorAll('.dork-tab').forEach(b => b.disabled = false);
-    dorkStatus.textContent = `Ready to search ${target}`;
+    dorkStatus.textContent = `Ready to search ${target}. Click Search web to continue.`;
   } else {
     if (tabs) tabs.querySelectorAll('.dork-tab').forEach(b => b.disabled = true);
-    dorkStatus.textContent = 'Awaiting scan…';
+    dorkStatus.textContent = 'Run a scan to choose a username.';
   }
   renderPivotSources();
 }
@@ -1033,6 +1047,21 @@ function togglePin(r, btn) {
     if (r.url) fetchPinMeta(pinnedItems.length - 1);
   }
   updateNotepad();
+}
+
+function paidCaptureControlsHtml(idx) {
+  if (!paidCaptureEnabled) return '';
+  return `
+    <button class="np-capture-meta" data-capture-idx="${idx}">Capture metadata paid (1–2 credits)</button>
+    <button class="np-capture-shot" data-capture-idx="${idx}">Screenshot page (2 credits)</button>
+    <label class="np-read-limit">Paid read limit
+      <select class="np-read-limit-select" data-capture-idx="${idx}">
+        <option value="until-decision" selected>Read until found (up to 10 MiB)</option>
+        <option value="512k">512 KiB</option>
+        <option value="1m">1 MiB</option>
+        <option value="5m">5 MiB</option>
+      </select>
+    </label>`;
 }
 
 function updateNotepad() {
@@ -1070,16 +1099,7 @@ function updateNotepad() {
       ${cap && cap.screenshotEvicted ? '<div class="np-pin-meta">screenshot cleared to save space — download to keep</div>' : ''}
       ${p.captureError ? `<div class="np-pin-meta np-pin-capture-error">${escHtml(p.captureError)}</div>` : ''}
       <button class="np-capture-free" data-capture-idx="${i}">Capture metadata free (512 KiB)</button>
-      <button class="np-capture-meta" data-capture-idx="${i}">Capture metadata paid (1–2 credits)</button>
-      <button class="np-capture-shot" data-capture-idx="${i}">Screenshot page (2 credits)</button>
-      <label class="np-read-limit">Paid read limit
-        <select class="np-read-limit-select" data-capture-idx="${i}">
-          <option value="until-decision" selected>Read until found</option>
-          <option value="512k">512 KiB</option>
-          <option value="1m">1 MiB</option>
-          <option value="5m">5 MiB</option>
-        </select>
-      </label>
+      ${paidCaptureControlsHtml(i)}
     </div>`;
   }).join('');
   npPins.querySelectorAll('[data-dl-pin-image]').forEach(btn => {
@@ -1501,10 +1521,12 @@ function renderPivotSources() {
 function renderDorkResults(searched) {
   if (!dorkResultsList || !dorkStatus) return;
   if (!dorkResults.length) {
-    dorkStatus.textContent = searched ? 'No indexed references found for this engine.' : 'Awaiting scan…';
+    dorkStatus.textContent = searched
+      ? 'No indexed references found for this engine.'
+      : lastScannedTarget ? `Ready to search ${lastScannedTarget}. Click Search web to continue.` : 'Run a scan to choose a username.';
     dorkResultsList.innerHTML = searched
       ? '<div class="wmn-empty">No results found for this engine.</div>'
-      : '<div class="wmn-empty">Run a scan to populate dork results.</div>';
+      : '<div class="wmn-empty">Press Search web to look for indexed references.</div>';
     return;
   }
   const engineLabel = activeDorkEngine.charAt(0).toUpperCase() + activeDorkEngine.slice(1);
@@ -1567,9 +1589,13 @@ async function loadDorkThumbnails() {
 
 async function runDorkSearch() {
   if (!lastScannedTarget) return;
-  dorkStatus.textContent = `Searching ${activeDorkEngine}…`;
+  const target = lastScannedTarget;
+  const engine = activeDorkEngine;
+  if (dorkSearchBtn) dorkSearchBtn.disabled = true;
+  if (dorkTabs) dorkTabs.querySelectorAll('.dork-tab').forEach(button => button.disabled = true);
+  dorkStatus.textContent = `Searching for ${target}. This sends the username to an external search provider…`;
   try {
-    const response = await fetch(`/api/dork-search?target=${encodeURIComponent(lastScannedTarget)}&engine=${encodeURIComponent(activeDorkEngine)}`, {
+    const response = await fetch(`/api/dork-search?target=${encodeURIComponent(target)}&engine=${encodeURIComponent(engine)}`, {
       signal: AbortSignal.timeout(15000),
     });
     const payload = await response.json();
@@ -1578,13 +1604,16 @@ async function runDorkSearch() {
       title: item.title || `Result ${idx + 1}`,
       url: item.url,
       snippet: item.snippet || '',
-      engine: item.engine || activeDorkEngine,
+      engine: item.engine || engine,
     }));
     renderDorkResults(true);
   } catch (err) {
     dorkResults = [];
     dorkStatus.textContent = (err && err.name === 'TimeoutError') ? 'Dork lookup timed out.' : 'Dork lookup failed.';
-    renderDorkResults(true);
+    dorkResultsList.innerHTML = '<div class="wmn-empty">Search failed. Try again when ready.</div>';
+  } finally {
+    if (dorkSearchBtn) dorkSearchBtn.disabled = !lastScannedTarget;
+    if (dorkTabs) dorkTabs.querySelectorAll('.dork-tab').forEach(button => button.disabled = !lastScannedTarget);
   }
 }
 
@@ -2226,6 +2255,7 @@ function updateStats(done, total) {
 function resetScanState() {
   results = [];
   manualResults = [];
+  scanTotal = 0;
   caseEvents = [];
   foundInsertIdx = 0;
   manualOpen = false;
@@ -2267,8 +2297,6 @@ function startScan(username, cfToken) {
   currentUsername.textContent = username;
   updateDorkPanel(username);
   renderPivotSources();
-  // Kick off dork search at scan start so results appear early
-  runDorkSearch();
   pushCaseEvent(`Username investigation started for ${username}`, 'start');
   scanProgressSec.style.display = 'block';
   resultsSec.style.display = 'block';
@@ -2289,6 +2317,7 @@ function startScan(username, cfToken) {
   evtSource.onmessage = (ev) => {
     let msg;
     try { msg = JSON.parse(ev.data); } catch (_) { return; }
+    if (Number.isFinite(Number(msg.total)) && Number(msg.total) > 0) scanTotal = Number(msg.total);
 
     // Rate-limit or Turnstile failure from server
     if (msg.type === 'error') {
@@ -2361,7 +2390,7 @@ function startScan(username, cfToken) {
   evtSource.onerror = () => {
     if (!scanActive) return; // already finished/cancelled — ignore trailing error after close()
     if (evtSource) { evtSource.close(); evtSource = null; }
-    finishScan(username, results.length, results.length);
+    finishScan(username, results.length, scanTotal || results.length, { partial: true });
   };
 }
 
@@ -2396,17 +2425,24 @@ function startDomainScan(_domain) {
   if (domainScanBtn) { domainScanBtn.disabled = false; domainScanBtn.textContent = 'SCAN'; }
 }
 
-function finishScan(username, done, total) {
+function finishScan(username, done, total, { partial = false } = {}) {
   if (evtSource) { evtSource.close(); evtSource = null; }
   progressBarFill.parentElement.classList.remove('scanning');
-  progressBarFill.style.width = '100%';
+  progressBarFill.style.width = partial
+    ? `${total ? Math.min(99, Math.max(0, done / total * 100)) : 0}%`
+    : '100%';
 
   const found = results.filter(r => r.status === 'found').length;
-  progressStatus.innerHTML = `Scan complete — <strong>${escHtml(username)}</strong>`;
-  pushCaseEvent(`Username investigation complete: ${found} found across ${total} sources`, 'done');
+  if (partial) {
+    const received = total ? `${done} of ${total} sources` : `${done} sources`;
+    progressStatus.textContent = `Scan interrupted — partial results for ${username} (${received} received).`;
+    pushCaseEvent(`Username investigation interrupted: ${found} found; ${received} received`, 'partial');
+  } else {
+    progressStatus.innerHTML = `Scan complete — <strong>${escHtml(username)}</strong>`;
+    pushCaseEvent(`Username investigation complete: ${found} found across ${total} sources`, 'done');
+  }
   setScanAction(true);
   renderPivotSources();
-  runDorkSearch();
   resetScanControls();
 
   /* The only client-side verification tier left is 'auth' (auth-gated
@@ -2699,9 +2735,12 @@ function initEvents() {
       if (!tab || tab.disabled) return;
       activeDorkEngine = tab.dataset.engine || 'google';
       dorkTabs.querySelectorAll('.dork-tab').forEach(btn => btn.classList.toggle('active', btn === tab));
-      if (lastScannedTarget) runDorkSearch();
+      dorkResults = [];
+      renderDorkResults();
+      updateDorkPanel(lastScannedTarget);
     });
   }
+  if (dorkSearchBtn) dorkSearchBtn.addEventListener('click', () => { void runDorkSearch(); });
 
   // Cancel / Done button — same element, dual behaviour
   cancelBtn.addEventListener('click', () => {

@@ -50,7 +50,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=Outfit:wght@400;500;600;700&family=Bebas+Neue&display=swap">
-  <link rel="stylesheet" href="styles.min.css?v=25">
+  <link rel="stylesheet" href="styles.min.css?v=26">
   <!-- Cloudflare Turnstile — replace data-sitekey with your own key from dash.cloudflare.com -->
   <script src="https://challenges.cloudflare.com/turnstile/v0/api.js" defer></script>
 </head>
@@ -288,12 +288,14 @@
         <div class="dork-column">
           <div class="dork-header">
             <div class="dork-tabs" id="dorkTabs">
-              <button class="dork-tab active" data-engine="google">Google</button>
-              <button class="dork-tab" data-engine="bing">Bing</button>
-              <button class="dork-tab" data-engine="ddg">DDG</button>
-              <button class="dork-tab" data-engine="yandex">Yandex</button>
+              <button type="button" class="dork-tab active" data-engine="google">Google</button>
+              <button type="button" class="dork-tab" data-engine="bing">Bing</button>
+              <button type="button" class="dork-tab" data-engine="ddg">DDG</button>
+              <button type="button" class="dork-tab" data-engine="yandex">Yandex</button>
             </div>
-            <div class="dork-status" id="dorkStatus" role="status" aria-live="polite">Awaiting scan…</div>
+            <button type="button" class="btn dork-search-button" id="dorkSearchBtn" disabled>Search web for this username</button>
+            <p class="dork-disclosure">Clicking Search web sends this username through PROBE to an external search provider. Choosing a search engine does not search by itself.</p>
+            <div class="dork-status" id="dorkStatus" role="status" aria-live="polite">Run a scan to choose a username.</div>
           </div>
           <div class="dork-results" id="dorkResultsList"></div>
         </div>
@@ -430,6 +432,7 @@
         <span class="np-pins-label">pinned <span id="npPinCount">0</span></span>
         <div class="np-pins" id="npPins"><span class="np-empty">No pins yet</span></div>
         <button class="np-capture-dl" id="npClearSaved" style="display:none">Clear saved pins &amp; captures</button>
+        <p class="np-storage-note" role="note">Screenshots are limited to about 2 MiB each. Oldest screenshots may be evicted toward a soft 25 MiB target; metadata can exceed it. Browser storage failures may not be reported, so download important captures.</p>
         <div id="npCapturesSection" style="display:none"><span class="np-pins-label">captures <span id="npCaptureCount">0</span></span><div id="npCaptures"></div></div>
         <div class="np-url-row">
           <input class="np-url-input" id="npUrlInput" type="url" placeholder="+ paste URL to pin" autocomplete="off" aria-label="URL to pin">

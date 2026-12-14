@@ -37,6 +37,8 @@ const references = {
     `<strong>${automatic}</strong><span>automatic`,
     `<strong>${manual}</strong><span>manual`,
     `currently has ${automatic} automatic sources and ${manual} that must be opened manually, for ${total} functional`,
+    `property="og:image:alt" content="Maintaining ${total} active sources: ${automatic} automatic checks and ${manual} manual-only links."`,
+    `name="twitter:image:alt" content="Maintaining ${total} active sources: ${automatic} automatic checks and ${manual} manual-only links."`,
   ],
 };
 
