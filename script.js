@@ -669,7 +669,7 @@ let activeStatusFilter = null; // null = no filter, else a status string
 
 /* ── Turnstile state ─────────────────────────────────────────────────── */
 const TURNSTILE_SITEKEY = '0x4AAAAAADFTcr011fUWBkXS';
-const TURNSTILE_ACTIONS = { scan: 'scan', contact: 'contact', report: 'report', aux: 'aux' };
+const TURNSTILE_ACTIONS = { scan: 'scan', contact: 'contact', report: 'report', paid: 'paid', aux: 'aux' };
 let turnstileSitekeyPromise;
 
 function loadTurnstileSitekey() {
@@ -693,13 +693,13 @@ function loadTurnstileSitekey() {
 }
 
 // Per-surface widget state: token from the callback, widget handle (for
-// reset()), and whether it's been mounted yet.
+// reset()), mount/error status, and the shared in-flight token wait.
 const _ts = {
-  scan   : { token: null, widgetId: null, rendered: false },
-  contact: { token: null, widgetId: null, rendered: false },
-  report : { token: null, widgetId: null, rendered: false },
-  paid   : { token: null, widgetId: null, rendered: false },
-  aux    : { token: null, widgetId: null, rendered: false },
+  scan   : { token: null, widgetId: null, rendered: false, error: false, inFlight: null },
+  contact: { token: null, widgetId: null, rendered: false, error: false, inFlight: null },
+  report : { token: null, widgetId: null, rendered: false, error: false, inFlight: null },
+  paid   : { token: null, widgetId: null, rendered: false, error: false, inFlight: null },
+  aux    : { token: null, widgetId: null, rendered: false, error: false, inFlight: null },
 };
 
 // Mounts the widget for `surface` ('scan' | 'contact' | 'report') into
@@ -724,7 +724,7 @@ function mountTurnstile(surface, containerId, sitekey) {
     action              : TURNSTILE_ACTIONS[surface] || surface,
     callback            : (token) => { state.token = token; },
     'expired-callback'  : ()      => { state.token = null; },
-    'error-callback'    : (code)  => { console.error(`[turnstile] widget error on "${surface}":`, code); state.token = null; },
+    'error-callback'    : (code)  => { console.error(`[turnstile] widget error on "${surface}":`, code); state.token = null; state.error = true; },
     appearance          : 'interaction-only',
     theme               : 'light',
     size                : surface === 'scan' ? 'normal' : 'flexible',
@@ -732,29 +732,35 @@ function mountTurnstile(surface, containerId, sitekey) {
 }
 
 // Ensures window.turnstile is loaded, mounts (if needed) the widget for
-// `surface`, waits briefly for a token — giving the user time to complete
+// `surface`, waits up to 120 seconds for a token — giving the user time to complete
 // an interactive challenge if Cloudflare decides to show one — then
-// returns it, resetting the widget so a fresh token is ready next time.
-async function acquireTurnstileToken(surface, containerId) {
-  for (let i = 0; i < 20 && !window.turnstile; i++) {
-    await new Promise(r => setTimeout(r, 100));
-  }
+// returns it. Overlapping waits share the challenge; the next attempt resets it.
+function acquireTurnstileToken(surface, containerId) {
   const state = _ts[surface];
+  if (state.inFlight) return state.inFlight;
+  state.error = false;
   const container = document.getElementById(containerId);
-  container?.classList.add('turnstile-active');
-  if (state.rendered && window.turnstile && state.widgetId !== null) {
+  state.inFlight = (async () => {
+    for (let i = 0; i < 20 && !window.turnstile; i++) {
+      await new Promise(r => setTimeout(r, 100));
+    }
+    container?.classList.add('turnstile-active');
+    if (state.rendered && window.turnstile && state.widgetId !== null) {
+      state.token = null;
+      try { window.turnstile.reset(state.widgetId); } catch (_) {}
+    } else {
+      mountTurnstile(surface, containerId, await loadTurnstileSitekey());
+    }
+    for (let i = 0; i < 1200 && !state.token && !state.error; i++) {
+      await new Promise(r => setTimeout(r, 100));
+    }
+    return state.error ? '' : state.token || '';
+  })().finally(() => {
     state.token = null;
-    try { window.turnstile.reset(state.widgetId); } catch (_) {}
-  } else {
-    mountTurnstile(surface, containerId, await loadTurnstileSitekey());
-  }
-  for (let i = 0; i < 150 && !state.token; i++) {
-    await new Promise(r => setTimeout(r, 100));
-  }
-  const token = state.token || '';
-  state.token = null;
-  container?.classList.remove('turnstile-active');
-  return token;
+    container?.classList.remove('turnstile-active');
+    state.inFlight = null;
+  });
+  return state.inFlight;
 }
 /* ── DOM refs ────────────────────────────────────────────────────────── */
 const $  = (id) => document.getElementById(id);
