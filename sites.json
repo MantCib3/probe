@@ -127,6 +127,8 @@
     "urlMain": "https://www.plurk.com",
     "category": "social",
     "checkMethod": "status_code",
+    "undetectable": true,
+    "caveat": "Manual check: nightly run #21 (2026-12-14) false-found every negative control for this source; it has no positive identity marker and absence of its error string was treated as presence. Demoted pending a verified positive marker.",
     "needsBrowser": true,
     "errorMsg": "User Not Found! - Plurk Sign in Register your plurk ac",
     "expectedStatus": 200
@@ -386,6 +388,8 @@
     "urlMain": "https://hashnode.com",
     "category": "developer",
     "checkMethod": "message",
+    "undetectable": true,
+    "caveat": "Manual check: nightly run #21 (2026-12-14) false-found every negative control for this source; it has no positive identity marker and absence of its error string was treated as presence. Demoted pending a verified positive marker.",
     "errorMsg": "\"user\":null",
     "cfProxy": true,
     "expectedStatus": 200
@@ -2664,6 +2668,8 @@
     "urlMain": "https://cursos.alura.com.br",
     "category": "developer",
     "checkMethod": "message",
+    "undetectable": true,
+    "caveat": "Manual check: nightly run #21 (2026-12-14) false-found every negative control for this source; it has no positive identity marker and absence of its error string was treated as presence. Demoted pending a verified positive marker.",
     "errorMsg": "\"error\":\"Not Found\"",
     "expectedStatus": 200,
     "notFoundStatus": 404
@@ -3061,6 +3067,8 @@
     "urlMain": "https://championat.com",
     "category": "content",
     "checkMethod": "message",
+    "undetectable": true,
+    "caveat": "Manual check: nightly run #21 (2026-12-14) false-found every negative control for this source; it has no positive identity marker and absence of its error string was treated as presence. Demoted pending a verified positive marker.",
     "errorMsg": "Извините, запрашиваемая страница не найдена",
     "expectedStatus": 200,
     "notFoundStatus": 404
@@ -5194,6 +5202,8 @@
     "urlMain": "https://api.mixlr.com",
     "category": "content",
     "checkMethod": "message",
+    "undetectable": true,
+    "caveat": "Manual check: nightly run #21 (2026-12-14) false-found every negative control for this source; it has no positive identity marker and absence of its error string was treated as presence. Demoted pending a verified positive marker.",
     "errorMsg": "\"error\":\"Resource not found\"",
     "expectedStatus": 200,
     "notFoundStatus": 404,
@@ -6563,6 +6573,8 @@
     "urlMain": "https://{}.statuspage.io",
     "category": "developer",
     "checkMethod": "message",
+    "undetectable": true,
+    "caveat": "Manual check: nightly run #21 (2026-12-14) false-found every negative control for this source; it has no positive identity marker and absence of its error string was treated as presence. Demoted pending a verified positive marker.",
     "errorMsg": "<html><body>You are being <a href=\"https://www.statuspage.io\">redirected</a>.</body></html>",
     "expectedStatus": 200,
     "notFoundStatus": 302,
