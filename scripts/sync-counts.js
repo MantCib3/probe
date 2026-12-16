@@ -5,8 +5,7 @@
 // CI / pre-commit check (no writes):             node scripts/sync-counts.js --check
 //
 // Only the exact tokens that test/source-count.test.js validates are rewritten.
-// Deliberately historical write-ups (e.g. the blog alt-text that records the
-// counts true at publish time) are never touched.
+// Published social-image alt text is kept current alongside the page metadata.
 
 const fs = require('node:fs');
 const path = require('node:path');
@@ -44,6 +43,8 @@ const rules = [
     [/Maintaining \d+ Active Sources/g, `Maintaining ${total} Active Sources`],
     // Only the hero metric <strong>N</strong> immediately before this span.
     [/<strong>\d+<\/strong>(?=\s*<span>active sources we regularly check)/g, `<strong>${total}</strong>`],
+    [/\d+ active sources: \d+ automatic checks and \d+ manual-only links/g,
+      `${total} active sources: ${automatic} automatic checks and ${manual} manual-only links`],
   ]],
   ['blog/maintaining-a-source-catalog.html', [
     [/Maintaining \d+ Active Sources/g, `Maintaining ${total} Active Sources`],
@@ -53,6 +54,10 @@ const rules = [
     [/<strong>\d+<\/strong><span>manual/g, `<strong>${manual}</strong><span>manual`],
     [/currently has \d+ automatic sources and \d+ that must be opened manually, for \d+ functional/g,
       `currently has ${automatic} automatic sources and ${manual} that must be opened manually, for ${total} functional`],
+    [/property="og:image:alt" content="Maintaining \d+ active sources: \d+ automatic checks and \d+ manual-only links\."/g,
+      `property="og:image:alt" content="Maintaining ${total} active sources: ${automatic} automatic checks and ${manual} manual-only links."`],
+    [/name="twitter:image:alt" content="Maintaining \d+ active sources: \d+ automatic checks and \d+ manual-only links\."/g,
+      `name="twitter:image:alt" content="Maintaining ${total} active sources: ${automatic} automatic checks and ${manual} manual-only links."`],
   ]],
 ];
 
