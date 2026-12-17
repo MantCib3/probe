@@ -1593,7 +1593,7 @@
   },
   {
     "name": "Wikidot",
-    "url": "http://www.wikidot.com/user:info/{}",
+    "url": "https://www.wikidot.com/user:info/{}",
     "urlMain": "https://www.wikidot.com",
     "category": "social",
     "checkMethod": "message",
@@ -2463,7 +2463,7 @@
   },
   {
     "name": "Blogspot",
-    "url": "http://{}.blogspot.com",
+    "url": "https://{}.blogspot.com",
     "urlMain": "https://www.blogger.com",
     "category": "content",
     "checkMethod": "message",
