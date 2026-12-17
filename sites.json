@@ -649,6 +649,7 @@
     "urlMain": "https://www.youtube.com",
     "category": "content",
     "checkMethod": "status_code",
+    "notFoundStatus": 404,
     "skipBodyCheck": true
   },
   {
@@ -1078,7 +1079,8 @@
     "urlMain": "https://www.freelancer.com",
     "category": "professional",
     "checkMethod": "status_code",
-    "expectedStatus": 200
+    "expectedStatus": 200,
+    "notFoundStatus": 404
   },
   {
     "name": "Upwork",
@@ -1222,7 +1224,8 @@
     "url": "https://profiles.wordpress.org/{}/",
     "urlMain": "https://profiles.wordpress.org",
     "category": "misc",
-    "checkMethod": "status_code"
+    "checkMethod": "status_code",
+    "notFoundStatus": 404
   },
   {
     "name": "Slideshare",
@@ -1403,7 +1406,8 @@
     "url": "https://packagist.org/users/{}/",
     "urlMain": "https://packagist.org",
     "category": "developer",
-    "checkMethod": "status_code"
+    "checkMethod": "status_code",
+    "notFoundStatus": 404
   },
   {
     "name": "Buy Me a Coffee",

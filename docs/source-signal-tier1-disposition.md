@@ -1,16 +1,21 @@
 # Tier-1 source signal disposition
 
-This disposition uses catalogue evidence only. No live probe was run for this PR.
+Carrd, Mastodon, and Goodreads use catalogue evidence. The remaining entries below
+include operator-provided live evidence from 17 Dec 2026: public GETs with a
+256 KiB cap and robots checked first. No additional live probes were run.
 
 | Source | Disposition |
 | --- | --- |
 | Carrd | Copied the absence message and 200/404 statuses from the existing `carrd.co` catalogue entry. Both entries remain active; duplicate consolidation is a separate operator decision. |
 | Mastodon | Copied the plain absence message and 200/404 statuses from `Mastodon-rigcz.club`; other Mastodon entries contain the encoded wording. The existing profile URL remains unchanged. |
 | Goodreads | Its existing `redirectIdentityMarker` is now recognized by the audit as a signal; the catalogue entry is unchanged. |
-| Exercism | No catalogue-derived signal. |
-| Freelancer | No catalogue-derived signal. |
-| Packagist | No catalogue-derived signal. |
-| WordPress.org | No catalogue-derived signal for `profiles.wordpress.org`; the forums marker applies to a different endpoint. |
-| YouTube | No catalogue-derived signal; `skipBodyCheck` is not a signal. |
+| Exercism | Robots.txt fetch returned 403 and `can_fetch` was false for `/profiles/`; not probed. No absence signal was established. |
+| Freelancer | Found `/u/freelancer` returned 200; a not-found profile returned 404. Pinned `notFoundStatus: 404`; `expectedStatus: 200` remains. |
+| Packagist | Found `/users/seldaek/` returned 200 (redirect to Seldaek); a not-found profile returned 404. Pinned `notFoundStatus: 404`. |
+| WordPress.org | Found `/matt/` returned 200; a not-found profile returned 404 with title `Page not found \| WordPress.org`. Pinned `notFoundStatus: 404`. The forums marker applies to a different endpoint. |
+| YouTube | Found `@YouTube` returned 200; a random not-found handle returned 404 with title `404 Not Found`. Pinned `notFoundStatus: 404`; `skipBodyCheck` remains. |
 
-For each of Exercism, Freelancer, Packagist, WordPress.org, and YouTube, the next step is an operator-approved live found/not-found body diff before any marker, demotion, or abstention.
+The audit now has Exercism as its sole Tier-1 source (Tier 1: 1, Tier 2: 36,
+Tier 3: 146; previously 5, 32, and 146 respectively). The next step is an
+operator decision: manual handling, abstention, or live evidence via a permitted
+route. Do not invent a marker or demote Exercism without evidence.
