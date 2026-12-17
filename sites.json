@@ -383,7 +383,9 @@
     "url": "https://exercism.org/profiles/{}",
     "urlMain": "https://exercism.org",
     "category": "developer",
-    "checkMethod": "status_code"
+    "checkMethod": "status_code",
+    "undetectable": true,
+    "caveat": "Manual check: no verified absence/presence signal; robots.txt disallows automated probing of /profiles/ (checked 17 Dec 2026). Demoted pending a verified marker via a permitted route."
   },
   {
     "name": "Hashnode",
