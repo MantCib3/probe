@@ -74,6 +74,7 @@ test('disabled and non-staging endpoints never initialize dependencies or spend'
   for (const endpoint of ['replacement','recovery','resume','recovery-code','restore-session']) {
     assert.equal((await request(endpoint, { method: 'POST', body: {} })).status, 503);
   }
+  // Unsigned webhooks remain closed while paid surfaces are disabled.
   assert.equal((await request('webhook', { method: 'POST' })).status, 503);
   assert.equal(calls, 0);
   const other = await fixtureServer(t, createBillingHandler({ env: {}, store, stripe: {} }));
@@ -89,7 +90,7 @@ test('paid jobs require a catalog source ID on the rate card before enqueue or r
     async authenticate(value) { return value === hash(token) ? owner : null; },
     async enqueue(...args) { enqueued.push(args); return 'fixture-job'; },
   };
-  const request = await fixtureServer(t, createBillingHandler({ config, sites: [site], store, stripe: {} }));
+  const request = await fixtureServer(t, createBillingHandler({ config, sites: [site], store, stripe: {}, suppression: { suppressionConfigured: () => true, isSuppressed: () => false } }));
   const headers = { origin: config.origin, cookie: `${COOKIE}=${token}`, 'content-type': 'application/json',
     'x-probe-csrf': csrfFor(token) };
   const base = { username: 'alice', requestKey: randomUUID() };

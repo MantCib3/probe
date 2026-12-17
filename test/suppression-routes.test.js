@@ -16,7 +16,7 @@ delete process.env.SUPPRESSION_FILE;
 
 const sites = [
   { name: 'Fixture one', sourceId: 'fixture-source', category: 'test', url: 'https://example.test/{}' },
-  { name: 'Fixture two', sourceId: 'other-source', category: 'test', url: 'https://example.test/{}' },
+  { name: 'Fixture two', category: 'test', url: 'https://example.test/{}' },
 ];
 const config = require('../lib/config');
 config.SITES = sites;
@@ -85,8 +85,17 @@ test('source suppression skips only the selected source', async () => {
   assert.equal(results.length, 2);
   assert.equal(results[0].status, 'skipped');
   assert.deepEqual(results[0].reasonCodes, ['suppressed_by_request']);
+  assert.equal(results[0].sourceId, 'fixture-source');
+  assert.equal(results[0].url, null);
+  assert.equal('checkUrl' in results[0], false);
   assert.equal(results[1].status, 'not_found');
+  assert.equal(results[1].sourceId, null);
   assert.equal(probes, 1);
+});
+test('normal scan results carry the catalogue source ID when present', async () => {
+  const results = (await scan('fixture-user')).filter(event => event.type === 'result');
+  assert.equal(results[0].sourceId, 'fixture-source');
+  assert.equal(results[1].sourceId, null);
 });
 test('source suppression also replaces preflight skips without exposing the source URL', async () => {
   preflightSkip = true;
@@ -95,6 +104,8 @@ test('source suppression also replaces preflight skips without exposing the sour
     const result = events.find(event => event.type === 'result' && event.name === sites[0].name);
     assert.deepEqual(result.reasonCodes, ['suppressed_by_request']);
     assert.equal(result.url, null);
+    assert.equal(result.sourceId, null);
+    assert.equal('checkUrl' in result, false);
   } finally { preflightSkip = false; }
 });
 test('dork search makes no upstream call for whole or source suppression', async () => {
