@@ -26,6 +26,25 @@ const fixture = [
     .map(field => ({ name: field, checkMethod: 'status_code', [field]: field === 'positiveIdentityMarkers' ? ['yes'] : true })),
 ];
 
+function assertUniqueAutomaticUrls(sites) {
+  const seen = new Map();
+  for (const site of sites.filter(site => !site.defunct && !site.undetectable)) {
+    const url = site.url.replace(/\/+$/, '');
+    assert.ok(!seen.has(url), `${site.name} and ${seen.get(url)} share ${url}`);
+    seen.set(url, site.name);
+  }
+}
+
+test('automatic URL templates are unique, ignoring trailing slashes', () => {
+  const first = { name: 'First', url: 'https://example.test/{}' };
+  const duplicate = { name: 'Duplicate', url: 'https://example.test/{}/' };
+  assert.throws(() => assertUniqueAutomaticUrls([first, duplicate]), /Duplicate and First share/);
+  assert.doesNotThrow(() => assertUniqueAutomaticUrls([
+    first, { ...duplicate, defunct: true }, { ...duplicate, undetectable: true },
+  ]));
+  assertUniqueAutomaticUrls(JSON.parse(fs.readFileSync(path.join(root, 'sites.json'), 'utf8')));
+});
+
 test('audits distinct cohorts and orders by tier then name without mutating input', () => {
   const original = JSON.stringify(fixture);
   const audit = auditSources(fixture);
@@ -72,8 +91,8 @@ test('real catalogue parses and tiers do not exceed automatic sources', () => {
   assert.equal(audit.rows.length, audit.tiers[1] + audit.tiers[2] + audit.tiers[3]);
   assert.equal(audit.active, audit.automatic + audit.manual);
   assert.deepEqual({ active: audit.active, automatic: audit.automatic, manual: audit.manual },
-    { active: 425, automatic: 375, manual: 50 });
-  assert.deepEqual(audit.tiers, { 1: 0, 2: 36, 3: 146 });
+    { active: 424, automatic: 374, manual: 50 });
+  assert.deepEqual(audit.tiers, { 1: 0, 2: 36, 3: 145 });
   assert.deepEqual(audit.rows.filter(row => row.tier === 1).map(row => row.name), []);
   const exercism = sites.filter(site => site.name === 'Exercism');
   assert.equal(exercism.length, 1);
