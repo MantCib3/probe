@@ -12,9 +12,10 @@
     "billing:reconcile": "node scripts/billing-reconcile.js",
     "zyte:stats-import": "node scripts/zyte-stats-import.js",
     "billing:allocate": "node scripts/billing-allocate.js",
+    "billing:pack-sweep": "node scripts/billing-pack-sweep.js",
     "build:assets": "node build-assets.js",
     "social:render": "node social/render-cards.js",
-    "check": "node --check server.js && node --check script.js && node --check build-assets.js && node --check username-rules.js && node --check source-request-adapter.js && node tools/check-lib.js",
+    "check": "node --check server.js && node --check script.js && node --check recover.js && node --check build-assets.js && node --check username-rules.js && node --check source-request-adapter.js && node tools/check-lib.js",
     "test": "node --test test/*.test.js"
   },
   "engines": {

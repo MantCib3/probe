@@ -28,8 +28,9 @@ A working intake: a new source can be **proposed**, its detection signal **teste
 ## Design decisions (made here, so Copilot does not have to guess)
 
 - **Interface: CLI script plus file-based queue. No endpoint.** An endpoint creates a new write path to the catalog that would need its own auth. A script run by a human matches how the catalog is already handled (a static file). Copilot states in the README why this fits the codebase; if Copilot finds a concrete reason it cannot work, stop and ask, don't switch to an endpoint.
-- **Candidate store:** a candidates file (e.g. `candidates.json`, location chosen to match existing state files; Copilot states the path). Each record holds the proposal, the test evidence, the decision, and the content hash (below).
-- **Controls live outside `sites.json`.** The positive and negative control usernames for each source are stored in a separate file (e.g. `source-controls.json`, keyed by source id), not in `sites.json`. This keeps `sites.json` free of new fields while still letting the controls be re-run later.
+- **Current storage amendment (14 Dec 2026):** the tracked `tools/source-intake/source-candidates-public.json` contains proposal/review fields and aggregate test outcomes only. Control values, per-check usernames/URLs, and full test evidence belong in the gitignored `.local/source-intake/` store. The legacy tracked queue was exposed in public history; see [`docs/testing/source-intake-control-exposure.md`](../../testing/source-intake-control-exposure.md). Previously exposed controls must be rotated before reuse.
+- **Candidate store:** the tracked candidates file holds sanitized proposal fields, aggregate evidence, the decision, and the content hash (below). Full checks and control material are retained only in the private local state.
+- **Controls live outside `sites.json` and the tracked queue.** The positive and negative control usernames for each source are stored in the gitignored local state, not in `sites.json` or a public file. This keeps `sites.json` free of new fields while allowing private control reuse after exposure/rotation requirements are met.
 - **Content hash binds everything.** On propose, compute a SHA-256 of the canonical (sorted-key, normalized) JSON of the *catalog-bound fields*. The test evidence and the approval each record that hash. If any catalog-bound field changes after testing, the hash changes, the evidence and approval are void, and the candidate returns to "proposed".
 - **Copilot never approves.** Approval is a separate human command that takes `--approver` and an explicit confirmation. Copilot does not run it for real candidates.
 
@@ -55,7 +56,7 @@ All checks run through the same detection code the nightly uses, so the test mea
 
 - **3 runs**, each consisting of the full control set (2 positive + 2 negative = 4 checks per run), **spaced at least 1 hour apart** (so it is not just testing a cache or a single burst from one IP).
 - **Pass threshold: all checks in all runs return the expected verdict.** No retries to get a pass; a failed check stays failed in the record. If one run fails, the candidate fails the signal.
-- Record every attempt: timestamp, username, URL, HTTP status, verdict, and the egress environment (where the test ran from).
+- Record every attempt privately: timestamp, username, URL, HTTP status, verdict, and the egress environment (where the test ran from). Only aggregate counts/outcomes belong in the tracked queue.
 
 **Production reachability**
 

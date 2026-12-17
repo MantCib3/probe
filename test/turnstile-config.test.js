@@ -6,7 +6,118 @@ const path = require('node:path');
 const test = require('node:test');
 const vm = require('node:vm');
 
+function tokenWaitFixture(filename) {
+  const fixture = { elapsed: 0, renders: 0, resets: 0, errors: [], active: false };
+  const container = { classList: {
+    add: () => { fixture.active = true; },
+    remove: () => { fixture.active = false; },
+  } };
+  const context = vm.createContext({
+    URL,
+    setTimeout: (callback, milliseconds) => {
+      assert.equal(milliseconds, 100);
+      fixture.elapsed += milliseconds;
+      fixture.onPoll?.();
+      callback();
+    },
+    console: { error: (...args) => fixture.errors.push(args), warn: () => {} },
+    window: { turnstile: {
+      render: (_container, options) => {
+        fixture.renders++;
+        fixture.options = options;
+        fixture.onRender?.();
+        return 1;
+      },
+      reset: () => { fixture.resets++; },
+    } },
+    document: { getElementById: () => null, addEventListener: () => {} },
+  });
+  vm.runInContext(fs.readFileSync(path.join(__dirname, '..', filename), 'utf8'), context);
+  context.document.getElementById = () => container;
+  vm.runInContext("turnstileSitekeyPromise = Promise.resolve('fixture-sitekey')", context);
+  fixture.acquire = surface => vm.runInContext(`acquireTurnstileToken('${surface}', 'fixture')`, context);
+  fixture.actions = vm.runInContext('TURNSTILE_ACTIONS', context);
+  return fixture;
+}
+
 for (const filename of ['script.js', 'script.min.js']) {
+  test(`${filename} explicitly maps paid and aux actions`, () => {
+    const fixture = tokenWaitFixture(filename);
+    for (const surface of ['paid', 'aux']) {
+      assert.ok(Object.hasOwn(fixture.actions, surface));
+      assert.equal(fixture.actions[surface], surface);
+    }
+  });
+
+  test(`${filename} token wait times out at exactly 120 seconds`, async () => {
+    const fixture = tokenWaitFixture(filename);
+    assert.equal(await fixture.acquire('paid'), '');
+    assert.equal(fixture.elapsed, 120000);
+    assert.equal(fixture.active, false);
+  });
+
+  test(`${filename} retains tokens arriving after 15 seconds, including the final poll`, async () => {
+    for (const arrival of [20100, 120000]) {
+      const fixture = tokenWaitFixture(filename);
+      fixture.onPoll = () => {
+        if (fixture.elapsed === arrival) fixture.options.callback('fixture-token');
+      };
+      assert.equal(await fixture.acquire('paid'), 'fixture-token');
+      assert.equal(fixture.elapsed, arrival);
+      assert.equal(fixture.active, false);
+    }
+  });
+
+  test(`${filename} widget errors end the wait early and a new attempt can succeed`, async () => {
+    const fixture = tokenWaitFixture(filename);
+    fixture.onPoll = () => fixture.options['error-callback']('fixture-error');
+    assert.equal(await fixture.acquire('paid'), '');
+    assert.equal(fixture.elapsed, 100);
+    assert.equal(fixture.errors.length, 1);
+    assert.equal(fixture.active, false);
+    fixture.onPoll = () => fixture.options.callback('retry-token');
+    assert.equal(await fixture.acquire('paid'), 'retry-token');
+    assert.equal(fixture.elapsed, 200);
+    assert.equal(fixture.resets, 1);
+  });
+
+  test(`${filename} an error during render requires no polling`, async () => {
+    const fixture = tokenWaitFixture(filename);
+    fixture.onRender = () => fixture.options['error-callback']('fixture-error');
+    assert.equal(await fixture.acquire('paid'), '');
+    assert.equal(fixture.elapsed, 0);
+    assert.equal(fixture.errors.length, 1);
+    assert.equal(fixture.active, false);
+  });
+
+  test(`${filename} overlapping acquires share a wait without resetting the active challenge`, async () => {
+    const fixture = tokenWaitFixture(filename);
+    fixture.onPoll = () => {
+      if (fixture.elapsed % 20100 === 0) fixture.options.callback('fixture-token');
+    };
+    for (const attempt of [1, 2]) {
+      const first = fixture.acquire('report');
+      const second = fixture.acquire('report');
+      assert.equal(first, second);
+      assert.deepEqual(await Promise.all([first, second]), ['fixture-token', 'fixture-token']);
+      assert.equal(fixture.elapsed, attempt * 20100);
+      assert.equal(fixture.renders, 1);
+      assert.equal(fixture.resets, attempt - 1);
+      assert.equal(fixture.active, false);
+    }
+  });
+
+  test(`${filename} expiration clears a stale token before the wait returns`, async () => {
+    const fixture = tokenWaitFixture(filename);
+    fixture.onPoll = () => {
+      fixture.options.callback('expired-token');
+      fixture.options['expired-callback']();
+      if (fixture.elapsed === 200) fixture.options.callback('fresh-token');
+    };
+    assert.equal(await fixture.acquire('paid'), 'fresh-token');
+    assert.equal(fixture.elapsed, 200);
+  });
+
   for (const available of [true, false]) {
     test(`${filename} loads ${available ? 'configured' : 'fallback'} sitekey for aux`, async () => {
       let requests = 0;
