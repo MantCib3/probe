@@ -3,6 +3,7 @@
 const assert = require('node:assert/strict');
 const { describe, test } = require('node:test');
 const { classify, makeClassifiedResult, normalizeResult } = require('../server');
+const sites = require('../sites.json');
 
 const username = 'alice';
 const url = 'https://example.test/alice';
@@ -274,6 +275,121 @@ describe('classify', () => {
       expected: ['unknown', 'site_positive_message_missing', 0.3],
     },
     {
+      name: 'recognizes a not-found title with an expected 200',
+      input: { body: '<title>Page not found</title>', expectedStatus: 200 },
+      expected: ['not_found', 'title_not_found_pattern', 0.9],
+    },
+    {
+      name: 'recognizes a deleted account with an expected 200',
+      input: { body: '<p>This account has been suspended</p>', expectedStatus: 200 },
+      expected: ['deleted', 'body_deleted_pattern', 0.86],
+    },
+    {
+      name: 'recognizes a not-found body with an expected 200',
+      input: { body: '<p>There is currently no user</p>', expectedStatus: 200 },
+      expected: ['not_found', 'body_not_found_pattern', 0.87],
+    },
+    ...[
+      "The page you are looking for isn't here",
+      'The page you are looking for isn&#39;t here',
+      'The requested page could not be found',
+    ].flatMap(phrase => [
+      {
+        name: `recognizes generic absence: ${phrase}`,
+        input: { body: `<p>${phrase}</p>`, expectedStatus: 200 },
+        expected: ['not_found', 'body_not_found_pattern', 0.87],
+      },
+      {
+        name: `preserves a positive marker over generic absence: ${phrase}`,
+        input: { source: site({ positiveMsg: 'Profile owner' }), body: `<p>Profile owner</p><p>${phrase}</p>`, expectedStatus: 200 },
+        expected: ['found', 'site_expected_status', 0.9],
+      },
+    ]),
+    {
+      name: 'recognizes the missing profile phrase on a plain 200',
+      input: { body: '<p>This profile could not be found</p>' },
+      expected: ['not_found', 'body_not_found_pattern', 0.87],
+    },
+    {
+      name: 'recognizes the missing profile phrase for a Codecademy-shaped source',
+      input: { source: site({ checkMethod: 'message', errorMsg: '"type":"UserNotFound"', expectedStatus: 200 }), body: '<p>This profile could not be found</p>', expectedStatus: 200 },
+      expected: ['not_found', 'body_not_found_pattern', 0.87],
+    },
+    {
+      name: 'recognizes the Codecademy-shaped source error marker',
+      input: { source: site({ checkMethod: 'message', errorMsg: '"type":"UserNotFound"', expectedStatus: 200 }), body: '{"type":"UserNotFound"}', expectedStatus: 200 },
+      expected: ['not_found', 'site_error_message', 0.92],
+    },
+    {
+      name: 'preserves found by absence for a Codecademy-shaped source',
+      input: { source: site({ checkMethod: 'message', errorMsg: '"type":"UserNotFound"', expectedStatus: 200 }), body: '<p>Welcome</p>', expectedStatus: 200 },
+      expected: ['found', 'site_expected_status', 0.9],
+    },
+    {
+      name: 'preserves a matched positive marker over a generic not-found body with an expected 200',
+      input: {
+        source: site({ positiveMsg: 'Profile owner' }),
+        body: '<p>Profile owner</p><p>There is currently no user</p>',
+        expectedStatus: 200,
+      },
+      expected: ['found', 'site_expected_status', 0.9],
+    },
+    {
+      name: 'prefers not-found title over deleted body with an expected 200',
+      input: { body: '<title>Page not found</title><p>Account has been suspended</p>', expectedStatus: 200 },
+      expected: ['not_found', 'title_not_found_pattern', 0.9],
+    },
+    {
+      name: 'prefers deleted body over not-found body with an expected 200',
+      input: { body: '<p>Account has been suspended; there is currently no user</p>', expectedStatus: 200 },
+      expected: ['deleted', 'body_deleted_pattern', 0.86],
+    },
+    {
+      name: 'honors 200 abstention before username matching with an expected 200',
+      input: { source: site({ abstainOn200: true, usernameInBody: true }), body: '<p>alice</p>', expectedStatus: 200 },
+      expected: ['unknown', 'site_200_abstention', 0.3],
+    },
+    {
+      name: 'requires the username in a complete body with an expected 200',
+      input: { source: site({ usernameInBody: true }), body: '<p>Different profile</p>', expectedStatus: 200 },
+      expected: ['not_found', 'username_missing_in_body', 0.85],
+    },
+    {
+      name: 'accepts the username in a complete body with an expected 200',
+      input: { source: site({ usernameInBody: true }), body: '<p>Alice</p>', expectedStatus: 200 },
+      expected: ['found', 'site_expected_status', 0.9],
+    },
+    {
+      name: 'abstains on an incomplete body missing the username with an expected 200',
+      input: { source: site({ usernameInBody: true }), body: '<p>Profile</p>', bodyIncomplete: true, expectedStatus: 200 },
+      expected: ['unknown', 'site_absence_unconfirmed_incomplete_body', 0.3],
+    },
+    {
+      name: 'abstains on an incomplete body containing the username with an expected 200',
+      input: { source: site({ usernameInBody: true }), body: '<p>alice</p>', bodyIncomplete: true, expectedStatus: 200 },
+      expected: ['unknown', 'site_absence_unconfirmed_incomplete_body', 0.3],
+    },
+    {
+      name: 'recognizes a not-found pattern in an incomplete body with an expected 200',
+      input: { body: '<p>There is currently no user</p>', bodyIncomplete: true, expectedStatus: 200 },
+      expected: ['not_found', 'body_not_found_pattern', 0.87],
+    },
+    {
+      name: 'accepts a clean status_code response with an expected 200',
+      input: { source: site({ checkMethod: 'status_code' }), body: '<p>Welcome</p>', expectedStatus: 200 },
+      expected: ['found', 'site_expected_status', 0.9],
+    },
+    {
+      name: 'recognizes a configured error message with an expected 200',
+      input: { source: site({ errorMsg: 'No such member' }), body: '<p>No such member</p>', expectedStatus: 200 },
+      expected: ['not_found', 'site_error_message', 0.92],
+    },
+    {
+      name: 'abstains on an incomplete body without markers with an expected 200',
+      input: { body: '<p>Welcome</p>', bodyIncomplete: true, expectedStatus: 200 },
+      expected: ['unknown', 'site_absence_unconfirmed_incomplete_body', 0.3],
+    },
+    {
       name: 'treats a 200 as found for a status_code source with no body evidence',
       input: { source: site({ checkMethod: 'status_code' }), body: '<p>Welcome to the site</p>' },
       expected: ['found', 'site_status_code_200', 0.68],
@@ -331,6 +447,20 @@ describe('classify', () => {
       assert.match(result.evidence.bodyHash, /^[a-f0-9]{64}$/);
     });
   }
+
+  test('Carrd and Mastodon catalogue entries retain their configured absence signals', () => {
+    for (const [name, errorMsg] of [
+      ['Carrd', 'Sorry, the requested page could not be found.'],
+      ['Mastodon', "The page you are looking for isn't here."],
+    ]) {
+      const source = sites.find(entry => entry.name === name);
+      assert.ok(source);
+      assert.deepEqual(
+        { checkMethod: source.checkMethod, errorMsg: source.errorMsg, expectedStatus: source.expectedStatus, notFoundStatus: source.notFoundStatus },
+        { checkMethod: 'message', errorMsg, expectedStatus: 200, notFoundStatus: 404 }
+      );
+    }
+  });
 
   test('Peerlist 500 requires its exact structured absent-user response', () => {
     const peerlist = site({ name: 'Peerlist', notFoundStatus: 500 });

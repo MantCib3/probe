@@ -141,7 +141,7 @@ test('gate 4: soft-404 fixture fails the negative control and can only go manual
   assert.equal(run.pass, false);
   assert.ok(negatives.every(check => check.verdict === 'found' && !check.pass), JSON.stringify(negatives));
   assert.equal(attempt.result, 'failed');
-  for (const check of run.checks) t.diagnostic(`${check.role} ${check.username}: ${check.verdict} (HTTP ${check.httpStatus}, ${check.reasons}) expected ${check.expected}`);
+  t.diagnostic(`soft-404 fixture: ${run.checks.length} checks, ${negatives.length} negative controls misclassified as found`);
 
   c.advance(HOUR);
   await assert.rejects(intake.test({ root, id: candidate.id, now: c.now, sleep: async () => {} }), refusal(/already failed; no retries/));
@@ -174,7 +174,7 @@ test('gate 6: blocked negative control is recorded as blocked, never not_found, 
   const negatives = run.checks.filter(check => check.role === 'negative');
   assert.ok(negatives.every(check => check.verdict === 'blocked' && check.httpStatus === 403 && !check.pass));
   assert.equal(attempt.result, 'failed');
-  for (const check of negatives) t.diagnostic(`${check.role} ${check.username}: ${check.verdict} (HTTP ${check.httpStatus}, ${check.reasons})`);
+  t.diagnostic(`blocked fixture: ${negatives.length} negative controls blocked (HTTP 403)`);
 });
 
 test('gate 7: happy path propose -> test x3 -> approve -> add on a temp catalog', async t => {
@@ -200,7 +200,10 @@ test('gate 7: happy path propose -> test x3 -> approve -> add on a temp catalog'
   assert.equal(active, before.filter(site => !site.defunct).length + 1);
   assert.ok(fs.readFileSync(path.join(root, 'index.html'), 'utf8').includes(`<span id="siteCount">${active}</span>`));
   const controls = JSON.parse(fs.readFileSync(intake.paths(root).controls, 'utf8'));
-  assert.deepEqual(controls.sources[candidate.id].positive, ['alice', 'bobby']);
+  assert.deepEqual(controls.sources[candidate.id].controls.positive, ['alice', 'bobby']);
+  const publicQueue = fs.readFileSync(intake.paths(root).candidates, 'utf8');
+  assert.doesNotMatch(publicQueue, /\b(?:alice|bobby)\b/i);
+  assert.equal(fs.statSync(intake.paths(root).controls).mode & 0o077, 0);
   assert.throws(() => intake.propose({ root, input: fixture('happy'), now: c.now }), refusal(/active_duplicate/));
 
   // The unmodified repo count test, run against the temp catalog.
@@ -214,6 +217,58 @@ test('gate 7: happy path propose -> test x3 -> approve -> add on a temp catalog'
   assert.match(counted.stdout, new RegExp(`${active} total, ${active - manual} automatic, ${manual} manual`));
   t.diagnostic(`source-count.test.js on the temp catalog: exit ${counted.status}, ${(counted.stdout.match(/ℹ pass \d+/) || [''])[0]}`);
   t.diagnostic(`added "${entry.name}" as entry ${catalog.length}; active ${active}; ${counts}`);
+});
+
+test('legacy migration removes controls from public state and requires control rotation', async () => {
+  const root = tempRoot(); const c = clock();
+  const candidate = intake.propose({ root, input: fixture('happy'), now: c.now });
+  await intake.test({ root, id: candidate.id, now: c.now, sleep: async () => {}, probe: async (_site, username) => ({
+    status: ['alice', 'bobby'].includes(username) ? 'found' : 'not_found',
+    statusCode: ['alice', 'bobby'].includes(username) ? 200 : 404,
+  }) });
+  const p = intake.paths(root);
+  const legacy = intake.loadQueue(p);
+  fs.writeFileSync(p.legacyCandidates, JSON.stringify(legacy));
+  fs.rmSync(p.candidates);
+  fs.rmSync(p.controls);
+
+  const migrated = intake.migratePrivateControls({ root, now: c.now });
+  assert.deepEqual(migrated, { candidates: 1, positiveCount: 2, negativeCount: 2, attemptCount: 1, runCount: 1, checkCount: 4 });
+  assert.equal(fs.existsSync(p.legacyCandidates), false);
+  const publicQueue = fs.readFileSync(p.candidates, 'utf8');
+  assert.doesNotMatch(publicQueue, /\b(?:alice|bobby)\b/i);
+  const migratedCandidate = intake.loadQueue(p).candidates[0];
+  assert.equal(migratedCandidate.controlsExposure, 'previously_public');
+  await assert.rejects(intake.test({ root, id: candidate.id, now: c.now, sleep: async () => {} }),
+    refusal(/previously public; rotate/));
+  assert.throws(() => intake.markManualOnly({ root, id: candidate.id, reason: 'failed signal', now: c.now }),
+    refusal(/previously public; rotate/));
+
+  intake.rotateControls({ root, id: candidate.id, positiveControls: ['carol', 'david'], now: c.now });
+  const rotated = intake.loadQueue(p).candidates[0];
+  assert.equal(rotated.controlsExposure, 'private_local');
+  assert.deepEqual(rotated.controls.positive, ['carol', 'david']);
+  const rotatedPublic = fs.readFileSync(p.candidates, 'utf8');
+  assert.doesNotMatch(rotatedPublic, /\b(?:alice|bobby|carol|david)\b/i);
+});
+
+test('CLI only accepts private control inputs and never prints control values', () => {
+  const root = tempRoot();
+  const privateDirectory = path.join(root, '.local', 'source-intake');
+  fs.mkdirSync(privateDirectory, { recursive: true, mode: 0o700 });
+  const inputPath = path.join(privateDirectory, 'candidate.json');
+  fs.writeFileSync(inputPath, JSON.stringify(fixture('happy')), { mode: 0o600 });
+  const cli = path.join(REPO, 'tools/source-intake/cli.js');
+  const result = spawnSync(process.execPath, [cli, 'propose', '--root', root, '--file', inputPath], { encoding: 'utf8' });
+  assert.equal(result.status, 0, result.stderr);
+  assert.doesNotMatch(result.stdout, /\b(?:alice|bobby)\b/i);
+  assert.match(result.stdout, /positiveCount/);
+
+  const publicInputPath = path.join(root, 'public-candidate.json');
+  fs.writeFileSync(publicInputPath, JSON.stringify(fixture('happy')));
+  const refused = spawnSync(process.execPath, [cli, 'propose', '--root', root, '--file', publicInputPath], { encoding: 'utf8' });
+  assert.notEqual(refused.status, 0);
+  assert.doesNotMatch(refused.stderr, /\b(?:alice|bobby)\b/i);
 });
 
 test('duplicate rule matches on domain + path, reports inactive entries as possible revival', () => {
