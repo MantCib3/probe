@@ -981,7 +981,7 @@ button.stat-item.stat-pill.active .dot { color: #fff !important; }
 }
 .status-badge::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: currentColor; }
 .status-badge.found    { color: #15803d; }
-.status-badge.not_found{ color: #9ca3af; }
+.status-badge.not_found{ color: #6b7280; }
 .status-badge.skipped  { color: var(--skipped); }
 .status-badge.deleted  { color: #6d28d9; }
 .status-badge.blocked       { color: #b45309; }
@@ -1210,6 +1210,13 @@ a.site-url::after { content: ' ↗'; font-size: 0.7rem; opacity: 0.6; }
 .pivot-tab:disabled, .dork-tab:disabled {
   opacity: 0.45;
   cursor: not-allowed;
+}
+
+.dork-search-button { align-self: flex-start; }
+.dork-disclosure {
+  max-width: 42rem;
+  color: var(--muted);
+  font-size: 0.76rem;
 }
 
 .pivot-status, .dork-status {
@@ -2302,7 +2309,12 @@ a.site-url::after { content: ' ↗'; font-size: 0.7rem; opacity: 0.6; }
   display: block;
   box-sizing: border-box;
 }
-.np-title-input::placeholder { color: #e0e0e0; font-weight: 400; }
+.np-title-input::placeholder { color: #6b7280; font-weight: 400; }
+.np-title-input:focus-visible,
+.np-editor:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+}
 
 .np-format-bar {
   display: flex;
@@ -2342,7 +2354,7 @@ a.site-url::after { content: ' ↗'; font-size: 0.7rem; opacity: 0.6; }
 }
 .np-editor:empty::before {
   content: 'Type notes…';
-  color: #ddd;
+  color: #6b7280;
   pointer-events: none;
   display: block;
 }
@@ -2375,6 +2387,13 @@ a.site-url::after { content: ' ↗'; font-size: 0.7rem; opacity: 0.6; }
 }
 
 .np-pins { max-height: 110px; overflow-y: auto; margin-bottom: 0.35rem; }
+
+.np-storage-note {
+  margin: 0.35rem 0 0.6rem;
+  color: #555;
+  font-size: 0.7rem;
+  line-height: 1.4;
+}
 
 .np-empty { font-size: 0.7rem; color: #ccc; font-style: italic; }
 
