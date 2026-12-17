@@ -18,5 +18,5 @@ include operator-provided live evidence from 17 Dec 2026: public GETs with a
 The audit now has no Tier-1 sources (Tier 1: 0, Tier 2: 36, Tier 3: 146;
 previously 1, 36, and 146 respectively). It counts 425 active sources:
 375 automatic and 50 manual, previously 376 automatic and 49 manual.
-Published source counts still reflect the prior split; updating them is outside
-the scope of this disposition.
+At the time this disposition was written, published source counts still
+reflected the prior split; updating them was outside this disposition's scope.
