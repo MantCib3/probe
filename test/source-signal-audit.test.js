@@ -71,8 +71,14 @@ test('real catalogue parses and tiers do not exceed automatic sources', () => {
   assert.ok(audit.tiers[1] + audit.tiers[2] + audit.tiers[3] <= audit.automatic);
   assert.equal(audit.rows.length, audit.tiers[1] + audit.tiers[2] + audit.tiers[3]);
   assert.equal(audit.active, audit.automatic + audit.manual);
+  assert.deepEqual(audit.tiers, { 1: 1, 2: 36, 3: 146 });
   assert.deepEqual(audit.rows.filter(row => row.tier === 1).map(row => row.name),
-    ['Exercism', 'Freelancer', 'Packagist', 'WordPress.org', 'YouTube']);
+    ['Exercism']);
+  for (const name of ['YouTube', 'Freelancer', 'WordPress.org', 'Packagist']) {
+    const matches = sites.filter(site => site.name === name);
+    assert.equal(matches.length, 1, name);
+    assert.equal(matches[0].notFoundStatus, 404, name);
+  }
   assert.deepEqual(audit.rows.filter(row => ['Carrd', 'Mastodon'].includes(row.name)).map(row => [row.name, row.tier]),
     [['Carrd', 3], ['Mastodon', 3]]);
   assert.equal(audit.rows.some(row => row.name === 'Goodreads'), false);
