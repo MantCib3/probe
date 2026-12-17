@@ -289,6 +289,15 @@ describe('classify', () => {
       expected: ['not_found', 'body_not_found_pattern', 0.87],
     },
     {
+      name: 'preserves a matched positive marker over a generic not-found body with an expected 200',
+      input: {
+        source: site({ positiveMsg: 'Profile owner' }),
+        body: '<p>Profile owner</p><p>There is currently no user</p>',
+        expectedStatus: 200,
+      },
+      expected: ['found', 'site_expected_status', 0.9],
+    },
+    {
       name: 'prefers not-found title over deleted body with an expected 200',
       input: { body: '<title>Page not found</title><p>Account has been suspended</p>', expectedStatus: 200 },
       expected: ['not_found', 'title_not_found_pattern', 0.9],
