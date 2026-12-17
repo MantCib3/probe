@@ -1,5 +1,7 @@
 'use strict';
 
+const { safeDatabaseError } = require('./billing-check');
+
 async function runScrub(env = process.env) {
   if (!env.DATABASE_URL) throw new Error('DATABASE_URL is required.');
   const { connectionOptions } = require('./billing-check');
@@ -31,7 +33,7 @@ function startScheduledScrub(env = process.env) {
   }
   const run = async () => {
     try { await runScrub(env); }
-    catch (_) { console.error('[billing:scrub] scheduled pass failed; details withheld'); }
+    catch (error) { console.error(`[billing:scrub] scheduled pass failed: ${safeDatabaseError(error)}`); }
     const timer = setTimeout(run, 24 * 60 * 60 * 1000);
     timer.unref();
   };
