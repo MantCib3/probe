@@ -2464,7 +2464,7 @@
   {
     "name": "Blogspot",
     "url": "http://{}.blogspot.com",
-    "urlMain": "https://{}.blogspot.com",
+    "urlMain": "https://www.blogger.com",
     "category": "content",
     "checkMethod": "message",
     "errorMsg": "Blog not found",
@@ -3005,7 +3005,7 @@
   {
     "name": "Carbonmade",
     "url": "https://{}.carbonmade.com/",
-    "urlMain": "https://{}.carbonmade.com",
+    "urlMain": "https://carbonmade.com",
     "category": "professional",
     "checkMethod": "message",
     "errorMsg": ".carbonmade.com not found",
@@ -3243,7 +3243,7 @@
   {
     "name": "crevado",
     "url": "https://{}.crevado.com/",
-    "urlMain": "https://{}.crevado.com",
+    "urlMain": "https://crevado.com",
     "category": "content",
     "checkMethod": "message",
     "errorMsg": "Site not found :-(",
@@ -4150,7 +4150,7 @@
   {
     "name": "gumroad",
     "url": "https://{}.gumroad.com/",
-    "urlMain": "https://{}.gumroad.com",
+    "urlMain": "https://gumroad.com",
     "category": "shopping",
     "checkMethod": "message",
     "errorMsg": "Page not found",
@@ -5262,7 +5262,7 @@
   {
     "name": "mssg.me",
     "url": "https://{}.mssg.me/",
-    "urlMain": "https://{}.mssg.me",
+    "urlMain": "https://mssg.me",
     "category": "social",
     "checkMethod": "message",
     "errorMsg": "id=\"page_404\"",
@@ -5373,7 +5373,7 @@
   {
     "name": "myportfolio",
     "url": "https://{}.myportfolio.com/",
-    "urlMain": "https://{}.myportfolio.com",
+    "urlMain": "https://myportfolio.com",
     "category": "misc",
     "checkMethod": "message",
     "errorMsg": "<title>Adobe Portfolio | Build your own personalized website</title>",
@@ -6351,7 +6351,7 @@
   {
     "name": "shopify",
     "url": "https://{}.myshopify.com",
-    "urlMain": "https://{}.myshopify.com",
+    "urlMain": "https://www.shopify.com",
     "category": "shopping",
     "checkMethod": "message",
     "errorMsg": "Sorry, this shop is currently unavailable.",
@@ -6430,7 +6430,7 @@
   {
     "name": "SmugMug",
     "url": "https://{}.smugmug.com",
-    "urlMain": "https://{}.smugmug.com",
+    "urlMain": "https://www.smugmug.com",
     "category": "content",
     "checkMethod": "message",
     "positiveMsg": "schema.org/Person",
@@ -6498,7 +6498,7 @@
   {
     "name": "sofurry",
     "url": "https://{}.sofurry.com",
-    "urlMain": "https://{}.sofurry.com",
+    "urlMain": "https://sofurry.com",
     "category": "content",
     "checkMethod": "message",
     "errorMsg": "SoFurry - Error | SoFurry",
@@ -6567,7 +6567,7 @@
   {
     "name": "Statuspage",
     "url": "https://{}.statuspage.io/",
-    "urlMain": "https://{}.statuspage.io",
+    "urlMain": "https://www.statuspage.io",
     "category": "developer",
     "checkMethod": "message",
     "undetectable": true,
@@ -7068,7 +7068,7 @@
   {
     "name": "uwu.ai",
     "url": "https://{}.uwu.ai/",
-    "urlMain": "https://{}.uwu.ai",
+    "urlMain": "https://uwu.ai",
     "category": "social",
     "checkMethod": "message",
     "errorMsg": "Sorry, the requested page could not be found.",
@@ -7345,7 +7345,7 @@
   {
     "name": "weebly",
     "url": "https://{}.weebly.com/",
-    "urlMain": "https://{}.weebly.com",
+    "urlMain": "https://www.weebly.com",
     "category": "misc",
     "checkMethod": "message",
     "errorMsg": "<title>404 - Page Not Found",
@@ -7381,7 +7381,7 @@
   {
     "name": "WeTransfer",
     "url": "https://{}.wetransfer.com",
-    "urlMain": "https://{}.wetransfer.com",
+    "urlMain": "https://wetransfer.com",
     "category": "misc",
     "checkMethod": "message",
     "positiveMsg": "workspaceName",
@@ -7481,7 +7481,7 @@
   {
     "name": "Xanga",
     "url": "http://{}.xanga.com/",
-    "urlMain": "https://{}.xanga.com",
+    "urlMain": "https://xanga.com",
     "category": "content",
     "checkMethod": "message",
     "positiveMsg": "s Xanga Site | Just",

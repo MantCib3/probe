@@ -45,6 +45,13 @@ test('automatic URL templates are unique, ignoring trailing slashes', () => {
   assertUniqueAutomaticUrls(JSON.parse(fs.readFileSync(path.join(root, 'sites.json'), 'utf8')));
 });
 
+test('active sources have non-templated main URLs', () => {
+  const sites = JSON.parse(fs.readFileSync(path.join(root, 'sites.json'), 'utf8'));
+  for (const site of sites.filter(site => !site.defunct)) {
+    assert.ok(!site.urlMain.includes('{}'), `${site.name} has a templated urlMain`);
+  }
+});
+
 test('audits distinct cohorts and orders by tier then name without mutating input', () => {
   const original = JSON.stringify(fixture);
   const audit = auditSources(fixture);
