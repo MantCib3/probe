@@ -2518,21 +2518,6 @@
     "apiUrl": "https://quizlet.com/webapi/3.2/users/check-username?username={}"
   },
   {
-    "name": "carrd.co",
-    "url": "https://{}.carrd.co",
-    "urlMain": "https://{}.carrd.co",
-    "category": "professional",
-    "checkMethod": "message",
-    "errorMsg": "Sorry, the requested page could not be found.",
-    "expectedStatus": 200,
-    "notFoundStatus": 404,
-    "usernameRule": {
-      "pattern": "^[a-z0-9_-]+$",
-      "description": "This lookup inserts the name as one hostname label: letters, digits, hyphens or legacy underscores; dots cannot be part of that label.",
-      "source": "https://www.rfc-editor.org/rfc/rfc1123.html#section-2.1"
-    }
-  },
-  {
     "name": "X",
     "category": "social",
     "url": "https://x.com/{}",
