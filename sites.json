@@ -73,7 +73,10 @@
     "url": "https://mastodon.social/@{}",
     "urlMain": "https://mastodon.social",
     "category": "social",
-    "checkMethod": "status_code",
+    "checkMethod": "message",
+    "errorMsg": "The page you are looking for isn't here.",
+    "expectedStatus": 200,
+    "notFoundStatus": 404,
     "usernameRule": {
       "pattern": "^[a-z0-9_]+$",
       "description": "This lookup uses a local mastodon.social username: letters, digits or underscores, not a user@server address.",
@@ -127,6 +130,8 @@
     "urlMain": "https://www.plurk.com",
     "category": "social",
     "checkMethod": "status_code",
+    "undetectable": true,
+    "caveat": "Manual check: nightly run #21 (2026-12-14) false-found every negative control for this source; it has no positive identity marker and absence of its error string was treated as presence. Demoted pending a verified positive marker.",
     "needsBrowser": true,
     "errorMsg": "User Not Found! - Plurk Sign in Register your plurk ac",
     "expectedStatus": 200
@@ -378,7 +383,9 @@
     "url": "https://exercism.org/profiles/{}",
     "urlMain": "https://exercism.org",
     "category": "developer",
-    "checkMethod": "status_code"
+    "checkMethod": "status_code",
+    "undetectable": true,
+    "caveat": "Manual check: no verified absence/presence signal; robots.txt disallows automated probing of /profiles/ (checked 17 Dec 2026). Demoted pending a verified marker via a permitted route."
   },
   {
     "name": "Hashnode",
@@ -386,6 +393,8 @@
     "urlMain": "https://hashnode.com",
     "category": "developer",
     "checkMethod": "message",
+    "undetectable": true,
+    "caveat": "Manual check: nightly run #21 (2026-12-14) false-found every negative control for this source; it has no positive identity marker and absence of its error string was treated as presence. Demoted pending a verified positive marker.",
     "errorMsg": "\"user\":null",
     "cfProxy": true,
     "expectedStatus": 200
@@ -642,6 +651,7 @@
     "urlMain": "https://www.youtube.com",
     "category": "content",
     "checkMethod": "status_code",
+    "notFoundStatus": 404,
     "skipBodyCheck": true
   },
   {
@@ -1071,7 +1081,8 @@
     "urlMain": "https://www.freelancer.com",
     "category": "professional",
     "checkMethod": "status_code",
-    "expectedStatus": 200
+    "expectedStatus": 200,
+    "notFoundStatus": 404
   },
   {
     "name": "Upwork",
@@ -1215,7 +1226,8 @@
     "url": "https://profiles.wordpress.org/{}/",
     "urlMain": "https://profiles.wordpress.org",
     "category": "misc",
-    "checkMethod": "status_code"
+    "checkMethod": "status_code",
+    "notFoundStatus": 404
   },
   {
     "name": "Slideshare",
@@ -1287,7 +1299,10 @@
     "url": "https://{}.carrd.co/",
     "urlMain": "https://carrd.co",
     "category": "misc",
-    "checkMethod": "status_code",
+    "checkMethod": "message",
+    "errorMsg": "Sorry, the requested page could not be found.",
+    "expectedStatus": 200,
+    "notFoundStatus": 404,
     "usernameRule": {
       "pattern": "^[a-z0-9_-]+$",
       "description": "This lookup inserts the name as one hostname label: letters, digits, hyphens or legacy underscores; dots cannot be part of that label.",
@@ -1393,7 +1408,8 @@
     "url": "https://packagist.org/users/{}/",
     "urlMain": "https://packagist.org",
     "category": "developer",
-    "checkMethod": "status_code"
+    "checkMethod": "status_code",
+    "notFoundStatus": 404
   },
   {
     "name": "Buy Me a Coffee",
@@ -1577,7 +1593,7 @@
   },
   {
     "name": "Wikidot",
-    "url": "http://www.wikidot.com/user:info/{}",
+    "url": "https://www.wikidot.com/user:info/{}",
     "urlMain": "https://www.wikidot.com",
     "category": "social",
     "checkMethod": "message",
@@ -2447,8 +2463,8 @@
   },
   {
     "name": "Blogspot",
-    "url": "http://{}.blogspot.com",
-    "urlMain": "https://{}.blogspot.com",
+    "url": "https://{}.blogspot.com",
+    "urlMain": "https://www.blogger.com",
     "category": "content",
     "checkMethod": "message",
     "errorMsg": "Blog not found",
@@ -2500,21 +2516,6 @@
     "cors": true,
     "expectedStatus": 200,
     "apiUrl": "https://quizlet.com/webapi/3.2/users/check-username?username={}"
-  },
-  {
-    "name": "carrd.co",
-    "url": "https://{}.carrd.co",
-    "urlMain": "https://{}.carrd.co",
-    "category": "professional",
-    "checkMethod": "message",
-    "errorMsg": "Sorry, the requested page could not be found.",
-    "expectedStatus": 200,
-    "notFoundStatus": 404,
-    "usernameRule": {
-      "pattern": "^[a-z0-9_-]+$",
-      "description": "This lookup inserts the name as one hostname label: letters, digits, hyphens or legacy underscores; dots cannot be part of that label.",
-      "source": "https://www.rfc-editor.org/rfc/rfc1123.html#section-2.1"
-    }
   },
   {
     "name": "X",
@@ -2664,6 +2665,8 @@
     "urlMain": "https://cursos.alura.com.br",
     "category": "developer",
     "checkMethod": "message",
+    "undetectable": true,
+    "caveat": "Manual check: nightly run #21 (2026-12-14) false-found every negative control for this source; it has no positive identity marker and absence of its error string was treated as presence. Demoted pending a verified positive marker.",
     "errorMsg": "\"error\":\"Not Found\"",
     "expectedStatus": 200,
     "notFoundStatus": 404
@@ -3002,7 +3005,7 @@
   {
     "name": "Carbonmade",
     "url": "https://{}.carbonmade.com/",
-    "urlMain": "https://{}.carbonmade.com",
+    "urlMain": "https://carbonmade.com",
     "category": "professional",
     "checkMethod": "message",
     "errorMsg": ".carbonmade.com not found",
@@ -3061,6 +3064,8 @@
     "urlMain": "https://championat.com",
     "category": "content",
     "checkMethod": "message",
+    "undetectable": true,
+    "caveat": "Manual check: nightly run #21 (2026-12-14) false-found every negative control for this source; it has no positive identity marker and absence of its error string was treated as presence. Demoted pending a verified positive marker.",
     "errorMsg": "Извините, запрашиваемая страница не найдена",
     "expectedStatus": 200,
     "notFoundStatus": 404
@@ -3238,7 +3243,7 @@
   {
     "name": "crevado",
     "url": "https://{}.crevado.com/",
-    "urlMain": "https://{}.crevado.com",
+    "urlMain": "https://crevado.com",
     "category": "content",
     "checkMethod": "message",
     "errorMsg": "Site not found :-(",
@@ -4145,7 +4150,7 @@
   {
     "name": "gumroad",
     "url": "https://{}.gumroad.com/",
-    "urlMain": "https://{}.gumroad.com",
+    "urlMain": "https://gumroad.com",
     "category": "shopping",
     "checkMethod": "message",
     "errorMsg": "Page not found",
@@ -5194,6 +5199,8 @@
     "urlMain": "https://api.mixlr.com",
     "category": "content",
     "checkMethod": "message",
+    "undetectable": true,
+    "caveat": "Manual check: nightly run #21 (2026-12-14) false-found every negative control for this source; it has no positive identity marker and absence of its error string was treated as presence. Demoted pending a verified positive marker.",
     "errorMsg": "\"error\":\"Resource not found\"",
     "expectedStatus": 200,
     "notFoundStatus": 404,
@@ -5255,7 +5262,7 @@
   {
     "name": "mssg.me",
     "url": "https://{}.mssg.me/",
-    "urlMain": "https://{}.mssg.me",
+    "urlMain": "https://mssg.me",
     "category": "social",
     "checkMethod": "message",
     "errorMsg": "id=\"page_404\"",
@@ -5366,7 +5373,7 @@
   {
     "name": "myportfolio",
     "url": "https://{}.myportfolio.com/",
-    "urlMain": "https://{}.myportfolio.com",
+    "urlMain": "https://myportfolio.com",
     "category": "misc",
     "checkMethod": "message",
     "errorMsg": "<title>Adobe Portfolio | Build your own personalized website</title>",
@@ -6344,7 +6351,7 @@
   {
     "name": "shopify",
     "url": "https://{}.myshopify.com",
-    "urlMain": "https://{}.myshopify.com",
+    "urlMain": "https://www.shopify.com",
     "category": "shopping",
     "checkMethod": "message",
     "errorMsg": "Sorry, this shop is currently unavailable.",
@@ -6423,7 +6430,7 @@
   {
     "name": "SmugMug",
     "url": "https://{}.smugmug.com",
-    "urlMain": "https://{}.smugmug.com",
+    "urlMain": "https://www.smugmug.com",
     "category": "content",
     "checkMethod": "message",
     "positiveMsg": "schema.org/Person",
@@ -6491,7 +6498,7 @@
   {
     "name": "sofurry",
     "url": "https://{}.sofurry.com",
-    "urlMain": "https://{}.sofurry.com",
+    "urlMain": "https://sofurry.com",
     "category": "content",
     "checkMethod": "message",
     "errorMsg": "SoFurry - Error | SoFurry",
@@ -6560,9 +6567,11 @@
   {
     "name": "Statuspage",
     "url": "https://{}.statuspage.io/",
-    "urlMain": "https://{}.statuspage.io",
+    "urlMain": "https://www.statuspage.io",
     "category": "developer",
     "checkMethod": "message",
+    "undetectable": true,
+    "caveat": "Manual check: nightly run #21 (2026-12-14) false-found every negative control for this source; it has no positive identity marker and absence of its error string was treated as presence. Demoted pending a verified positive marker.",
     "errorMsg": "<html><body>You are being <a href=\"https://www.statuspage.io\">redirected</a>.</body></html>",
     "expectedStatus": 200,
     "notFoundStatus": 302,
@@ -7059,7 +7068,7 @@
   {
     "name": "uwu.ai",
     "url": "https://{}.uwu.ai/",
-    "urlMain": "https://{}.uwu.ai",
+    "urlMain": "https://uwu.ai",
     "category": "social",
     "checkMethod": "message",
     "errorMsg": "Sorry, the requested page could not be found.",
@@ -7336,7 +7345,7 @@
   {
     "name": "weebly",
     "url": "https://{}.weebly.com/",
-    "urlMain": "https://{}.weebly.com",
+    "urlMain": "https://www.weebly.com",
     "category": "misc",
     "checkMethod": "message",
     "errorMsg": "<title>404 - Page Not Found",
@@ -7372,7 +7381,7 @@
   {
     "name": "WeTransfer",
     "url": "https://{}.wetransfer.com",
-    "urlMain": "https://{}.wetransfer.com",
+    "urlMain": "https://wetransfer.com",
     "category": "misc",
     "checkMethod": "message",
     "positiveMsg": "workspaceName",
@@ -7472,7 +7481,7 @@
   {
     "name": "Xanga",
     "url": "http://{}.xanga.com/",
-    "urlMain": "https://{}.xanga.com",
+    "urlMain": "https://xanga.com",
     "category": "content",
     "checkMethod": "message",
     "positiveMsg": "s Xanga Site | Just",

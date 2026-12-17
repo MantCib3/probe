@@ -27,6 +27,7 @@ async function build() {
   await Promise.all([
     minifyJavaScript('script.js', 'script.min.js'),
     minifyJavaScript('roadmap.js', 'roadmap.min.js'),
+    minifyJavaScript('recover.js', 'recover.min.js'),
     minifyCss('styles.css', 'styles.min.css'),
     minifyCss('editorial.css', 'editorial.min.css'),
   ]);
