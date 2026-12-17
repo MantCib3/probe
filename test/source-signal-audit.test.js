@@ -22,7 +22,7 @@ const fixture = [
   { name: 'Positive', checkMethod: 'message', errorMsg: 'missing', positiveMsg: 'yes', expectedStatus: 200 },
   { name: 'Identity', checkMethod: 'message', errorMsg: 'missing', positiveIdentityMarkers: ['yes'], expectedStatus: 200 },
   { name: 'Other status', checkMethod: 'message', errorMsg: 'missing', expectedStatus: 201 },
-  ...['errorMsg', 'positiveMsg', 'positiveIdentityMarkers', 'usernameInBody', 'abstainOn200', 'requestAdapter']
+  ...['errorMsg', 'positiveMsg', 'positiveIdentityMarkers', 'usernameInBody', 'abstainOn200', 'requestAdapter', 'redirectIdentityMarker']
     .map(field => ({ name: field, checkMethod: 'status_code', [field]: field === 'positiveIdentityMarkers' ? ['yes'] : true })),
 ];
 
@@ -31,7 +31,7 @@ test('audits distinct cohorts and orders by tier then name without mutating inpu
   const audit = auditSources(fixture);
   assert.equal(JSON.stringify(fixture), original);
   assert.deepEqual({ active: audit.active, automatic: audit.automatic, manual: audit.manual },
-    { active: 16, automatic: 15, manual: 1 });
+    { active: 17, automatic: 16, manual: 1 });
   assert.deepEqual(audit.tiers, { 1: 2, 2: 3, 3: 1 });
   assert.deepEqual(audit.rows.map(row => [row.tier, row.name]),
     [[1, 'alpha'], [1, 'Zulu'], [2, 'API'], [2, 'Check'], [2, 'Status'], [3, 'Message']]);
@@ -71,4 +71,9 @@ test('real catalogue parses and tiers do not exceed automatic sources', () => {
   assert.ok(audit.tiers[1] + audit.tiers[2] + audit.tiers[3] <= audit.automatic);
   assert.equal(audit.rows.length, audit.tiers[1] + audit.tiers[2] + audit.tiers[3]);
   assert.equal(audit.active, audit.automatic + audit.manual);
+  assert.deepEqual(audit.rows.filter(row => row.tier === 1).map(row => row.name),
+    ['Exercism', 'Freelancer', 'Packagist', 'WordPress.org', 'YouTube']);
+  assert.deepEqual(audit.rows.filter(row => ['Carrd', 'Mastodon'].includes(row.name)).map(row => [row.name, row.tier]),
+    [['Carrd', 3], ['Mastodon', 3]]);
+  assert.equal(audit.rows.some(row => row.name === 'Goodreads'), false);
 });

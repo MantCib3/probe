@@ -4,7 +4,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 
 const signalFields = [
-  'errorMsg', 'positiveMsg', 'positiveIdentityMarkers', 'usernameInBody', 'abstainOn200', 'requestAdapter',
+  'errorMsg', 'positiveMsg', 'positiveIdentityMarkers', 'usernameInBody', 'abstainOn200', 'requestAdapter', 'redirectIdentityMarker',
 ];
 
 function hasValue(value) {

@@ -3,6 +3,7 @@
 const assert = require('node:assert/strict');
 const { describe, test } = require('node:test');
 const { classify, makeClassifiedResult, normalizeResult } = require('../server');
+const sites = require('../sites.json');
 
 const username = 'alice';
 const url = 'https://example.test/alice';
@@ -288,6 +289,22 @@ describe('classify', () => {
       input: { body: '<p>There is currently no user</p>', expectedStatus: 200 },
       expected: ['not_found', 'body_not_found_pattern', 0.87],
     },
+    ...[
+      "The page you are looking for isn't here",
+      'The page you are looking for isn&#39;t here',
+      'The requested page could not be found',
+    ].flatMap(phrase => [
+      {
+        name: `recognizes generic absence: ${phrase}`,
+        input: { body: `<p>${phrase}</p>`, expectedStatus: 200 },
+        expected: ['not_found', 'body_not_found_pattern', 0.87],
+      },
+      {
+        name: `preserves a positive marker over generic absence: ${phrase}`,
+        input: { source: site({ positiveMsg: 'Profile owner' }), body: `<p>Profile owner</p><p>${phrase}</p>`, expectedStatus: 200 },
+        expected: ['found', 'site_expected_status', 0.9],
+      },
+    ]),
     {
       name: 'recognizes the missing profile phrase on a plain 200',
       input: { body: '<p>This profile could not be found</p>' },
@@ -430,6 +447,20 @@ describe('classify', () => {
       assert.match(result.evidence.bodyHash, /^[a-f0-9]{64}$/);
     });
   }
+
+  test('Carrd and Mastodon catalogue entries retain their configured absence signals', () => {
+    for (const [name, errorMsg] of [
+      ['Carrd', 'Sorry, the requested page could not be found.'],
+      ['Mastodon', "The page you are looking for isn't here."],
+    ]) {
+      const source = sites.find(entry => entry.name === name);
+      assert.ok(source);
+      assert.deepEqual(
+        { checkMethod: source.checkMethod, errorMsg: source.errorMsg, expectedStatus: source.expectedStatus, notFoundStatus: source.notFoundStatus },
+        { checkMethod: 'message', errorMsg, expectedStatus: 200, notFoundStatus: 404 }
+      );
+    }
+  });
 
   test('Peerlist 500 requires its exact structured absent-user response', () => {
     const peerlist = site({ name: 'Peerlist', notFoundStatus: 500 });
