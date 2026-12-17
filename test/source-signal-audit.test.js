@@ -71,9 +71,17 @@ test('real catalogue parses and tiers do not exceed automatic sources', () => {
   assert.ok(audit.tiers[1] + audit.tiers[2] + audit.tiers[3] <= audit.automatic);
   assert.equal(audit.rows.length, audit.tiers[1] + audit.tiers[2] + audit.tiers[3]);
   assert.equal(audit.active, audit.automatic + audit.manual);
-  assert.deepEqual(audit.tiers, { 1: 1, 2: 36, 3: 146 });
-  assert.deepEqual(audit.rows.filter(row => row.tier === 1).map(row => row.name),
-    ['Exercism']);
+  assert.deepEqual({ active: audit.active, automatic: audit.automatic, manual: audit.manual },
+    { active: 425, automatic: 375, manual: 50 });
+  assert.deepEqual(audit.tiers, { 1: 0, 2: 36, 3: 146 });
+  assert.deepEqual(audit.rows.filter(row => row.tier === 1).map(row => row.name), []);
+  const exercism = sites.filter(site => site.name === 'Exercism');
+  assert.equal(exercism.length, 1);
+  assert.equal(exercism[0].defunct, undefined);
+  assert.equal(exercism[0].undetectable, true);
+  assert.equal(exercism[0].caveat,
+    'Manual check: no verified absence/presence signal; robots.txt disallows automated probing of /profiles/ (checked 17 Dec 2026). Demoted pending a verified marker via a permitted route.');
+  assert.equal(audit.rows.some(row => row.name === 'Exercism'), false);
   for (const name of ['YouTube', 'Freelancer', 'WordPress.org', 'Packagist']) {
     const matches = sites.filter(site => site.name === name);
     assert.equal(matches.length, 1, name);
