@@ -97,7 +97,7 @@
   {
     "name": "Threads",
     "url": "https://www.threads.com/@{}",
-    "urlMain": "https://www.threads.net",
+    "urlMain": "https://www.threads.com",
     "category": "social",
     "checkMethod": "message",
     "checkUrl": "https://www.threads.com/@{}",
