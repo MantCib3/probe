@@ -21,7 +21,19 @@ if (!origin || !/^[0-9a-f]{7,40}$/.test(commit || '')) {
   process.exit(2);
 }
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
-const get = (route, init = {}) => fetch(new URL(route, origin), { signal: AbortSignal.timeout(90000), redirect: 'manual', ...init });
+// Identify the checker honestly. The default Node fetch fingerprint
+// (user-agent: node) from GitHub Actions egress is what Cloudflare's bot
+// management returned 403 for on the custom domain; a named checker agent
+// is also what a narrow Cloudflare allowlist rule should match, never a
+// broad automation exemption.
+const CHECKER_HEADERS = {
+  'user-agent': 'PROBE-deploy-check/1.0 (+https://usernameprobe.com)',
+  accept: 'application/json, text/html;q=0.9, */*;q=0.8',
+};
+const get = (route, init = {}) => fetch(new URL(route, origin), {
+  signal: AbortSignal.timeout(90000), redirect: 'manual', ...init,
+  headers: { ...CHECKER_HEADERS, ...(init.headers || {}) },
+});
 function report(result) {
   const output = { generatedAt: new Date().toISOString(), origin, expectedCommit: commit, ...result };
   console.log(JSON.stringify(output, null, 2));
@@ -39,7 +51,8 @@ function report(result) {
         if (identity.commit && identity.commit.startsWith(commit.slice(0, 7))) break;
         console.log(`live commit ${identity.commit || 'unknown'}; waiting for ${commit.slice(0, 7)}`);
       } else {
-        console.log(`/version.json HTTP ${response.status}; waiting`);
+        console.log(`/version.json HTTP ${response.status}; waiting` +
+          ` (server=${response.headers.get('server') || 'unknown'}, cf-ray=${response.headers.get('cf-ray') || 'none'})`);
       }
     } catch (error) {
       console.log(`unreachable (${error.cause?.code || error.name}); waiting`);

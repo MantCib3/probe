@@ -11,9 +11,11 @@ const { spawnSync } = require('node:child_process');
 
 const REPO_ROOT = path.join(__dirname, '..', '..');
 const STATE_DIR = path.join('tools', 'source-intake');
-const CANDIDATES_FILE = 'source-candidates.json';
-const CONTROLS_FILE = 'source-controls.json';
-const SCHEMA_VERSION = 1;
+const CANDIDATES_FILE = 'source-candidates-public.json';
+const LEGACY_CANDIDATES_FILE = 'source-candidates.json';
+const PRIVATE_STATE_FILE = path.join('.local', 'source-intake', 'private-state.json');
+const SCHEMA_VERSION = 2;
+const PRIVATE_SCHEMA_VERSION = 1;
 
 const MIN_POSITIVE = 2;
 const MIN_NEGATIVE = 2;
@@ -56,11 +58,13 @@ const contentHash = fields => sha256(fields);
 const controlsHash = controls => sha256({ positive: controls.positive, negative: controls.negative });
 
 function paths(root = REPO_ROOT) {
+  const resolvedRoot = path.resolve(root);
   return {
-    root,
-    catalog: path.join(root, 'sites.json'),
-    candidates: path.join(root, STATE_DIR, CANDIDATES_FILE),
-    controls: path.join(root, STATE_DIR, CONTROLS_FILE),
+    root: resolvedRoot,
+    catalog: path.join(resolvedRoot, 'sites.json'),
+    candidates: path.join(resolvedRoot, STATE_DIR, CANDIDATES_FILE),
+    legacyCandidates: path.join(resolvedRoot, STATE_DIR, LEGACY_CANDIDATES_FILE),
+    controls: path.join(resolvedRoot, PRIVATE_STATE_FILE),
   };
 }
 
@@ -76,12 +80,304 @@ function writeJsonAtomic(file, value) {
   fs.renameSync(tmp, file);
 }
 
-const loadQueue = p => readJson(p.candidates, { schemaVersion: SCHEMA_VERSION, candidates: [] });
-const saveQueue = (p, queue) => writeJsonAtomic(p.candidates, queue);
 const loadCatalog = p => JSON.parse(fs.readFileSync(p.catalog, 'utf8'));
 
 function findCandidate(queue, id) {
   return queue.candidates.find(item => item.id === id) || refuse(`No candidate with id "${id}".`);
+}
+
+function assertPrivateDirectory(file) {
+  const directory = path.dirname(file);
+  if (!fs.existsSync(directory)) return false;
+  if (fs.realpathSync(directory) !== directory) refuse('Private intake directory must not contain symlinks.');
+  const stat = fs.statSync(directory);
+  if (!stat.isDirectory() || (process.platform !== 'win32' && (stat.mode & 0o077)) ||
+      (process.getuid && stat.uid !== process.getuid())) {
+    refuse('Private intake directory must be owned by this user and accessible only to this user.');
+  }
+  return true;
+}
+
+function assertPrivateFile(file) {
+  const stat = fs.lstatSync(file);
+  if (!stat.isFile() || stat.nlink !== 1 ||
+      (process.platform !== 'win32' && (stat.mode & 0o077)) ||
+      (process.getuid && stat.uid !== process.getuid())) {
+    refuse('Private intake state must be a private, singly linked regular file.');
+  }
+}
+
+function loadPrivateState(p) {
+  if (!assertPrivateDirectory(p.controls) || !fs.existsSync(p.controls)) {
+    return { schemaVersion: PRIVATE_SCHEMA_VERSION, sources: {} };
+  }
+  assertPrivateFile(p.controls);
+  const state = readJson(p.controls, null);
+  if (!state || state.schemaVersion !== PRIVATE_SCHEMA_VERSION || !state.sources || typeof state.sources !== 'object') {
+    refuse('Private intake state is invalid.');
+  }
+  return state;
+}
+
+function savePrivateState(p, state) {
+  const directory = path.dirname(p.controls);
+  fs.mkdirSync(directory, { recursive: true, mode: 0o700 });
+  assertPrivateDirectory(p.controls);
+  if (fs.existsSync(p.controls)) assertPrivateFile(p.controls);
+  const temporary = `${p.controls}.${process.pid}.${crypto.randomBytes(6).toString('hex')}.tmp`;
+  let fd;
+  try {
+    fd = fs.openSync(temporary, 'wx', 0o600);
+    fs.writeFileSync(fd, `${JSON.stringify(state, null, 2)}\n`);
+    fs.fsyncSync(fd);
+    fs.closeSync(fd);
+    fd = undefined;
+    fs.renameSync(temporary, p.controls);
+    assertPrivateFile(p.controls);
+  } catch (error) {
+    if (fd !== undefined) fs.closeSync(fd);
+    if (fs.existsSync(temporary)) fs.unlinkSync(temporary);
+    throw error;
+  }
+}
+
+function summarizeCheck(check) {
+  return {
+    role: check.role,
+    expected: check.expected,
+    httpStatus: check.httpStatus,
+    engineStatus: check.engineStatus,
+    verdict: check.verdict,
+    pass: check.pass,
+    reasons: check.reasons,
+  };
+}
+
+function summarizeAttempt(attempt) {
+  return {
+    id: attempt.id,
+    hash: attempt.hash,
+    result: attempt.result,
+    runs: (Array.isArray(attempt.runs) ? attempt.runs : []).map(run => {
+      const outcomes = { ...(run.outcomes || {}) };
+      for (const check of run.checks || []) {
+        const key = `${check.role}:${check.verdict}:${check.pass ? 'pass' : 'fail'}`;
+        outcomes[key] = (outcomes[key] || 0) + 1;
+      }
+      return {
+        number: run.number,
+        startedAt: run.startedAt,
+        productionReachabilityVerified: run.productionReachabilityVerified,
+        pass: run.pass,
+        checkCount: Array.isArray(run.checks) ? run.checks.length : (run.checkCount || 0),
+        outcomes,
+      };
+    }),
+  };
+}
+
+function redactControlText(text, controls) {
+  let output = String(text);
+  const values = [...new Set([...(controls?.positive || []), ...(controls?.negative || [])])]
+    .filter(value => typeof value === 'string' && value.length)
+    .sort((a, b) => b.length - a.length);
+  for (const value of values) {
+    const escaped = value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const pattern = new RegExp(`(^|[^A-Za-z0-9_.-])${escaped}(?=$|[^A-Za-z0-9_.-])`, 'gi');
+    output = output.replace(pattern, '$1[redacted-control]');
+  }
+  return output;
+}
+
+function redactPublicStrings(value, controls) {
+  if (typeof value === 'string') return redactControlText(value, controls);
+  if (Array.isArray(value)) return value.map(item => redactPublicStrings(item, controls));
+  if (value && typeof value === 'object') {
+    return Object.fromEntries(Object.entries(value).map(([key, item]) =>
+      [key, redactPublicStrings(item, controls)]));
+  }
+  return value;
+}
+
+function publicCandidate(candidate) {
+  const output = JSON.parse(JSON.stringify(candidate));
+  output.controlSummary = {
+    ...controlSummary(candidate),
+    storage: 'gitignored-local',
+  };
+  output.history = (candidate.history || []).map(event => {
+    const safe = {};
+    for (const key of ['at', 'event', 'from', 'to', 'hash', 'voidedDecision', 'by']) {
+      if (event[key] !== undefined) safe[key] = event[key];
+    }
+    return safe;
+  });
+  output.controlHistory = (candidate.controlHistory || []).map(event => {
+    const safe = {};
+    for (const key of ['at', 'event', 'previousExposure', 'positiveCount', 'negativeCount',
+      'attemptCount', 'runCount', 'checkCount']) {
+      if (event[key] !== undefined) safe[key] = event[key];
+    }
+    if (Array.isArray(event.attempts)) safe.attempts = event.attempts.map(summarizeAttempt);
+    return safe;
+  });
+  output.signalAttempts = candidate.signalAttempts.map(summarizeAttempt);
+  if (output.manualOnly) {
+    output.manualOnly.reason = redactControlText(output.manualOnly.reason, candidate.controls);
+    output.manualOnly.failedAttempts = (candidate.manualOnly.failedAttempts || []).map(attempt => ({
+      id: attempt.id,
+      hash: attempt.hash,
+      firstFailure: attempt.firstFailure ? summarizeCheck(attempt.firstFailure) : null,
+    }));
+  }
+  if (output.decision) {
+    delete output.decision.controlsHash;
+    if (output.decision.reason) output.decision.reason = redactControlText(output.decision.reason, candidate.controls);
+  }
+  if (output.notes) output.notes = redactControlText(output.notes, candidate.controls);
+  delete output.controls;
+  delete output.controlsHash;
+  delete output.controlsExposure;
+  delete output.retiredControlSets;
+  const controlSets = [candidate.controls, ...(candidate.retiredControlSets || []).map(item => item.controls)];
+  const allControls = {
+    positive: controlSets.flatMap(controls => controls.positive),
+    negative: controlSets.flatMap(controls => controls.negative),
+  };
+  return redactPublicStrings(output, allControls);
+}
+
+function controlSummary(candidate) {
+  return {
+    positiveCount: candidate.controls.positive.length,
+    negativeCount: candidate.controls.negative.length,
+    exposure: candidate.controlsExposure,
+  };
+}
+
+function assertNoControlValues(publicCandidates, candidates) {
+  const serialized = JSON.stringify(publicCandidates).toLowerCase();
+  for (const candidate of candidates) {
+    const sets = [candidate.controls, ...(candidate.retiredControlSets || []).map(item => item.controls)];
+    const values = sets.flatMap(controls => [...controls.positive, ...controls.negative]);
+    for (const value of values) {
+      const escaped = value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      const pattern = new RegExp(`(^|[^a-z0-9_.-])${escaped}(?=$|[^a-z0-9_.-])`, 'i');
+      if (pattern.test(serialized)) refuse('Public intake projection contains a private control value.');
+    }
+  }
+}
+
+function privateCandidate(candidate, previous = {}) {
+  return {
+    ...previous,
+    name: candidate.fields.name,
+    candidateHash: candidate.hash,
+    controls: candidate.controls,
+    controlsHash: candidate.controlsHash,
+    signalAttempts: candidate.signalAttempts,
+    decisionControlsHash: candidate.decision?.controlsHash || null,
+    manualOnlyFailedAttempts: candidate.manualOnly?.failedAttempts || [],
+    exposure: candidate.controlsExposure || previous.exposure || 'private_local',
+    retiredControlSets: candidate.retiredControlSets || previous.retiredControlSets || [],
+  };
+}
+
+function loadQueue(p) {
+  if (!fs.existsSync(p.candidates) && fs.existsSync(p.legacyCandidates)) {
+    refuse('Legacy public intake data requires the migrate-private-controls command.');
+  }
+  const queue = readJson(p.candidates, { schemaVersion: SCHEMA_VERSION, candidates: [] });
+  const privateState = loadPrivateState(p);
+  queue.candidates = queue.candidates.map(candidate => {
+    const stored = privateState.sources[candidate.id];
+    if (!stored || !stored.controls || !stored.controlsHash || !Array.isArray(stored.signalAttempts)) {
+      refuse(`Private control state is missing for candidate "${candidate.id}".`);
+    }
+    return {
+      ...candidate,
+      controls: stored.controls,
+      controlsHash: stored.controlsHash,
+      controlsExposure: stored.exposure || candidate.controlSummary?.exposure || 'private_local',
+      signalAttempts: stored.signalAttempts,
+      retiredControlSets: stored.retiredControlSets || [],
+      decision: candidate.decision ? { ...candidate.decision, controlsHash: stored.decisionControlsHash } : null,
+      manualOnly: candidate.manualOnly ? {
+        ...candidate.manualOnly,
+        failedAttempts: stored.manualOnlyFailedAttempts || [],
+      } : null,
+    };
+  });
+  return queue;
+}
+
+function saveQueue(p, queue) {
+  const privateState = loadPrivateState(p);
+  for (const candidate of queue.candidates) {
+    privateState.sources[candidate.id] = privateCandidate(candidate, privateState.sources[candidate.id]);
+  }
+  savePrivateState(p, privateState);
+  const candidates = queue.candidates.map(publicCandidate);
+  assertNoControlValues(candidates, queue.candidates);
+  writeJsonAtomic(p.candidates, {
+    schemaVersion: SCHEMA_VERSION,
+    candidates,
+  });
+}
+
+function migratePrivateControls({ root, now = Date.now } = {}) {
+  const p = paths(root);
+  if (!fs.existsSync(p.legacyCandidates)) refuse('No legacy public intake file was found.');
+  if (fs.existsSync(p.candidates)) refuse('The sanitized public intake file already exists.');
+  const privateState = loadPrivateState(p);
+  const queue = readJson(p.legacyCandidates, null);
+  if (!queue || !Array.isArray(queue.candidates)) refuse('Legacy public intake file is invalid.');
+  const at = new Date(now()).toISOString();
+  let positiveCount = 0;
+  let negativeCount = 0;
+  let attemptCount = 0;
+  let runCount = 0;
+  let checkCount = 0;
+  for (const candidate of queue.candidates) {
+    if (!candidate.controls || !Array.isArray(candidate.controls.positive) ||
+        !Array.isArray(candidate.controls.negative) || !Array.isArray(candidate.signalAttempts)) {
+      refuse('Legacy candidate is missing control data; migration stopped without rewriting the public file.');
+    }
+    const existing = privateState.sources[candidate.id];
+    if (existing && (existing.candidateHash !== candidate.hash ||
+        existing.controlsHash !== candidate.controlsHash ||
+        JSON.stringify(existing.controls) !== JSON.stringify(candidate.controls))) {
+      refuse('Existing private state does not match the legacy candidate; migration stopped without rewriting the public file.');
+    }
+    positiveCount += candidate.controls.positive.length;
+    negativeCount += candidate.controls.negative.length;
+    attemptCount += candidate.signalAttempts.length;
+    runCount += candidate.signalAttempts.reduce((count, attempt) => count + attempt.runs.length, 0);
+    checkCount += candidate.signalAttempts.reduce((count, attempt) =>
+      count + attempt.runs.reduce((runCountSoFar, run) => runCountSoFar + run.checks.length, 0), 0);
+    candidate.controlsExposure = 'previously_public';
+    candidate.retiredControlSets = [];
+    candidate.controlHistory = [
+      ...(candidate.controlHistory || []),
+      {
+        at,
+        event: 'moved_to_private_after_public_exposure',
+        positiveCount: candidate.controls.positive.length,
+        negativeCount: candidate.controls.negative.length,
+        attemptCount: candidate.signalAttempts.length,
+        runCount: candidate.signalAttempts.reduce((count, attempt) => count + attempt.runs.length, 0),
+        checkCount: candidate.signalAttempts.reduce((count, attempt) =>
+          count + attempt.runs.reduce((runCountSoFar, run) => runCountSoFar + run.checks.length, 0), 0),
+      },
+    ];
+    privateState.sources[candidate.id] = privateCandidate(candidate);
+  }
+  const publicCandidates = queue.candidates.map(publicCandidate);
+  assertNoControlValues(publicCandidates, queue.candidates);
+  savePrivateState(p, privateState);
+  writeJsonAtomic(p.candidates, { schemaVersion: SCHEMA_VERSION, candidates: publicCandidates });
+  fs.unlinkSync(p.legacyCandidates);
+  return { candidates: queue.candidates.length, positiveCount, negativeCount, attemptCount, runCount, checkCount };
 }
 
 const slug = name => String(name).toLowerCase().normalize('NFKD').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
@@ -160,9 +456,9 @@ function validateControls(fields, positive) {
   const { incompatibleReason } = require('../../username-rules');
   if (!Array.isArray(positive) || positive.length < MIN_POSITIVE) refuse(`At least ${MIN_POSITIVE} positive controls are required.`);
   for (const name of positive) {
-    if (!isValidUsername(name)) refuse(`Positive control "${name}" is not a valid username.`);
+    if (!isValidUsername(name)) refuse('A positive control is not a valid username.');
     const reason = incompatibleReason(fields, name);
-    if (reason) refuse(`Positive control "${name}" breaks the platform rule: ${reason}`);
+    if (reason) refuse(`A positive control breaks the platform rule: ${reason}`);
   }
   if (new Set(positive.map(name => name.toLowerCase())).size !== positive.length) refuse('Positive controls must be distinct.');
 }
@@ -205,11 +501,54 @@ function propose({ root, input, now = Date.now, random } = {}) {
   const candidate = {
     id, proposedAt: at, proposedBy: String(input.proposedBy || 'unknown'), notes: input.notes ? String(input.notes) : null,
     fields, hash, controls, controlsHash: controlsHash(controls),
+    controlsExposure: 'private_local', retiredControlSets: [], controlHistory: [],
     duplicateCheck: { key: duplicates.key, checkedAt: at, hits: [] },
     signalAttempts: [], manualOnly: null, decision: null, added: null,
     history: [{ at, event: 'proposed', hash }],
   };
   queue.candidates.push(candidate);
+  saveQueue(p, queue);
+  return candidate;
+}
+
+function rotateControls({ root, id, positiveControls, now = Date.now, random } = {}) {
+  const p = paths(root);
+  const queue = loadQueue(p);
+  const candidate = findCandidate(queue, id);
+  if (candidate.added || candidate.decision) refuse(`Candidate is ${status(candidate)}; controls cannot be rotated.`);
+  validateControls(candidate.fields, positiveControls);
+  const at = new Date(now()).toISOString();
+  const oldRuns = candidate.signalAttempts.flatMap(attempt => attempt.runs);
+  const oldChecks = oldRuns.flatMap(run => run.checks);
+  candidate.retiredControlSets.push({
+    exposure: candidate.controlsExposure,
+    controls: candidate.controls,
+    controlsHash: candidate.controlsHash,
+    signalAttempts: candidate.signalAttempts,
+    retiredAt: at,
+  });
+  candidate.controlHistory.push({
+    at,
+    event: 'controls_replaced',
+    previousExposure: candidate.controlsExposure,
+    positiveCount: candidate.controls.positive.length,
+    negativeCount: candidate.controls.negative.length,
+    attemptCount: candidate.signalAttempts.length,
+    runCount: oldRuns.length,
+    checkCount: oldChecks.length,
+    attempts: candidate.signalAttempts.map(summarizeAttempt),
+  });
+  candidate.controls = {
+    positive: [...positiveControls],
+    negative: Array.from({ length: MIN_NEGATIVE }, () => negativeControl(candidate.fields, random)),
+    negativeGeneratedAt: at,
+  };
+  candidate.controlsHash = controlsHash(candidate.controls);
+  candidate.controlsExposure = 'private_local';
+  candidate.signalAttempts = [];
+  candidate.manualOnly = null;
+  candidate.decision = null;
+  candidate.history.push({ at, event: 'controls_rotated', hash: candidate.hash });
   saveQueue(p, queue);
   return candidate;
 }
@@ -253,6 +592,9 @@ async function test({ root, id, now = Date.now, probe = defaultProbe, sleep, egr
   const candidate = findCandidate(queue, id);
   if (candidate.added || candidate.decision) refuse(`Candidate is ${status(candidate)}; testing is closed.`);
   if (candidate.fields.undetectable) refuse('Manual-only candidates have no signal to test.');
+  if (candidate.controlsExposure !== 'private_local') {
+    refuse('This control set was previously public; rotate the controls before testing.');
+  }
   if (controlsHash(candidate.controls) !== candidate.controlsHash) refuse('Controls changed outside the intake; re-propose.');
   let attempt = currentAttempt(candidate);
   if (!attempt) {
@@ -309,6 +651,9 @@ function markManualOnly({ root, id, reason, now = Date.now } = {}) {
   const queue = loadQueue(p);
   const candidate = findCandidate(queue, id);
   if (candidate.added || candidate.decision) refuse(`Candidate is ${status(candidate)}.`);
+  if (candidate.controlsExposure !== 'private_local') {
+    refuse('This control set was previously public; rotate the controls before recording a manual-only decision.');
+  }
   const failed = candidate.signalAttempts.filter(attempt => attempt.result === 'failed');
   if (!failed.length) refuse('Manual-only needs at least one failed signal attempt on record.');
   const current = currentAttempt(candidate);
@@ -331,6 +676,9 @@ function markManualOnly({ root, id, reason, now = Date.now } = {}) {
 }
 
 function evidenceFor(candidate) {
+  if (candidate.controlsExposure !== 'private_local') {
+    return { ok: false, why: 'controls were previously public and have not been replaced' };
+  }
   if (candidate.manualOnly && candidate.manualOnly.hash === candidate.hash) {
     return { id: `${candidate.id}@${candidate.hash.slice(0, 12)}:manual-only`, ok: true, kind: 'manual_only' };
   }
@@ -342,21 +690,19 @@ function evidenceFor(candidate) {
 }
 
 function approvalScreen(candidate) {
-  const attempts = candidate.signalAttempts;
-  const allRuns = attempts.flatMap(attempt => attempt.runs);
+  const safe = publicCandidate(candidate);
+  const allRuns = candidate.signalAttempts.flatMap(attempt => attempt.runs);
   return {
     id: candidate.id, status: status(candidate), hash: candidate.hash, confirm: candidate.hash.slice(0, 12),
-    fields: candidate.fields, controls: { positive: candidate.controls.positive, negative: candidate.controls.negative },
+    fields: safe.fields, controlSummary: safe.controlSummary,
     evidence: evidenceFor(candidate),
     productionReachability: allRuns.length && allRuns.every(run => run.productionReachabilityVerified)
       ? 'verified' : 'UNVERIFIED (tested from a different egress than the nightly)',
-    signalAttempts: attempts.map(attempt => ({ id: attempt.id, result: attempt.result,
-      current: attempt.hash === candidate.hash,
-      runs: attempt.runs.map(run => ({ number: run.number, startedAt: run.startedAt, egress: run.egress, pass: run.pass,
-        checks: run.checks.map(check => `${check.role} ${check.username}: ${check.verdict} (HTTP ${check.httpStatus}, engine ${check.engineStatus}, ${check.reasons.join('+') || '-'}) expected ${check.expected}`) })) })),
+    signalAttempts: safe.signalAttempts,
+    controlHistory: safe.controlHistory || [],
     signalAttemptsUsed: `${signalAttemptsUsed(candidate)}/${MAX_SIGNAL_ATTEMPTS}`,
-    manualOnly: candidate.manualOnly,
-    decision: candidate.decision,
+    manualOnly: safe.manualOnly,
+    decision: safe.decision,
   };
 }
 
@@ -413,10 +759,6 @@ function add({ root, id, now = Date.now } = {}) {
     refuse(`Add rolled back: count sync failed: ${counts.stderr || counts.stdout}`);
   }
 
-  const controls = readJson(p.controls, { schemaVersion: SCHEMA_VERSION, sources: {} });
-  controls.sources[candidate.id] = { name: entry.name, hash, addedAt: new Date(now()).toISOString(),
-    evidenceId: evidence.id, positive: candidate.controls.positive, negative: candidate.controls.negative };
-  writeJsonAtomic(p.controls, controls);
   candidate.added = { at: new Date(now()).toISOString(), hash, catalogIndex: catalog.length };
   candidate.history.push({ at: candidate.added.at, event: 'added', hash });
   saveQueue(p, queue);
@@ -425,6 +767,6 @@ function add({ root, id, now = Date.now } = {}) {
 
 module.exports = {
   BOUND_FIELDS, IntakeError, MAX_SIGNAL_ATTEMPTS, MIN_RUN_SPACING_MS, RUNS_REQUIRED,
-  add, approvalScreen, canonical, contentHash, decide, duplicateKey, edit, findDuplicates, loadQueue, markManualOnly,
-  paths, propose, status, test,
+  add, approvalScreen, canonical, contentHash, decide, duplicateKey, edit, findDuplicates, loadQueue,
+  markManualOnly, migratePrivateControls, paths, propose, rotateControls, status, test,
 };

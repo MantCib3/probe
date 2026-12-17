@@ -21,7 +21,9 @@ test('deployment verification saves matching runtime evidence and fails mismatch
   const classifierSha256 = runtimeCodeSha256(root);
   const commit = 'a'.repeat(40);
   for (const mode of ['matching', 'wrong-runtime', 'exposed-private-route']) {
+    const userAgents = [];
     const server = http.createServer((req, res) => {
+      userAgents.push(req.headers['user-agent']);
       if (req.url === '/version.json') {
         res.writeHead(200, { 'content-type': 'application/json' });
         return res.end(JSON.stringify({ commit, catalogSha256: crypto.createHash('sha256').update(source).digest('hex'),
@@ -45,6 +47,8 @@ test('deployment verification saves matching runtime evidence and fails mismatch
         child.once('exit', resolve);
       });
       assert.equal(exit, mode === 'matching' ? 0 : 1, output);
+      assert.ok(userAgents.length && userAgents.every(ua => ua === 'PROBE-deploy-check/1.0 (+https://usernameprobe.com)'),
+        `checker must identify itself honestly, saw ${JSON.stringify(userAgents)}`);
       const report = JSON.parse(fs.readFileSync(file, 'utf8'));
       assert.ok(Number.isFinite(Date.parse(report.generatedAt)));
       assert.equal(report.commit, commit);
