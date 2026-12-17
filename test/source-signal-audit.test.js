@@ -52,6 +52,18 @@ test('active sources have non-templated main URLs', () => {
   }
 });
 
+test('active source probe URLs use HTTPS except for robots-blocked Xanga', () => {
+  // Xanga's robots.txt disallows all paths, so HTTPS verification is blocked.
+  const httpAllowlist = new Map([['Xanga', 'http://{}.xanga.com/']]);
+  const sites = JSON.parse(fs.readFileSync(path.join(root, 'sites.json'), 'utf8'));
+  for (const site of sites.filter(site => !site.defunct)) {
+    assert.ok(!/^http:\/\//i.test(site.url) || httpAllowlist.get(site.name) === site.url,
+      `${site.name} has an unapproved HTTP probe URL: ${site.url}`);
+  }
+  assert.equal(sites.find(site => site.name === 'Wikidot').url, 'https://www.wikidot.com/user:info/{}');
+  assert.equal(sites.find(site => site.name === 'Blogspot').url, 'https://{}.blogspot.com');
+});
+
 test('audits distinct cohorts and orders by tier then name without mutating input', () => {
   const original = JSON.stringify(fixture);
   const audit = auditSources(fixture);
