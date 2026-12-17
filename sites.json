@@ -73,7 +73,10 @@
     "url": "https://mastodon.social/@{}",
     "urlMain": "https://mastodon.social",
     "category": "social",
-    "checkMethod": "status_code",
+    "checkMethod": "message",
+    "errorMsg": "The page you are looking for isn't here.",
+    "expectedStatus": 200,
+    "notFoundStatus": 404,
     "usernameRule": {
       "pattern": "^[a-z0-9_]+$",
       "description": "This lookup uses a local mastodon.social username: letters, digits or underscores, not a user@server address.",
@@ -1291,7 +1294,10 @@
     "url": "https://{}.carrd.co/",
     "urlMain": "https://carrd.co",
     "category": "misc",
-    "checkMethod": "status_code",
+    "checkMethod": "message",
+    "errorMsg": "Sorry, the requested page could not be found.",
+    "expectedStatus": 200,
+    "notFoundStatus": 404,
     "usernameRule": {
       "pattern": "^[a-z0-9_-]+$",
       "description": "This lookup inserts the name as one hostname label: letters, digits, hyphens or legacy underscores; dots cannot be part of that label.",
