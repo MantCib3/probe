@@ -1046,6 +1046,9 @@ function togglePin(r, btn) {
   } else {
     pinnedItems.push({ name: r.name, url: r.url || '', status: r.status, category: r.category || '',
       sourceId: r.sourceId || null,
+      profile: r.profile || null, evidence: r.evidence || null, confidence: r.confidence,
+      reasonCodes: r.reasonCodes, statusCode: r.statusCode, detectionMethod: r.detectionMethod,
+      displayName: r.displayName, resolvedBy: r.resolvedBy, verificationLabel: r.verificationLabel,
       username: r.username || lastScannedTarget || (usernameInput ? usernameInput.value.trim() : '') });
     pinStore.putPin(pinnedItems[pinnedItems.length - 1]);
     btn.classList.add('pinned');
@@ -1094,12 +1097,18 @@ function updateNotepad() {
       const desc  = (m.description || '').slice(0, 120);
       return `<div class="np-pin-meta">${title ? `<div class="np-pin-meta-title">${escHtml(title)}</div>` : ''}${desc ? `<div class="np-pin-meta-desc">${escHtml(desc)}</div>` : ''}</div>`;
     })() : (p.url && !cap ? '<div class="np-pin-meta np-pin-meta-loading">◌ fetching…</div>' : '');
+    const evidenceParts = [];
+    if (typeof p.confidence === 'number') evidenceParts.push(`Confidence: ${Math.round(p.confidence * 100)}%`);
+    if (Array.isArray(p.reasonCodes) && p.reasonCodes.length) evidenceParts.push(`Reasons: ${p.reasonCodes.join(', ')}`);
+    if (p.evidence && p.evidence.checkedAt) evidenceParts.push(`Checked: ${p.evidence.checkedAt}`);
     return `<div class="np-pin-item">
       <div class="np-pin-row">
         <span class="np-pin-status ${escHtml(p.status)}">${escHtml(p.status)}</span>
         ${linkHtml}
         <button class="np-unpin" data-unpin-idx="${i}" title="Remove">✕</button>
       </div>
+      ${p.profile ? profileBlockHtml(p.profile) : ''}
+      ${evidenceParts.length ? `<div class="np-pin-meta">${evidenceParts.map(escHtml).join(' · ')}</div>` : ''}
       ${metaHtml}
       ${cap && cap.screenshot ? `<img class="np-pin-shot" alt="Page screenshot" src="data:${escHtml(cap.mimeType || 'image/jpeg')};base64,${cap.screenshot}"><button class="np-capture-dl" data-dl-pin-image="${escHtml(p.url)}">↓ image</button>` : ''}
       ${cap && cap.screenshotEvicted ? '<div class="np-pin-meta">screenshot cleared to save space — download to keep</div>' : ''}
@@ -1427,6 +1436,30 @@ function exportMarkdown() {
     pinnedItems.forEach(p => {
       const capKey = p.url && captures[p.url] ? p.url : null;
       lines.push(`- **[${p.status.toUpperCase()}]** ${p.name}: ${p.url || '(no url)'}`);
+      if (p.profile) {
+        const profile = p.profile;
+        for (const [key, label] of [
+          ['name', 'Name'], ['bio', 'Bio'], ['location', 'Location'], ['joined', 'Joined'],
+          ['followers', 'Followers'], ['following', 'Following'], ['posts', 'Posts'],
+          ['accountId', 'Account ID'], ['lastActive', 'Last active'], ['contactEmail', 'Contact email'],
+        ]) {
+          if (profile[key] !== null && profile[key] !== undefined && profile[key] !== '') {
+            lines.push(`  - ${label}: ${profile[key]}`);
+          }
+        }
+        if (profile.verified) lines.push('  - Verified: yes');
+        for (const link of profile.links || []) lines.push(`  - Link: ${link}`);
+        for (const account of profile.linkedAccounts || []) {
+          lines.push(`  - Linked account: ${account.site} @${account.username} (${account.url})`);
+        }
+      }
+      if (typeof p.confidence === 'number') lines.push(`  - Confidence: ${Math.round(p.confidence * 100)}%`);
+      if (Array.isArray(p.reasonCodes) && p.reasonCodes.length) lines.push(`  - Reasons: ${p.reasonCodes.join(', ')}`);
+      if (p.evidence) {
+        if (p.evidence.checkedAt) lines.push(`  - Checked: ${p.evidence.checkedAt}`);
+        if (p.evidence.method) lines.push(`  - Method: ${p.evidence.method}`);
+        if (p.evidence.statusCode !== null && p.evidence.statusCode !== undefined) lines.push(`  - HTTP status: ${p.evidence.statusCode}`);
+      }
       if (capKey) {
         const m = captures[capKey].metadata || {};
         const domain = (() => { try { return new URL(capKey).hostname.replace(/\./g, '-'); } catch { return 'capture'; } })();
@@ -1746,7 +1779,8 @@ function initSidePanel() {
     try { new URL(t); } catch (_) { return false; }
     if (pinnedItems.some(p => p.url === t)) return false;
     const label = t.replace(/^https?:\/\//, '').replace(/\/$/, '').substring(0, 55);
-    pinnedItems.push({ name: label, url: t, status: 'found', category: source || 'manual' });
+    pinnedItems.push({ name: label, url: t, status: 'found', category: source || 'manual',
+      sourceId: null, profile: null, evidence: null });
     pinStore.putPin(pinnedItems[pinnedItems.length - 1]);
     updateNotepad();
     fetchPinMeta(pinnedItems.length - 1);
@@ -1967,7 +2001,7 @@ function profileBlockHtml(profile) {
     facts.push(`<a href="${escHtml(link)}" target="_blank" rel="noopener noreferrer nofollow">${escHtml(host)}</a>`);
   });
   return `
-    <div class="profile-meta${profile.picture ? ' has-avatar' : ''}" title="Read from the public profile page during this scan. Not stored. A match is a lead, not proof of identity.">
+    <div class="profile-meta${profile.picture ? ' has-avatar' : ''}" title="Read from the public profile page during this scan. Stored on this device only if pinned, for 90 days. A match is a lead, not proof of identity.">
       <div class="profile-text">
         ${profile.name ? `<div class="profile-name">${escHtml(profile.name)}</div>` : ''}
         ${profile.bio ? `<div class="profile-bio">${escHtml(profile.bio)}</div>` : ''}
@@ -2365,6 +2399,7 @@ function startScan(username, cfToken) {
         name        : msg.name,
         category,
         url         : msg.url || '',
+        sourceId    : msg.sourceId || null,
         auth        : !!msg.auth,
         status      : msg.status || 'unknown',
         statusCode  : msg.statusCode || null,

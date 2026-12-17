@@ -335,7 +335,19 @@ function normaliseDate(raw) {
     const n = Number(text);
     date = new Date(text.length <= 10 ? n * 1000 : n);
   } else {
-    date = new Date(text);
+    const monthDate = text.match(/^([A-Za-z]+)\s+(?:(\d{1,2}),?\s+)?(\d{4})$/);
+    if (monthDate) {
+      const monthName = monthDate[1].toLowerCase();
+      const month = ['january', 'february', 'march', 'april', 'may', 'june', 'july', 'august', 'september', 'october', 'november', 'december']
+        .findIndex(name => monthName === name || monthName === name.slice(0, 3) || (name === 'september' && monthName === 'sept'));
+      const day = Number(monthDate[2] || 1);
+      date = month < 0 ? new Date(text) : new Date(Date.UTC(Number(monthDate[3]), month, day));
+      if (month >= 0 && (date.getUTCMonth() !== month || date.getUTCDate() !== day)) date = new Date(NaN);
+    } else if (/^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?$/.test(text)) {
+      date = new Date(`${text.replace(' ', 'T')}Z`);
+    } else {
+      date = new Date(text);
+    }
   }
   const t = date.getTime();
   if (!Number.isFinite(t) || t < Date.UTC(1995, 0, 1) || t > Date.now() + 86400000) return null;
