@@ -289,6 +289,26 @@ describe('classify', () => {
       expected: ['not_found', 'body_not_found_pattern', 0.87],
     },
     {
+      name: 'recognizes the missing profile phrase on a plain 200',
+      input: { body: '<p>This profile could not be found</p>' },
+      expected: ['not_found', 'body_not_found_pattern', 0.87],
+    },
+    {
+      name: 'recognizes the missing profile phrase for a Codecademy-shaped source',
+      input: { source: site({ checkMethod: 'message', errorMsg: '"type":"UserNotFound"', expectedStatus: 200 }), body: '<p>This profile could not be found</p>', expectedStatus: 200 },
+      expected: ['not_found', 'body_not_found_pattern', 0.87],
+    },
+    {
+      name: 'recognizes the Codecademy-shaped source error marker',
+      input: { source: site({ checkMethod: 'message', errorMsg: '"type":"UserNotFound"', expectedStatus: 200 }), body: '{"type":"UserNotFound"}', expectedStatus: 200 },
+      expected: ['not_found', 'site_error_message', 0.92],
+    },
+    {
+      name: 'preserves found by absence for a Codecademy-shaped source',
+      input: { source: site({ checkMethod: 'message', errorMsg: '"type":"UserNotFound"', expectedStatus: 200 }), body: '<p>Welcome</p>', expectedStatus: 200 },
+      expected: ['found', 'site_expected_status', 0.9],
+    },
+    {
       name: 'preserves a matched positive marker over a generic not-found body with an expected 200',
       input: {
         source: site({ positiveMsg: 'Profile owner' }),
