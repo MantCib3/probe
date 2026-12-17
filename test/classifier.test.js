@@ -274,6 +274,76 @@ describe('classify', () => {
       expected: ['unknown', 'site_positive_message_missing', 0.3],
     },
     {
+      name: 'recognizes a not-found title with an expected 200',
+      input: { body: '<title>Page not found</title>', expectedStatus: 200 },
+      expected: ['not_found', 'title_not_found_pattern', 0.9],
+    },
+    {
+      name: 'recognizes a deleted account with an expected 200',
+      input: { body: '<p>This account has been suspended</p>', expectedStatus: 200 },
+      expected: ['deleted', 'body_deleted_pattern', 0.86],
+    },
+    {
+      name: 'recognizes a not-found body with an expected 200',
+      input: { body: '<p>There is currently no user</p>', expectedStatus: 200 },
+      expected: ['not_found', 'body_not_found_pattern', 0.87],
+    },
+    {
+      name: 'prefers not-found title over deleted body with an expected 200',
+      input: { body: '<title>Page not found</title><p>Account has been suspended</p>', expectedStatus: 200 },
+      expected: ['not_found', 'title_not_found_pattern', 0.9],
+    },
+    {
+      name: 'prefers deleted body over not-found body with an expected 200',
+      input: { body: '<p>Account has been suspended; there is currently no user</p>', expectedStatus: 200 },
+      expected: ['deleted', 'body_deleted_pattern', 0.86],
+    },
+    {
+      name: 'honors 200 abstention before username matching with an expected 200',
+      input: { source: site({ abstainOn200: true, usernameInBody: true }), body: '<p>alice</p>', expectedStatus: 200 },
+      expected: ['unknown', 'site_200_abstention', 0.3],
+    },
+    {
+      name: 'requires the username in a complete body with an expected 200',
+      input: { source: site({ usernameInBody: true }), body: '<p>Different profile</p>', expectedStatus: 200 },
+      expected: ['not_found', 'username_missing_in_body', 0.85],
+    },
+    {
+      name: 'accepts the username in a complete body with an expected 200',
+      input: { source: site({ usernameInBody: true }), body: '<p>Alice</p>', expectedStatus: 200 },
+      expected: ['found', 'site_expected_status', 0.9],
+    },
+    {
+      name: 'abstains on an incomplete body missing the username with an expected 200',
+      input: { source: site({ usernameInBody: true }), body: '<p>Profile</p>', bodyIncomplete: true, expectedStatus: 200 },
+      expected: ['unknown', 'site_absence_unconfirmed_incomplete_body', 0.3],
+    },
+    {
+      name: 'abstains on an incomplete body containing the username with an expected 200',
+      input: { source: site({ usernameInBody: true }), body: '<p>alice</p>', bodyIncomplete: true, expectedStatus: 200 },
+      expected: ['unknown', 'site_absence_unconfirmed_incomplete_body', 0.3],
+    },
+    {
+      name: 'recognizes a not-found pattern in an incomplete body with an expected 200',
+      input: { body: '<p>There is currently no user</p>', bodyIncomplete: true, expectedStatus: 200 },
+      expected: ['not_found', 'body_not_found_pattern', 0.87],
+    },
+    {
+      name: 'accepts a clean status_code response with an expected 200',
+      input: { source: site({ checkMethod: 'status_code' }), body: '<p>Welcome</p>', expectedStatus: 200 },
+      expected: ['found', 'site_expected_status', 0.9],
+    },
+    {
+      name: 'recognizes a configured error message with an expected 200',
+      input: { source: site({ errorMsg: 'No such member' }), body: '<p>No such member</p>', expectedStatus: 200 },
+      expected: ['not_found', 'site_error_message', 0.92],
+    },
+    {
+      name: 'abstains on an incomplete body without markers with an expected 200',
+      input: { body: '<p>Welcome</p>', bodyIncomplete: true, expectedStatus: 200 },
+      expected: ['unknown', 'site_absence_unconfirmed_incomplete_body', 0.3],
+    },
+    {
       name: 'treats a 200 as found for a status_code source with no body evidence',
       input: { source: site({ checkMethod: 'status_code' }), body: '<p>Welcome to the site</p>' },
       expected: ['found', 'site_status_code_200', 0.68],
