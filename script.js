@@ -1,5 +1,13 @@
 'use strict';
 
+let paidCaptureEnabled = false;
+
+function revealPaidPanelIfEnabled(panel, config) {
+  if (!config.enabled && !config.prepaid?.enabled) return false;
+  panel.hidden = false;
+  return true;
+}
+
 function paidUsd(micros) {
   const value = BigInt(micros || 0);
   return `USD ${value / 1000000n}.${(value % 1000000n).toString().padStart(6, '0')}`;
@@ -56,6 +64,10 @@ document.addEventListener('DOMContentLoaded', async () => {
     element('paidRequestRecoveryEmailBtn').disabled = busy || Boolean(csrf) || !emailAvailable;
     element('paidRedeemRecoveryEmail').hidden = !recoveryEmailToken;
     element('paidRedeemRecoveryEmail').disabled = busy || !emailAvailable;
+    element('paidConfirmCode').disabled = busy || !csrf ||
+      element('paidCodeOutput').hidden || !element('paidCodeSaved').checked;
+    element('paidBuyPack').disabled = busy || !config?.prepaid?.enabled ||
+      !element('paidPackConsent').checked;
   };
   async function api(path, body) {
     const response = await fetch(`/api/paid/${path}`, {
@@ -109,9 +121,18 @@ document.addEventListener('DOMContentLoaded', async () => {
         ? 'A private recovery code is configured. Keep your saved copy; PROBE cannot display it again. Restoring replaces browser access but never clears debt or reverses revocation.'
         : 'No recovery code is configured. Create and save one before losing access to this browser session.';
     }
+    // Generic pending only: status never shows a pending address,
+    // so it cannot reveal whether an attach succeeded or conflicted.
     element('paidRecoveryEmailStatus').textContent = status.recoveryEmail
-      ? `Recovery email ${status.recoveryEmail.maskedEmail} is ${status.recoveryEmail.verified ? 'verified' : 'not verified yet — open the confirmation link while signed in'}.`
-      : 'No recovery email is configured.';
+      ? `Recovery email ${status.recoveryEmail.maskedEmail} is verified.${status.recoveryEmailPending ? ' A replacement is pending verification; the verified address stays valid until the replacement is verified.' : ''}`
+      : status.recoveryEmailPending
+        ? 'A recovery email is pending verification. If that address can be used, open the confirmation link while signed in; until verified it cannot restore your balance.'
+        : 'No recovery email is configured.';
+    if (status.credits) {
+      element('paidPackBalance').textContent =
+        `Prepaid balance: ${status.credits.balanceCredits} credits` +
+        `${status.credits.reservedCredits ? ` (${status.credits.reservedCredits} reserved)` : ''}.`;
+    }
     notice.textContent = `Sandbox: ${state}. A return from Stripe never authorizes spending by itself.`;
     element('paidMeter').textContent = `Confirmed debt ${paidUsd(status.debtMicros)}; reserved pending usage ${paidUsd(status.reservedMicros)}; collected ${paidUsd(status.paidMicros)}. Lifetime cap: ${status.capMicros === null ? 'none (credit limit still applies)' : paidUsd(status.capMicros)}. Sub-cent balances carry forward.${status.remainder && status.remainder.numerator !== '0' ? ` Additional exact fractional usage carried: ${status.remainder.numerator}/${status.remainder.denominator} of one USD millionth.` : ''}`;
     element('paidJobs').replaceChildren();
@@ -155,7 +176,7 @@ document.addEventListener('DOMContentLoaded', async () => {
           payment_already_settled_refresh: 'Stripe already settled this payment. Refresh the meter; no second payment was created.',
           spending_suspended: 'Spending cannot resume for this session. Revocation cannot be reversed.',
           invalid_recovery_code: 'Recovery code not recognized. Check your saved copy. If both code and cookie are lost, contact the operator; never send card details or the code.',
-          existing_session_present: 'This browser already has a billing session. Use a separate browser profile to restore another session without losing the current one.',
+          existing_session_present: 'This browser already has a billing session, so the link was not used. Open it in a private window or a different browser profile to restore the other session; the link stays valid until it expires.',
           session_invalid: 'The browser session is invalid or expired. Restore it with your saved recovery code.',
           session_required: 'Restore your billing session with its saved recovery code.',
           invalid_email: 'Enter a valid email address.',
@@ -189,6 +210,18 @@ document.addEventListener('DOMContentLoaded', async () => {
     if (!navigator.clipboard?.writeText) throw new Error('Clipboard unavailable. Reveal and save the code privately instead.');
     await navigator.clipboard.writeText(element('paidNewCode').value);
     element('paidSessionStatus').textContent = 'Code copied. Save it in your password manager and clear your clipboard when finished.';
+  });
+  element('paidCodeSaved').addEventListener('change', sync);
+  action('paidConfirmCode', async () => {
+    if (!element('paidCodeSaved').checked) {
+      throw new Error('Save the new code privately and confirm it is saved first; your old code stays valid until then.');
+    }
+    await api('recovery-code/confirm', { confirmRecoveryCode: true });
+    element('paidNewCode').value = '';
+    element('paidCodeOutput').hidden = true;
+    element('paidCodeSaved').checked = false;
+    await refresh();
+    element('paidSessionStatus').textContent = 'New recovery code confirmed; the previous code no longer works.';
   });
   action('paidRestoreSession', async () => {
     const recoveryCode = element('paidRestoreCode').value.trim();
@@ -253,11 +286,40 @@ document.addEventListener('DOMContentLoaded', async () => {
     }
     window.location.assign(url.href);
   }
+  element('paidPackConsent').addEventListener('change', sync);
+  action('paidBuyPack', async () => {
+    if (!config?.prepaid?.enabled) throw new Error('Prepaid credit packs are not enabled yet.');
+    if (!element('paidPackConsent').checked) {
+      throw new Error('Agree to the prepaid credit terms above before buying a pack.');
+    }
+    await session();
+    if (!element('paidCodeOutput').hidden && !element('paidCodeSaved').checked) {
+      throw new Error('Save your private recovery code and confirm it is saved, then click buy again.');
+    }
+    if (!element('paidCodeOutput').hidden) {
+      await api('recovery-code/confirm', { confirmRecoveryCode: true });
+      element('paidNewCode').value = '';
+      element('paidCodeOutput').hidden = true;
+      element('paidCodeSaved').checked = false;
+    }
+    const cfToken = await acquireTurnstileToken('paid', 'turnstileContainerPaid');
+    if (!cfToken) throw new Error('Security check failed; try again.');
+    const pack = await api('pack', { consent: true,
+      consentVersion: config.prepaid.consentVersion, cfToken });
+    element('paidPackConsent').checked = false;
+    goToStripe(pack.url);
+  });
   action('paidSetup', async () => {
     if (!optIn.checked) throw new Error('Explicit consent required.');
     await session();
     if (!element('paidCodeOutput').hidden && !element('paidCodeSaved').checked) {
       throw new Error('Save your private recovery code and confirm it is saved, then click payment setup again.');
+    }
+    if (!element('paidCodeOutput').hidden) {
+      await api('recovery-code/confirm', { confirmRecoveryCode: true });
+      element('paidNewCode').value = '';
+      element('paidCodeOutput').hidden = true;
+      element('paidCodeSaved').checked = false;
     }
     const setup = await api('setup', consent());
     goToStripe(setup.url);
@@ -296,24 +358,43 @@ document.addEventListener('DOMContentLoaded', async () => {
   });
   try {
     config = await api('config');
-    panel.hidden = false;
     notice.textContent = config.reason;
-    element('paidTerms').textContent = config.consentText;
-    if (!config.enabled && !config.prepaid?.enabled) return;
+    const prepaidOnly = Boolean(config.prepaid?.enabled) && !config.enabled;
+    // Postpaid terms are never shown in prepaid mode (Brief G): set
+    // the visible terms before unhiding the panel.
+    element('paidTerms').textContent = prepaidOnly
+      ? config.prepaid.consentText : config.consentText;
+    element('paidTerms').hidden = prepaidOnly;
+    optIn.closest('label').hidden = prepaidOnly;
+    if (config.prepaid?.enabled) {
+      element('paidPack').hidden = false;
+      element('paidPackTerms').textContent = config.prepaid.consentText;
+      element('paidBuyPack').textContent =
+        `Buy ${config.prepaid.creditsPerPack} credits for USD ${(config.prepaid.packPriceCents / 100).toFixed(2)} with Stripe`;
+    }
+    paidCaptureEnabled = Boolean(config.prepaid?.enabled);
+    if (!revealPaidPanelIfEnabled(panel, config)) return;
     optIn.disabled = !config.enabled;
     element('paidControls').hidden = false;
+    if (paidCaptureEnabled) updateNotepad();
+    if (prepaidOnly) {
+      for (const id of ['paidSetup', 'paidCap', 'paidSaveCap', 'paidSource',
+        'paidRun', 'paidRevoke', 'paidRecovery']) {
+        element(id).hidden = true;
+        const label = element(id).closest('label');
+        if (label) label.hidden = true;
+      }
+    }
     if (!config.enabled) {
       element('paidRates').textContent = 'Prepaid credit packs only; postpaid paid checks are disabled.';
       sync();
       try { await refresh(); }
       catch (error) { if (error.httpStatus !== 401) throw error; }
+      // No auto-redeem: a recovery link is used only via the
+      // explicit confirm button (or the dedicated /recover page).
       if (recoveryEmailToken) {
-        try { await redeemRecoveryEmailLink(); }
-        catch (error) {
-          element('paidSessionStatus').textContent = error.message === 'session_required_for_verification'
-            ? 'Sign in or restore your session first, then use the confirm button to finish verifying your recovery email.'
-            : 'That recovery link is invalid, expired or already used. Request a new one or use your recovery code.';
-        }
+        element('paidSessionStatus').textContent =
+          'Recovery link received. Use the confirm button to finish; nothing has been redeemed yet.';
         sync();
       }
       return;
@@ -329,12 +410,8 @@ document.addEventListener('DOMContentLoaded', async () => {
     try { await refresh(); }
     catch (error) { if (error.httpStatus !== 401) throw error; }
     if (recoveryEmailToken && config.prepaid?.enabled) {
-      try { await redeemRecoveryEmailLink(); }
-      catch (error) {
-        element('paidSessionStatus').textContent = error.message === 'session_required_for_verification'
-          ? 'Sign in or restore your session first, then use the confirm button to finish verifying your recovery email.'
-          : 'That recovery link is invalid, expired or already used. Request a new one or use your recovery code.';
-      }
+      element('paidSessionStatus').textContent =
+        'Recovery link received. Use the confirm button to finish; nothing has been redeemed yet.';
       sync();
     }
   } catch (error) {
@@ -466,6 +543,7 @@ let evtSource     = null; // kept for cancelScan compat — not used in static m
 let activeFilter  = 'all';
 let foundOnly     = true;
 let scanActive    = false;
+let scanTotal     = 0;
 let foundInsertIdx = 0;   // grid insertion cursor for found/deleted cards
 let manualOpen    = false;
 let currentMode   = 'username'; // 'username' | 'email' | 'phone' | 'domain'
@@ -591,7 +669,7 @@ let activeStatusFilter = null; // null = no filter, else a status string
 
 /* ── Turnstile state ─────────────────────────────────────────────────── */
 const TURNSTILE_SITEKEY = '0x4AAAAAADFTcr011fUWBkXS';
-const TURNSTILE_ACTIONS = { scan: 'scan', contact: 'contact', report: 'report', aux: 'aux' };
+const TURNSTILE_ACTIONS = { scan: 'scan', contact: 'contact', report: 'report', paid: 'paid', aux: 'aux' };
 let turnstileSitekeyPromise;
 
 function loadTurnstileSitekey() {
@@ -615,13 +693,13 @@ function loadTurnstileSitekey() {
 }
 
 // Per-surface widget state: token from the callback, widget handle (for
-// reset()), and whether it's been mounted yet.
+// reset()), mount/error status, and the shared in-flight token wait.
 const _ts = {
-  scan   : { token: null, widgetId: null, rendered: false },
-  contact: { token: null, widgetId: null, rendered: false },
-  report : { token: null, widgetId: null, rendered: false },
-  paid   : { token: null, widgetId: null, rendered: false },
-  aux    : { token: null, widgetId: null, rendered: false },
+  scan   : { token: null, widgetId: null, rendered: false, error: false, inFlight: null },
+  contact: { token: null, widgetId: null, rendered: false, error: false, inFlight: null },
+  report : { token: null, widgetId: null, rendered: false, error: false, inFlight: null },
+  paid   : { token: null, widgetId: null, rendered: false, error: false, inFlight: null },
+  aux    : { token: null, widgetId: null, rendered: false, error: false, inFlight: null },
 };
 
 // Mounts the widget for `surface` ('scan' | 'contact' | 'report') into
@@ -646,7 +724,7 @@ function mountTurnstile(surface, containerId, sitekey) {
     action              : TURNSTILE_ACTIONS[surface] || surface,
     callback            : (token) => { state.token = token; },
     'expired-callback'  : ()      => { state.token = null; },
-    'error-callback'    : (code)  => { console.error(`[turnstile] widget error on "${surface}":`, code); state.token = null; },
+    'error-callback'    : (code)  => { console.error(`[turnstile] widget error on "${surface}":`, code); state.token = null; state.error = true; },
     appearance          : 'interaction-only',
     theme               : 'light',
     size                : surface === 'scan' ? 'normal' : 'flexible',
@@ -654,29 +732,35 @@ function mountTurnstile(surface, containerId, sitekey) {
 }
 
 // Ensures window.turnstile is loaded, mounts (if needed) the widget for
-// `surface`, waits briefly for a token — giving the user time to complete
+// `surface`, waits up to 120 seconds for a token — giving the user time to complete
 // an interactive challenge if Cloudflare decides to show one — then
-// returns it, resetting the widget so a fresh token is ready next time.
-async function acquireTurnstileToken(surface, containerId) {
-  for (let i = 0; i < 20 && !window.turnstile; i++) {
-    await new Promise(r => setTimeout(r, 100));
-  }
+// returns it. Overlapping waits share the challenge; the next attempt resets it.
+function acquireTurnstileToken(surface, containerId) {
   const state = _ts[surface];
+  if (state.inFlight) return state.inFlight;
+  state.error = false;
   const container = document.getElementById(containerId);
-  container?.classList.add('turnstile-active');
-  if (state.rendered && window.turnstile && state.widgetId !== null) {
+  state.inFlight = (async () => {
+    for (let i = 0; i < 20 && !window.turnstile; i++) {
+      await new Promise(r => setTimeout(r, 100));
+    }
+    container?.classList.add('turnstile-active');
+    if (state.rendered && window.turnstile && state.widgetId !== null) {
+      state.token = null;
+      try { window.turnstile.reset(state.widgetId); } catch (_) {}
+    } else {
+      mountTurnstile(surface, containerId, await loadTurnstileSitekey());
+    }
+    for (let i = 0; i < 1200 && !state.token && !state.error; i++) {
+      await new Promise(r => setTimeout(r, 100));
+    }
+    return state.error ? '' : state.token || '';
+  })().finally(() => {
     state.token = null;
-    try { window.turnstile.reset(state.widgetId); } catch (_) {}
-  } else {
-    mountTurnstile(surface, containerId, await loadTurnstileSitekey());
-  }
-  for (let i = 0; i < 150 && !state.token; i++) {
-    await new Promise(r => setTimeout(r, 100));
-  }
-  const token = state.token || '';
-  state.token = null;
-  container?.classList.remove('turnstile-active');
-  return token;
+    container?.classList.remove('turnstile-active');
+    state.inFlight = null;
+  });
+  return state.inFlight;
 }
 /* ── DOM refs ────────────────────────────────────────────────────────── */
 const $  = (id) => document.getElementById(id);
@@ -746,6 +830,7 @@ function setScanAction(done) {
 const dorkTabs          = $('dorkTabs');
 const dorkResultsList   = $('dorkResultsList');
 const dorkStatus        = $('dorkStatus');
+const dorkSearchBtn     = $('dorkSearchBtn');
 const searchHint        = $('searchHint');
 
 /* ── Security helpers ────────────────────────────────────────────────── */
@@ -938,12 +1023,13 @@ function makeDraggable(panel, handle) {
 function updateDorkPanel(target) {
   lastScannedTarget = target || '';
   const tabs = $('dorkTabs');
+  if (dorkSearchBtn) dorkSearchBtn.disabled = !lastScannedTarget;
   if (target) {
     if (tabs) tabs.querySelectorAll('.dork-tab').forEach(b => b.disabled = false);
-    dorkStatus.textContent = `Ready to search ${target}`;
+    dorkStatus.textContent = `Ready to search ${target}. Click Search web to continue.`;
   } else {
     if (tabs) tabs.querySelectorAll('.dork-tab').forEach(b => b.disabled = true);
-    dorkStatus.textContent = 'Awaiting scan…';
+    dorkStatus.textContent = 'Run a scan to choose a username.';
   }
   renderPivotSources();
 }
@@ -960,6 +1046,9 @@ function togglePin(r, btn) {
   } else {
     pinnedItems.push({ name: r.name, url: r.url || '', status: r.status, category: r.category || '',
       sourceId: r.sourceId || null,
+      profile: r.profile || null, evidence: r.evidence || null, confidence: r.confidence,
+      reasonCodes: r.reasonCodes, statusCode: r.statusCode, detectionMethod: r.detectionMethod,
+      displayName: r.displayName, resolvedBy: r.resolvedBy, verificationLabel: r.verificationLabel,
       username: r.username || lastScannedTarget || (usernameInput ? usernameInput.value.trim() : '') });
     pinStore.putPin(pinnedItems[pinnedItems.length - 1]);
     btn.classList.add('pinned');
@@ -967,6 +1056,21 @@ function togglePin(r, btn) {
     if (r.url) fetchPinMeta(pinnedItems.length - 1);
   }
   updateNotepad();
+}
+
+function paidCaptureControlsHtml(idx) {
+  if (!paidCaptureEnabled) return '';
+  return `
+    <button class="np-capture-meta" data-capture-idx="${idx}">Capture metadata paid (1–2 credits)</button>
+    <button class="np-capture-shot" data-capture-idx="${idx}">Screenshot page (2 credits)</button>
+    <label class="np-read-limit">Paid read limit
+      <select class="np-read-limit-select" data-capture-idx="${idx}">
+        <option value="until-decision" selected>Read until found (up to 10 MiB)</option>
+        <option value="512k">512 KiB</option>
+        <option value="1m">1 MiB</option>
+        <option value="5m">5 MiB</option>
+      </select>
+    </label>`;
 }
 
 function updateNotepad() {
@@ -993,27 +1097,24 @@ function updateNotepad() {
       const desc  = (m.description || '').slice(0, 120);
       return `<div class="np-pin-meta">${title ? `<div class="np-pin-meta-title">${escHtml(title)}</div>` : ''}${desc ? `<div class="np-pin-meta-desc">${escHtml(desc)}</div>` : ''}</div>`;
     })() : (p.url && !cap ? '<div class="np-pin-meta np-pin-meta-loading">◌ fetching…</div>' : '');
+    const evidenceParts = [];
+    if (typeof p.confidence === 'number') evidenceParts.push(`Confidence: ${Math.round(p.confidence * 100)}%`);
+    if (Array.isArray(p.reasonCodes) && p.reasonCodes.length) evidenceParts.push(`Reasons: ${p.reasonCodes.join(', ')}`);
+    if (p.evidence && p.evidence.checkedAt) evidenceParts.push(`Checked: ${p.evidence.checkedAt}`);
     return `<div class="np-pin-item">
       <div class="np-pin-row">
         <span class="np-pin-status ${escHtml(p.status)}">${escHtml(p.status)}</span>
         ${linkHtml}
         <button class="np-unpin" data-unpin-idx="${i}" title="Remove">✕</button>
       </div>
+      ${p.profile ? profileBlockHtml(p.profile) : ''}
+      ${evidenceParts.length ? `<div class="np-pin-meta">${evidenceParts.map(escHtml).join(' · ')}</div>` : ''}
       ${metaHtml}
       ${cap && cap.screenshot ? `<img class="np-pin-shot" alt="Page screenshot" src="data:${escHtml(cap.mimeType || 'image/jpeg')};base64,${cap.screenshot}"><button class="np-capture-dl" data-dl-pin-image="${escHtml(p.url)}">↓ image</button>` : ''}
       ${cap && cap.screenshotEvicted ? '<div class="np-pin-meta">screenshot cleared to save space — download to keep</div>' : ''}
       ${p.captureError ? `<div class="np-pin-meta np-pin-capture-error">${escHtml(p.captureError)}</div>` : ''}
       <button class="np-capture-free" data-capture-idx="${i}">Capture metadata free (512 KiB)</button>
-      <button class="np-capture-meta" data-capture-idx="${i}">Capture metadata paid (1–2 credits)</button>
-      <button class="np-capture-shot" data-capture-idx="${i}">Screenshot page (2 credits)</button>
-      <label class="np-read-limit">Paid read limit
-        <select class="np-read-limit-select" data-capture-idx="${i}">
-          <option value="until-decision" selected>Read until found</option>
-          <option value="512k">512 KiB</option>
-          <option value="1m">1 MiB</option>
-          <option value="5m">5 MiB</option>
-        </select>
-      </label>
+      ${paidCaptureControlsHtml(i)}
     </div>`;
   }).join('');
   npPins.querySelectorAll('[data-dl-pin-image]').forEach(btn => {
@@ -1103,15 +1204,18 @@ async function captureMetadataPin(idx, btn, action = 'metadata') {
     });
     const data = await res.json();
     if (!res.ok) throw new Error(data.error || 'Capture failed; no credit was charged.');
+    let screenshotTooLarge = false;
     if (p.url) {
       captures[p.url] = { ...(captures[p.url] || {}), metadata: data.metadata,
         screenshot: data.screenshot || captures[p.url]?.screenshot || '',
         mimeType: data.mimeType || captures[p.url]?.mimeType || '' };
-      pinStore.putCapture(p.url, captures[p.url], () => {
-        p.captureError = 'Screenshot too large to save in browser — download it to keep it.';
+      await pinStore.putCapture(p.url, captures[p.url], () => {
+        screenshotTooLarge = true;
       });
     }
-    p.captureError = '';
+    // Do not overwrite the too-large-to-save message with success.
+    p.captureError = screenshotTooLarge
+      ? 'Screenshot too large to save in browser — download it to keep it.' : '';
     p.capturedMetadata = data.metadata;
   } catch (error) {
     p.captureError = error.message;
@@ -1332,6 +1436,30 @@ function exportMarkdown() {
     pinnedItems.forEach(p => {
       const capKey = p.url && captures[p.url] ? p.url : null;
       lines.push(`- **[${p.status.toUpperCase()}]** ${p.name}: ${p.url || '(no url)'}`);
+      if (p.profile) {
+        const profile = p.profile;
+        for (const [key, label] of [
+          ['name', 'Name'], ['bio', 'Bio'], ['location', 'Location'], ['joined', 'Joined'],
+          ['followers', 'Followers'], ['following', 'Following'], ['posts', 'Posts'],
+          ['accountId', 'Account ID'], ['lastActive', 'Last active'], ['contactEmail', 'Contact email'],
+        ]) {
+          if (profile[key] !== null && profile[key] !== undefined && profile[key] !== '') {
+            lines.push(`  - ${label}: ${profile[key]}`);
+          }
+        }
+        if (profile.verified) lines.push('  - Verified: yes');
+        for (const link of profile.links || []) lines.push(`  - Link: ${link}`);
+        for (const account of profile.linkedAccounts || []) {
+          lines.push(`  - Linked account: ${account.site} @${account.username} (${account.url})`);
+        }
+      }
+      if (typeof p.confidence === 'number') lines.push(`  - Confidence: ${Math.round(p.confidence * 100)}%`);
+      if (Array.isArray(p.reasonCodes) && p.reasonCodes.length) lines.push(`  - Reasons: ${p.reasonCodes.join(', ')}`);
+      if (p.evidence) {
+        if (p.evidence.checkedAt) lines.push(`  - Checked: ${p.evidence.checkedAt}`);
+        if (p.evidence.method) lines.push(`  - Method: ${p.evidence.method}`);
+        if (p.evidence.statusCode !== null && p.evidence.statusCode !== undefined) lines.push(`  - HTTP status: ${p.evidence.statusCode}`);
+      }
       if (capKey) {
         const m = captures[capKey].metadata || {};
         const domain = (() => { try { return new URL(capKey).hostname.replace(/\./g, '-'); } catch { return 'capture'; } })();
@@ -1432,10 +1560,12 @@ function renderPivotSources() {
 function renderDorkResults(searched) {
   if (!dorkResultsList || !dorkStatus) return;
   if (!dorkResults.length) {
-    dorkStatus.textContent = searched ? 'No indexed references found for this engine.' : 'Awaiting scan…';
+    dorkStatus.textContent = searched
+      ? 'No indexed references found for this engine.'
+      : lastScannedTarget ? `Ready to search ${lastScannedTarget}. Click Search web to continue.` : 'Run a scan to choose a username.';
     dorkResultsList.innerHTML = searched
       ? '<div class="wmn-empty">No results found for this engine.</div>'
-      : '<div class="wmn-empty">Run a scan to populate dork results.</div>';
+      : '<div class="wmn-empty">Press Search web to look for indexed references.</div>';
     return;
   }
   const engineLabel = activeDorkEngine.charAt(0).toUpperCase() + activeDorkEngine.slice(1);
@@ -1498,9 +1628,13 @@ async function loadDorkThumbnails() {
 
 async function runDorkSearch() {
   if (!lastScannedTarget) return;
-  dorkStatus.textContent = `Searching ${activeDorkEngine}…`;
+  const target = lastScannedTarget;
+  const engine = activeDorkEngine;
+  if (dorkSearchBtn) dorkSearchBtn.disabled = true;
+  if (dorkTabs) dorkTabs.querySelectorAll('.dork-tab').forEach(button => button.disabled = true);
+  dorkStatus.textContent = `Searching for ${target}. This sends the username to an external search provider…`;
   try {
-    const response = await fetch(`/api/dork-search?target=${encodeURIComponent(lastScannedTarget)}&engine=${encodeURIComponent(activeDorkEngine)}`, {
+    const response = await fetch(`/api/dork-search?target=${encodeURIComponent(target)}&engine=${encodeURIComponent(engine)}`, {
       signal: AbortSignal.timeout(15000),
     });
     const payload = await response.json();
@@ -1509,13 +1643,16 @@ async function runDorkSearch() {
       title: item.title || `Result ${idx + 1}`,
       url: item.url,
       snippet: item.snippet || '',
-      engine: item.engine || activeDorkEngine,
+      engine: item.engine || engine,
     }));
     renderDorkResults(true);
   } catch (err) {
     dorkResults = [];
     dorkStatus.textContent = (err && err.name === 'TimeoutError') ? 'Dork lookup timed out.' : 'Dork lookup failed.';
-    renderDorkResults(true);
+    dorkResultsList.innerHTML = '<div class="wmn-empty">Search failed. Try again when ready.</div>';
+  } finally {
+    if (dorkSearchBtn) dorkSearchBtn.disabled = !lastScannedTarget;
+    if (dorkTabs) dorkTabs.querySelectorAll('.dork-tab').forEach(button => button.disabled = !lastScannedTarget);
   }
 }
 
@@ -1642,7 +1779,8 @@ function initSidePanel() {
     try { new URL(t); } catch (_) { return false; }
     if (pinnedItems.some(p => p.url === t)) return false;
     const label = t.replace(/^https?:\/\//, '').replace(/\/$/, '').substring(0, 55);
-    pinnedItems.push({ name: label, url: t, status: 'found', category: source || 'manual' });
+    pinnedItems.push({ name: label, url: t, status: 'found', category: source || 'manual',
+      sourceId: null, profile: null, evidence: null });
     pinStore.putPin(pinnedItems[pinnedItems.length - 1]);
     updateNotepad();
     fetchPinMeta(pinnedItems.length - 1);
@@ -1863,7 +2001,7 @@ function profileBlockHtml(profile) {
     facts.push(`<a href="${escHtml(link)}" target="_blank" rel="noopener noreferrer nofollow">${escHtml(host)}</a>`);
   });
   return `
-    <div class="profile-meta${profile.picture ? ' has-avatar' : ''}" title="Read from the public profile page during this scan. Not stored. A match is a lead, not proof of identity.">
+    <div class="profile-meta${profile.picture ? ' has-avatar' : ''}" title="Read from the public profile page during this scan. Stored on this device only if pinned, for 90 days. A match is a lead, not proof of identity.">
       <div class="profile-text">
         ${profile.name ? `<div class="profile-name">${escHtml(profile.name)}</div>` : ''}
         ${profile.bio ? `<div class="profile-bio">${escHtml(profile.bio)}</div>` : ''}
@@ -2157,6 +2295,7 @@ function updateStats(done, total) {
 function resetScanState() {
   results = [];
   manualResults = [];
+  scanTotal = 0;
   caseEvents = [];
   foundInsertIdx = 0;
   manualOpen = false;
@@ -2198,8 +2337,6 @@ function startScan(username, cfToken) {
   currentUsername.textContent = username;
   updateDorkPanel(username);
   renderPivotSources();
-  // Kick off dork search at scan start so results appear early
-  runDorkSearch();
   pushCaseEvent(`Username investigation started for ${username}`, 'start');
   scanProgressSec.style.display = 'block';
   resultsSec.style.display = 'block';
@@ -2220,6 +2357,7 @@ function startScan(username, cfToken) {
   evtSource.onmessage = (ev) => {
     let msg;
     try { msg = JSON.parse(ev.data); } catch (_) { return; }
+    if (Number.isFinite(Number(msg.total)) && Number(msg.total) > 0) scanTotal = Number(msg.total);
 
     // Rate-limit or Turnstile failure from server
     if (msg.type === 'error') {
@@ -2261,6 +2399,7 @@ function startScan(username, cfToken) {
         name        : msg.name,
         category,
         url         : msg.url || '',
+        sourceId    : msg.sourceId || null,
         auth        : !!msg.auth,
         status      : msg.status || 'unknown',
         statusCode  : msg.statusCode || null,
@@ -2292,7 +2431,7 @@ function startScan(username, cfToken) {
   evtSource.onerror = () => {
     if (!scanActive) return; // already finished/cancelled — ignore trailing error after close()
     if (evtSource) { evtSource.close(); evtSource = null; }
-    finishScan(username, results.length, results.length);
+    finishScan(username, results.length, scanTotal || results.length, { partial: true });
   };
 }
 
@@ -2327,17 +2466,24 @@ function startDomainScan(_domain) {
   if (domainScanBtn) { domainScanBtn.disabled = false; domainScanBtn.textContent = 'SCAN'; }
 }
 
-function finishScan(username, done, total) {
+function finishScan(username, done, total, { partial = false } = {}) {
   if (evtSource) { evtSource.close(); evtSource = null; }
   progressBarFill.parentElement.classList.remove('scanning');
-  progressBarFill.style.width = '100%';
+  progressBarFill.style.width = partial
+    ? `${total ? Math.min(99, Math.max(0, done / total * 100)) : 0}%`
+    : '100%';
 
   const found = results.filter(r => r.status === 'found').length;
-  progressStatus.innerHTML = `Scan complete — <strong>${escHtml(username)}</strong>`;
-  pushCaseEvent(`Username investigation complete: ${found} found across ${total} sources`, 'done');
+  if (partial) {
+    const received = total ? `${done} of ${total} sources` : `${done} sources`;
+    progressStatus.textContent = `Scan interrupted — partial results for ${username} (${received} received).`;
+    pushCaseEvent(`Username investigation interrupted: ${found} found; ${received} received`, 'partial');
+  } else {
+    progressStatus.innerHTML = `Scan complete — <strong>${escHtml(username)}</strong>`;
+    pushCaseEvent(`Username investigation complete: ${found} found across ${total} sources`, 'done');
+  }
   setScanAction(true);
   renderPivotSources();
-  runDorkSearch();
   resetScanControls();
 
   /* The only client-side verification tier left is 'auth' (auth-gated
@@ -2630,9 +2776,12 @@ function initEvents() {
       if (!tab || tab.disabled) return;
       activeDorkEngine = tab.dataset.engine || 'google';
       dorkTabs.querySelectorAll('.dork-tab').forEach(btn => btn.classList.toggle('active', btn === tab));
-      if (lastScannedTarget) runDorkSearch();
+      dorkResults = [];
+      renderDorkResults();
+      updateDorkPanel(lastScannedTarget);
     });
   }
+  if (dorkSearchBtn) dorkSearchBtn.addEventListener('click', () => { void runDorkSearch(); });
 
   // Cancel / Done button — same element, dual behaviour
   cancelBtn.addEventListener('click', () => {
@@ -2975,7 +3124,7 @@ document.addEventListener('DOMContentLoaded', () => {
     .catch(() => {
       // Fallback count — update if site list size changes
       document.querySelectorAll('#heroCount, #siteCount, .step-count').forEach(el => {
-        el.textContent = '425';
+        el.textContent = '424';
       });
     });
 

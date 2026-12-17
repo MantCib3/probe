@@ -1,4 +1,327 @@
-# Accountless paid infrastructure — staging only
+# Paid billing setup — PAID-ENABLE-GATE (staging, test mode only)
+
+## Verdict: NOT READY TO ENABLE
+
+Paid execution stays disabled. Nothing in this document authorises
+setting any `PAID_*` flag, running a migration, spending money or
+enabling live payments; each of those needs the operator's explicit
+go-ahead, and the final enabling decision is a separate operator
+decision after every checklist item below is evidenced.
+
+The 13 Dec 2026 PAID-ENABLE-GATE review found three S1 defects
+(webhook gate defeating park/refund close-out while prepaid is off;
+prepaid-only configuration with no rates, so hard captures and
+screenshots could not be delivered; unbounded credit recycling),
+17 S2 findings and an S3 cluster. All were latent: paid cannot
+enable in production today because the routes are staging-only and
+only `sk_test_` keys are accepted. This gate section describes the
+**final** behaviour after the fix briefs merge in order
+**E → F → G → H**:
+
+- **Brief E (money):** the webhook stays live for prepaid
+  park/refund/close-out when prepaid is disabled, `refund.failed`
+  is handled, and post-24-hour purchase velocity limits apply.
+- **Brief F (capture):** prepaid must not enable or sell packs
+  without a non-empty rate configuration for hard captures and
+  catalogue screenshots, and failed-capture credit recycling is
+  bounded.
+- **Brief G (identity/consent):** consent is pinned to 100 credits
+  per pack and the held-balance cap; configuration that disagrees
+  with the consent wording cannot enable.
+- **Brief H (this gate):** per-route enablement, configuration
+  prerequisites, card-testing controls and this runbook.
+
+If this section is read before E, F and G have merged, treat their
+items as still open. The briefs assign migrations 012 (E), 013 (F)
+and 014 (G), but staging already carries
+`012-job-content-scrub.sql`; confirm the final migration numbers at
+merge time, never renumber an applied migration, and record the
+actual applied versions in the preflight below.
+
+The historical postpaid sandbox sections further down this file are
+retained as evidence of what was tested. They are not enabling
+proof for prepaid, and where they conflict with this gate section
+or the code, this section and the code win.
+
+## The prepaid product being gated
+
+- One pack: **USD 5 for 100 credits**, one-time Stripe Checkout,
+  card only, no saved payment method. Credits are granted only by
+  the verified webhook, never by the return URL.
+- A regular capture costs 1 credit, a hard (supplier) capture
+  2 credits and a page screenshot 2 credits. Failed captures and
+  screenshots are refunded to the balance, subject to the bounded
+  recycling limits from Brief F.
+- The held balance (balance plus reserved credits) is capped at
+  **USD 12**. A purchase that would take the held balance over the
+  cap grants no credits; it is parked and refunded in full,
+  automatically where possible, with the manual fallback promised
+  in the consent wording.
+- Consent version `prepaid-credits-v3` pins the price, credits,
+  costs, cap and refund promise above. Changing any of them needs
+  new consent wording and a matching configuration change.
+- The balance belongs to the guest session, its recovery code and
+  optionally a verified recovery email. Pins and captures stay on
+  the user's device; no search results are stored server-side for
+  reuse.
+
+There is no dashboard product or price ID in the code path:
+Checkout creates the line item inline as
+`PROBE prepaid credit pack (100 credits)` at USD 5. If the operator
+creates a Stripe product for reporting, record it here, but do not
+assume the code reads it; using a dashboard price would be a code
+change. The Stripe account must be the operator's Australian
+account with AUD settlement and USD presentment; the code checks
+the account country and default currency before creating Checkout
+sessions and refuses anything else.
+
+## Route gating (code-enforced)
+
+Each paid route belongs to one surface and returns `503` before
+origin, session or body handling when that surface is disabled, so
+a prepaid-only deployment never exposes postpaid handlers:
+
+| Surface | Routes | Gate |
+|---|---|---|
+| Postpaid | `setup`, `replacement`, `recovery`, `resume`, `revoke`, `cap`, `jobs` | `503 paid_disabled` unless postpaid is enabled |
+| Prepaid | `pack`, `capture`, `recovery-email` and its `request`/`redeem`/`remove` routes | `503 prepaid_disabled` unless prepaid is enabled |
+| Shared | `session`, `status`, `recovery-code`, `restore-session` | `503` when both surfaces are disabled |
+| Public | `GET config` | Always readable on staging; reports both surfaces |
+| Webhook | `POST webhook` | Signed events only; see below |
+
+Consent routes reject a missing `termsHash` explicitly; it must
+never compare equal to an absent configured hash.
+
+Webhook events are classified only after signature verification.
+Prepaid events (pack completion or expiry, `charge.refunded`,
+`charge.dispute.created`, `refund.failed`) are always processed,
+including while prepaid is disabled, so park/refund/close-out
+still runs after a rollback. Identifiable postpaid events (setup,
+recovery or collection metadata) return `503` while postpaid is
+disabled, apart from the isolated operator acceptance fixture
+documented below. Unsigned webhook requests return `503`.
+
+## Enable prerequisites (code-enforced)
+
+`loadPrepaidConfig` fails closed and logs every failed
+prerequisite by name (names only, never secret values), for
+example `prepaid disabled; failed prerequisites: ZYTE_API_KEY,
+RESEND_TO`. All of the following must hold before
+`PAID_PREPAID_ENABLED=1` can enable anything:
+
+- Staging identity (`PROBE_STAGING=1` on the staging service) and
+  `PAID_PREPAID_ENABLED=1`. Production cannot enable prepaid.
+- `STRIPE_SECRET_KEY` in `sk_test_` form only, and
+  `STRIPE_WEBHOOK_SECRET` in `whsec_` form.
+- `DATABASE_URL`, `ZYTE_API_KEY` (hard captures and screenshots
+  are part of the pack, so the supplier key must exist before any
+  pack is sold), `RESEND_API_KEY`, `RESEND_FROM` and `RESEND_TO`
+  (recovery mail needs the sender; operator alerts need the fixed
+  recipient).
+- `PAID_ORIGIN` as the exact HTTPS staging origin, with
+  `TURNSTILE_SECRET` set and `TURNSTILE_HOSTNAMES` including the
+  paid-origin hostname.
+- `PAID_RATE_CONFIG_PATH` pointing at a readable private JSON rate
+  card (under `billing-private/` if inside this checkout) with:
+  - `prepaidCreditsPerPack` exactly `100`;
+  - `prepaidCapMode` exactly `balance`;
+  - `prepaidNewGuestMaxPacks24h` an integer from 1 to 100;
+  - after Brief F, the non-empty rate entries for hard captures
+    and catalogue screenshots. Prepaid must not enable with an
+    empty rate list.
+- `PAID_PREPAID_MIGRATIONS_VERIFIED=1`, the operator's attestation
+  that the migration preflight below has been run against this
+  database. Reset it whenever the database or migration set
+  changes; never copy it between services.
+
+### Migration preflight (operator-run, documented)
+
+Migration state is not checked synchronously at startup, so this
+preflight plus the attestation flag above is the gate:
+
+1. With the operator's separate authorisation for staging database
+   writes, run the gated migration command (see "Migration and
+   validation" below). It verifies checksums of applied
+   migrations and applies new ones atomically; it is a write, not
+   a read-only check.
+2. Record the applied migration versions (confirm the final E/F/G
+   numbers; see the numbering note above), the date and the
+   deployed commit. Record no connection details or secrets.
+3. Run the read-only readiness check (`npm run billing:check`)
+   under its own authorisation and record pass/fail.
+4. Only then set `PAID_PREPAID_MIGRATIONS_VERIFIED=1` on staging.
+
+## Stripe configuration checklist (operator-only)
+
+None of these are done by code changes or offline tests. Record
+the date, the dashboard location checked and pass/fail for each;
+never record secret values or screenshots of secrets.
+
+- [ ] **Test-mode prefix check:** on staging, confirm by prefix
+  class only that the Stripe secret key is `sk_test_` and the
+  webhook secret is `whsec_`. If a live key is present, stop and
+  rotate to test mode before any paid work.
+- [ ] **Prepaid product:** confirm the inline Checkout line item
+  reads `PROBE prepaid credit pack (100 credits)` at USD 5, card
+  only, and that the card-only payment method configuration
+  (`PROBE sandbox card-only setup v1`) is active in test mode with
+  every non-card method off. Record any dashboard product created
+  for reporting; the code does not read it.
+- [ ] **Webhook endpoint:** register
+  `https://<staging-host>/api/paid/webhook` in test mode and
+  subscribe to exactly the events the code handles:
+  `checkout.session.completed`,
+  `checkout.session.async_payment_succeeded`,
+  `checkout.session.expired`, `payment_intent.succeeded`,
+  `payment_intent.payment_failed`,
+  `payment_intent.requires_action`, `payment_intent.processing`,
+  `payment_intent.canceled`, `charge.refunded`,
+  `charge.dispute.created` and `refund.failed`. Confirm the
+  endpoint signing secret matches the staging environment by
+  class, and that no live-mode endpoint points at staging.
+- [ ] **Radar rules record:** in the Stripe dashboard, record the
+  Radar rules that will govern pack purchases before enabling:
+  each rule's condition and action (block, review or 3DS), whether
+  it is in test or live mode, velocity limits on card testing,
+  and the date the operator reviewed them. Dashboard proof is an
+  operator item; code and tests cannot evidence Radar state.
+  | Rule | Action | Mode | Reviewed |
+  |---|---|---|---|
+  | _(operator to complete)_ | | | |
+- [ ] **Fee verification:** verify the actual Stripe fee schedule
+  for the operator's Australian account on USD payments, then
+  work the pack economics with real numbers: gross USD 5, less
+  Stripe percentage and fixed fees, less currency-conversion or
+  settlement costs to AUD, less worst-case supplier cost if all
+  100 credits are spent on the most expensive capture path, less
+  refund and dispute fee exposure. The operator signs off that
+  the pack is not loss-making, or records an accepted loss.
+  Estimates from this document or from memory do not count.
+- [ ] **Resend domain and alert demonstration:** verify the
+  sending domain (SPF/DKIM) for `RESEND_FROM`, then demonstrate
+  an operator alert end to end: trigger a test alert to
+  `RESEND_TO` through the staging alert path, confirm inbox
+  receipt, and confirm the log shows no `ALERT_EMAIL_FAILED`.
+  Also confirm a recovery email arrives at a user address. Until
+  this is done and dated here, alert proof is **pending**; log
+  lines alone are not a proven alert channel.
+- [ ] **Turnstile separation:** staging uses its own Turnstile
+  widget, secret and hostname allowlist, separate from production
+  (see STAGING.md). Confirm the `paid` action is exercised in the
+  staging end-to-end run below.
+
+## Card-testing controls
+
+- Pack purchase requires a **fresh** Turnstile token minted for
+  that purchase (`cfToken` in the `POST /api/paid/pack` body),
+  verified server-side before any Checkout session is created. A
+  token from session creation must not be reused. The client must
+  acquire the token immediately before the purchase request; at
+  the staging tip there is no pack-purchase button in the paid
+  panel, so wiring the client (consent, fresh token, redirect) is
+  still required before enabling.
+- Every paid Turnstile check (session, restore, recovery email,
+  pack) requires the exact `paid` action and an allowlisted
+  hostname (`requireAction`), so a token minted for a free surface
+  cannot be replayed against paid routes.
+- New-guest velocity is bounded by `prepaidNewGuestMaxPacks24h`
+  in the rate card; Brief E adds the post-24-hour velocity limit.
+  The USD 12 held-balance cap bounds exposure per guest.
+- Radar rules and their dashboard proof remain operator items
+  (above). Turnstile and velocity limits do not substitute for
+  Radar review on a card-testing surface.
+
+## Staging test-mode end-to-end (operator-run)
+
+Execution is an operator item; offline tests do not substitute.
+Run on staging only, test cards only, after E, F and G have
+merged and the prerequisites above pass. Record date, deployed
+commit and pass/fail per step; no secret values.
+
+1. Confirm the test-mode prefix check and that
+   `GET /api/paid/config` reports prepaid enabled, postpaid
+   disabled, 100 credits and the USD 12 cap.
+2. Confirm every postpaid route (`setup`, `replacement`,
+   `recovery`, `resume`, `revoke`, `cap`, `jobs`) returns `503`
+   in this prepaid-only deployment.
+3. Create a session (fresh `paid` Turnstile token), save the
+   recovery code, and restore the session in a second browser
+   profile.
+4. Buy a pack with a Stripe test card. Confirm the signed webhook
+   grants exactly 100 credits once, and that resending the event
+   from the dashboard grants nothing further.
+5. Spend credits: one regular capture (1), one hard capture (2)
+   and one screenshot (2). Confirm balances, and that a failed
+   capture is refunded.
+6. Buy packs up to the USD 12 held-balance cap, then attempt one
+   more purchase that would exceed it. Confirm no credits are
+   granted, the purchase is parked, the automatic refund is
+   requested, and `charge.refunded` closes it out.
+7. Refund a granted pack from the dashboard and confirm the
+   matching credits are removed. Repeat the close-out check for
+   a dispute in test mode if the dashboard allows it, and for
+   `refund.failed` handling from Brief E.
+8. Attach and verify a recovery email, restore the balance by
+   email link, then remove the email and confirm the notices
+   arrive.
+9. Confirm card-testing controls: pack purchase without a token,
+   with a replayed token and with a token minted for another
+   action all fail before Checkout; new-guest velocity limits
+   refuse excess purchases.
+10. Rollback drill: unset `PAID_PREPAID_ENABLED`, confirm pack
+    and capture return `503`, then resend a signed prepaid webhook
+    event and confirm park/refund/close-out still processes.
+    Re-enable only if the drill is part of an approved enabling
+    run.
+
+## Rollback behaviour
+
+To roll back, unset `PAID_PREPAID_ENABLED` (or set it to `0`) on
+staging and redeploy or restart as the platform requires. Then:
+
+- Pack purchase, capture and recovery-email routes return `503`;
+  no new packs can be sold and no credits can be spent.
+- The webhook stays live: signed prepaid events still park and
+  refund cap-exceeded purchases and remove credits on refund or
+  dispute. Do not delete the webhook endpoint or rotate its
+  secret until in-flight purchases have settled.
+- Postpaid routes and identifiable postpaid webhook events remain
+  gated off unless postpaid is separately enabled.
+- Balances are preserved in the ledger; rollback does not erase
+  credits, debt or consent records. While both surfaces are off,
+  shared session/status routes also return `503`, so users cannot
+  view balances until a surface is re-enabled.
+- Re-enabling requires the prerequisites above to pass again,
+  including a still-valid migration attestation for the same
+  database.
+
+## Live-key gate
+
+Live keys cannot enable paid execution today, by design:
+configuration accepts only `sk_test_`, the Stripe client refuses
+non-test keys, webhook and Checkout handling reject live-mode
+objects, and the paid routes exist only on staging identity.
+Moving to live payments therefore requires **an explicit code
+change** (reviewed, with the production identity design) **plus
+the operator's recorded enabling decision** after this checklist
+passes in test mode. It is never a flag flip or a key swap.
+Until then: `sk_test_` only, staging only, paid disabled.
+
+## Operator-only gates summary
+
+| Gate | Status |
+|---|---|
+| Radar rules record and dashboard proof | Pending — operator |
+| Stripe fee verification and pack economics sign-off | Pending — operator |
+| Resend domain verification and alert demonstration | Pending — operator |
+| Staging test-mode prefix check | Pending — operator |
+| Migration preflight and attestation | Pending — operator |
+| Staging test-mode end-to-end execution | Pending — operator |
+| Pack-purchase client wiring (consent + fresh Turnstile) | Pending — code + operator review |
+| Final enabling decision | Pending — operator, separate decision |
+
+
+## Historical postpaid sandbox record
 
 ## Implemented, but locked
 
@@ -117,6 +440,14 @@ Configure **probe-staging only**, never the production service:
 - `PAID_USD_MONEY_PATH_VERIFIED=0` (fresh USD acceptance required)
 - `PAID_BROWSER_ENABLED=0` (separate default-off browser isolation gate)
 - `PAID_RECONCILIATION_ENABLED=0`
+- `PAID_PREPAID_ENABLED=0` until the PAID-ENABLE-GATE checklist at the
+  top of this file passes and the operator makes the separate
+  enabling decision. Prepaid also requires `RESEND_API_KEY`,
+  `RESEND_FROM`, `RESEND_TO` and, after the migration preflight,
+  `PAID_PREPAID_MIGRATIONS_VERIFIED=1`; see the gate section for the
+  full prerequisite list and the rate-card fields
+  (`prepaidCreditsPerPack=100`, `prepaidCapMode=balance`,
+  `prepaidNewGuestMaxPacks24h`).
 - `PAID_ORIGIN`: exact HTTPS browser origin, no trailing slash/path, e.g.
   the actual staging custom domain. Never infer it from request Host headers.
 - `DATABASE_URL`: Supabase **session** pooler URI (normally port 5432);
@@ -565,9 +896,12 @@ Each source requires `sourceId` (a stable catalog ID), `mode` (`http` only for t
 is their sum multiplied by `maxRequests`, <= credit limit. The current pilot
 allowlist requires `anime-planet`, `avid-community`, `beacons`, `bookcrossing`,
 `depop`, `fiverr`, `playstation-network`, `quora`, `udemy`, `upwork`, `vsco`,
-`znanija` and `peoople-creator`. It also permits the verified `etsy` and
-`poshmark` IDs when individually added to the private measured rate card at
-the same supplier ceiling and margin. Existing pilot-only cards remain valid;
+`znanija` and `peoople-creator`. The full approved source list in code
+(`APPROVED_SOURCE_IDS`) additionally permits `etsy`, `poshmark`, `7cup`,
+`cloudflare`, `codepen`, `kickstarter`, `newgrounds`, `diigo` and
+`redbubble` when individually added to the private measured rate card at
+the same supplier ceiling and margin; no other source ID can be added.
+Existing pilot-only cards remain valid;
 the jobs API rejects any ID absent from the card before enqueue or reservation.
 Poshmark's recorded automation terms restriction still requires review;
 technical controls do not establish platform permission.
@@ -627,8 +961,9 @@ exempt. Webhooks are signed-buffer exempt, not browser-authorized.
 - `POST /api/paid/cap`: `{ "capMicros": integer_or_null }`; optional lifetime
   cap includes collected usage + debt + reservations. Cannot lower below
   committed usage. The bounded operator credit limit applies without a cap.
-- `POST /api/paid/jobs`: `{ "source": "...", "username": "...",
-  "requestKey": "uuid" }`; the server constructs the approved catalog URL,
+- `POST /api/paid/jobs`: `{ "sourceId": "...", "username": "...",
+  "requestKey": "uuid" }`; the payload key is the stable catalogue
+  `sourceId`, never the display name. The server constructs the approved catalog URL,
   reserves worst-case spend and creates one durable job transactionally.
   Reusing a key returns the same job; changing its payload conflicts.
   Identical guest/source/username checks with a different key within five
@@ -637,6 +972,14 @@ exempt. Webhooks are signed-buffer exempt, not browser-authorized.
   queued reservations. Already leased attempts are in flight and incurred
   debt remains collectible.
 - `POST /api/paid/webhook`: raw, signed Stripe snapshot events, max 256 KiB.
+- `POST /api/paid/pack`: prepaid only; explicit prepaid consent plus a
+  fresh `cfToken` Turnstile token for the `paid` action; returns a
+  validated Stripe-hosted Checkout URL for the USD 5 / 100-credit pack.
+- `POST /api/paid/capture`: prepaid only; catalogue pin
+  (`sourceId` + `username`) or URL pin, `action` `metadata` or
+  `screenshot`, charged in credits as described in the gate section.
+- `POST /api/paid/recovery-email` and its `request`/`redeem`/`remove`
+  routes: prepaid only; verified-email balance recovery.
 
 Register the actual staging endpoint:
 `https://<staging-host>/api/paid/webhook`. Subscribe to
@@ -644,7 +987,10 @@ Register the actual staging endpoint:
 `checkout.session.expired`,
 `payment_intent.succeeded`, `payment_intent.payment_failed`,
 `payment_intent.requires_action`, `payment_intent.processing`,
-`payment_intent.canceled`.
+`payment_intent.canceled`, `charge.refunded`,
+`charge.dispute.created` and `refund.failed`. The last three are the
+prepaid refund/dispute close-out events; without them refunded packs
+would keep their credits.
 Use the SDK's default pinned API version shown in `node_modules\stripe`, and
 configure snapshot events accordingly. Verify endpoint secrets privately.
 

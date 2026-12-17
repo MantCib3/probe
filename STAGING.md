@@ -30,6 +30,33 @@ Before any staging-to-main merge:
    the `aux` action, and confirm staging contact delivery. These real-provider
    proofs have not been performed. Automated tests do not require live Siteverify.
 
+### PAID-ENABLE-GATE operator items (pending)
+
+The full checklist is in BILLING_SETUP.md ("PAID-ENABLE-GATE"); the
+verdict there is NOT READY TO ENABLE and paid stays disabled. These
+staging-side proofs are operator-only and remain pending until the
+operator performs and dates them; automated tests do not evidence
+any of them:
+
+- **Alert demonstration — pending.** Log lines such as
+  `ALERT_EMAIL_FAILED` are not a proven alert channel. The operator
+  must verify the Resend sending domain for `RESEND_FROM`, trigger
+  a test operator alert to `RESEND_TO` through the staging alert
+  path, confirm inbox receipt, and confirm a recovery email
+  reaches a user address. Record the date and pass/fail in
+  BILLING_SETUP.md; until then, do not describe alerts as proven.
+- **Staging test-mode prefix check — pending.** Confirm by prefix
+  class only that staging Stripe keys are test mode (`sk_test_`,
+  `whsec_`); if a live key is present, stop and rotate before any
+  paid work. Never record key values.
+- **Radar, fees and end-to-end — pending.** Radar rules record and
+  dashboard proof, Stripe fee verification for the USD 5 pack, the
+  migration preflight attestation and the staging test-mode
+  end-to-end run (including the rollback webhook drill) are all
+  operator items in BILLING_SETUP.md, as is the final enabling
+  decision. Live keys require an explicit code change plus that
+  decision; they are never a flag flip.
+
 Railway's documented commit variable is `RAILWAY_GIT_COMMIT_SHA`:
 [Railway variables](https://docs.railway.com/reference/variables). Before
 production cutover, verify its proxy chain from two networks, including a

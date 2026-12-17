@@ -17,7 +17,7 @@ async function runScrub(env = process.env) {
   const pool = createPool(env);
   try {
     const counts = await new Store(pool).scrubExpiredJobs();
-    console.log(`[billing:scrub] terminal=${counts.terminal} ceiling=${counts.ceiling} delayed=${counts.delayed}`);
+    console.log(`[billing:scrub] terminal=${counts.terminal} ceiling=${counts.ceiling} delayed=${counts.delayed} identity_pending=${counts.identity?.pending ?? 0} identity_tokens=${counts.identity?.tokens ?? 0} identity_rate=${counts.identity?.rateLimits ?? 0} pending_codes=${counts.pendingCodes ?? 0} checkout_urls=${counts.checkoutUrls ?? 0}`);
     return counts;
   } finally {
     await pool.end();
