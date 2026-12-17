@@ -956,35 +956,6 @@
       },
       "curated": true
     },
-    "carrd.co": {
-      "fields": {
-        "picture": [
-          {
-            "schema": "open_graph"
-          }
-        ],
-        "name": [
-          {
-            "schema": "open_graph"
-          }
-        ],
-        "bio": [
-          {
-            "schema": "open_graph"
-          },
-          {
-            "schema": "meta"
-          }
-        ]
-      },
-      "headOnly": true,
-      "rejectValues": {
-        "name": [
-          "Page not found"
-        ]
-      },
-      "curated": true
-    },
     "cfx.re": {
       "accountObject": {
         "path": [
