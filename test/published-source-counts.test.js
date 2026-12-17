@@ -4,11 +4,11 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const { test } = require('node:test');
-const { activeSourceCounts } = require('../lib/source-counts');
-
 const root = path.join(__dirname, '..');
 const sites = JSON.parse(fs.readFileSync(path.join(root, 'sites.json'), 'utf8'));
-const counts = activeSourceCounts(Object.values(sites), []);
+const active = sites.filter(site => !site.defunct);
+const manual = active.filter(site => site.undetectable).length;
+const counts = { total: active.length, automatic: active.length - manual, manual };
 
 // Only current coverage claims are checked. Dated campaign reports, historical
 // blog articles and disposition documents retain their original denominators.
