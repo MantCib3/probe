@@ -22,8 +22,8 @@ The fixed mapping is:
 The server does not emit inferred fields. Client-derived linked-account pivots
 are inferred clues, not observed or extracted fields. Clues are not identity
 proof. Third-party text is escaped for display and Markdown export, CSV
-formulas are neutralised, and enrichment URLs are restricted to public HTTPS
-hosts without credentials.
+formulas are neutralised, and enrichment URLs require HTTPS without credentials
+or private/loopback hostnames and address literals.
 
 Deferred: Tier-1 follow-up (pending the ≥98% field-precision audit), Tier-2
 API/oEmbed, Tier-3 generic extraction, former usernames, comment/dork clues,
