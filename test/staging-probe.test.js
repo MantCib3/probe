@@ -52,6 +52,21 @@ function setup(overrides = {}) {
   return { request, calls: () => calls };
 }
 
+test('staging verdict envelopes include the resolved catalogue and source identity', async () => {
+  const { normalizeResult } = require('../lib/classifier');
+  const catalogueHash = 'b'.repeat(64);
+  const fixture = setup({
+    sites: [{ name: 'Example', sourceId: 'fixture-source' }],
+    runtimeFingerprint: { catalogSha256: catalogueHash },
+    normalizeResult,
+  });
+  const response = await fixture.request();
+  assert.equal(response.status, 200);
+  assert.equal(response.payload.result.provenance.catalogueHash, catalogueHash);
+  assert.equal(response.payload.result.provenance.source.sourceId, 'fixture-source');
+  assert.match(response.payload.result.provenance.evidenceHash, /^[a-f0-9]{64}$/);
+});
+
 test('supplier allocation acceptance requires authentication, POST, bounded input and a configured callback', async () => {
   const route = '/api/staging-billing-supplier-acceptance';
   let calls = 0;

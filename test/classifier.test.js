@@ -506,6 +506,8 @@ describe('classification result helpers', () => {
 
     assert.equal(result.displayName, 'Alice');
     assert.deepEqual(result.evidence, {
+      schemaVersion: 1,
+      classifierVersion: '1.0.0',
       checkedAt: result.evidence.checkedAt,
       method: 'browser',
       statusCode: 200,
@@ -526,6 +528,13 @@ describe('classification result helpers', () => {
 
   test('normalizeResult preserves a complete classified result', () => {
     const original = classifyCase({ body: '<p>alice</p>' });
-    assert.equal(normalizeResult(original), original);
+    const normalized = normalizeResult(original);
+    assert.notEqual(normalized, original);
+    for (const [key, value] of Object.entries(original)) {
+      if (key !== 'evidence') assert.deepEqual(normalized[key], value);
+    }
+    for (const [key, value] of Object.entries(original.evidence)) {
+      assert.deepEqual(normalized.evidence[key], value);
+    }
   });
 });

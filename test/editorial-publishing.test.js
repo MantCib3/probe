@@ -130,6 +130,14 @@ test('new clean routes, legacy redirects and PNGs are delivered by the local ser
   assert.match(version.headers.get('cache-control'), /no-store/);
   const identity = await version.json();
   assert.match(identity.catalogSha256, /^[0-9a-f]{64}$/);
+  assert.equal(identity.catalogueHash, identity.catalogSha256);
+  assert.equal(identity.classifierVersion, '1.0.0');
+  assert.equal(identity.evidenceSchemaVersion, 1);
+  for (const method of ['GET', 'HEAD']) {
+    const draft = await fetch(`${origin}/accuracy`, { method });
+    assert.equal(draft.status, 200);
+    if (method === 'GET') assert.match(await draft.text(), /DRAFT — operator confirmation required before publication/);
+  }
   assert.equal(identity.sources.active, JSON.parse(read('sites.json')).filter(site => !site.defunct).length);
   assert.equal(identity.node, process.version);
   const generator = await fetch(`${origin}/social/render-cards.js`);
