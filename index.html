@@ -4,18 +4,18 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>PROBE | Username Intelligence</title>
-  <meta name="description" content="Search a username across 425 functional social, developer, gaming, forum, and creative sources with evidence-aware results.">
+  <meta name="description" content="Search a username across 424 functional social, developer, gaming, forum, and creative sources with evidence-aware results.">
   <meta name="theme-color" content="#ffffff">
   <link rel="canonical" href="https://usernameprobe.com/">
   <link rel="icon" href="/favicon.svg" type="image/svg+xml">
   <meta property="og:type" content="website">
   <meta property="og:site_name" content="PROBE">
   <meta property="og:title" content="PROBE | Username Intelligence">
-  <meta property="og:description" content="Search a username across 425 functional sources with evidence-aware results.">
+  <meta property="og:description" content="Search a username across 424 functional sources with evidence-aware results.">
   <meta property="og:url" content="https://usernameprobe.com/">
   <meta name="twitter:card" content="summary">
   <meta name="twitter:title" content="PROBE | Username Intelligence">
-  <meta name="twitter:description" content="Search a username across 425 functional sources with evidence-aware results.">
+  <meta name="twitter:description" content="Search a username across 424 functional sources with evidence-aware results.">
   <script type="application/ld+json">
   {
     "@context": "https://schema.org",
@@ -40,7 +40,7 @@
         "url": "https://usernameprobe.com/",
         "applicationCategory": "SecurityApplication",
         "operatingSystem": "Any",
-        "description": "Search a username across 425 functional sources with evidence-aware results.",
+        "description": "Search a username across 424 functional sources with evidence-aware results.",
         "isAccessibleForFree": true,
         "publisher": { "@id": "https://usernameprobe.com/#organization" }
       }
@@ -50,7 +50,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=Outfit:wght@400;500;600;700&family=Bebas+Neue&display=swap">
-  <link rel="stylesheet" href="styles.min.css?v=25">
+  <link rel="stylesheet" href="styles.min.css?v=26">
   <!-- Cloudflare Turnstile — replace data-sitekey with your own key from dash.cloudflare.com -->
   <script src="https://challenges.cloudflare.com/turnstile/v0/api.js" defer></script>
 </head>
@@ -98,7 +98,7 @@
       </label>
       <div class="quick-checks" id="quickChecks" aria-live="polite"></div>
 
-      <p class="search-hint" id="searchHint"><span id="siteCount">425</span> platforms <!-- hint updated by JS --></p>
+      <p class="search-hint" id="searchHint"><span id="siteCount">424</span> platforms <!-- hint updated by JS --></p>
       <p class="search-error" id="searchError" style="display:none"></p>
       <details id="paid" class="paid-panel" hidden>
         <summary>Optional paid infrastructure — sandbox</summary>
@@ -110,13 +110,14 @@
           <details id="paidSessionHelp">
             <summary>Save a recovery code or restore this billing session</summary>
             <p>No account or email is required. Keep the code in a password manager: anyone holding it can access this billing session. Lost cookie and lost code require <a href="/#contact">operator assistance</a>; do not send your code or card details in a message.</p>
-            <label><input type="checkbox" id="paidCodeReplaceConsent"> Create a private recovery code; replace and invalidate any previous code</label>
+            <label><input type="checkbox" id="paidCodeReplaceConsent"> Create a private recovery code (your previous code stays valid until you confirm the new one is saved)</label>
             <button type="button" class="btn" id="paidCreateCode">Create recovery code</button>
             <div id="paidCodeOutput" hidden>
               <label>Private recovery code <input type="password" id="paidNewCode" readonly autocomplete="off" spellcheck="false" aria-label="New private recovery code"></label>
               <button type="button" class="btn" id="paidRevealCode">Show / hide code</button>
               <button type="button" class="btn" id="paidCopyCode">Copy code</button>
               <label><input type="checkbox" id="paidCodeSaved"> I saved this code privately before leaving this page</label>
+              <button type="button" class="btn" id="paidConfirmCode" disabled>Confirm new code saved (old code then stops working)</button>
             </div>
             <label>Your saved recovery code <input type="password" id="paidRestoreCode" maxlength="43" autocomplete="off" spellcheck="false"></label>
             <button type="button" class="btn" id="paidRestoreSession">Restore billing session</button>
@@ -131,6 +132,13 @@
             <button type="button" class="btn" id="paidRequestRecoveryEmailBtn">Email recovery link</button>
             <p id="paidSessionStatus" role="status" aria-live="polite"></p>
           </details>
+          <div id="paidPack" hidden>
+            <p id="paidPackBalance" role="status" aria-live="polite"></p>
+            <p id="paidPackTerms"></p>
+            <label><input type="checkbox" id="paidPackConsent"> I agree to the prepaid credit terms above</label>
+            <button type="button" class="btn" id="paidBuyPack" disabled>Buy credit pack with Stripe</button>
+            <p id="paidPackStatus" role="status" aria-live="polite"></p>
+          </div>
           <button type="button" class="btn" id="paidSetup">Save sandbox payment method with Stripe</button>
           <label>Optional lifetime cap (USD) <input type="text" id="paidCap" inputmode="decimal" maxlength="12" placeholder="No customer cap"></label>
           <button type="button" class="btn" id="paidSaveCap">Save cap</button>
@@ -280,13 +288,14 @@
         <div class="dork-column">
           <div class="dork-header">
             <div class="dork-tabs" id="dorkTabs">
-              <button class="dork-tab active" data-engine="google">Google</button>
-              <button class="dork-tab" data-engine="bing">Bing</button>
-              <button class="dork-tab" data-engine="ddg">DDG</button>
-              <button class="dork-tab" data-engine="yandex">Yandex</button>
+              <button type="button" class="dork-tab active" data-engine="google">Google</button>
+              <button type="button" class="dork-tab" data-engine="bing">Bing</button>
+              <button type="button" class="dork-tab" data-engine="ddg">DDG</button>
+              <button type="button" class="dork-tab" data-engine="yandex">Yandex</button>
             </div>
-            <p class="dork-disclosure">Running a scan searches the selected engine through PROBE; choosing a different engine after the scan runs another search.</p>
-            <div class="dork-status" id="dorkStatus" role="status" aria-live="polite">Awaiting scan…</div>
+            <button type="button" class="btn dork-search-button" id="dorkSearchBtn" disabled>Search web for this username</button>
+            <p class="dork-disclosure">Clicking Search web sends this username through PROBE to an external search provider. Choosing a search engine does not search by itself.</p>
+            <div class="dork-status" id="dorkStatus" role="status" aria-live="polite">Run a scan to choose a username.</div>
           </div>
           <div class="dork-results" id="dorkResultsList"></div>
         </div>
@@ -308,7 +317,7 @@
         <h2 class="about-heading">Public clues.<br>Clearer context.</h2>
       </div>
       <div class="about-copy">
-        <p>PROBE helps you find where a public username appears online. It checks <strong id="heroCount">425</strong> sources across social networks, developer communities, forums, gaming platforms, marketplaces, and the wider web.</p>
+        <p>PROBE helps you find where a public username appears online. It checks <strong id="heroCount">424</strong> sources across social networks, developer communities, forums, gaming platforms, marketplaces, and the wider web.</p>
         <p>Each result is a useful lead, not proof that two accounts belong to the same person. When a site does not give us a clear answer, we say so and leave the final check to you.</p>
         <a class="text-link" href="/blog/measuring-username-search-accuracy">Read how we measure accuracy <span aria-hidden="true">↗</span></a>
       </div>
@@ -423,6 +432,7 @@
         <span class="np-pins-label">pinned <span id="npPinCount">0</span></span>
         <div class="np-pins" id="npPins"><span class="np-empty">No pins yet</span></div>
         <button class="np-capture-dl" id="npClearSaved" style="display:none">Clear saved pins &amp; captures</button>
+        <p class="np-storage-note" role="note">Screenshots are limited to about 2 MiB each. Oldest screenshots may be evicted toward a soft 25 MiB target; metadata can exceed it. Browser storage failures may not be reported, so download important captures.</p>
         <div id="npCapturesSection" style="display:none"><span class="np-pins-label">captures <span id="npCaptureCount">0</span></span><div id="npCaptures"></div></div>
         <div class="np-url-row">
           <input class="np-url-input" id="npUrlInput" type="url" placeholder="+ paste URL to pin" autocomplete="off" aria-label="URL to pin">
@@ -432,6 +442,6 @@
     </div>
   </div>
 
-  <script src="script.min.js?v=30" defer></script>
+  <script src="script.min.js?v=31" defer></script>
 </body>
 </html>
