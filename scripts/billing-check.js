@@ -42,6 +42,9 @@ function safeDatabaseError(error) {
   fields.push(...['table', 'constraint', 'routine']
     .filter(field => typeof error?.[field] === 'string' && identifier.test(error[field]))
     .map(field => `${field}=${error[field]}`));
+  const relation = typeof error?.message === 'string'
+    ? error.message.match(/relation "(probe_billing\.[a-z_]{1,63})" does not exist/) : null;
+  if (relation) fields.push(`relation=${relation[1]}`);
   if (['legacy_currency_frozen', 'attempt_owner_immutable'].includes(error?.message)) {
     fields.push(`message=${error.message}`);
   }

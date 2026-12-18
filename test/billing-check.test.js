@@ -33,6 +33,8 @@ test('operator diagnostics identify failures without echoing connection credenti
   }
   assert.equal(safeDatabaseError({ message: 'DATABASE_URL secret user data' }).includes('secret user data'), false);
   assert.match(safeDatabaseError({ code: 'P0001', message: 'attempt_owner_immutable' }), /message=attempt_owner_immutable/);
+  assert.match(safeDatabaseError({ code: '42P01', message: 'relation "probe_billing.guest_recovery_email_pending" does not exist' }), /relation=probe_billing\.guest_recovery_email_pending/);
+  assert.equal(safeDatabaseError({ code: '42P01', message: 'relation "secret_table" does not exist' }).includes('secret_table'), false);
   assert.equal(safeDatabaseError({ message: 'Run this check only on staging (PROBE_STAGING=1).' }),
     'Run this check only on staging (PROBE_STAGING=1).');
   assert.throws(() => connectionOptions({ DATABASE_URL: 'my-password-only' }), /connection URI/);
