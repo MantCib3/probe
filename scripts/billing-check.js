@@ -14,12 +14,23 @@ function safeDatabaseError(error) {
     UNABLE_TO_VERIFY_LEAF_SIGNATURE: 'Database TLS chain could not be verified. Provide the official Supabase CA certificate.',
     CERT_HAS_EXPIRED: 'Database TLS certificate has expired. Check the certificate and contact the database provider.',
   };
-  if (messages[error?.code]) return messages[error.code];
-  const message = error?.message || '';
-  const prefixes = ['DATABASE_URL ', 'Replace the password ', 'Run this check ', 'Keep PAID_INFRA_ENABLED',
-    'STRIPE_SECRET_KEY ', 'ZYTE_API_KEY ', 'Database check requires '];
-  if (prefixes.some(prefix => message.startsWith(prefix))) return message;
-  return 'Database connection/check failed. Connection details withheld; check the private URI, project status and TLS settings.';
+  let message = Object.hasOwn(messages, error?.code) ? messages[error.code] : undefined;
+  if (!message) {
+    const errorMessage = error?.message || '';
+    const prefixes = ['DATABASE_URL ', 'Replace the password ', 'Run this check ', 'Keep PAID_INFRA_ENABLED',
+      'STRIPE_SECRET_KEY ', 'ZYTE_API_KEY ', 'Database check requires '];
+    message = prefixes.some(prefix => errorMessage.startsWith(prefix))
+      ? errorMessage
+      : 'Database connection/check failed. Connection details withheld; check the private URI, project status and TLS settings.';
+  }
+  const identifier = /^[A-Za-z0-9_]{1,63}$/;
+  const fields = ['table', 'constraint', 'routine']
+    .filter(field => typeof error?.[field] === 'string' && identifier.test(error[field]))
+    .map(field => `${field}=${error[field]}`);
+  if (['legacy_currency_frozen', 'attempt_owner_immutable'].includes(error?.message)) {
+    fields.push(`message=${error.message}`);
+  }
+  return fields.length ? `${message} (${fields.join(' ')})` : message;
 }
 
 function connectionOptions(env) {
