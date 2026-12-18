@@ -14,26 +14,38 @@ function safeDatabaseError(error) {
     UNABLE_TO_VERIFY_LEAF_SIGNATURE: 'Database TLS chain could not be verified. Provide the official Supabase CA certificate.',
     CERT_HAS_EXPIRED: 'Database TLS certificate has expired. Check the certificate and contact the database provider.',
   };
+  let message = Object.hasOwn(messages, error?.code) ? messages[error.code] : undefined;
+  if (!message) {
+    const errorMessage = error?.message || '';
+    const safeMessages = new Set([
+      'DATABASE_URL is required.',
+      'DATABASE_URL needs only the connection URI, without psql, DATABASE_URL= or jdbc: prefixes.',
+      'DATABASE_URL must be a PostgreSQL connection URI. The received input does not start with postgresql:// or postgres://; check that the whole URI was pasted.',
+      'DATABASE_URL contains whitespace or control characters inside the URI. Copy a single-line URI and percent-encode password spaces.',
+      'DATABASE_URL starts with a PostgreSQL prefix but its structure is invalid. Check the host, port, and percent-encoded password; no connection attempted.',
+      'DATABASE_URL must contain a PostgreSQL host, username and password.',
+      'Replace the password placeholder in DATABASE_URL privately.',
+      'Run this check only on staging (PROBE_STAGING=1).',
+      'Keep PAID_INFRA_ENABLED=0 during setup.',
+      'STRIPE_SECRET_KEY must be a Stripe sandbox/test secret key, not a live or publishable key.',
+      'ZYTE_API_KEY is required.',
+      'Database check requires PostgreSQL 14+, a read-only transaction and TLS.',
+    ]);
+    message = safeMessages.has(errorMessage)
+      ? errorMessage
+      : 'Database connection/check failed. Connection details withheld; check the private URI, project status and TLS settings.';
+  }
+  const identifier = /^[A-Za-z0-9_]{1,63}$/;
   const code = error?.code;
-  if (typeof code === 'string' && Object.hasOwn(messages, code)) return messages[code];
-  const safeMessages = [
-    'DATABASE_URL is required.',
-    'DATABASE_URL needs only the connection URI, without psql, DATABASE_URL= or jdbc: prefixes.',
-    'DATABASE_URL must be a PostgreSQL connection URI. The received input does not start with postgresql:// or postgres://; check that the whole URI was pasted.',
-    'DATABASE_URL contains whitespace or control characters inside the URI. Copy a single-line URI and percent-encode password spaces.',
-    'DATABASE_URL starts with a PostgreSQL prefix but its structure is invalid. Check the host, port, and percent-encoded password; no connection attempted.',
-    'DATABASE_URL must contain a PostgreSQL host, username and password.',
-    'Replace the password placeholder in DATABASE_URL privately.',
-    'Run this check only on staging (PROBE_STAGING=1).',
-    'Keep PAID_INFRA_ENABLED=0 during setup.',
-    'STRIPE_SECRET_KEY must be a Stripe sandbox/test secret key, not a live or publishable key.',
-    'ZYTE_API_KEY is required.',
-    'Database check requires PostgreSQL 14+, a read-only transaction and TLS.',
-  ];
-  const safeMessage = safeMessages.find(message => message === error?.message);
-  if (safeMessage) return safeMessage;
-  const suffix = typeof code === 'string' && /^[A-Z0-9_]{2,20}(?![\s\S])/.test(code) ? ` (code=${code})` : '';
-  return `Database connection/check failed. Connection details withheld; check the private URI, project status and TLS settings.${suffix}`;
+  const generic = message.startsWith('Database connection/check failed.');
+  const fields = generic && typeof code === 'string' && /^[A-Z0-9_]{2,20}$/.test(code) ? [`code=${code}`] : [];
+  fields.push(...['table', 'constraint', 'routine']
+    .filter(field => typeof error?.[field] === 'string' && identifier.test(error[field]))
+    .map(field => `${field}=${error[field]}`));
+  if (['legacy_currency_frozen', 'attempt_owner_immutable'].includes(error?.message)) {
+    fields.push(`message=${error.message}`);
+  }
+  return fields.length ? `${message} (${fields.join(' ')})` : message;
 }
 
 function connectionOptions(env) {
