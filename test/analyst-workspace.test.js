@@ -584,7 +584,7 @@ test('Markdown exports requirement, separate grade axes and escaped hostile log 
   assert.match(exportedMarkdown, /Observation credibility: possible/);
   assert.match(exportedMarkdown, /Disposition: excluded/);
   assert.match(exportedMarkdown, /&lt;script&gt;/);
-  assert.doesNotMatch(exportedMarkdown, /<script>/);
+  assert.doesNotMatch(exportedMarkdown, /<script>/i);
   assert.doesNotMatch(exportedMarkdown, /^# forged$/m);
   assert.doesNotMatch(exportedMarkdown, /\[link\]\(javascript:/);
 });
