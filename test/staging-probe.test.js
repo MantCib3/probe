@@ -64,6 +64,7 @@ test('staging verdict envelopes include the resolved catalogue and source identi
   assert.equal(response.status, 200);
   assert.equal(response.payload.result.provenance.catalogueHash, catalogueHash);
   assert.equal(response.payload.result.provenance.source.sourceId, 'fixture-source');
+  assert.equal(response.payload.result.provenance.handle, 'alice');
   assert.match(response.payload.result.provenance.evidenceHash, /^[a-f0-9]{64}$/);
 });
 

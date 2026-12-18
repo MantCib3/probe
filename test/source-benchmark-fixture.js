@@ -7,7 +7,7 @@ const { createSourceBenchmark } = require('../lib/source-benchmark');
 const env = { PROBE_STAGING: '1', PAID_INFRA_ENABLED: '0', PAID_WORKER_ENABLED: '0',
   PAID_MONEY_PATH_VERIFIED: '0', PAID_USD_MONEY_PATH_VERIFIED: '0', ZYTE_API_KEY: 'fixture-only' };
 const sites = [{ name: 'BenchmarkFixture', sourceId: 'benchmark-fixture', url: 'https://example.com/{}' }];
-const fingerprint = { catalogSha256: 'b'.repeat(64), classifierSha256: 'c'.repeat(64),
+const fingerprint = { catalogSha256: 'b'.repeat(64), catalogueHash: 'f'.repeat(64), classifierSha256: 'c'.repeat(64),
   profileMetadataSha256: 'd'.repeat(64), metadataHintsSha256: 'e'.repeat(64), nodeVersion: process.version };
 const commit = 'a'.repeat(40);
 function manifest() {
@@ -71,7 +71,9 @@ async function runBenchmarkFixture(pool) {
     assert.equal(direct.result.profile.displayName, 'Alice Fixture');
     assert.equal(direct.result.statusCode, 200);
     assert.equal(direct.result.provenance.source.sourceId, sites[0].sourceId);
-    assert.equal(direct.result.provenance.catalogueHash, fingerprint.catalogSha256);
+    assert.equal(direct.result.provenance.catalogueHash, fingerprint.catalogueHash);
+    assert.equal(direct.result.provenance.handle, 'alice');
+    assert.equal(direct.result.provenance.metadataHintsHash, fingerprint.metadataHintsSha256);
     assert.ok(direct.checkedAt);
     assert.equal(direct.cost, null);
     assert.equal(direct.costVerified, false);
@@ -230,7 +232,9 @@ async function runBenchmarkInterruptionFixture(pool) {
       assert.equal(response.attempt.state, 'uncertain');
       assert.deepEqual(response.attempt.result.reasonCodes, ['benchmark_attempt_interrupted']);
       assert.equal(response.attempt.result.provenance.source.sourceId, sites[0].sourceId);
-      assert.equal(response.attempt.result.provenance.catalogueHash, fingerprint.catalogSha256);
+      assert.equal(response.attempt.result.provenance.catalogueHash, fingerprint.catalogueHash);
+      assert.equal(response.attempt.result.provenance.handle, 'alice');
+      assert.equal(response.attempt.result.provenance.metadataHintsHash, fingerprint.metadataHintsSha256);
       assert.ok(response.attempt.checkedAt);
       assert.ok(response.attempt.durationMs >= 10 * 60 * 1000);
     }

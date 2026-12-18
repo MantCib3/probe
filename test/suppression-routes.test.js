@@ -98,7 +98,9 @@ test('normal scan results carry the catalogue source ID when present', async () 
   assert.equal(results[1].sourceId, null);
   for (const result of results) {
     assert.equal(result.provenance.source.sourceId, result.sourceId);
-    assert.equal(result.provenance.catalogueHash, config.LAB_RUNTIME_FINGERPRINT.catalogSha256);
+    assert.equal(result.provenance.catalogueHash, config.LAB_RUNTIME_FINGERPRINT.catalogueHash);
+    assert.equal(result.provenance.handle, 'fixture-user');
+    assert.equal(result.provenance.metadataHintsHash, config.LAB_RUNTIME_FINGERPRINT.metadataHintsSha256);
     assert.equal(result.evidence.evidenceHash, result.provenance.evidenceHash);
   }
 });

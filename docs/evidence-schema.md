@@ -1,4 +1,4 @@
-# Verdict evidence schema v1
+# Verdict evidence schema v2
 
 The envelope is additive-only and versioned. Consumers must ignore unknown
 future fields. Normalization preserves existing status, confidence,
@@ -11,10 +11,12 @@ reason rewrites. It does not interpret clues or change a verdict.
 |---|---|
 | `evidence.checkedAt` | Existing observation timestamp, unchanged |
 | `evidence.method`, `statusCode`, `bodyHash`, `reasons` | Existing observation fields, unchanged |
-| `evidence.schemaVersion` / `provenance.schemaVersion` | Envelope schema version, currently `1` |
+| `evidence.schemaVersion` / `provenance.schemaVersion` | Envelope schema version, currently `2` |
 | `evidence.classifierVersion` / `provenance.classifierVersion` | Decision-logic semver, initially `1.0.0` |
-| `evidence.catalogueHash` / `provenance.catalogueHash` | SHA-256 of raw `sites.json`, or `null` without context or prior value |
+| `evidence.catalogueHash` / `provenance.catalogueHash` | Composite catalogue fingerprint described below, or `null` without context or prior value |
 | `evidence.evidenceHash` / `provenance.evidenceHash` | SHA-256 of the canonical hash inputs below |
+| `provenance.handle` | Exact username supplied by the caller, or result username, prior handle, or `null`; non-strings become `null` |
+| `provenance.metadataHintsHash` | SHA-256 of raw `metadata-hints.json` bytes, or prior value, or `null` |
 | `provenance.observedAt` | `evidence.checkedAt`, else context observation time, else `null` |
 | `provenance.captureId` / `provenance.caseId` | Optional, nullable client/local-generated capture and local-case identifiers supplied in context or retained from prior provenance; not required for a verdict or stored by the server by this envelope |
 | `provenance.source.sourceId` | Explicit context source ID, else result source ID, else prior provenance source ID, else `null` |
@@ -30,13 +32,14 @@ replay; ordinary normalization uses the exported current version.
 ## Hash inputs and exclusions
 
 Exactly these keys are hashed: `status`, `confidence`, `reasonCodes`, `method`,
-`statusCode`, `bodyHash`, `sourceId`, `classifierVersion`, `catalogueHash`.
+`statusCode`, `bodyHash`, `sourceId`, `handle`, `classifierVersion`, `catalogueHash`.
 The hash helper represents missing inputs as `null`. Object keys are sorted
 recursively (lexicographically), array order is preserved and undefined object
 properties / array entries are dropped. Non-finite numbers and functions are
 rejected, as are symbols and bigint values; inputs must be acyclic JSON data.
 
-Timestamps (`checkedAt`, `observedAt`), `captureId`, `caseId`, source display
+`metadataHintsHash` is excluded because hints affect enrichment, not classifier
+decisions. Timestamps (`checkedAt`, `observedAt`), `captureId`, `caseId`, source display
 names, URLs, clues, enrichment, entity links and arbitrary extra fields are
 deliberately excluded. The same evidence hashes identically inside or outside
 a local case or capture bundle. Reason-code
@@ -46,29 +49,39 @@ matching hash inputs, not truth of a claim or completeness of a captured page.
 Retain authorized control fixtures and response evidence separately to replay
 classification; this envelope is not a response archive or signature.
 
-The scan and lab boundaries pass the current catalogue fingerprint into
-`normalizeResult(result, { catalogueHash, sourceId })`; normalization recomputes
+The composite is `sha256(canonicalJson({engineCatalog: engineCatalogSha256,
+sites: catalogSha256}))`. `catalogSha256` hashes raw `sites.json` bytes;
+`engineCatalogSha256` hashes the engine templates and sites sources separated by
+a NUL byte. Metadata hints have their own fingerprint and are not part of this
+composite.
+
+The scan and lab boundaries pass the current fingerprints, username and source ID into
+`normalizeResult`; normalization recomputes
 the envelope even for already-classified results. Attachment returns new result
 and evidence objects without mutation and is idempotent for the same context.
 Intel routes pass the same fingerprint to email, phone and domain pivot builders;
-their `sourceId` remains `null` because these pivots are not catalogue sources.
+their `sourceId` and `handle` remain `null`: these pivots are not catalogue
+sources and email, phone and domain targets must never be hashed as handles.
 Callers without context or prior provenance still use `null`.
 
 On re-normalization, explicit context values (including `null`) win for
-catalogue, capture, case and source IDs. Otherwise prior provenance is retained;
+catalogue, metadata hints, handle, capture, case and source IDs. Otherwise prior provenance is retained;
 catalogue hash also falls back to the prior evidence field. The current result's
-source ID precedes the prior provenance source ID. Decision, evidence hash,
+source ID and username precede their prior provenance counterparts. Decision, evidence hash,
 observation time and classifier version are recomputed, not carried forward.
 
 `/version.json` exposes `classifierVersion`, `evidenceSchemaVersion` and
-`catalogueHash`, retaining `catalogSha256` as the compatible alias. Its
+`catalogueHash`, retaining the separate `catalogSha256` and adding
+`engineCatalogSha256` and `metadataHintsSha256`. Its
 `classifierSha256` identifies runtime code separately from semantic version.
 
 ## Version policy
 
-Schema v1 is spike-validated, **not frozen**: it may be revised before any
-external/API commitment. Coordinate compatibility and preserve evidence needed
-to replay any spike data when revising it.
+Schema v2 is **not frozen** until part 2 lands. After that, the envelope is
+additive-only; any hash-input change requires a schema bump. V1 fixtures and
+bundles remain readable: imported pin provenance and old hashes are preserved,
+not recomputed or silently upgraded. New bundles use evidence schema v2 even
+when they contain older pins.
 
 Bump `CLASSIFIER_VERSION` on **any classifier decision-logic change**. Use semver
 to communicate compatibility; do not silently reuse a version for changed
@@ -80,21 +93,11 @@ This initial additive envelope does not change classifier decision logic.
 
 ## Freeze blockers (not yet frozen)
 
-- Public verdict-API envelope and verdict-enum mapping are partner-gated.
-- Per-field enrichment provenance, the Clue shape/`createClue`, and local-case
-  IndexedDB v2 remain unimplemented.
-- The catalogue hash covers only `sites.json`, not engine templates, instances,
-  or metadata hints; changing hash inputs requires a schema-version decision.
-- Handle is not among the hash inputs.
-- Pin/export round trips and per-result overhead need the operator confirmations
-  below.
+- Part 2: Clue shape/`createClue` and partner verdict envelope/mapping.
+- Operator: a real saved-case fixture and reproducible accuracy harness evidence.
 
 ## Spike findings / open questions
 
-- **Per-result overhead:** v1 repeats version, catalogue and hash fields in
-  evidence and provenance; size depends on identifiers and result content.
-  [OPERATOR CONFIRM: measure serialized bytes per result and aggregate impact
-  on representative scans before committing to an external contract.]
 - **Pins, captures and exports:** existing local pins and captures predate bundle
   v1. The implemented case bundle shape is
   `{bundleVersion,schemaVersion,evidenceSchemaVersion,caseId,title,notesText,generatedAt,pins,captures,notes}`;
@@ -103,15 +106,13 @@ This initial additive envelope does not change classifier decision logic.
   the local case and performs no fetch or replay. See
   [`docs/case-bundle.md`](case-bundle.md). The bundle retains allowlisted
   `evidence`/`provenance` identity and decision fields: schema and classifier
-  versions, catalogue and evidence hashes, observation time, method/status
+  versions, catalogue and evidence hashes, handle, metadata hints hash, observation time, method/status
   fields, reason codes, source ID/name, decision snapshot and local capture/case
   IDs. `bodyHash`, full bodies, clues, arbitrary extra fields and entity links
   are omitted; allowlisted profile enrichment may be retained. Markdown, CSV
   and JSON scan exports remain separate formats.
-  Round-trip compatibility with old/new pins, captures, those exports and older
-  saved cases is not established merely by scan tests. [OPERATOR CONFIRM:
-  exercise old/new fixture round trips and document exactly what title, notes,
-  pin, capture metadata, provenance and evidence fields are retained or omitted.]
+  Synthetic v1/v2 bundle fixtures exercise round trips without rehashing pins.
+  [OPERATOR CONFIRM: exercise a real saved-case fixture separately.]
 
 Monitoring fields are reserved/not-yet-defined; this schema does not define or
 implement monitoring.
@@ -136,10 +137,12 @@ confidence `0.98`, reason codes `["http_404"]`, method `http`, HTTP status `404`
 
 ```json
 {
-  "schemaVersion": 1,
+  "schemaVersion": 2,
   "classifierVersion": "1.0.0",
   "catalogueHash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
-  "evidenceHash": "0c7f3de8d3ec1447fe2a173c09c7d901ca665aae106e2962700717ffffcfc7fa",
+  "handle": null,
+  "metadataHintsHash": null,
+  "evidenceHash": "a21d95d8e8a03634aac0f5e653f070f9f79c524c16518e36c7247ecf0dc08f03",
   "observedAt": "2026-10-02T00:00:00.000Z",
   "captureId": null,
   "caseId": null,
@@ -165,7 +168,7 @@ It preserves `evidence`, `provenance` and `reasonCodes`.
 Clue/enrichment fields must record their origin and extraction schema:
 `captured` means verbatim from a page, `extracted` means parsed from it, and
 `inferred` means derived rather than directly observed. These are vocabulary
-requirements for future enrichment, not a new field implementation; where an
+requirements for clue shape; per-field enrichment provenance is implemented. Where an
 extraction schema does not apply to a derived value, its schema must identify
 the derivation used. None enters `evidenceHash` or `verdictProjection`.
 
