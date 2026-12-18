@@ -5,8 +5,7 @@
 // CI / pre-commit check (no writes):             node scripts/sync-counts.js --check
 //
 // Only the exact tokens that test/source-count.test.js validates are rewritten.
-// Deliberately historical write-ups (e.g. the blog alt-text that records the
-// counts true at publish time) are never touched.
+// Deliberately historical write-ups are never touched.
 
 const fs = require('node:fs');
 const path = require('node:path');
@@ -39,6 +38,8 @@ const rules = [
     [/\d+ active sources: \d+ automatic checks and \d+ deliberate/g, `${total} active sources: ${automatic} automatic checks and ${manual} deliberate`],
   ]],
   ['blog/index.html', [
+    [/with \d+ active sources: \d+ automatic checks and \d+ manual-only links/g,
+      `with ${total} active sources: ${automatic} automatic checks and ${manual} manual-only links`],
     [/with \d+ active sources/g, `with ${total} active sources`],
     [/its \d+ functional/g, `its ${total} functional`],
     [/Maintaining \d+ Active Sources/g, `Maintaining ${total} Active Sources`],
@@ -46,6 +47,8 @@ const rules = [
     [/<strong>\d+<\/strong>(?=\s*<span>active sources we regularly check)/g, `<strong>${total}</strong>`],
   ]],
   ['blog/maintaining-a-source-catalog.html', [
+    [/Maintaining \d+ active sources: \d+ automatic checks and \d+ manual-only links/g,
+      `Maintaining ${total} active sources: ${automatic} automatic checks and ${manual} manual-only links`],
     [/Maintaining \d+ Active Sources/g, `Maintaining ${total} Active Sources`],
     [/maintains \d+ functional/g, `maintains ${total} functional`],
     [/<strong>\d+<\/strong><span>functional/g, `<strong>${total}</strong><span>functional`],
