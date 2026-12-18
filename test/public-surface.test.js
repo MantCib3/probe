@@ -82,7 +82,11 @@ test('terms route serves the prepaid terms and refund policy', () => {
     'store it only to restore access to your balance']) {
     assert.ok(String(response.body).includes(phrase), phrase);
   }
-  assert.match(String(response.body), /\[OPERATOR TO CONFIRM: governing law\]/);
+  assert.match(String(response.body), /laws of Queensland, Australia/);
+  assert.match(String(response.body), /Credits do not expire/);
+  assert.match(String(response.body), /Within 14 days of purchase, a fully unused credit pack/);
+  assert.match(String(response.body), /at least 18 years old/);
+  assert.doesNotMatch(String(response.body), /OPERATOR TO CONFIRM|support@usernameprobe\.com/);
   assert.equal(head('/terms').statusCode, 200);
 });
 

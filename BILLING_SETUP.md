@@ -1518,3 +1518,30 @@ API contracts checked against official documentation:
 [Zyte reference](https://docs.zyte.com/zyte-api/usage/reference.html),
 [Zyte HTTP](https://docs.zyte.com/zyte-api/usage/http.html),
 [Zyte browser](https://docs.zyte.com/zyte-api/usage/browser.html).
+
+
+## Production paid launch gate (adopted 18 Dec 2026, not yet done)
+
+Enabling production paid execution is the operator's explicit decision; do not
+enable during holidays or while unwatched. Gradual enable only: flag/allowlist
+or low purchase cap first, a real end-to-end purchase and refund, watch
+webhooks and alerts for a day, then widen.
+
+- [ ] Stripe Radar default rules on; block on CVC and postcode failures.
+      Alerts on disputes, webhook failures, failed-payment spikes and unusual
+      credit-grant volume.
+- [ ] Production webhook destination verified: signature verification,
+      idempotent handlers deduped on event ID, fast 200, credits granted only
+      from the webhook (never the client redirect); subscribed events include
+      `charge.refunded`. `SUPPRESSION_HASHES` set in production (staging fix
+      18 Dec; production still fails closed without it).
+- [ ] Migrations: backup first, run before deploy, backward-compatible so
+      code can roll back without rolling back schema.
+- [ ] Email suppression: auto-suppress hard bounces and spam complaints for
+      recovery/transactional email (distinct from username suppression
+      hashes); transactional receipts still send.
+- [ ] `support@usernameprobe.com` mailbox/forwarding created before that
+      address is published (domain had no MX and SPF `-all` on 18 Dec 2026;
+      Terms/Privacy use the contact form until then).
+- [ ] Legal entity/ABN deferred by operator; retention periods (financial,
+      contact-message, infrastructure-log) still to confirm in Privacy.
