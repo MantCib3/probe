@@ -1,0 +1,253 @@
+'use strict';
+
+const assert = require('node:assert/strict');
+const test = require('node:test');
+const fs = require('node:fs');
+const path = require('node:path');
+const metadata = require('../profile-metadata');
+const enrichment = require('../lib/enrichment');
+const { stripClues, verdictProjection } = require('../lib/evidence-envelope');
+const { withProfile } = require('../lib/probe-engine');
+
+function hints(t, fields, extra = {}) {
+  metadata.setHints({ sites: { Example: { fields, ...extra } } });
+  t.after(() => metadata.setHints({ sites: {} }));
+}
+
+test('provenance variant keeps winning schema and removes bio provenance when bio equals name', t => {
+  const site = { name: 'Example', category: 'test', url: 'https://example.com/u/{}', sourceId: 'example-id' };
+  hints(t, {
+    name: [{ schema: 'open_graph' }, { schema: 'html_title' }],
+    bio: [{ schema: 'meta' }],
+  });
+  const body = '<html><head><title>Wrong title</title><meta property="og:title" content="Alice Smith"><meta name="description" content="Alice Smith"></head></html>';
+  const result = metadata.extractProfileWithProvenance(site, 'alice', body, 'text/html', 'https://example.com/u/alice');
+  assert.deepEqual(result.profile, { name: 'Alice Smith' });
+  assert.deepEqual(result.fields, { name: { schema: 'open_graph', epistemicState: 'extracted' } });
+
+  hints(t, { name: [{ schema: 'json_api' }], bio: [{ schema: 'json_api' }] });
+  const observed = metadata.extractProfileWithProvenance(
+    { ...site, name: 'Example' }, 'alice',
+    '{"username":"alice","name":"Alice Smith","bio":"Painter"}',
+    'application/json', 'https://example.com/u/alice',
+  );
+  assert.equal(observed.profile.name, 'Alice Smith');
+  assert.deepEqual(observed.fields.name, { schema: 'json_api', epistemicState: 'observed' });
+
+  const mismatched = metadata.extractProfileWithProvenance(
+    { ...site, name: 'Example' }, 'alice',
+    '{"username":"bob","name":"Bob Jones"}',
+    'application/json', 'https://example.com/u/alice',
+  );
+  assert.equal(mismatched.profile.name, 'Bob Jones');
+  assert.equal(mismatched.fields.name, undefined);
+});
+
+test('mismatched microdata does not emit observed provenance', t => {
+  const site = { name: 'Example', category: 'test', url: 'https://example.com/u/{}' };
+  hints(t, { name: [{ schema: 'microdata' }] });
+  const body = '<html><body><div itemscope itemtype="https://schema.org/Person"><span itemprop="name">Bob Jones</span></div></body></html>';
+  const result = metadata.extractProfileWithProvenance(site, 'alice', body, 'text/html', 'https://example.com/u/alice');
+  assert.equal(result.profile.name, 'Bob Jones');
+  assert.equal(result.fields.name, undefined);
+});
+
+test('unrelated JSON-LD Person nodes do not emit provenance but legacy profile stays', t => {
+  const site = { name: 'Example', category: 'test', url: 'https://example.com/u/{}' };
+  hints(t, { name: [{ schema: 'json_ld' }] });
+  const body = '<html><head><script type="application/ld+json">{"@context":"https://schema.org","@type":"Person","name":"Bob Jones","@id":"https://example.com/users/bob"}</script></head></html>';
+  const result = metadata.extractProfileWithProvenance(site, 'alice', body, 'text/html', 'https://example.com/u/alice');
+  assert.equal(result.profile.name, 'Bob Jones');
+  assert.equal(result.fields.name, undefined);
+
+  const matched = '<html><head><script type="application/ld+json">{"@context":"https://schema.org","@type":"Person","name":"Alice Smith","username":"alice","@id":"https://example.com/users/alice"}</script></head></html>';
+  const matchedResult = metadata.extractProfileWithProvenance(site, 'alice', matched, 'text/html', 'https://example.com/u/alice');
+  assert.equal(matchedResult.profile.name, 'Alice Smith');
+  assert.deepEqual(matchedResult.fields.name, { schema: 'json_ld', epistemicState: 'extracted' });
+});
+
+test('enrichment envelope is exact, capped, and rejects unknown or unsafe inputs', () => {
+  const profile = {
+    name: 'Alice',
+    bio: '<script>bad</script> ' + 'x'.repeat(300),
+    picture: '******cdn.example/a.jpg',
+    links: [
+      'https://example.com/a', 'https://127.0.0.1/x',
+      'http://example.com/x', 'https://[::1]/x',
+      'https://192.168.1.1/x',
+    ],
+  };
+  const fields = {
+    name: { schema: 'open_graph', epistemicState: 'extracted' },
+    bio: { schema: 'meta', epistemicState: 'extracted' },
+    picture: { schema: 'open_graph', epistemicState: 'extracted' },
+    links: { schema: 'link_rel', epistemicState: 'extracted' },
+    other: { schema: 'open_graph', epistemicState: 'extracted' },
+  };
+  const envelope = enrichment.buildEnrichment({
+    site: { name: 'Example', sourceId: 'example-id', url: 'https://www.example.com/u/{}' },
+    username: 'alice',
+    profile,
+    fields,
+    fetchedUrl: 'https://www.example.com/u/alice',
+    evidence: { checkedAt: '2026-12-18T05:43:39.054Z' },
+  });
+  assert.equal(envelope.kind, 'profile_enrichment');
+  assert.equal(envelope.verdictContribution, 'none');
+  assert.equal(envelope.fetchedAt, '2026-12-18T05:43:39.054Z');
+  assert.deepEqual(Object.keys(envelope).sort(), ['schemaVersion', 'kind', 'verdictContribution', 'fetchedAt', 'source', 'fields'].sort());
+  assert.equal(envelope.source.sourceId, 'example-id');
+  assert.equal(envelope.source.host, 'www.example.com');
+  assert.equal(envelope.fields.name.value, 'Alice');
+  assert.equal(envelope.fields.bio.value.length, 280);
+  assert.equal(envelope.fields.picture, undefined);
+  assert.deepEqual(envelope.fields.links.value, ['https://example.com/a']);
+  assert.equal(envelope.fields.other, undefined);
+});
+
+test('URL, schema, and epistemic allowlists reject unsafe values and missing fields stay absent', () => {
+  for (const picture of [
+    '******host.example/a.jpg',
+    'https://127.0.0.1/a.jpg',
+    'https://[::1]/a.jpg',
+    'https://192.168.1.1/a.jpg',
+    'http://host.example/a.jpg',
+  ]) {
+    assert.equal(enrichment.validHttpsUrl(picture), null);
+  }
+  assert.equal(enrichment.validHttpsUrl('https://cdn.example/a.jpg'), 'https://cdn.example/a.jpg');
+  assert.equal(enrichment.validIso('not-a-date'), null);
+  assert.equal(enrichment.validIso('2026-12-18'), null);
+  assert.equal(enrichment.validIso('2026-12-18T05:43:39.054Z'), '2026-12-18T05:43:39.054Z');
+
+  const envelope = enrichment.buildEnrichment({
+    site: { name: 'Example', sourceId: 'x', url: 'https://example.com/u/{}' },
+    username: 'alice',
+    profile: { name: 'Alice', followers: 0, bio: '' },
+    fields: {
+      name: { schema: 'open_graph', epistemicState: 'inferred' },
+      followers: { schema: 'unknown', epistemicState: 'observed' },
+      bio: { schema: 'meta', epistemicState: 'extracted' },
+    },
+    fetchedUrl: 'https://example.com/u/alice',
+  });
+  assert.equal(envelope, null);
+});
+
+test('withProfile is synchronous, found-only, and never mutates verdict fields', t => {
+  const site = { name: 'Example', category: 'test', url: 'https://example.com/u/{}', sourceId: 'example-id' };
+  hints(t, { name: [{ schema: 'html_title' }] });
+  const body = '<html><head><title>Alice Smith</title></head></html>';
+  const original = {
+    status: 'found', confidence: 0.9, reasonCodes: ['fixture'], evidence: { checkedAt: '2026-12-18T05:43:39.054Z' },
+    sourceId: 'example-id',
+  };
+  const before = structuredClone(original);
+  const enriched = withProfile(original, site, 'alice', body, 'text/html', 'https://example.com/u/alice');
+  assert.deepEqual(original, before);
+  assert.equal(enriched.status, original.status);
+  assert.equal(enriched.confidence, original.confidence);
+  assert.deepEqual(enriched.reasonCodes, original.reasonCodes);
+  assert.deepEqual(enriched.profile, { name: 'Alice Smith' });
+  assert.equal(enriched.enrichment.fields.name.provenance.epistemicState, 'extracted');
+
+  for (const status of ['not_found', 'unknown', 'blocked', 'deleted']) {
+    const result = { status, confidence: 0.2, reasonCodes: [status], evidence: { checkedAt: '2026-12-18T05:43:39.054Z' } };
+    assert.equal(withProfile(result, site, 'alice', body, 'text/html', 'https://example.com/u/alice'), result);
+  }
+});
+
+test('clues and enrichment cannot change verdict projections or evidence bytes', () => {
+  for (const status of ['found', 'not_found', 'unknown', 'blocked', 'deleted']) {
+    const plain = { status, confidence: 0.5, reasonCodes: ['fixture'], evidence: { method: 'http', statusCode: 200 } };
+    const withClues = { ...plain, profile: { name: 'Alice' }, enrichment: {
+      schemaVersion: 1, kind: 'profile_enrichment', verdictContribution: 'none',
+      fields: { name: { value: 'Alice', provenance: { epistemicState: 'extracted', schema: 'html_title' } } },
+    } };
+    assert.equal(JSON.stringify(stripClues(withClues)), JSON.stringify(stripClues(plain)));
+    assert.deepEqual(verdictProjection(withClues), verdictProjection(plain));
+  }
+});
+
+test('scan path remains captured-only and public extractAll shape is unchanged', () => {
+  const engineSource = fs.readFileSync(path.join(__dirname, '..', 'lib', 'probe-engine.js'), 'utf8');
+  assert.match(engineSource, /Captured-fields-only v1/);
+  assert.doesNotMatch(engineSource, /return options\.requestGuard\s*\?\s*result\s*:\s*withFollowUpProfile/);
+  assert.doesNotMatch(engineSource, /\.then\(result =>[\s\S]*withFollowUpProfile\(result/);
+
+  const extracted = metadata.extractAll(
+    '<html><head><script type="application/ld+json">{"@context":"https://schema.org","@type":"Person","name":"Alice","username":"alice"}</script></head></html>',
+    'text/html', 'alice', 'example.com');
+  assert.ok(extracted.signals);
+  assert.equal(Object.hasOwn(extracted.signals, 'jsonLdMatchedFields'), false);
+  assert.equal(Object.hasOwn(extracted.signals, 'jsonLdUserMatched'), false);
+});
+
+test('invalid URL and impossible ISO cases are rejected', () => {
+  for (const url of [
+    '******host.example/a.jpg',
+    'https://[::ffff:127.0.0.1]/a.jpg',
+    'https://[::ffff:7f00:1]/a.jpg',
+    'https://[64:ff9b::1]/a.jpg',
+  ]) assert.equal(enrichment.validHttpsUrl(url), null);
+  for (const date of [
+    '2026-02-31T05:43:39.054Z',
+    '2026-12-18T24:00:00Z',
+    '2026-12-18T05:60:00Z',
+  ]) assert.equal(enrichment.validIso(date), null);
+  assert.equal(enrichment.validIso('2026-12-18T05:43:39.123456Z'), '2026-12-18T05:43:39.123Z');
+});
+
+test('URL length cap applies after URL normalization to pictures and links', () => {
+  const prefix = 'https://example.com/';
+  const max = prefix + 'a'.repeat(2048 - prefix.length);
+  const oversized = `${max}a`;
+  const expanded = prefix + 'é'.repeat(400);
+  assert.equal(enrichment.validHttpsUrl(max), max);
+  assert.equal(enrichment.validHttpsUrl(oversized), null);
+  assert.ok(expanded.length < 2048);
+  assert.equal(enrichment.validHttpsUrl(expanded), null);
+  const envelope = enrichment.buildEnrichment({
+    site: { name: 'Example', url: 'https://example.com/u/{}' }, username: 'alice',
+    profile: { picture: oversized, links: [expanded, 'https://example.com/safe'] },
+    fields: {
+      picture: { schema: 'open_graph', epistemicState: 'extracted' },
+      links: { schema: 'link_rel', epistemicState: 'extracted' },
+    },
+  });
+  assert.equal(envelope.fields.picture, undefined);
+  assert.deepEqual(envelope.fields.links.value, ['https://example.com/safe']);
+});
+
+test('JSON-LD provenance follows the node that wins the field', t => {
+  const site = { name: 'Example', category: 'test', url: 'https://example.com/u/{}' };
+  hints(t, { name: [{ schema: 'json_ld' }] });
+  const body = '<html><head><script type="application/ld+json">[{"@type":"Person","name":"Bob Jones","@id":"https://example.com/users/bob"},{"@type":"Person","name":"Alice Smith","username":"alice","@id":"https://example.com/users/alice"}]</script></head></html>';
+  const result = metadata.extractProfileWithProvenance(site, 'alice', body, 'text/html', 'https://example.com/u/alice');
+  assert.equal(result.profile.name, 'Bob Jones');
+  assert.equal(result.fields.name, undefined);
+});
+
+test('frontend provenance, export, CSV, and hostile Markdown source protections are present', () => {
+  const script = fs.readFileSync(path.join(__dirname, '..', 'script.js'), 'utf8');
+  const minified = fs.readFileSync(path.join(__dirname, '..', 'script.min.js'), 'utf8');
+  for (const source of [script, minified]) {
+    assert.match(source, /profile-provenance/);
+    assert.match(source, /Field provenance · clues only, not identity proof/);
+    assert.match(source, /Provenance unavailable/);
+    assert.match(source, /pinned before provenance tracking/);
+    assert.match(source, /Escaped Markdown|markdownText|escHtml/);
+    assert.match(source, /Enrichment fetched,Field provenance/);
+  }
+  assert.match(script, /function csvCell\(value\)/);
+  assert.ok(script.includes('[=+\\-@]'));
+  assert.match(script, /profile && p\.status === 'found'\s*\? normaliseEnrichment/);
+  assert.ok(script.includes("replace(/:/g, '&#58;')"));
+  const markdownHelper = script.slice(script.indexOf('function markdownText'), script.indexOf('function exportMarkdown'));
+  assert.ok(markdownHelper.includes(".replace(/&/g, '&amp;')"));
+  assert.ok(markdownHelper.includes(".replace(/:/g, '&#58;')"));
+  assert.ok(markdownHelper.includes("replace(/([`*_{}"));
+  assert.match(script, /markdownText\(profile\[key\]\)/);
+  assert.match(script, /markdownText\(link\)/);
+  assert.match(script, /markdownText\(p\.url/);
+});
