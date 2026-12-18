@@ -128,6 +128,13 @@ These limits are `ANALYST_MAX_STORAGE_BYTES = 512 * 1024` and
 `ANALYST_MAX_ACTIONS = 1000`; `ANALYST_STORAGE_KEY` is
 `'probe_case_analyst_v1'`.
 
+Before saving, the browser reconciles the current stored action list with the
+in-memory list by action ID, retaining both tabs' distinct actions. If both
+tabs changed the requirement from the same saved value to different values,
+the later save is refused with a warning instead of replacing the other tab's
+requirement. This is a localStorage read/merge/write safeguard; it does not
+provide a cross-tab transaction.
+
 If existing state cannot be parsed or sanitised, its raw value is copied to
 `probe_case_analyst_v1_backup` only if that backup key is absent. The app warns
 that it preserved the unreadable log and starts with an empty in-memory

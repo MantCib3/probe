@@ -580,6 +580,8 @@ let captures    = {};       // { [url]: { metadata, screenshot, mimeType } }
 let currentCaseId = null;
 let caseStorageWarning = '';
 let analystState = { analystVersion: 1, requirement: null, actions: [] };
+let analystBaselineRequirement = null;
+let analystCorruptRaw = null;
 
 const CASE_BUNDLE_MAX_BYTES = 10 * 1024 * 1024;
 const ANALYST_STORAGE_KEY = 'probe_case_analyst_v1';
@@ -1335,13 +1337,18 @@ function updateNotepad() {
   const npPins     = $('npPins');
   const npPinCount = $('npPinCount');
   if (!npPins) return;
-  renderRequirement();
-  renderAnalystLog();
+  if (typeof renderRequirement === 'function') renderRequirement();
+  if (typeof renderAnalystLog === 'function') renderAnalystLog();
+  const analystControlsEnabled = typeof ANALYST_AXES !== 'undefined'
+    && typeof ANALYST_DISPOSITIONS !== 'undefined'
+    && typeof sanitiseAnalystGrade === 'function';
   npPinCount.textContent = pinnedItems.length;
   if (!pinnedItems.length) {
     npPins.innerHTML = '<span class="np-empty">No pins yet — click 📌 on a result card</span>';
     const clearBtn = $('npClearSaved');
-    if (clearBtn) clearBtn.style.display = (Object.keys(captures).length || analystState.requirement || analystState.actions.length) ? '' : 'none';
+    const hasAnalystState = typeof analystState !== 'undefined'
+      && (analystState.requirement || analystState.actions.length);
+    if (clearBtn) clearBtn.style.display = (Object.keys(captures).length || hasAnalystState) ? '' : 'none';
     renderCaptures();
     return;
   }
@@ -1363,8 +1370,9 @@ function updateNotepad() {
     if (typeof p.confidence === 'number') evidenceParts.push(`Confidence: ${Math.round(p.confidence * 100)}%`);
     if (Array.isArray(p.reasonCodes) && p.reasonCodes.length) evidenceParts.push(`Reasons: ${p.reasonCodes.join(', ')}`);
     if (p.evidence && p.evidence.checkedAt) evidenceParts.push(`Checked: ${p.evidence.checkedAt}`);
-    const grade = sanitiseAnalystGrade(p.analystGrade);
-    const disposition = ANALYST_DISPOSITIONS.includes(p.analystDisposition) ? p.analystDisposition : 'unreviewed';
+    const grade = analystControlsEnabled ? sanitiseAnalystGrade(p.analystGrade) : null;
+    const disposition = analystControlsEnabled && ANALYST_DISPOSITIONS.includes(p.analystDisposition)
+      ? p.analystDisposition : 'unreviewed';
     const axisLabels = {
       sourceReliability: 'Source reliability', observationCredibility: 'Observation credibility',
       samePersonProbability: 'Same-person probability', analyticalConfidence: 'Analytical confidence',
@@ -1385,7 +1393,7 @@ function updateNotepad() {
       ${evidenceParts.length ? `<div class="np-pin-meta">${evidenceParts.map(escHtml).join(' · ')}</div>` : ''}
       ${disposition !== 'unreviewed' ? `<div class="np-analyst-note">Analyst disposition: ${escHtml(displayValue(disposition))}</div>` : ''}
       ${summary.length ? `<div class="np-analyst-note">${summary.map(escHtml).join('<br>')}</div>` : ''}
-      <div class="np-analyst-grade">
+      ${analystControlsEnabled ? `<div class="np-analyst-grade">
         ${Object.entries(ANALYST_AXES).map(([axis, values]) => `<label>${escHtml(axisLabels[axis])}
           <select data-grade-axis="${escHtml(axis)}" data-pin-idx="${i}">
             <option value="">Ungraded</option>
@@ -1397,7 +1405,7 @@ function updateNotepad() {
           .map(([value, label]) => `<button type="button" data-disposition="${value}" data-pin-idx="${i}"${disposition === value ? ' disabled' : ''}>${label}</button>`).join('')}
         ${disposition !== 'unreviewed' ? `<button type="button" data-disposition="unreviewed" data-pin-idx="${i}">Include</button>` : ''}
         <button type="button" data-annotate-pin="${i}">Annotate</button>
-      </div>
+      </div>` : ''}
       ${metaHtml}
       ${cap && cap.screenshot && safeImageMime(cap.mimeType) && validBase64(cap.screenshot)
         ? `<img class="np-pin-shot" alt="Page screenshot" src="data:${escHtml(cap.mimeType)};base64,${cap.screenshot}">${p.url ? `<button class="np-capture-dl" data-dl-pin-image="${escHtml(p.url)}">↓ image</button>` : ''}`
@@ -1412,7 +1420,9 @@ function updateNotepad() {
     btn.addEventListener('click', () => downloadCaptureImage(btn.dataset.dlPinImage));
   });
   const clearBtn = $('npClearSaved');
-  if (clearBtn) clearBtn.style.display = (pinnedItems.length || Object.keys(captures).length) ? '' : 'none';
+  const hasAnalystState = typeof analystState !== 'undefined'
+    && (analystState.requirement || analystState.actions.length);
+  if (clearBtn) clearBtn.style.display = (pinnedItems.length || Object.keys(captures).length || hasAnalystState) ? '' : 'none';
   renderCaptures();
   npPins.querySelectorAll('.np-capture-meta').forEach(btn => {
     btn.addEventListener('click', () => captureMetadataPin(Number(btn.dataset.captureIdx), btn, 'metadata'));
@@ -1494,10 +1504,7 @@ function renderAnalystLog() {
     return;
   }
   container.innerHTML = actions.slice(-50).reverse().map(action => {
-    const index = actions.indexOf(action);
-    const eligible = action.field && !actions.slice(index + 1).some(later =>
-      later.reverts === action.id || (later.field === action.field &&
-        (action.field === 'requirement' || later.targetPinId === action.targetPinId)));
+    const eligible = canRevertAnalystAction(action.id);
     return `<div class="np-analyst-log-entry">
       <time datetime="${escHtml(action.at)}">${escHtml(action.at)}</time>
       <strong>${escHtml(action.type)}</strong>${action.targetLabel ? ` · ${escHtml(action.targetLabel)}` : ''}
@@ -1920,12 +1927,16 @@ function loadAnalystState() {
     raw = localStorage.getItem(ANALYST_STORAGE_KEY);
     if (raw === null) {
       analystState = sanitiseAnalystState(null);
+      analystBaselineRequirement = null;
+      analystCorruptRaw = null;
       return analystState;
     }
     const parsed = JSON.parse(raw);
     if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed) || parsed.analystVersion !== 1 ||
         !Array.isArray(parsed.actions)) throw new Error('Invalid analyst state');
     analystState = sanitiseAnalystState(parsed);
+    analystBaselineRequirement = analystState.requirement;
+    analystCorruptRaw = null;
   } catch (_) {
     if (raw !== null) {
       try {
@@ -1934,6 +1945,8 @@ function loadAnalystState() {
       } catch (_) {}
     }
     analystState = sanitiseAnalystState(null);
+    analystBaselineRequirement = null;
+    analystCorruptRaw = raw;
     showCaseWarning('Saved analyst log could not be read and was preserved as a backup. Export your case bundle.');
   }
   return analystState;
@@ -1945,12 +1958,53 @@ function saveAnalystState() {
       showCaseWarning('Analyst log is full in this browser — export your case bundle before adding more actions.');
       return false;
     }
-    const text = JSON.stringify(sanitiseAnalystState(analystState));
+    const localState = sanitiseAnalystState(analystState);
+    const stored = localStorage.getItem(ANALYST_STORAGE_KEY);
+    let remoteState = sanitiseAnalystState(null);
+    if (stored !== null && stored !== analystCorruptRaw) {
+      const parsed = JSON.parse(stored);
+      if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)
+          || parsed.analystVersion !== 1 || !Array.isArray(parsed.actions)) {
+        showCaseWarning('Saved analyst log could not be read. Export your case bundle before saving changes.');
+        return false;
+      }
+      remoteState = sanitiseAnalystState(parsed);
+    }
+    const sameRequirement = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+    const localRequirementChanged = !sameRequirement(localState.requirement, analystBaselineRequirement);
+    const remoteRequirementChanged = !sameRequirement(remoteState.requirement, analystBaselineRequirement);
+    if (localRequirementChanged && remoteRequirementChanged
+        && !sameRequirement(localState.requirement, remoteState.requirement)) {
+      showCaseWarning('The case requirement changed in another tab. Reload the case before saving your change.');
+      return false;
+    }
+    const actions = remoteState.actions.slice();
+    const actionIds = new Set(actions.map(action => action.id));
+    for (const action of localState.actions) {
+      if (!actionIds.has(action.id)) {
+        actions.push(action);
+        actionIds.add(action.id);
+      }
+    }
+    actions.sort((a, b) => Date.parse(a.at) - Date.parse(b.at));
+    if (actions.length > ANALYST_MAX_ACTIONS) {
+      showCaseWarning('Analyst log is full in this browser — export your case bundle before adding more actions.');
+      return false;
+    }
+    const merged = {
+      analystVersion: 1,
+      requirement: localRequirementChanged ? localState.requirement : remoteState.requirement,
+      actions,
+    };
+    const text = JSON.stringify(merged);
     if (new Blob([text]).size > ANALYST_MAX_STORAGE_BYTES) {
       showCaseWarning('Analyst log is full in this browser — export your case bundle before adding more actions.');
       return false;
     }
     localStorage.setItem(ANALYST_STORAGE_KEY, text);
+    analystState = merged;
+    analystBaselineRequirement = merged.requirement;
+    analystCorruptRaw = null;
     return true;
   } catch (_) {
     showCaseWarning('Not saved in this browser — export your case bundle.');
@@ -2029,13 +2083,30 @@ function annotatePin(pin, text) {
   return reason ? recordAnalystAction({ type: 'annotate', pin, reason }) : null;
 }
 
+function canRevertAnalystAction(actionId) {
+  const actions = analystState.actions;
+  const index = actions.findIndex(action => action.id === actionId);
+  const entry = actions[index];
+  if (!entry || !entry.field || actions.slice(index + 1).some(action =>
+    action.reverts === actionId || (action.field === entry.field &&
+      (entry.field === 'requirement' || action.targetPinId === entry.targetPinId)))) return false;
+  if (entry.field === 'requirement') {
+    return JSON.stringify(sanitiseAnalystRequirement(analystState.requirement))
+      === JSON.stringify(sanitiseAnalystRequirement(entry.next));
+  }
+  const pin = pinnedItems.find(item => item.localId === entry.targetPinId);
+  if (!pin) return true;
+  const current = entry.field === 'grade' ? sanitiseAnalystGrade(pin.analystGrade)
+    : (ANALYST_DISPOSITIONS.includes(pin.analystDisposition) ? pin.analystDisposition : 'unreviewed');
+  const expected = entry.field === 'grade' ? sanitiseAnalystGrade(entry.next) : entry.next;
+  return JSON.stringify(current) === JSON.stringify(expected);
+}
+
 function revertAnalystAction(actionId, reason = '') {
   const actions = analystState.actions;
   const index = actions.findIndex(action => action.id === actionId);
   const entry = actions[index];
-  const sameTarget = action => action.field === entry.field &&
-    (entry.field === 'requirement' || action.targetPinId === entry.targetPinId);
-  if (!entry || !entry.field || actions.slice(index + 1).some(action => action.reverts === actionId || sameTarget(action))) {
+  if (!canRevertAnalystAction(actionId)) {
     showCaseWarning('Only the latest unreverted change to this field can be reverted.');
     return false;
   }
@@ -2972,6 +3043,8 @@ function initSidePanel() {
       localStorage.removeItem(ANALYST_STORAGE_KEY);
       localStorage.removeItem(`${ANALYST_STORAGE_KEY}_backup`);
       analystState = sanitiseAnalystState(null);
+      analystBaselineRequirement = null;
+      analystCorruptRaw = null;
       if (requirementForm) delete requirementForm.dataset.requirementSnapshot;
     } catch (_) {
       showCaseWarning('Analyst work could not be cleared from browser storage.');
