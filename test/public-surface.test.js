@@ -82,8 +82,35 @@ test('terms route serves the prepaid terms and refund policy', () => {
     'store it only to restore access to your balance']) {
     assert.ok(String(response.body).includes(phrase), phrase);
   }
-  assert.match(String(response.body), /\[OPERATOR TO CONFIRM: governing law\]/);
+  for (const phrase of ['Credits do not expire', 'Within 14 days of purchase',
+    'fully unused credit pack (no credits from that pack spent)',
+    'the refund removes those credits', 'Partly or fully used packs are not refundable for change of mind',
+    'refunds for service faults or rights under the Australian Consumer Law',
+    'Refunds and payment disputes remove the matching credits from the balance',
+    'at least 18 years old to use PROBE and to buy credits',
+    'Buying or using paid features confirms you are 18 or over',
+    'Governing law: the laws of Queensland, Australia']) {
+    assert.ok(String(response.body).includes(phrase), phrase);
+  }
   assert.equal(head('/terms').statusCode, 200);
+});
+
+test('public policies use adopted operator, age and contact details while retention remains undecided', () => {
+  for (const pathname of ['/terms', '/privacy']) {
+    const response = get(pathname);
+    const body = String(response.body);
+    assert.equal(response.statusCode, 200);
+    assert.match(body, /Effective date: 18 December 2026/);
+    assert.match(body, /<strong>Operator:<\/strong> PROBE \(usernameprobe\.com\)\./);
+    assert.match(body, /href="\/#contact">contact form<\/a>/);
+    assert.doesNotMatch(body, /support@usernameprobe\.com|legal entity|ABN|contact email/i);
+  }
+  const privacy = String(get('/privacy').body);
+  assert.match(privacy, /PROBE is for people 18 or over/);
+  for (const phrase of ['[OPERATOR TO CONFIRM: financial-record retention period]',
+    '[OPERATOR TO CONFIRM: contact-message retention period]', '[OPERATOR TO CONFIRM: log retention period]']) {
+    assert.ok(privacy.includes(phrase), phrase);
+  }
 });
 
 async function internalListener(t) {

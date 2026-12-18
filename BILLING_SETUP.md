@@ -8,6 +8,36 @@ enabling live payments; each of those needs the operator's explicit
 go-ahead, and the final enabling decision is a separate operator
 decision after every checklist item below is evidenced.
 
+## Production launch-gate checklist
+
+The following policies were adopted on 18 December 2026. None of these
+production actions is completed by this PR; existing blockers and the
+operator's separate explicit decision to enable still apply.
+
+- [ ] Automatically suppress hard bounces and spam complaints for recovery
+  and transactional email, separately from username suppression hashes;
+  receipts still send.
+- [ ] Verify webhook signatures, idempotent handlers deduplicated by event ID,
+  fast HTTP 200 responses, and credit grants only from webhooks. This was
+  proven on staging on 18 December 2026; before enabling, verify the production
+  destination, including `charge.refunded`, and `SUPPRESSION_HASHES`.
+- [ ] Back up before migrations, run migrations before deploy, and ensure
+  they are backward-compatible with a code rollback.
+- [ ] Keep Stripe Radar defaults on and block CVC and postcode failures.
+  Configure alerts for disputes, webhook failures, failed-payment spikes,
+  and unusual credit-grant volume.
+- [ ] Begin with a flag/allowlist or low purchase cap; complete a real
+  end-to-end purchase and refund, watch webhooks and alerts for a day,
+  then widen. Do not enable during holidays or when unwatched. Enabling
+  requires the operator's explicit decision.
+- [ ] Create the support@usernameprobe.com mailbox or forwarding before
+  publishing that address; until then use the contact form. The domain had
+  no MX and SPF `-all` on 18 December 2026.
+
+The Queensland governing-law choice is an assumption flagged to the operator.
+Financial-record, contact-message and infrastructure-log retention periods
+remain undecided.
+
 The 13 Dec 2026 PAID-ENABLE-GATE review found three S1 defects
 (webhook gate defeating park/refund close-out while prepaid is off;
 prepaid-only configuration with no rates, so hard captures and
