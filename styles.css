@@ -1080,6 +1080,16 @@ button.stat-item.stat-pill.active .dot { color: #fff !important; }
 }
 .profile-facts a { color: var(--muted); text-decoration: none; }
 .profile-facts a:hover { color: var(--primary); text-decoration: underline; }
+.profile-provenance {
+  font-size: 0.68rem;
+  color: #6b7280;
+  margin-top: 0.25rem;
+  line-height: 1.45;
+}
+.profile-provenance summary { cursor: pointer; }
+.profile-provenance summary:hover { color: var(--primary); }
+.profile-provenance ul { margin: 0.2rem 0 0; padding-left: 1rem; }
+.profile-provenance li { overflow-wrap: anywhere; }
 
 .site-url {
   display: block;
