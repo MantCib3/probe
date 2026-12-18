@@ -22,6 +22,11 @@ identity.
   "generatedAt": "2026-10-02T00:00:00.000Z",
   "pins": [],
   "captures": [],
+  "analyst": {
+    "analystVersion": 1,
+    "requirement": null,
+    "actions": []
+  },
   "notes": "Screenshots omitted"
 }
 ```
@@ -37,6 +42,7 @@ identity.
 | `generatedAt` | ISO timestamp at which the export was generated. |
 | `pins` | Allowlisted local pin snapshots. |
 | `captures` | Allowlisted capture metadata for pins/case URLs. |
+| `analyst` | Optional additive analyst workspace object. New exports always include version 1, including an empty workspace. |
 | `notes` | Informational v1 string, not the note text store. It states that screenshots are omitted. |
 
 Unknown fields are not part of v1 and are dropped during bundle construction
@@ -44,6 +50,13 @@ and import-style validation. Each read is allowlisted rather than passed through
 the exporter does not retain arbitrary result, capture or DOM fields. This is
 additive in the sense that a future bundle version may add fields, but v1 readers
 do not preserve or interpret unknown v1 fields.
+
+The optional `analyst` field is an additive extension of bundle v1; the bundle
+and envelope version numbers remain `1`. A reader from before the analyst
+extension ignores and drops this field and pin analyst fields when it imports
+and re-exports a bundle. That downgrade is lossy: analyst requirements, actions,
+grades and dispositions are not preserved by old readers. Absence of `analyst`
+is valid and means the bundle came from a pre-extension reader.
 
 ## Local IDs
 
@@ -98,6 +111,23 @@ account state. Imported `title` and `notesText` follow the case fields; `notes`
 is informational and does not contain note text. Imported notes are appended as
 plain text without replacing existing formatting.
 
+When `analyst` is present, it must be version 1. Its action list may contain at
+most **1000** entries; a larger list or unsupported analyst version rejects the
+bundle. During import, pin IDs are regenerated as fresh browser-local IDs.
+Action `targetPinId` references are remapped to those new IDs; references to
+pins absent from the imported bundle are kept as unlinked actions with a null
+`targetPinId` and their saved target label. Analyst actions merge by action ID
+with the current log. If the deduplicated merged log would exceed **1000**
+actions, the whole import is aborted before pins, captures or analyst state are
+changed. An imported requirement is adopted only when the current case has no
+requirement. Existing analyst actions are never replaced by imported history.
+
+Pins may carry the allowlisted `analystDisposition` and `analystGrade` fields.
+These are human-entered analyst assessments and are independent of verdict
+status, confidence, reason codes, evidence and provenance; import/export does
+not convert one into another. See [Analyst workspace](analyst-workspace.md) for
+the exact state shape, enums, action types, and revert rules.
+
 Unknown top-level fields and unknown fields inside pins, captures, notes or
 provenance are dropped. Allowlisted pins and captures are reconstructed rather
 than copied through. Values outside the type, size and count rules are rejected
@@ -123,6 +153,7 @@ The v1 exporter currently round-trips:
 - case title and plain note text;
 - locally pinned result snapshots;
 - capture metadata and capture IDs;
+- the versioned analyst requirement and bounded action log;
 - allowlisted provenance and evidence fields for each retained pin;
 - the local evidence schema version.
 
@@ -131,7 +162,11 @@ schema and classifier versions, catalogue and evidence hashes, handle, metadata
 hints hash, observation time,
 method/status fields, reason codes, source ID/name/URL/host and the verdict
 decision snapshot. `captureId` and `caseId` remain local correlation IDs.
-Allowlisted profile enrichment is retained. Safe result/capture URLs and
+Allowlisted profile enrichment is retained. A pin's allowlisted analyst
+disposition is retained only when it is not `unreviewed`; its grade is retained
+only when at least one of its four axes is set. New bundle snapshots include
+the complete allowlisted analyst state (`analystVersion`, requirement and
+actions), even when empty. Safe result/capture URLs and
 allowlisted profile picture/profile-link/linked-account fields are retained.
 Full response bodies, `bodyHash`, arbitrary extra fields, clues, enrichment
 outside the profile allowlist and entity links are not retained.
@@ -140,7 +175,11 @@ The v1 exporter does not round-trip screenshot bytes, old unrecognised pin
 fields, unknown fields, full response bodies, server session state or
 server-side case data. Markdown, CSV and current JSON scan exports use separate
 formats and are not imports for this bundle format. Capture metadata previews
-remain separate from JSON bundle content.
+remain separate from JSON bundle content. Clue records and clue state are
+explicitly omitted; analyst actions and grades do not retain, create or score
+clues. An `export` analyst action is appended only after the bundle snapshot
+has been built and downloaded successfully, so that action appears in the
+next bundle export, never in the bundle that triggered it.
 
 Existing saved pins and captures created before v1 may have different fields or
 missing IDs. Conversion is best-effort and must remain loss-aware. No round-trip

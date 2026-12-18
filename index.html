@@ -50,7 +50,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=Outfit:wght@400;500;600;700&family=Bebas+Neue&display=swap">
-  <link rel="stylesheet" href="styles.min.css?v=28">
+  <link rel="stylesheet" href="styles.min.css?v=29">
   <!-- Cloudflare Turnstile — replace data-sitekey with your own key from dash.cloudflare.com -->
   <script src="https://challenges.cloudflare.com/turnstile/v0/api.js" defer></script>
 </head>
@@ -441,8 +441,19 @@
       <div id="npCaseWarning" role="alert" aria-live="assertive" class="np-case-warning" style="display:none"></div>
       <div class="np-editor" id="npEditor" contenteditable="true" spellcheck="false" role="textbox" aria-label="Case notes" aria-multiline="true"></div>
       <section class="np-analyst-section" aria-labelledby="npRequirementHeading">
-        <h3 class="np-pins-label" id="npRequirementHeading">Investigation requirement</h3>
-        <div id="npRequirement"></div>
+        <h3 class="np-pins-label" id="npRequirementHeading">Requirement</h3>
+        <form class="np-analyst-form" id="npRequirement">
+          <label>Decision<input id="npReqDecision" type="text" maxlength="1000" placeholder="Decision this case must support…"></label>
+          <label>Deadline<input id="npReqDeadline" type="date"></label>
+          <label>Stop criteria<input id="npReqStop" type="text" maxlength="2000" placeholder="Stop criteria…"></label>
+          <button id="npReqSave" type="submit">Save requirement</button>
+        </form>
+      </section>
+      <section class="np-analyst-section" id="npAnalystLogSection" aria-labelledby="npAnalystLogHeading">
+        <h3 class="np-pins-label" id="npAnalystLogHeading">Analyst log <span id="npActionCount">0</span></h3>
+        <div class="np-analyst-log" id="npActionLog"></div>
+        <div class="np-analyst-actions"><button type="button" id="npAnnotateCase">Add case note to log</button></div>
+        <p class="np-analyst-note">Grades and dispositions are analyst judgements. They do not change PROBE verdicts. Reverting an action for a removed pin records the revert but does not restore the pin.</p>
       </section>
       <div class="np-pins-section">
         <span class="np-pins-label">pinned <span id="npPinCount">0</span></span>
@@ -455,13 +466,9 @@
           <button class="np-url-btn" id="npAddUrl" title="Add" aria-label="Add pinned URL">↵</button>
         </div>
       </div>
-      <section class="np-analyst-section" aria-labelledby="npAnalystLogHeading">
-        <h3 class="np-pins-label" id="npAnalystLogHeading">Analyst log <span>latest 50</span></h3>
-        <div id="npAnalystLog"></div>
-      </section>
     </div>
   </div>
 
-  <script src="script.min.js?v=33" defer></script>
+  <script src="script.min.js?v=34" defer></script>
 </body>
 </html>
