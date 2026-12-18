@@ -2796,6 +2796,56 @@ a.site-url::after { content: ' ↗'; font-size: 0.7rem; opacity: 0.6; }
 .dork-btn:hover { border-color: #000; background: #f0f0f0; color: #000; }
 
 /* ── Case notepad content ────────────────────────────────────────────── */
+.np-analyst-section {
+  border-top: 1px solid #f0f0f0;
+  padding: 0.5rem 0.9rem;
+}
+.np-analyst-form, .np-analyst-grade { display: grid; gap: 0.35rem; }
+.np-analyst-form label, .np-analyst-grade label {
+  display: grid;
+  gap: 0.2rem;
+  color: #555;
+  font-size: 0.7rem;
+}
+.np-analyst-form textarea, .np-analyst-form input, .np-analyst-grade select {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  padding: 0.3rem;
+  border: 1px solid #ddd;
+  border-radius: 4px;
+  font: inherit;
+  color: #222;
+  background: #fff;
+}
+.np-analyst-form textarea { resize: vertical; }
+.np-analyst-actions { display: flex; flex-wrap: wrap; gap: 0.3rem; margin: 0.35rem 0; }
+.np-analyst-actions button, .np-analyst-form button, .np-analyst-log button {
+  border: 1px solid #ddd;
+  border-radius: 4px;
+  background: #fff;
+  color: #333;
+  padding: 0.25rem 0.4rem;
+  font: inherit;
+  font-size: 0.68rem;
+  cursor: pointer;
+}
+.np-analyst-actions button:hover, .np-analyst-form button:hover, .np-analyst-log button:hover { border-color: #555; }
+.np-analyst-actions button:focus-visible, .np-analyst-form :focus-visible,
+.np-analyst-grade select:focus-visible, .np-analyst-log button:focus-visible {
+  outline: 2px solid #222;
+  outline-offset: 2px;
+}
+.np-analyst-actions button:disabled { opacity: 0.5; cursor: default; }
+.np-analyst-excluded { opacity: 0.65; }
+.np-analyst-excluded:focus-within { opacity: 1; }
+.np-analyst-grade { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.np-analyst-note { color: #666; font-size: 0.68rem; line-height: 1.4; margin: 0.3rem 0; }
+.np-analyst-log { max-height: 180px; overflow-y: auto; }
+.np-analyst-log-entry { border-bottom: 1px solid #eee; padding: 0.35rem 0; overflow-wrap: anywhere; }
+.np-analyst-log-entry time { color: #777; }
+.np-analyst-log-entry p { margin: 0.2rem 0; white-space: pre-wrap; }
+
 .np-section-label {
   font-size: 0.68rem;
   font-weight: 700;
@@ -2818,7 +2868,7 @@ a.site-url::after { content: ' ↗'; font-size: 0.7rem; opacity: 0.6; }
 }
 
 .np-pins {
-  max-height: 130px;
+  max-height: 35vh;
   overflow-y: auto;
   margin-bottom: 0.4rem;
 }
