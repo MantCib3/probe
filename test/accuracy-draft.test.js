@@ -36,9 +36,11 @@ test('accuracy stays an unlinked, noindex draft with only operator-confirm resul
   }
 });
 
-test('accuracy draft is served for GET/HEAD but internal proposal and schema docs are private', () => {
+test('accuracy draft is not servable and internal proposal and schema docs are private', () => {
+  // Draft pending operator confirmation: kept in the repo, never public.
   for (const [pathname, expected] of [
-    ['/accuracy', 200], ['/docs/drafts/pricing-funnel-proposal.md', 404], ['/docs/evidence-schema.md', 404],
+    ['/accuracy', 404], ['/accuracy.html', 404],
+    ['/docs/drafts/pricing-funnel-proposal.md', 404], ['/docs/evidence-schema.md', 404],
   ]) {
     for (const serve of [serveRequestPath, handleHead]) {
       const res = { writeHead(status) { this.status = status; }, end() {} };
@@ -48,14 +50,16 @@ test('accuracy draft is served for GET/HEAD but internal proposal and schema doc
   }
 });
 
-test('pricing scenarios stay labelled proposals and never appear on public pages', () => {
+test('pricing scenarios carry no figures and never appear on public pages', () => {
   const proposal = read('docs/drafts/pricing-funnel-proposal.md');
   assert.ok(proposal.startsWith('# DRAFT PROPOSAL — NOT DECIDED. Operator confirmation required. Pricing must be decided before step 6. Do not publish these figures as PROBE pricing.'));
   assert.match(proposal, /Pricing|pricing/);
-  const figureLines = proposal.split('\n').filter(line => /\$\d/.test(line));
-  assert.ok(figureLines.length >= 2 && figureLines.length <= 3);
-  for (const line of figureLines) {
-    assert.match(line, /proposal|scenario/i);
+  // No scenario figures in the public repo: pricing is undecided.
+  assert.doesNotMatch(proposal, /\$\d|USD\s+\d/);
+  const scenarioLines = proposal.split('\n').filter(line => /Proposal scenario [ABC]/.test(line));
+  assert.equal(scenarioLines.length, 3);
+  for (const line of scenarioLines) {
+    assert.match(line, /price undecided/);
     assert.ok(line.includes('[OPERATOR CONFIRM: supplier cost, margin, caps]'));
   }
   assert.match(proposal, /first paid wedge[^.\n]*capture \+ local case file/i);

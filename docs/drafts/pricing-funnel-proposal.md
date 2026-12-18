@@ -21,12 +21,13 @@ identity and not a paid accuracy guarantee.
 
 ## Options to compare, not decided prices
 
-All ranges are USD discussion scenarios, not offers. Compare demand and
-cost-per-usable-result using bounded staging evidence before choosing.
+All options are unpriced discussion scenarios, not offers; no scenario
+figures are recorded here pending an operator pricing decision. Compare
+demand and cost-per-usable-result using bounded staging evidence before choosing.
 
-- **Proposal scenario A — capture + local case file wedge:** USD $3–$8 per one-time allowance; assume user-triggered capture and a portable local evidence bundle, with no automatic renewals. Scope, eligibility and refunds remain open. Unit economics: [OPERATOR CONFIRM: supplier cost, margin, caps].
-- **Proposal scenario B — deeper cases:** USD $10–$20 per larger one-time research allowance; assume more evidence work per case, no automatic renewals and no guaranteed source success. Unit economics: [OPERATOR CONFIRM: supplier cost, margin, caps].
-- **Proposal scenario C — future monitoring:** USD $5–$15 per month only if a separate monitoring product is built and approved; assume bounded schedules and notification volume, not unlimited checks. Unit economics: [OPERATOR CONFIRM: supplier cost, margin, caps].
+- **Proposal scenario A — capture + local case file wedge:** one-time allowance (price undecided); assume user-triggered capture and a portable local evidence bundle, with no automatic renewals. Scope, eligibility and refunds remain open. Unit economics: [OPERATOR CONFIRM: supplier cost, margin, caps].
+- **Proposal scenario B — deeper cases:** larger one-time research allowance (price undecided); assume more evidence work per case, no automatic renewals and no guaranteed source success. Unit economics: [OPERATOR CONFIRM: supplier cost, margin, caps].
+- **Proposal scenario C — future monitoring:** recurring allowance (price undecided) only if a separate monitoring product is built and approved; assume bounded schedules and notification volume, not unlimited checks. Unit economics: [OPERATOR CONFIRM: supplier cost, margin, caps].
 
 **Proposal option D — API partners:** operator-negotiated scenario with pricing
 [OPERATOR CONFIRM: supplier cost, margin, caps], not an offer. The evidence

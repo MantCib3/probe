@@ -20,7 +20,9 @@ reason rewrites. It does not interpret clues or change a verdict.
 | `provenance.observedAt` | `evidence.checkedAt`, else context observation time, else `null` |
 | `provenance.captureId` / `provenance.caseId` | Optional, nullable client/local-generated capture and local-case identifiers supplied in context or retained from prior provenance; not required for a verdict or stored by the server by this envelope |
 | `provenance.source.sourceId` | Explicit context source ID, else result source ID, else prior provenance source ID, else `null` |
-| `provenance.source.name` | Result `source`, else `name`, else `null` |
+| `provenance.source.name` | Result `source`, else `name`, else prior provenance name, else `null` |
+| `provenance.source.url` | First valid http(s) URL from context (`sourceUrl`/`profileUrl`/`url`), result (`url`/`profileUrl`), else prior provenance, credentials stripped, else `null`; always `null` for suppressed results |
+| `provenance.source.host` | Hostname of `provenance.source.url`, else context/result/prior host, else `null` |
 | `provenance.decision` | Snapshot of `status`, `confidence`, copied `reasonCodes` array |
 
 `buildProvenance` reads method, status code and body hash from evidence, with
@@ -108,7 +110,7 @@ This initial additive envelope does not change classifier decision logic.
   [`docs/case-bundle.md`](case-bundle.md). The bundle retains allowlisted
   `evidence`/`provenance` identity and decision fields: schema and classifier
   versions, catalogue and evidence hashes, handle, metadata hints hash, observation time, method/status
-  fields, reason codes, source ID/name, decision snapshot and local capture/case
+  fields, reason codes, source ID/name/URL/host, decision snapshot and local capture/case
   IDs. `bodyHash`, full bodies, clues, arbitrary extra fields and entity links
   are omitted; allowlisted profile enrichment may be retained. Markdown, CSV
   and JSON scan exports remain separate formats.
@@ -147,7 +149,7 @@ confidence `0.98`, reason codes `["http_404"]`, method `http`, HTTP status `404`
   "observedAt": "2026-10-02T00:00:00.000Z",
   "captureId": null,
   "caseId": null,
-  "source": { "sourceId": "fixture-source", "name": "Example" },
+  "source": { "sourceId": "fixture-source", "name": "Example", "url": null, "host": null },
   "decision": {
     "status": "not_found",
     "confidence": 0.98,

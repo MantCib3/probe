@@ -11,17 +11,17 @@ test('maps each status and reason variant conservatively', () => {
     [{ status: 'not_found' }, 'not_found', 'none', false],
     [{ status: 'deleted' }, 'deleted', 'none', false],
     [{ status: 'blocked', reasonCodes: ['source_cooldown'] }, 'blocked', 'retry_later', true],
-    [{ status: 'auth_required' }, 'unknown', 'manual_check', false],
+    [{ status: 'auth_required' }, 'auth_required', 'manual_check', false],
     [{ status: 'unknown' }, 'unknown', 'manual_check', false],
     [{ status: 'unknown', reasonCodes: ['network_error'] }, 'unknown', 'manual_check', true],
-    [{ status: 'timeout' }, 'unknown', 'retry_later', true],
-    [{ status: 'error' }, 'unknown', 'retry_later', true],
+    [{ status: 'timeout' }, 'timeout', 'retry_later', true],
+    [{ status: 'error' }, 'error', 'retry_later', true],
     [{ status: 'skipped', reasonCodes: ['suppressed_by_request'] }, 'not_checked', 'none', false],
     [{ status: 'skipped', reasonCodes: ['username_format_incompatible'] }, 'not_checked', 'fix_handle', false],
     [{ status: 'skipped', formatReason: 'bad' }, 'not_checked', 'fix_handle', false],
     [{ status: 'skipped' }, 'not_checked', 'none', false],
-    [{ status: 'manual', reasonCodes: ['manual_check_required'] }, 'unknown', 'manual_check', false],
-    [{ status: 'link' }, 'unknown', 'manual_check', false],
+    [{ status: 'manual', reasonCodes: ['manual_check_required'] }, 'manual', 'manual_check', false],
+    [{ status: 'link' }, 'manual', 'manual_check', false],
     [{ status: 'not_checked', reasonCodes: ['entitlement_required'] }, 'not_checked', 'use_paid_source', false],
     [{ status: 'not_checked', reasonCodes: ['deadline_exceeded'] }, 'not_checked', 'retry_later', true],
     [{ status: 'not_checked', reasonCodes: ['capacity'] }, 'not_checked', 'retry_later', true],
@@ -32,6 +32,7 @@ test('maps each status and reason variant conservatively', () => {
     const mapped = mapVerdict(input);
     assert.deepEqual([mapped.verdict, mapped.nextAction, mapped.retryable], [verdict, nextAction, retryable], JSON.stringify(input));
     assert.equal(mapped.access, input?.status === 'auth_required' ? 'auth_required' : undefined);
+    assert.equal(mapped.state, input?.status || 'unknown', JSON.stringify(input));
   }
 });
 
@@ -50,15 +51,16 @@ test('snapshot: exact shape, counts, suppression and confidence thresholds', () 
   assert.deepEqual(envelope, {
     apiVersion: '1', requestKey: 'request', username: 'alice', checkedAt: '2026-01-01T00:00:00Z',
     catalogueHash: 'catalogue', classifierVersion: '1', classifierHash: 'classifier', evidenceSchemaVersion: 2,
-    complete: false, counts: { found: 1, not_found: 0, unknown: 0, blocked: 0, deleted: 0, not_checked: 2 },
+    complete: false, counts: { found: 1, not_found: 0, unknown: 0, blocked: 0, deleted: 0, not_checked: 2,
+      timeout: 0, error: 0, auth_required: 0, manual: 0 },
     results: [
-      { sourceId: 'one', sourceName: 'One', category: 'social', verdict: 'found', reasonCodes: ['ok'],
+      { sourceId: 'one', sourceName: 'One', category: 'social', verdict: 'found', state: 'found', reasonCodes: ['ok'],
         confidenceBand: 'high', httpStatus: 200, profileUrl: 'https://example.test/alice',
         checkedAt: '2026-01-01T00:00:00Z', retryable: false, nextAction: 'none', evidenceHash: 'hash' },
-      { sourceId: 'two', sourceName: 'Two', category: null, verdict: 'not_checked', reasonCodes: ['not_checked'],
+      { sourceId: 'two', sourceName: 'Two', category: null, verdict: 'not_checked', state: 'skipped', reasonCodes: ['not_checked'],
         confidenceBand: 'medium', httpStatus: null, profileUrl: null, checkedAt: '2026-01-01T00:00:00Z',
         retryable: false, nextAction: 'none', evidenceHash: null },
-      { sourceId: null, sourceName: null, category: null, verdict: 'not_checked', reasonCodes: ['deadline_exceeded'],
+      { sourceId: null, sourceName: null, category: null, verdict: 'not_checked', state: 'not_checked', reasonCodes: ['deadline_exceeded'],
         confidenceBand: 'low', httpStatus: null, profileUrl: null, checkedAt: '2026-01-01T00:00:00Z',
         retryable: true, nextAction: 'retry_later', evidenceHash: null },
     ],
@@ -89,7 +91,7 @@ test('unknown fields and nested hostile extras never escape', () => {
   assert.equal(auth.access, 'auth_required');
   assert.deepEqual(envelope.billing, { creditsCharged: 2 });
   assert.doesNotMatch(JSON.stringify(envelope), /secret|checkUrl|apiUrl|errorMsg|positiveMsg|checkMethod|cors|cfProxy|bodyHash|"confidence"|"profile"/);
-  assert.deepEqual(Object.keys(found), ['sourceId', 'sourceName', 'category', 'verdict', 'reasonCodes',
+  assert.deepEqual(Object.keys(found), ['sourceId', 'sourceName', 'category', 'verdict', 'state', 'reasonCodes',
     'confidenceBand', 'httpStatus', 'profileUrl', 'checkedAt', 'retryable', 'nextAction', 'evidenceHash', 'enrichment']);
 });
 
@@ -120,4 +122,21 @@ test('nested enrichment URLs use the HTTPS and private-host guard', () => {
   assert.deepEqual(result.enrichment.source, { profileUrl: null, fetchedUrl: null });
   assert.equal(result.enrichment.fields.picture.value, null);
   assert.deepEqual(result.enrichment.fields.links.value, ['https://example.test/ok']);
+});
+
+test('distinct states are counted separately and never collapsed into unknown', () => {
+  const envelope = buildPartnerEnvelope({ results: [
+    { status: 'timeout' }, { status: 'error' }, { status: 'auth_required' },
+    { status: 'manual' }, { status: 'link' }, { status: 'unknown' },
+    { status: 'blocked' }, { status: 'not_found' },
+  ] });
+  assert.deepEqual(envelope.results.map(r => r.verdict),
+    ['timeout', 'error', 'auth_required', 'manual', 'manual', 'unknown', 'blocked', 'not_found']);
+  assert.deepEqual(envelope.results.map(r => r.state),
+    ['timeout', 'error', 'auth_required', 'manual', 'link', 'unknown', 'blocked', 'not_found']);
+  assert.equal(envelope.counts.unknown, 1);
+  assert.equal(envelope.counts.timeout + envelope.counts.error +
+    envelope.counts.auth_required + envelope.counts.manual, 5);
+  assert.equal(Object.values(envelope.counts).reduce((a, b) => a + b), envelope.results.length);
+  assert.equal(envelope.results[2].access, 'auth_required');
 });

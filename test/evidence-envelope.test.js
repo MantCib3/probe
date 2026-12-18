@@ -49,7 +49,9 @@ for (const [status, fixture] of fixtures) {
       handle: typeof input.username === 'string' ? input.username : null, metadataHintsHash: null,
       evidenceHash: result.evidence.evidenceHash, observedAt: result.evidence.checkedAt,
       captureId: null, caseId: null,
-      source: { sourceId: context.sourceId, name: 'Example' },
+      source: { sourceId: context.sourceId, name: 'Example',
+        url: typeof input.url === 'string' ? input.url : null,
+        host: typeof input.url === 'string' ? 'example.test' : null },
       decision: { status, confidence: result.confidence, reasonCodes: result.reasonCodes },
     });
     assert.deepEqual(input, before);
@@ -207,7 +209,7 @@ test('provenance falls back to top-level evidence fields and context without I/O
   const result = { sourceId: 'direct', source: 'Source name', status: 'unknown', confidence: 0.3,
     reasonCodes: ['fixture'], detectionMethod: 'http', statusCode: 0, bodyHash: 'body' };
   const provenance = buildProvenance(result, { catalogueHash: context.catalogueHash, observedAt: checkedAt });
-  assert.deepEqual(provenance.source, { sourceId: 'direct', name: 'Source name' });
+  assert.deepEqual(provenance.source, { sourceId: 'direct', name: 'Source name', url: null, host: null });
   assert.equal(provenance.observedAt, checkedAt);
   assert.equal(provenance.evidenceHash, evidenceHashFor({
     ...provenance.decision, method: 'http', statusCode: 0, bodyHash: 'body',
@@ -215,7 +217,7 @@ test('provenance falls back to top-level evidence fields and context without I/O
   }));
   assert.equal(buildProvenance(result, context).source.sourceId, context.sourceId);
   assert.equal(buildProvenance({}).observedAt, null);
-  assert.deepEqual(buildProvenance({}).source, { sourceId: null, name: null });
+  assert.deepEqual(buildProvenance({}).source, { sourceId: null, name: null, url: null, host: null });
   assert.equal(makeClassifiedResult({}, 'unknown', ['fixture'], 0.3).evidence.schemaVersion, 2);
 });
 
@@ -269,4 +271,30 @@ test('classify ignores site clue/enrichment payloads across HTTP verdict fixture
     assert.equal(JSON.stringify(verdictProjection(normalizeResult(plain, context))),
       JSON.stringify(verdictProjection(normalizeResult(decorated, context))));
   }
+});
+
+test('provenance source carries URL/host additively without changing the hash', () => {
+  const base = { name: 'Example', status: 'found', confidence: 0.9, reasonCodes: ['ok'] };
+  const noUrl = attachEvidenceEnvelope(base, context);
+  const withUrl = attachEvidenceEnvelope(
+    { ...base, url: 'https://user:secret@www.example.test/alice' }, context);
+  assert.deepEqual(withUrl.provenance.source, { sourceId: context.sourceId, name: 'Example',
+    url: 'https://www.example.test/alice', host: 'www.example.test' });
+  // URL/host are not hash inputs: v2 hashes and v1 bundles are unaffected.
+  assert.equal(withUrl.provenance.evidenceHash, noUrl.provenance.evidenceHash);
+  assert.equal(JSON.stringify(verdictProjection(withUrl)), JSON.stringify(verdictProjection(noUrl)));
+  // Context URL wins; prior provenance is retained on re-attachment.
+  const ctx = attachEvidenceEnvelope(base, { ...context, sourceUrl: 'https://ctx.example.test/a' });
+  assert.equal(ctx.provenance.source.host, 'ctx.example.test');
+  assert.deepEqual(attachEvidenceEnvelope(withUrl).provenance.source, withUrl.provenance.source);
+  // Host-only fallback, and non-http(s)/invalid URLs are never recorded.
+  assert.deepEqual(buildProvenance({ ...base, host: 'example.test' }, context).source,
+    { sourceId: context.sourceId, name: 'Example', url: null, host: 'example.test' });
+  for (const url of ['javascript:alert(1)', 'ftp://example.test/a', 'not a url', 42]) {
+    assert.deepEqual(buildProvenance({ ...base, url }, context).source.url, null, String(url));
+  }
+  // Suppressed results never resurrect a source URL from prior provenance.
+  const suppressed = attachEvidenceEnvelope({ ...withUrl, url: null,
+    reasonCodes: ['suppressed_by_request'] }, context);
+  assert.deepEqual([suppressed.provenance.source.url, suppressed.provenance.source.host], [null, null]);
 });

@@ -136,9 +136,11 @@ test('new clean routes, legacy redirects and PNGs are delivered by the local ser
   assert.equal(identity.classifierVersion, '1.0.0');
   assert.equal(identity.evidenceSchemaVersion, 2);
   for (const method of ['GET', 'HEAD']) {
+    // Draft pending operator confirmation: not servable.
     const draft = await fetch(`${origin}/accuracy`, { method });
-    assert.equal(draft.status, 200);
-    if (method === 'GET') assert.match(await draft.text(), /DRAFT — operator confirmation required before publication/);
+    assert.equal(draft.status, 404);
+    const draftFile = await fetch(`${origin}/accuracy.html`, { method });
+    assert.equal(draftFile.status, 404);
   }
   assert.equal(identity.sources.active, JSON.parse(read('sites.json')).filter(site => !site.defunct).length);
   assert.equal(identity.node, process.version);
