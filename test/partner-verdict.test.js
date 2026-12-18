@@ -108,3 +108,16 @@ test('valid clues and enrichment decorate without changing verdict projection', 
   assert.equal(projection(decorated), projection(plain));
   assert.equal(buildPartnerEnvelope({ results: [{ ...result, clues: [null] }] }).results[0].clues, undefined);
 });
+
+test('nested enrichment URLs use the HTTPS and private-host guard', () => {
+  const result = buildPartnerEnvelope({ results: [{ status: 'found', enrichment: {
+    source: { profileUrl: 'http://example.test/a', fetchedUrl: 'https://127.0.0.1/a' },
+    fields: {
+      picture: { value: 'http://example.test/picture' },
+      links: { value: ['https://example.test/ok', 'https://127.0.0.1/private', 'http://example.test/no'] },
+    },
+  } }] }).results[0];
+  assert.deepEqual(result.enrichment.source, { profileUrl: null, fetchedUrl: null });
+  assert.equal(result.enrichment.fields.picture.value, null);
+  assert.deepEqual(result.enrichment.fields.links.value, ['https://example.test/ok']);
+});
