@@ -101,9 +101,9 @@ test('notepad and export include profile and evidence while accepting legacy pin
   context.URL.createObjectURL = value => { blob = value; return 'blob:fixture'; };
   vm.runInContext('exportMarkdown()', context);
   const text = await blob.text();
-  for (const expected of ['<Alice>', 'A bio', 'Earth', '2020-01-02', '0', '12', '34',
-    'Verified', 'id-1', '2025-01-02', 'alice@example.test', 'https://example.test/alice',
-    'Example @alice', '87%', 'match_<tag>', '2026-01-02T03:04:05Z', 'http', '200', 'Old pin']) {
+  for (const expected of ['\\<Alice\\>', 'A bio', 'Earth', '2020\\-01\\-02', '0', '12', '34',
+    'Verified', 'id\\-1', '2025\\-01\\-02', 'alice@example\\.test', 'https://example\\.test/alice',
+    'Example @alice', '87%', 'match\\_\\<tag\\>', '2026\\-01\\-02T03:04:05Z', 'http', '200', 'Old pin']) {
     assert.ok(text.includes(expected), expected);
   }
   assert.doesNotMatch(text, /undefined/);

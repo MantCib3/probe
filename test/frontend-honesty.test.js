@@ -114,9 +114,11 @@ test('paid panel stays hidden until either paid feature flag is enabled', () => 
   assert.equal(prepaidPanel.hidden, false);
 });
 
-test('case-file storage disclosure identifies the soft cap and possible silent failure', () => {
+test('case-file storage disclosure identifies the soft cap and visible failure warning', () => {
   assert.match(read('index.html'), /soft 25 MiB target; metadata can exceed it/);
-  assert.match(read('index.html'), /Browser storage failures may not be reported/);
+  assert.match(read('index.html'), /Browser storage failures show a visible warning/);
+  assert.match(read('index.html'), /download screenshots separately/);
+  assert.match(read('index.html'), /id="npCaseWarning" role="alert"/);
   assert.match(read('privacy.html'), /soft 25 MiB target/);
   assert.match(read('privacy.html'), /do not expire in PROBE/);
 });

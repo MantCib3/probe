@@ -1,0 +1,461 @@
+'use strict';
+
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const http = require('node:http');
+const path = require('node:path');
+const test = require('node:test');
+const vm = require('node:vm');
+
+const script = fs.readFileSync(path.join(__dirname, '..', 'script.js'), 'utf8');
+
+function between(start, end) {
+  const first = script.indexOf(start);
+  const last = first >= 0 ? script.indexOf(end, first + start.length) : -1;
+  assert.ok(first >= 0 && last > first, `missing ${start} or ${end}`);
+  return script.slice(first, last);
+}
+
+function functionSlice(name) {
+  const re = new RegExp(`(?:async\\s+)?function\\s+${name}\\s*\\(`);
+  const match = re.exec(script);
+  assert.ok(match, `missing function ${name}`);
+  const open = script.indexOf('{', match.index);
+  let depth = 0;
+  let quote = null;
+  let escaped = false;
+  for (let i = open; i < script.length; i++) {
+    const ch = script[i];
+    if (quote) {
+      if (escaped) escaped = false;
+      else if (ch === '\\') escaped = true;
+      else if (ch === quote) quote = null;
+      continue;
+    }
+    if (ch === '"' || ch === "'" || ch === '`') quote = ch;
+    else if (ch === '{') depth++;
+    else if (ch === '}') {
+      depth--;
+      if (depth === 0) return script.slice(match.index, i + 1);
+    }
+  }
+  assert.fail(`unterminated function ${name}`);
+}
+
+function makeContext(extra = {}) {
+  return vm.createContext({
+    URL, Blob, setTimeout() {}, console,
+    CASE_BUNDLE_MAX_DEPTH: 8, CASE_BUNDLE_MAX_NODES: 10000,
+    ...extra,
+  });
+}
+
+test('hostile URLs are rejected or returned as an inert Markdown link', () => {
+  const context = makeContext();
+  vm.runInContext(functionSlice('stripControls') + functionSlice('mdText') +
+    functionSlice('mdUrl') + functionSlice('safeUrl'), context);
+  for (const value of ['javascript:alert(1)', 'data:text/html,<script>', 'file:///etc/passwd', 'vbscript:msgbox(1)']) {
+    assert.equal(vm.runInContext(`mdUrl(${JSON.stringify(value)})`, context), '[url withheld]');
+    assert.equal(vm.runInContext(`safeUrl(${JSON.stringify(value)})`, context), '#');
+  }
+  for (const value of ['https://name:' + 'password@example.test/', 'https://example.test/a\nb',
+    'https://example.test/\u202Eevil', ' https://user@example.test/', ' \tjavascript:alert(1)']) {
+    assert.equal(context.safeUrl(value), '#', JSON.stringify(value));
+  }
+  assert.equal(context.safeUrl('  https://example.test/path  '), '#');
+  assert.match(vm.runInContext("mdUrl('https://example.test/a_(b)?x=1&y=2')", context), /^https:/);
+});
+
+test('download slugs neutralize traversal and preserve safe names', () => {
+  const context = makeContext();
+  vm.runInContext(functionSlice('safeFilenameSlug'), context);
+  assert.equal(context.safeFilenameSlug('../../A/B \u202eFile'), 'a-b-file');
+  assert.equal(context.safeFilenameSlug('...'), 'export');
+  assert.match(context.safeFilenameSlug('A'.repeat(100)), /^[a-z0-9-]{1,60}$/);
+});
+
+test('metadata preview withholds dangerous canonical URLs and invalid images', () => {
+  const body = { innerHTML: '', insertAdjacentHTML(_where, html) { this.innerHTML = html + this.innerHTML; } };
+  const nodes = { metaPreviewOverlay: { style: {} }, metaPreviewBody: body, metaPreviewDomain: {} };
+  const url = 'https://example.test/profile';
+  const capture = { metadata: { canonical: 'javascript:alert(1)', url }, mimeType: 'image/png', screenshot: 'aW1hZ2U=' };
+  const context = makeContext({ captures: { [url]: capture }, document: { getElementById: id => nodes[id] } });
+  vm.runInContext(between('function escHtml(', '\nfunction safeUrl(') +
+    ['safeUrl', 'safeCaseUrl', 'safeImageMime', 'validBase64', 'previewMeta']
+      .map(functionSlice).join('\n'), context);
+  context.previewMeta(url);
+  assert.match(body.innerHTML, /\[url withheld\]/);
+  assert.doesNotMatch(body.innerHTML, /href="javascript:/i);
+  assert.match(body.innerHTML, /href="https:\/\/example\.test\/profile"/);
+  assert.match(body.innerHTML, /data:image\/png;base64,aW1hZ2U=/);
+  for (const [mime, screenshot] of [
+    ['image/svg+xml', 'aW1hZ2U='], ['image/png', 'invalid!"'], ['image/jpeg', 'AAA'],
+  ]) {
+    capture.mimeType = mime; capture.screenshot = screenshot;
+    context.previewMeta(url);
+    assert.doesNotMatch(body.innerHTML, /<img\b/);
+  }
+  capture.mimeType = 'image/jpeg'; capture.screenshot = 'aW1hZ2U=';
+  context.previewMeta(url);
+  assert.match(body.innerHTML, /data:image\/jpeg;base64,aW1hZ2U=/);
+});
+
+test('Markdown text escapes headings, links, markup, controls and oversized values', () => {
+  const context = makeContext();
+  vm.runInContext(functionSlice('mdText') + functionSlice('stripControls'), context);
+  const markdown = vm.runInContext("mdText('# forged\\n[link](javascript:alert(1))')", context);
+  assert.ok(markdown.includes('\\# forged'));
+  assert.ok(markdown.includes('\\[link\\]'));
+  assert.ok(markdown.includes('\\(javascript:alert\\(1\\)\\)'));
+  assert.equal(vm.runInContext("stripControls('a\\u0000b', 2)", context), 'ab');
+  assert.equal(vm.runInContext("stripControls('abcdef', 3)", context), 'abc');
+});
+
+test('CSV formulas, pipe and percent cells are neutralised and quotes are escaped', () => {
+  const context = makeContext();
+  vm.runInContext(functionSlice('stripControls') + functionSlice('csvCell'), context);
+  for (const value of ['=2+5', '  =cmd', '\t=cmd', '|calc', '%1', '+cmd', '@SUM(A1:A2)', '-2+5']) {
+    const result = vm.runInContext(`csvCell(${JSON.stringify(value)})`, context);
+    assert.ok(result.startsWith('"'), value);
+    assert.match(result, /'/, value);
+  }
+  assert.equal(vm.runInContext("csvCell('He said \\\"hello\\\"')", context),
+    '"He said ""hello"""');
+  assert.equal(vm.runInContext("csvCell('A'.repeat(12000)).length", context), 1002);
+});
+
+test('case Markdown export treats pinned fields and URLs as untrusted text', async () => {
+  const context = makeContext({
+    $: id => id === 'npTitle'
+      ? { value: '# forged\n[bad](javascript:alert(1))' }
+      : id === 'npEditor' ? { innerText: '## forged\n![x](javascript:x)' } : {},
+    pinnedItems: [{
+      name: 'Bob',
+      url: 'javascript:alert(1)',
+      status: 'found',
+      profile: { name: '# injected', bio: '[bad](javascript:x)', links: ['javascript:x'] },
+      reasonCodes: ['# forged'],
+      evidence: { checkedAt: '<time>', method: 'http', statusCode: 200 },
+    }],
+    captures: {},
+    document: { createElement: () => ({ click() {} }) },
+  });
+  let blob;
+  context.URL = class extends URL {};
+  context.URL.createObjectURL = value => { blob = value; return 'blob:fixture'; };
+  context.URL.revokeObjectURL = () => {};
+  vm.runInContext(functionSlice('mdText') + functionSlice('stripControls') + functionSlice('mdUrl') +
+    functionSlice('safeUrl') + functionSlice('safeFilenameSlug') +
+    between('function exportMarkdown(', '\nfunction exportAllImages('), context);
+  vm.runInContext('exportMarkdown()', context);
+  const text = await blob.text();
+  assert.doesNotMatch(text, /\[[^\]]+\]\(javascript:[^)]+\)/);
+  assert.doesNotMatch(text, /  - Link: javascript:/);
+  assert.doesNotMatch(text, /\n## forged|\n# forged/);
+  assert.match(text, /\\#/);
+  assert.match(text, /\[url withheld\]/);
+});
+
+test('togglePin copies provenance for the local case without mutating the result', () => {
+  const context = makeContext({
+    pinnedItems: [],
+    pinStore: { putPin() {} },
+    ensurePinId: null,
+    fetchPinMeta() {},
+    updateNotepad() {},
+    lastScannedTarget: 'alice',
+    usernameInput: null,
+    currentCaseId: 'case-current',
+  });
+  vm.runInContext(functionSlice('ensureCurrentCaseId') + functionSlice('localId') +
+    functionSlice('ensurePinId') + functionSlice('togglePin'), context);
+  const result = { name: 'Alice', caseId: 'case-original', evidence: { checkedAt: '2026-01-01' },
+    provenance: { caseId: 'case-original', evidenceHash: 'a'.repeat(64),
+      decision: { status: 'found', confidence: 0.75, reasonCodes: ['match'] } } };
+  context.result = result;
+  context.button = { classList: { add() {}, remove() {} } };
+  vm.runInContext('togglePin(result, button)', context);
+  assert.equal(context.pinnedItems[0].caseId, 'case-current');
+  assert.equal(context.pinnedItems[0].provenance.caseId, 'case-current');
+  assert.deepEqual(result.provenance, { caseId: 'case-original', evidenceHash: 'a'.repeat(64),
+    decision: { status: 'found', confidence: 0.75, reasonCodes: ['match'] } });
+  assert.equal(result.caseId, 'case-original');
+  assert.equal('localId' in result, false);
+});
+
+test('case bundle builder and parser use the exact v1 shape and preserve closed fields', () => {
+  const context = makeContext({
+    fetch: () => { throw new Error('import must never fetch'); },
+    CASE_BUNDLE_MAX_BYTES: 10 * 1024 * 1024,
+    $: id => id === 'npTitle' ? { value: 'Fixture case' }
+      : id === 'npEditor' ? { innerText: 'Offline notes' } : {},
+  });
+  context.localStorage = { getItem: () => 'case-fixture', setItem() {} };
+  context.currentCaseId = 'case-fixture';
+  const slices = [
+    'localId', 'stripControls', 'safeUrl', 'safeCaseUrl', 'safeImageMime', 'caseExportFilename',
+    'exportEvidence', 'exportProfile', 'exportProvenance', 'exportResult',
+    'exportMetadata', 'exportCapture', 'ensureCurrentCaseId', 'ensurePinId',
+    'buildCaseBundle', 'validateCaseBundle', 'parseCaseBundle',
+  ];
+  vm.runInContext(slices.map(functionSlice).join('\n'), context);
+  vm.runInContext('globalThis.pinnedItems = []; globalThis.captures = {};', context);
+  const built = vm.runInContext('buildCaseBundle()', context);
+  assert.deepEqual(Object.keys(built).sort(), [
+    'bundleVersion', 'captures', 'caseId', 'evidenceSchemaVersion', 'generatedAt',
+    'notes', 'notesText', 'pins', 'schemaVersion', 'title',
+  ].sort());
+  assert.equal(built.bundleVersion, 1);
+  assert.equal(built.schemaVersion, 1);
+  assert.equal(built.evidenceSchemaVersion, 1);
+  assert.equal(built.caseId, 'case-fixture');
+  assert.equal(built.title, 'Fixture case');
+  assert.equal(built.notesText, 'Offline notes');
+  assert.equal(built.notes, 'Screenshots are omitted from case bundles.');
+  assert.equal(built.pins.length, 0);
+  assert.equal(built.captures.length, 0);
+
+  vm.runInContext(`pinnedItems = ${JSON.stringify([{
+    name: 'Alice', url: 'https://example.test/alice', status: 'found',
+    caseId: 'case-fixture', localId: 'pin-fixture',
+    evidence: { schemaVersion: 1, classifierVersion: '1.0.0', evidenceHash: 'b'.repeat(64),
+      checkedAt: '2026-01-01T00:00:00Z', method: 'http', statusCode: 200 },
+    provenance: { schemaVersion: 1, classifierVersion: '1.0.0', evidenceHash: 'b'.repeat(64),
+      caseId: 'case-fixture', decision: { status: 'found', confidence: 0.75, reasonCodes: ['match'] },
+      futureProvenance: { drop: true } },
+    futureField: { drop: true },
+  }])}; pinnedItems[0].url = 'javascript:alert(1)';`, context);
+  context.captures['https://example.test/alice'] = {
+    captureId: 'capture-1', capturedAt: 123, mimeType: 'image/png', screenshot: 'aW1hZ2U=',
+    metadata: { title: 'Snapshot', canonical: 'javascript:alert(1)', internal: 'secret' },
+    internal: 'secret',
+  };
+  const hostile = vm.runInContext('buildCaseBundle()', context);
+  assert.equal(hostile.captures.length, 1);
+  assert.equal(hostile.captures[0].screenshotOmitted, true);
+  assert.equal('screenshot' in hostile.captures[0], false);
+  assert.equal(hostile.captures[0].metadata.canonical, null);
+  hostile.captures.push({ url: null, captureId: 'url-less', capturedAt: 456,
+    mimeType: 'image/png', screenshot: 'aW1hZ2U=', metadata: { title: 'No URL' } });
+  const text = JSON.stringify(hostile);
+  const parsed = vm.runInContext(`parseCaseBundle(${JSON.stringify(text)})`, context);
+  assert.equal(parsed.pins[0].url, null);
+  assert.equal(parsed.pins[0].evidence.schemaVersion, 1);
+  assert.equal(parsed.pins[0].evidence.classifierVersion, '1.0.0');
+  assert.equal(parsed.pins[0].evidence.statusCode, 200);
+  assert.equal(parsed.pins[0].provenance.decision.confidence, 0.75);
+  assert.equal('futureField' in parsed.pins[0], false);
+  assert.equal('futureProvenance' in parsed.pins[0].provenance, false);
+  assert.equal(parsed.captures[0].captureId, 'capture-1');
+  assert.equal(parsed.captures[0].metadata.title, 'Snapshot');
+  assert.equal(parsed.captures[0].screenshotOmitted, true);
+  assert.equal('screenshot' in parsed.captures[0], false);
+  assert.equal('internal' in parsed.captures[0].metadata, false);
+  assert.equal(parsed.captures[1].url, null);
+  assert.equal(parsed.captures[1].captureId, 'url-less');
+  assert.equal(parsed.captures[1].metadata.title, 'No URL');
+  assert.equal(parsed.captures[1].screenshotOmitted, true);
+  assert.equal('screenshot' in parsed.captures[1], false);
+  assert.equal(parsed.notes, 'Screenshots are omitted from case bundles.');
+});
+
+test('bundle import rejects unsupported versions, forbidden keys, limits and unsafe captures', () => {
+  const context = makeContext({
+    localStorage: { getItem: () => 'case-1', setItem() {} },
+    CASE_BUNDLE_MAX_BYTES: 10 * 1024 * 1024,
+  });
+  vm.runInContext([
+    'localId', 'stripControls', 'safeUrl', 'safeCaseUrl', 'safeImageMime', 'exportEvidence', 'exportProfile',
+    'exportProvenance', 'exportResult', 'exportMetadata', 'exportCapture',
+    'ensureCurrentCaseId', 'ensurePinId', 'buildCaseBundle',
+    'validateCaseBundle', 'parseCaseBundle',
+  ].map(functionSlice).join('\n'), context);
+  vm.runInContext('globalThis.pinnedItems = []; globalThis.captures = {}; globalThis.currentCaseId = null;', context);
+  const base = {
+    bundleVersion: 1, schemaVersion: 1, evidenceSchemaVersion: 1,
+    caseId: 'case-1', title: 'Case', notesText: 'Notes', generatedAt: '2026-01-01T00:00:00.000Z',
+    pins: [], captures: [], notes: 'Notes',
+  };
+  for (const payload of [
+    { ...base, bundleVersion: 99 },
+    { ...base, schemaVersion: 99 },
+    { ...base, evidenceSchemaVersion: 99 },
+  ]) {
+    assert.throws(() => vm.runInContext(`parseCaseBundle(${JSON.stringify(JSON.stringify(payload))})`, context));
+  }
+  for (const key of ['__proto__', 'constructor', 'prototype']) {
+    const payload = JSON.parse(JSON.stringify(base));
+    payload.pins.push(JSON.parse(`{"nested":{"${key}":{"polluted":true}}}`));
+    assert.throws(() => context.parseCaseBundle(JSON.stringify(payload)), /forbidden/i, key);
+  }
+  assert.throws(() => vm.runInContext(`parseCaseBundle(${JSON.stringify(JSON.stringify({
+    ...base, pins: Array.from({ length: 2001 }, () => ({})),
+  }))})`, context));
+  assert.throws(() => vm.runInContext(`parseCaseBundle(${JSON.stringify(JSON.stringify({
+    ...base, captures: Array.from({ length: 2001 }, () => ({})),
+  }))})`, context));
+  const overLimit = 'x'.repeat(10 * 1024 * 1024 + 1);
+  assert.throws(() => context.parseCaseBundle(overLimit), /10 MiB/i);
+});
+
+test('JSON export allowlists nested fields and retains evidence and provenance', () => {
+  let downloaded;
+  const context = makeContext({
+    currentMode: 'username', usernameInput: { value: '../../alice' },
+    currentCaseId: 'case-1',
+    results: [{ name: 'Alice', url: 'javascript:alert(1)', status: 'found',
+      secret: 'internal-token', profile: { bio: 'A bio', internal: 'internal-profile' },
+      evidence: { schemaVersion: 1, classifierVersion: '1.0.0', internal: 'internal-evidence' },
+      provenance: { caseId: 'case-1', decision: { confidence: 0.8, secret: 'internal-decision' } } }],
+    downloadText: (content, filename) => { downloaded = { content, filename }; },
+  });
+  vm.runInContext(['localId', 'ensureCurrentCaseId', 'stripControls', 'safeUrl', 'safeCaseUrl',
+    'safeFilenameSlug', 'exportEvidence', 'exportProfile', 'exportProvenance', 'exportResult', 'exportJson']
+    .map(functionSlice).join('\n'), context);
+  context.exportJson();
+  const payload = JSON.parse(downloaded.content);
+  assert.equal(payload.results[0].url, null);
+  assert.equal(payload.results[0].profile.bio, 'A bio');
+  assert.equal(payload.results[0].evidence.schemaVersion, 1);
+  assert.equal(payload.results[0].evidence.classifierVersion, '1.0.0');
+  assert.equal(payload.results[0].provenance.decision.confidence, 0.8);
+  assert.doesNotMatch(downloaded.content, /internal-(token|profile|evidence|decision)/);
+  assert.doesNotMatch(downloaded.filename, /[\\/]/);
+});
+
+test('bundle UI import merges locally without fetching and warns on storage failure', async () => {
+  let fetchCount = 0;
+  const warnings = [];
+  const title = { value: 'old' };
+  const editor = {
+    textContent: 'Existing case notes',
+    get innerText() { return this.textContent; },
+    set innerText(value) { this.textContent = value; },
+  };
+  const stored = {};
+  const url = 'https://example.test/a';
+  const context = makeContext({
+    CASE_BUNDLE_MAX_BYTES: 10 * 1024 * 1024,
+    fetch: () => { fetchCount++; throw new Error('unexpected network request'); },
+    window: { confirm: () => true },
+    $: id => id === 'npTitle' ? title : id === 'npEditor' ? editor : null,
+    localStorage: { setItem(key, value) { stored[key] = value; } },
+    pinnedItems: [{ name: 'Existing', localId: 'existing' }],
+    captures: { [url]: { screenshot: 'aW1hZ2U=', mimeType: 'image/png' } },
+    pinStore: { putPin: async () => ({ ok: false }), putCapture: async () => ({ ok: true }) },
+    showCaseWarning: message => warnings.push(message),
+    updateNotepad() {},
+  });
+  vm.runInContext(['localId', 'ensurePinId', 'stripControls', 'safeUrl', 'safeCaseUrl', 'safeImageMime',
+    'exportEvidence', 'exportProfile', 'exportProvenance', 'exportResult', 'exportMetadata',
+    'encodePlainText', 'validateCaseBundle', 'parseCaseBundle', 'importCaseBundle'].map(functionSlice).join('\n') +
+    between('function escHtml(', '\nfunction safeUrl('), context);
+  const bundle = {
+    bundleVersion: 1, schemaVersion: 1, evidenceSchemaVersion: 1, caseId: 'case-1',
+    title: 'Imported', notesText: '<img src=x onerror=alert(1)>',
+    generatedAt: '2026-01-01T00:00:00Z',
+    pins: [{ name: 'Imported', url, localId: 'untrusted-id' }],
+    captures: [
+      { url, captureId: 'capture-1', metadata: { title: 'Imported capture' }, screenshot: 'bad' },
+      { url: null, captureId: 'capture-local', metadata: { title: 'URL-less capture' }, screenshot: 'bad' },
+    ],
+    notes: 'Screenshots are omitted from case bundles.',
+  };
+  const text = JSON.stringify(bundle);
+  assert.equal(await context.importCaseBundle({ size: Buffer.byteLength(text), text: async () => text }), true);
+  assert.equal(fetchCount, 0);
+  assert.equal(context.pinnedItems.length, 2);
+  assert.notEqual(context.pinnedItems[1].localId, 'untrusted-id');
+  assert.equal(context.captures[url].screenshot, 'aW1hZ2U=');
+  assert.equal(context.captures[url].metadata.title, 'Imported capture');
+  assert.equal(context.captures['capture-local'].metadata.title, 'URL-less capture');
+  assert.equal(context.captures['capture-local'].screenshot, '');
+  assert.equal(context.captures['capture-local'].screenshotOmitted, true);
+  assert.ok(editor.textContent.includes('Existing case notes'));
+  assert.ok(editor.textContent.includes(bundle.notesText));
+  assert.ok(stored.probe_case_content.includes('Existing case notes'));
+  assert.ok(stored.probe_case_content.includes('onerror'));
+  assert.match(warnings.at(-1), /not saved/i);
+  const before = context.pinnedItems.length;
+  assert.equal(await context.importCaseBundle({ size: 2, text: async () => '{}' }), false);
+  assert.equal(context.pinnedItems.length, before);
+  assert.ok(warnings.at(-1));
+  assert.equal(fetchCount, 0);
+});
+
+test('legacy URL-keyed pins migrate once, survive reload and stay deleted', async t => {
+  const { chromium } = require('playwright');
+  let browser;
+  try {
+    const executablePath = fs.existsSync(chromium.executablePath())
+      ? chromium.executablePath() : '/usr/bin/chromium';
+    browser = await chromium.launch({ headless: true, executablePath });
+  } catch (error) {
+    t.skip(`Chromium unavailable: ${error.message}`);
+    return;
+  }
+  const server = http.createServer((_req, res) => {
+    res.writeHead(200, { 'content-type': 'text/html' });
+    res.end('<!doctype html><title>Local IndexedDB fixture</title>');
+  });
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  t.after(async () => {
+    await browser.close();
+    await new Promise(resolve => server.close(resolve));
+  });
+  const origin = `http://127.0.0.1:${server.address().port}/`;
+  const page = await browser.newPage();
+  await page.goto(origin);
+  const url = 'https://example.test/legacy';
+  await page.evaluate(async url => {
+    const request = indexedDB.open('probe-case', 1);
+    request.onupgradeneeded = () => {
+      request.result.createObjectStore('pins', { keyPath: 'key' });
+      request.result.createObjectStore('captures', { keyPath: 'url' });
+    };
+    const db = await new Promise((resolve, reject) => {
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => reject(request.error);
+    });
+    await new Promise((resolve, reject) => {
+      const tx = db.transaction('pins', 'readwrite');
+      tx.objectStore('pins').put({ key: url, url, name: 'Legacy', status: 'found', pinnedAt: Date.now() });
+      tx.oncomplete = resolve;
+      tx.onerror = () => reject(tx.error);
+    });
+    db.close();
+  }, url);
+
+  const source = [
+    'let pinnedItems = [], captures = {}, currentCaseId = null, caseStorageWarning = "";',
+    'function updateNotepad() {}',
+    ['localId', 'ensureCurrentCaseId', 'ensurePinId', 'showCaseWarning', 'safeImageMime', 'validBase64']
+      .map(functionSlice).join('\n'),
+    between('/* Pin + capture persistence', "\ndocument.addEventListener('DOMContentLoaded', restorePins);"),
+  ].join('\n');
+  async function restore() {
+    await page.addScriptTag({ content: source });
+    await page.evaluate(() => restorePins());
+  }
+  async function persistedPins() {
+    return page.evaluate(async () => (await pinStore.loadAll()).pins);
+  }
+
+  await restore();
+  const first = await persistedPins();
+  assert.equal(first.length, 1, 'migration must not leave the URL-keyed record alongside the new record');
+  assert.ok(first[0].localId);
+  const id = first[0].localId;
+  assert.equal(first[0].url, url);
+  await page.reload();
+  await restore();
+  const second = await persistedPins();
+  assert.equal(second.length, 1, 'reload must not duplicate a migrated pin');
+  assert.equal(second[0].localId, id, 'the local pin ID must survive reload');
+  assert.equal(await page.evaluate(() => pinnedItems.length), 1);
+  assert.equal(await page.evaluate(async () => (await pinStore.deletePin(pinnedItems[0])).ok), true);
+  await page.reload();
+  await restore();
+  assert.equal((await persistedPins()).length, 0, 'deleted legacy pins must not reappear');
+  assert.equal(await page.evaluate(() => pinnedItems.length), 0);
+});
