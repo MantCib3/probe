@@ -50,7 +50,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=Outfit:wght@400;500;600;700&family=Bebas+Neue&display=swap">
-  <link rel="stylesheet" href="styles.min.css?v=27">
+  <link rel="stylesheet" href="styles.min.css?v=28">
   <!-- Cloudflare Turnstile — replace data-sitekey with your own key from dash.cloudflare.com -->
   <script src="https://challenges.cloudflare.com/turnstile/v0/api.js" defer></script>
 </head>
@@ -103,8 +103,11 @@
       <details id="paid" class="paid-panel" hidden>
         <summary>Optional paid credits</summary>
         <p id="paidStatus" role="status" aria-live="polite">Disabled. No measured paid rates are approved. Free scans are unchanged.</p>
-        <label class="toggle-label"><input type="checkbox" id="paidOptIn" disabled> Allow paid checks under the terms below (off by default) <a href="/terms">Terms</a> · <a href="/privacy">Privacy</a></label>
-        <p id="paidTerms">Terms load with paid configuration</p>
+        <label class="toggle-label"><input type="checkbox" id="paidOptIn" disabled> <span>Allow paid checks — I agree to the <a href="/terms" target="_blank" rel="noopener">Terms</a> and <a href="/privacy" target="_blank" rel="noopener">Privacy Policy</a></span></label>
+        <details id="paidCheckTermsDetails">
+          <summary>Paid check terms (full text)</summary>
+          <p id="paidTerms">Terms load with paid configuration</p>
+        </details>
         <p id="paidRates">Rates unavailable — paid execution disabled.</p>
         <div id="paidControls" hidden>
           <details id="paidSessionHelp">
@@ -134,8 +137,12 @@
           </details>
           <div id="paidPack" hidden>
             <p id="paidPackBalance" role="status" aria-live="polite"></p>
-            <p id="paidPackTerms"></p>
-            <label><input type="checkbox" id="paidPackConsent"> I agree to the prepaid credit terms above</label>
+            <p id="paidPackSummary"></p>
+            <details>
+              <summary>Prepaid credit terms (full text)</summary>
+              <p id="paidPackTerms"></p>
+            </details>
+            <label><input type="checkbox" id="paidPackConsent"> <span>I agree to the <a href="/terms" target="_blank" rel="noopener">Terms</a> and <a href="/privacy" target="_blank" rel="noopener">Privacy Policy</a></span></label>
             <button type="button" class="btn" id="paidBuyPack" disabled>Buy credit pack with Stripe</button>
             <p id="paidPackStatus" role="status" aria-live="polite"></p>
           </div>
@@ -443,6 +450,6 @@
     </div>
   </div>
 
-  <script src="script.min.js?v=31" defer></script>
+  <script src="script.min.js?v=32" defer></script>
 </body>
 </html>

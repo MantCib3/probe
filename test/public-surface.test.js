@@ -76,6 +76,12 @@ test('terms route serves the prepaid terms and refund policy', () => {
   const response = get('/terms');
   assert.equal(response.statusCode, 200);
   assert.match(String(response.body), /USD 5 buys 100 credits/);
+  for (const phrase of ['only after Stripe confirms payment', 'Do not buy another pack while your balance is near the cap',
+    'expire after 90 days', 'device and browser profile may see them',
+    'Stripe may retain identity and payment records', 'pseudonymous references, consent and a credit ledger',
+    'store it only to restore access to your balance']) {
+    assert.ok(String(response.body).includes(phrase), phrase);
+  }
   assert.match(String(response.body), /\[OPERATOR TO CONFIRM: governing law\]/);
   assert.equal(head('/terms').statusCode, 200);
 });
