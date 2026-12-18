@@ -579,8 +579,22 @@ let pinnedItems = [];       // cards pinned to case notepad
 let captures    = {};       // { [url]: { metadata, screenshot, mimeType } }
 let currentCaseId = null;
 let caseStorageWarning = '';
+let analystState = { analystVersion: 1, requirement: null, actions: [] };
 
 const CASE_BUNDLE_MAX_BYTES = 10 * 1024 * 1024;
+const ANALYST_STORAGE_KEY = 'probe_case_analyst_v1';
+const ANALYST_MAX_ACTIONS = 1000;
+const ANALYST_MAX_STORAGE_BYTES = 512 * 1024;
+const ANALYST_DISPOSITIONS = Object.freeze(['unreviewed', 'confirmed', 'rejected', 'excluded']);
+const ANALYST_ACTION_TYPES = Object.freeze(['confirm', 'reject', 'exclude', 'include', 'annotate',
+  'grade', 'requirement', 'export', 'import', 'revert']);
+const ANALYST_AXES = Object.freeze({
+  sourceReliability: Object.freeze(['high', 'moderate', 'low', 'cannot_judge']),
+  observationCredibility: Object.freeze(['confirmed', 'probable', 'possible', 'doubtful', 'cannot_judge']),
+  samePersonProbability: Object.freeze(['almost_certainly_not', 'highly_unlikely', 'unlikely',
+    'realistic_possibility', 'likely', 'highly_likely', 'almost_certain', 'cannot_judge']),
+  analyticalConfidence: Object.freeze(['high', 'moderate', 'low', 'cannot_judge']),
+});
 
 function localId(prefix = 'local') {
   try {
