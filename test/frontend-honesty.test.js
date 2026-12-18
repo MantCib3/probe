@@ -174,4 +174,7 @@ test('not-found and note placeholders meet AA contrast and note fields have visi
   assert.match(css, /\.np-title-input:focus-visible,\s*\.np-editor:focus-visible\s*\{\s*outline:\s*2px solid/);
   assert.match(css, /@media \(max-width: 600px\)[\s\S]*?#paidControls button \{ width: 100%; min-height: 44px; \}/);
   assert.match(css, /\.side-panel\.detached \.sp-inner \{\s*max-width: min\(92vw, 420px\)/);
+  assert.match(css, /#paidTerms,\s*#paidPackTerms\s*\{[^}]*border:[^}]*color:\s*var\(--muted/s);
+  assert.match(css, /#paidControls label:not\(:has\(input\[type="checkbox"\]\)\)\s*\{\s*display:\s*grid/);
+  assert.match(css, /#paidControls label:has\(input\[type="checkbox"\]\)\s*\{\s*display:\s*inline-flex;[^}]*gap:/);
 });

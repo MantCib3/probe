@@ -3065,7 +3065,8 @@ a.site-url::after { content: ' ↗'; font-size: 0.7rem; opacity: 0.6; }
   background: #fafafa;
 }
 #paidPackBalance { font-size: 1.3rem; font-weight: 700; color: var(--text, #222); }
-#paidTerms {
+#paidTerms,
+#paidPackTerms {
   padding: 0.75rem;
   border: 1px solid var(--border, #ddd);
   border-radius: 0.5rem;
@@ -3086,7 +3087,9 @@ a.site-url::after { content: ' ↗'; font-size: 0.7rem; opacity: 0.6; }
   background: #fafafa;
 }
 #paidControls details summary { cursor: pointer; min-height: 44px; padding: 0.6rem 0; font-weight: 600; }
-#paidControls label { display: grid; gap: 0.35rem; }
+#paidControls label:not(:has(input[type="checkbox"])) { display: grid; gap: 0.35rem; }
+#paidControls label:has(input[type="checkbox"]) { display: inline-flex; align-items: flex-start; gap: 0.35rem; }
+#paidControls label:has(input[type="checkbox"]) input[type="checkbox"] { flex-shrink: 0; }
 #paidControls input:not([type="checkbox"]),
 #paidControls select { box-sizing: border-box; padding: 0.55rem; max-width: 100%; }
 #paidJobs { padding-left: 2rem; overflow-wrap: anywhere; }
