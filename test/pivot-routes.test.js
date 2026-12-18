@@ -45,8 +45,10 @@ test('pivot endpoints return only manual links without outbound requests', t => 
     assert.ok(results.length > 0);
     assert.ok(results.every(item => item.status === 'link' && item.url.startsWith('https://')));
     for (const item of results) {
-      assert.equal(item.evidence.catalogueHash, LAB_RUNTIME_FINGERPRINT.catalogSha256);
-      assert.equal(item.provenance.catalogueHash, LAB_RUNTIME_FINGERPRINT.catalogSha256);
+      assert.equal(item.evidence.catalogueHash, LAB_RUNTIME_FINGERPRINT.catalogueHash);
+      assert.equal(item.provenance.catalogueHash, LAB_RUNTIME_FINGERPRINT.catalogueHash);
+      assert.equal(item.provenance.handle, null);
+      assert.equal(item.provenance.metadataHintsHash, LAB_RUNTIME_FINGERPRINT.metadataHintsSha256);
       assert.equal(item.provenance.source.sourceId, null);
       assert.match(item.provenance.evidenceHash, /^[a-f0-9]{64}$/);
     }

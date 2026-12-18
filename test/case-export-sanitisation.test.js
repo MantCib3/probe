@@ -210,7 +210,7 @@ test('case bundle builder and parser use the exact v1 shape and preserve closed 
   ].sort());
   assert.equal(built.bundleVersion, 1);
   assert.equal(built.schemaVersion, 1);
-  assert.equal(built.evidenceSchemaVersion, 1);
+  assert.equal(built.evidenceSchemaVersion, 2);
   assert.equal(built.caseId, 'case-fixture');
   assert.equal(built.title, 'Fixture case');
   assert.equal(built.notesText, 'Offline notes');
@@ -282,6 +282,49 @@ test('case bundle builder and parser use the exact v1 shape and preserve closed 
   assert.equal(fullParsed.pins.length, 2000);
   assert.equal(fullBundle.captures[0].capturedAt, Date.parse('2026-01-01T00:00:00Z'));
   assert.equal(fullParsed.captures[0].capturedAt, Date.parse('2026-01-01T00:00:00Z'));
+});
+
+test('v1 and v2 evidence fixtures round-trip without rehashing pins', () => {
+  const context = makeContext({
+    CASE_BUNDLE_MAX_BYTES: 10 * 1024 * 1024,
+    $: id => id === 'npTitle' ? { value: 'Fixture' } : { innerText: 'Notes' },
+    fetch: () => { throw new Error('unexpected network request'); },
+  });
+  context.localStorage = { getItem: () => 'case-fixture', setItem() {} };
+  context.currentCaseId = 'case-fixture';
+  const slices = ['localId', 'stripControls', 'safeUrl', 'safeCaseUrl', 'safeImageMime',
+    'exportEvidence', 'exportProfile', 'exportProvenance', 'exportResult', 'exportMetadata',
+    'isIsoTimestamp', 'exportCapture', 'ensureCurrentCaseId', 'ensurePinId',
+    'buildCaseBundle', 'validateCaseBundle', 'parseCaseBundle'];
+  vm.runInContext(slices.map(functionSlice).join('\n'), context);
+  vm.runInContext('globalThis.pinnedItems = []; globalThis.captures = {};', context);
+  const provenance = { schemaVersion: 1, classifierVersion: '1.0.0', catalogueHash: 'a'.repeat(64),
+    evidenceHash: 'b'.repeat(64), observedAt: '2026-01-01T00:00:00Z', captureId: null, caseId: null,
+    source: { sourceId: 'fixture', name: 'Example' },
+    decision: { status: 'found', confidence: 0.9, reasonCodes: ['fixture'] } };
+  const v1 = { bundleVersion: 1, schemaVersion: 1, evidenceSchemaVersion: 1, caseId: 'case-fixture',
+    title: 'Fixture', notesText: 'Notes', generatedAt: '2026-01-01T00:00:00Z',
+    pins: [{ name: 'Example', status: 'found', pinnedAt: 123, provenance }], captures: [] };
+  const parsed = context.parseCaseBundle(JSON.stringify(v1));
+  assert.equal(parsed.evidenceSchemaVersion, 1);
+  assert.equal(JSON.stringify(parsed.pins[0].provenance), JSON.stringify(provenance));
+  context.pinnedItems = parsed.pins;
+  const exported = context.buildCaseBundle();
+  assert.equal(JSON.stringify(exported.pins[0].provenance), JSON.stringify(provenance));
+  assert.equal(exported.evidenceSchemaVersion, 2);
+  exported.pins[0].provenance.handle = 'Fixture';
+  exported.pins[0].provenance.metadataHintsHash = 'c'.repeat(64);
+  const v2 = context.parseCaseBundle(JSON.stringify(exported));
+  context.pinnedItems = v2.pins;
+  const again = context.buildCaseBundle();
+  const comparable = bundle => {
+    const copy = JSON.parse(JSON.stringify(bundle));
+    delete copy.generatedAt;
+    for (const pin of copy.pins) delete pin.localId;
+    return copy;
+  };
+  assert.deepEqual(comparable(again), comparable(exported));
+  assert.throws(() => context.parseCaseBundle(JSON.stringify({ ...v1, evidenceSchemaVersion: 3 })), /Unsupported/);
 });
 
 test('oversized case exports warn instead of downloading an unimportable bundle', () => {

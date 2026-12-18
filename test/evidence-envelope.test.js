@@ -3,7 +3,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const crypto = require('node:crypto');
-const { classify, makeClassifiedResult, normalizeResult, CLASSIFIER_VERSION, EVIDENCE_SCHEMA_VERSION } = require('../server');
+const { classify, makeClassifiedResult, normalizeResult, CLASSIFIER_VERSION, EVIDENCE_SCHEMA_VERSION, LAB_RUNTIME_FINGERPRINT } = require('../server');
 const {
   canonicalJson, evidenceHashFor, buildProvenance, attachEvidenceEnvelope, stripClues, verdictProjection,
 } = require('../lib/evidence-envelope');
@@ -45,7 +45,8 @@ for (const [status, fixture] of fixtures) {
     assert.equal(result.evidence.catalogueHash, context.catalogueHash);
     assert.match(result.evidence.evidenceHash, /^[a-f0-9]{64}$/);
     assert.deepEqual(result.provenance, {
-      schemaVersion: 1, classifierVersion: '1.0.0', catalogueHash: context.catalogueHash,
+      schemaVersion: 2, classifierVersion: '1.0.0', catalogueHash: context.catalogueHash,
+      handle: typeof input.username === 'string' ? input.username : null, metadataHintsHash: null,
       evidenceHash: result.evidence.evidenceHash, observedAt: result.evidence.checkedAt,
       captureId: null, caseId: null,
       source: { sourceId: context.sourceId, name: 'Example' },
@@ -59,14 +60,43 @@ for (const [status, fixture] of fixtures) {
 }
 
 test('hash uses exactly the documented fields with explicit nulls for missing values', () => {
-  const expected = '{"bodyHash":null,"catalogueHash":null,"classifierVersion":null,"confidence":null,"method":null,"reasonCodes":null,"sourceId":null,"status":null,"statusCode":null}';
+  const expected = '{"bodyHash":null,"catalogueHash":null,"classifierVersion":null,"confidence":null,"handle":null,"method":null,"reasonCodes":null,"sourceId":null,"status":null,"statusCode":null}';
   assert.equal(evidenceHashFor(), crypto.createHash('sha256').update(expected).digest('hex'));
   assert.equal(evidenceHashFor({ checkedAt, clues: ['ignored'] }), evidenceHashFor());
   assert.equal(evidenceHashFor({
     status: 'not_found', confidence: 0.98, reasonCodes: ['http_404'], method: 'http',
     statusCode: 404, bodyHash: null, sourceId: 'fixture-source',
     classifierVersion: CLASSIFIER_VERSION, catalogueHash: context.catalogueHash,
-  }), '0c7f3de8d3ec1447fe2a173c09c7d901ca665aae106e2962700717ffffcfc7fa');
+  }), 'a21d95d8e8a03634aac0f5e653f070f9f79c524c16518e36c7247ecf0dc08f03');
+});
+
+test('composite catalogue and metadata hints fingerprints identify their inputs', () => {
+  const fp = LAB_RUNTIME_FINGERPRINT;
+  assert.equal(fp.catalogueHash, crypto.createHash('sha256').update(canonicalJson({
+    engineCatalog: fp.engineCatalogSha256, sites: fp.catalogSha256,
+  })).digest('hex'));
+  assert.notEqual(fp.catalogueHash, fp.catalogSha256);
+  assert.match(fp.metadataHintsSha256, /^[a-f0-9]{64}$/);
+});
+
+test('handle is exact hash identity and metadata hints are retained but excluded', () => {
+  const input = { name: 'Example', status: 'found', username: ' Fixture ' };
+  const first = normalizeResult(input, { ...context, metadataHintsHash: 'hints-a' });
+  const other = normalizeResult(input, { ...context, handle: 'fixture', metadataHintsHash: 'hints-b' });
+  assert.equal(first.provenance.handle, ' Fixture ');
+  assert.notEqual(first.evidence.evidenceHash, other.evidence.evidenceHash);
+  const retained = attachEvidenceEnvelope(first);
+  assert.equal(retained.provenance.metadataHintsHash, 'hints-a');
+  assert.equal(retained.provenance.handle, ' Fixture ');
+  const hintsChanged = attachEvidenceEnvelope(first, { metadataHintsHash: 'hints-b' });
+  assert.equal(hintsChanged.evidence.evidenceHash, first.evidence.evidenceHash);
+  const cleared = attachEvidenceEnvelope(first, { handle: null, metadataHintsHash: null });
+  assert.equal(cleared.provenance.handle, null);
+  assert.equal(cleared.provenance.metadataHintsHash, null);
+  assert.notEqual(cleared.evidence.evidenceHash, first.evidence.evidenceHash);
+  assert.equal(attachEvidenceEnvelope(first, { handle: 42 }).provenance.handle, null);
+  const priorOnly = attachEvidenceEnvelope({ ...first, username: undefined });
+  assert.equal(priorOnly.provenance.handle, ' Fixture ');
 });
 
 test('capture and local-case context never affects evidence hash or verdict projection', () => {
@@ -186,7 +216,7 @@ test('provenance falls back to top-level evidence fields and context without I/O
   assert.equal(buildProvenance(result, context).source.sourceId, context.sourceId);
   assert.equal(buildProvenance({}).observedAt, null);
   assert.deepEqual(buildProvenance({}).source, { sourceId: null, name: null });
-  assert.equal(makeClassifiedResult({}, 'unknown', ['fixture'], 0.3).evidence.schemaVersion, 1);
+  assert.equal(makeClassifiedResult({}, 'unknown', ['fixture'], 0.3).evidence.schemaVersion, 2);
 });
 
 const cluePayload = {

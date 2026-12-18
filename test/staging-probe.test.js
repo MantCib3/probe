@@ -57,7 +57,7 @@ test('staging verdict envelopes include the resolved catalogue and source identi
   const catalogueHash = 'b'.repeat(64);
   const fixture = setup({
     sites: [{ name: 'Example', sourceId: 'fixture-source' }],
-    runtimeFingerprint: { catalogSha256: catalogueHash },
+    runtimeFingerprint: { catalogueHash },
     normalizeResult,
   });
   const response = await fixture.request();

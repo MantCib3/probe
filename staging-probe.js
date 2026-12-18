@@ -504,7 +504,8 @@ function createStagingHandler(options) {
         controlMarkers = extractControlMarkerEvidence(captured, body.username);
       }
       send(200, { ok: true, runtimeFingerprint, variant: body.variant || 'catalog',
-        result: options.normalizeResult(result, { catalogueHash: runtimeFingerprint?.catalogSha256, sourceId: site.sourceId }),
+        result: options.normalizeResult(result, { catalogueHash: runtimeFingerprint?.catalogueHash,
+          metadataHintsHash: runtimeFingerprint?.metadataHintsSha256, sourceId: site.sourceId, handle: body.username }),
         ...(campaignProbe ? isControl ? { guardedControls: options.controlCampaign.status(body) }
           : { guardedCampaign: options.censusCampaign.status(body) } : {}),
         ...(controlMarkers ? { controlMarkerEvidence: controlMarkers } : {}),
