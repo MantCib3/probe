@@ -36,9 +36,12 @@ function safeDatabaseError(error) {
       : 'Database connection/check failed. Connection details withheld; check the private URI, project status and TLS settings.';
   }
   const identifier = /^[A-Za-z0-9_]{1,63}$/;
-  const fields = ['table', 'constraint', 'routine']
+  const code = error?.code;
+  const generic = message.startsWith('Database connection/check failed.');
+  const fields = generic && typeof code === 'string' && /^[A-Z0-9_]{2,20}$/.test(code) ? [`code=${code}`] : [];
+  fields.push(...['table', 'constraint', 'routine']
     .filter(field => typeof error?.[field] === 'string' && identifier.test(error[field]))
-    .map(field => `${field}=${error[field]}`);
+    .map(field => `${field}=${error[field]}`));
   if (['legacy_currency_frozen', 'attempt_owner_immutable'].includes(error?.message)) {
     fields.push(`message=${error.message}`);
   }
