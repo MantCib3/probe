@@ -87,6 +87,34 @@ test('capture and local-case context never affects evidence hash or verdict proj
   }
 });
 
+test('reattachment preserves provenance identity unless context explicitly overrides it', () => {
+  const originalContext = { ...context, captureId: 'capture-1', caseId: 'case-1' };
+  const result = normalizeResult(classifyFixture(), originalContext);
+  for (const refreshed of [attachEvidenceEnvelope(result), normalizeResult(result, {})]) {
+    assert.equal(refreshed.provenance.catalogueHash, originalContext.catalogueHash);
+    assert.equal(refreshed.provenance.captureId, originalContext.captureId);
+    assert.equal(refreshed.provenance.caseId, originalContext.caseId);
+    assert.equal(refreshed.provenance.source.sourceId, originalContext.sourceId);
+    assert.equal(refreshed.evidence.evidenceHash, result.evidence.evidenceHash);
+  }
+  const override = { catalogueHash: 'b'.repeat(64), captureId: 'capture-2', caseId: 'case-2', sourceId: 'other' };
+  const refreshed = normalizeResult(result, override);
+  assert.equal(refreshed.provenance.catalogueHash, override.catalogueHash);
+  assert.equal(refreshed.provenance.captureId, override.captureId);
+  assert.equal(refreshed.provenance.caseId, override.caseId);
+  assert.equal(refreshed.provenance.source.sourceId, override.sourceId);
+  assert.notEqual(refreshed.evidence.evidenceHash, result.evidence.evidenceHash);
+  const cleared = attachEvidenceEnvelope(result, { catalogueHash: null, captureId: null, caseId: null, sourceId: null });
+  assert.equal(cleared.provenance.catalogueHash, null);
+  assert.equal(cleared.provenance.captureId, null);
+  assert.equal(cleared.provenance.caseId, null);
+  assert.equal(cleared.provenance.source.sourceId, null);
+  assert.equal(attachEvidenceEnvelope({ ...result, provenance: undefined }).provenance.catalogueHash, context.catalogueHash);
+  const stale = { ...result, provenance: { ...result.provenance, decision: {}, evidenceHash: 'stale',
+    observedAt: 'stale', classifierVersion: 'stale' } };
+  assert.deepEqual(attachEvidenceEnvelope(stale).provenance, result.provenance);
+});
+
 test('unknown future fields are preserved but do not influence attachment or verdicts', () => {
   const input = classifyFixture();
   const baseline = attachEvidenceEnvelope(input, context);
@@ -148,13 +176,14 @@ test('normalization preserves legacy fields and refreshes hashes after reason re
 test('provenance falls back to top-level evidence fields and context without I/O', () => {
   const result = { sourceId: 'direct', source: 'Source name', status: 'unknown', confidence: 0.3,
     reasonCodes: ['fixture'], detectionMethod: 'http', statusCode: 0, bodyHash: 'body' };
-  const provenance = buildProvenance(result, { ...context, observedAt: checkedAt });
+  const provenance = buildProvenance(result, { catalogueHash: context.catalogueHash, observedAt: checkedAt });
   assert.deepEqual(provenance.source, { sourceId: 'direct', name: 'Source name' });
   assert.equal(provenance.observedAt, checkedAt);
   assert.equal(provenance.evidenceHash, evidenceHashFor({
     ...provenance.decision, method: 'http', statusCode: 0, bodyHash: 'body',
     sourceId: 'direct', classifierVersion: CLASSIFIER_VERSION, catalogueHash: context.catalogueHash,
   }));
+  assert.equal(buildProvenance(result, context).source.sourceId, context.sourceId);
   assert.equal(buildProvenance({}).observedAt, null);
   assert.deepEqual(buildProvenance({}).source, { sourceId: null, name: null });
   assert.equal(makeClassifiedResult({}, 'unknown', ['fixture'], 0.3).evidence.schemaVersion, 1);

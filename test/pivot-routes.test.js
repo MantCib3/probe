@@ -5,6 +5,7 @@ const dns = require('node:dns').promises;
 const http = require('node:http');
 const https = require('node:https');
 const test = require('node:test');
+const { LAB_RUNTIME_FINGERPRINT } = require('../lib/config');
 const { handleEmailCheck, handlePhoneCheck, handleDomainCheck } = require('../lib/routes/intel');
 const { handleQuickCheck } = require('../lib/routes/scan');
 
@@ -43,6 +44,12 @@ test('pivot endpoints return only manual links without outbound requests', t => 
     assert.equal(events.at(-1).type, 'done');
     assert.ok(results.length > 0);
     assert.ok(results.every(item => item.status === 'link' && item.url.startsWith('https://')));
+    for (const item of results) {
+      assert.equal(item.evidence.catalogueHash, LAB_RUNTIME_FINGERPRINT.catalogSha256);
+      assert.equal(item.provenance.catalogueHash, LAB_RUNTIME_FINGERPRINT.catalogSha256);
+      assert.equal(item.provenance.source.sourceId, null);
+      assert.match(item.provenance.evidenceHash, /^[a-f0-9]{64}$/);
+    }
   }
 
   const quick = response();
