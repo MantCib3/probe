@@ -577,6 +577,42 @@ let quickCheckAbort = null;
 let caseEvents = [];
 let pinnedItems = [];       // cards pinned to case notepad
 let captures    = {};       // { [url]: { metadata, screenshot, mimeType } }
+let currentCaseId = null;
+let caseStorageWarning = '';
+
+const CASE_BUNDLE_MAX_BYTES = 10 * 1024 * 1024;
+
+function localId(prefix = 'local') {
+  try {
+    if (globalThis.crypto && typeof globalThis.crypto.randomUUID === 'function') {
+      return `${prefix}-${globalThis.crypto.randomUUID()}`;
+    }
+  } catch (_) {}
+  return `${prefix}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
+}
+
+function ensureCurrentCaseId() {
+  if (!currentCaseId) {
+    try { currentCaseId = localStorage.getItem('probe_case_id') || localId('case'); }
+    catch (_) { currentCaseId = localId('case'); }
+  }
+  try { localStorage.setItem('probe_case_id', currentCaseId); } catch (_) {}
+  return currentCaseId;
+}
+
+function ensurePinId(pin) {
+  if (!pin.localId) pin.localId = localId('pin');
+  return pin.localId;
+}
+
+function showCaseWarning(message) {
+  caseStorageWarning = String(message || '');
+  const warning = typeof $ === 'function' ? $('npCaseWarning') : null;
+  if (warning) {
+    warning.textContent = caseStorageWarning;
+    warning.style.display = caseStorageWarning ? '' : 'none';
+  }
+}
 
 /* Pin + capture persistence (IndexedDB, client-side only). */
 const PIN_RETENTION_DAYS = 90;
@@ -621,19 +657,65 @@ const pinStore = (() => {
       t.onabort = () => reject(t.error);
     });
   }
-  const pinKey = pin => pin.url || pin.id || (pin.id = `pin-${Date.now()}-${Math.random().toString(36).slice(2)}`);
+  const pinKey = pin => {
+    if (typeof ensurePinId === 'function') ensurePinId(pin);
+    else if (!pin.localId) pin.localId = `pin-${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
+    pin.key = pin.localId;
+    return pin.key;
+  };
   return {
     async putPin(pin) {
-      try { await tx('pins', 'readwrite', st => st.put({ ...pin, key: pinKey(pin), pinnedAt: pin.pinnedAt || Date.now() })); } catch (_) {}
+      if (typeof ensurePinId === 'function') ensurePinId(pin);
+      else if (!pin.localId) pin.localId = `pin-${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
+      try {
+        await tx('pins', 'readwrite', st => st.put({ ...pin, key: pinKey(pin), pinnedAt: pin.pinnedAt || Date.now() }));
+        return { ok: true };
+      } catch (error) {
+        caseStorageWarning = 'Not saved in this browser — export your case bundle.';
+        showCaseWarning(caseStorageWarning);
+        return { ok: false, error };
+      }
     },
     async deletePin(pin) {
-      try { await tx('pins', 'readwrite', st => st.delete(pin.url || pin.id)); } catch (_) {}
+      try {
+        await tx('pins', 'readwrite', st => st.delete(pin.key || pin.localId || pin.id));
+        return { ok: true };
+      } catch (error) {
+        caseStorageWarning = 'Not saved in this browser — export your case bundle.';
+        showCaseWarning(caseStorageWarning);
+        return { ok: false, error };
+      }
+    },
+    async migrateLegacyPin(pin) {
+      ensurePinId(pin);
+      pin.key = pin.localId;
+      try {
+        await tx('pins', 'readwrite', st => {
+          if (pin.legacyKey && pin.legacyKey !== pin.localId) st.delete(pin.legacyKey);
+          st.put({ ...pin, key: pin.localId, pinnedAt: pin.pinnedAt || Date.now() });
+        });
+        return { ok: true };
+      } catch (error) {
+        showCaseWarning('Not saved in this browser — export your case bundle.');
+        return { ok: false, error };
+      }
     },
     async putCapture(url, capture, onTooLarge) {
+      ensureCurrentCaseId();
+      if (!capture.captureId) capture.captureId = localId('capture');
       try {
         const record = { url, metadata: capture.metadata || {}, mimeType: capture.mimeType || '',
+          captureId: capture.captureId,
           capturedAt: Date.parse(capture.metadata?.capturedAt) || Date.now(),
           screenshot: capture.screenshot || '', screenshotEvicted: !!capture.screenshotEvicted };
+          const recordMime = safeImageMime(record.mimeType);
+          if (!recordMime) record.mimeType = '';
+          if (record.screenshot && (!recordMime || !validBase64(record.screenshot))) {
+            record.screenshot = '';
+            record.screenshotEvicted = true;
+            capture.screenshot = '';
+            capture.screenshotEvicted = true;
+          }
         if (record.screenshot.length > CAPTURE_PER_ITEM_CAP_BYTES) {
           record.screenshot = ''; record.screenshotEvicted = true;
           if (onTooLarge) onTooLarge();
@@ -653,9 +735,18 @@ const pinStore = (() => {
             record.screenshot = ''; record.screenshotEvicted = true; record.bytes = captureBytes(record);
             await tx('captures', 'readwrite', st => st.put(record));
             if (onTooLarge) onTooLarge();
-          } else throw e;
+            capture.screenshot = '';
+            capture.screenshotEvicted = true;
+              caseStorageWarning = 'Not saved in this browser — export your case bundle.';
+              showCaseWarning(caseStorageWarning);
+              return { ok: true, screenshotEvicted: true };
+            } else throw e;
         }
+        return { ok: true, screenshotEvicted: record.screenshotEvicted };
       } catch (_) { /* persistence failure never fails a capture */ }
+        caseStorageWarning = 'Not saved in this browser — export your case bundle.';
+        showCaseWarning(caseStorageWarning);
+        return { ok: false, screenshotEvicted: !!capture.screenshotEvicted };
     },
     async deleteCapture(url) {
       try { await tx('captures', 'readwrite', st => st.delete(url)); } catch (_) {}
@@ -678,11 +769,28 @@ const pinStore = (() => {
 async function restorePins() {
   try {
     const { pins, captures: caps } = await pinStore.loadAll();
-    if (pins.length && !pinnedItems.length) pinnedItems = pins;
-    for (const c of caps) captures[c.url] = { metadata: c.metadata, screenshot: c.screenshot,
-      mimeType: c.mimeType, screenshotEvicted: c.screenshotEvicted };
+    for (const pin of pins) {
+      const legacyKey = pin.key && pin.key !== pin.localId ? pin.key : null;
+      pin.legacyKey = legacyKey;
+      if (typeof ensurePinId === 'function') ensurePinId(pin);
+      else if (!pin.localId) pin.localId = `pin-${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
+      pin.key = pin.localId;
+      if (!pinnedItems.some(existing => existing.localId === pin.localId)) pinnedItems.push(pin);
+      await pinStore.migrateLegacyPin(pin);
+    }
+    for (const c of caps) {
+      const captureId = c.captureId || localId('capture');
+      captures[c.url] = {
+      metadata: c.metadata || {}, screenshot: c.screenshot || '', mimeType: c.mimeType || '',
+      captureId, screenshotEvicted: !!c.screenshotEvicted,
+      capturedAt: c.capturedAt || null,
+      };
+      if (!c.captureId) pinStore.putCapture(c.url, captures[c.url]);
+    }
     updateNotepad();
-  } catch (_) { /* in-memory fallback */ }
+  } catch (_) {
+    showCaseWarning('Saved pins and captures could not be restored. Browser storage may be unavailable.');
+  }
 }
 document.addEventListener('DOMContentLoaded', restorePins);
 
@@ -870,23 +978,117 @@ function escHtml(str) {
 
 function safeUrl(url) {
   try {
-    const u = new URL(url);
-    return (u.protocol === 'https:' || u.protocol === 'http:') ? url : '#';
+    const text = String(url == null ? '' : url);
+    if (!text || /[\s\u0000-\u001F\u007F-\u009F\u200E\u200F\u202A-\u202E\u2066-\u2069]/u.test(text)) return '#';
+    const u = new URL(text);
+    if (u.protocol !== 'https:' && u.protocol !== 'http:') return '#';
+    if (u.username || u.password) return '#';
+    return u.href;
   } catch (_) { return '#'; }
 }
 
 function sanitizeRichHtml(html) {
+  const maxBytes = 100 * 1024;
+  const raw = String(html == null ? '' : html);
+  if (new Blob([raw]).size > maxBytes) return null;
+  const text = raw
+    .replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F-\u009F\u200E\u200F\u202A-\u202E\u2066-\u2069]/g, '');
+  if (!text) return '';
   const template = document.createElement('template');
-  template.innerHTML = String(html || '');
+  template.innerHTML = text;
   const allowed = new Set(['B', 'STRONG', 'U', 'UL', 'OL', 'LI', 'BR', 'DIV', 'P']);
+  const blocked = new Set(['SCRIPT', 'STYLE', 'TEMPLATE', 'IFRAME', 'OBJECT', 'EMBED']);
   [...template.content.querySelectorAll('*')].forEach(element => {
+    if (blocked.has(element.tagName)) {
+      element.remove();
+      return;
+    }
     if (!allowed.has(element.tagName)) {
       element.replaceWith(...element.childNodes);
       return;
     }
     [...element.attributes].forEach(attribute => element.removeAttribute(attribute.name));
   });
-  return template.innerHTML;
+
+  const output = template.innerHTML;
+  return new Blob([output]).size <= maxBytes ? output : null;
+}
+
+function mdText(value) {
+  return stripControls(value, 10000).replace(/\r\n?|\n/g, ' ')
+    .replace(/\\/g, '\\\\')
+    .replace(/[*_{}\[\]()#+\-.!|<>&]/g, match => `\\${match}`);
+}
+
+function saveCaseNotes(html) {
+  const saved = sanitizeRichHtml(html);
+  if (saved === null) {
+    showCaseWarning('Notes exceed 100 KiB after formatting and were not saved in this browser. Export your case bundle or shorten the notes.');
+    return false;
+  }
+  const previous = localStorage.getItem('probe_case_content');
+  if (previous && sanitizeRichHtml(previous) === null &&
+      !window.confirm('Previously saved notes exceed 100 KiB and could not be loaded. Replace those saved notes with the current editor contents? The previous notes will be lost. Cancel to keep them.')) {
+    showCaseWarning('Previously saved oversized notes are preserved. Current notes were not saved. Export the current case bundle before leaving.');
+    return false;
+  }
+  localStorage.setItem('probe_case_content', saved);
+  return true;
+}
+
+function mdUrl(value) {
+  const safe = safeUrl(value);
+  return safe === '#' ? '[url withheld]' : safe;
+}
+
+function stripControls(value, limit = 1000) {
+  return String(value == null ? '' : value)
+    .replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F-\u009F\u200E\u200F\u202A-\u202E\u2066-\u2069]/g, '')
+    .replace(/\r\n?/g, '\n')
+    .slice(0, limit);
+}
+
+function encodePlainText(value) {
+  return escHtml(stripControls(value, 100000));
+}
+
+function decodePlainText(value) {
+  try {
+    const textarea = document.createElement('textarea');
+    textarea.innerHTML = String(value || '');
+    return stripControls(textarea.value, 100000);
+  } catch (_) {
+    return stripControls(String(value || '')
+      .replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"')
+      .replace(/&#39;/g, "'").replace(/&amp;/g, '&'), 100000);
+  }
+}
+
+function isIsoTimestamp(value) {
+  if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,3})?(?:Z|[+-]\d{2}:?\d{2})$/.test(value)) return false;
+  const date = new Date(value);
+  return Number.isFinite(date.getTime());
+}
+
+function safeImageMime(mimeType) {
+  return mimeType === 'image/png' || mimeType === 'image/jpeg' ? mimeType : null;
+}
+
+function validBase64(value, maxBytes = 2 * 1024 * 1024) {
+  if (typeof value !== 'string' || !value) return false;
+  if (value.length > Math.ceil(maxBytes * 4 / 3) + 4) return false;
+  if (!/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(value)) return false;
+  return value.length % 4 === 0;
+}
+
+function safeFilenameSlug(value, fallback = 'export') {
+  const slug = String(value == null ? '' : value)
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 60)
+    .replace(/-+$/g, '');
+  return slug || fallback;
 }
 
 /* ── Validation ──────────────────────────────────────────────────────── */
@@ -1004,10 +1206,12 @@ function queueQuickCheck(_username) {
 /* fetchPinMeta — call /api/link-preview to resolve og:image for pinned URLs */
 function fetchPinMeta(idx) {
   const p = pinnedItems[idx];
-  if (!p || !p.url || captures[p.url]) return;
+  if (!p || !p.url || captures[p.url] || p.imported || p.captureId) return;
+  p.metaFetchPending = true;
   fetch(`/api/link-preview?url=${encodeURIComponent(p.url)}`)
     .then(r => r.ok ? r.json() : null)
     .then(data => {
+      if (!pinnedItems.includes(p) || captures[p.url]?.captureId || p.captureId || p.imported) return;
       // Store result (image may be null) — either way clears the loading state
       captures[p.url] = {
         metadata: data && data.image ? { ogImage: data.image } : {},
@@ -1017,6 +1221,7 @@ function fetchPinMeta(idx) {
       updateNotepad();
     })
     .catch(() => {
+      if (captures[p.url]?.captureId || p.captureId || p.imported) return;
       captures[p.url] = { metadata: {}, screenshot: '', mimeType: '' };
       updateNotepad();
     });
@@ -1069,14 +1274,26 @@ function togglePin(r, btn) {
     }
     btn.classList.remove('pinned');
   } else {
-    pinnedItems.push({ name: r.name, url: r.url || '', status: r.status, category: r.category || '',
+    const pinCaseId = (typeof ensureCurrentCaseId === 'function')
+      ? ensureCurrentCaseId()
+      : (typeof currentCaseId === 'string' && currentCaseId
+        ? currentCaseId
+        : `case-${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`);
+    const pinProvenance = r.provenance && typeof r.provenance === 'object'
+      ? { ...r.provenance, caseId: pinCaseId }
+      : null;
+    const pin = { name: r.name, url: r.url || '', status: r.status, category: r.category || '',
       sourceId: r.sourceId || null,
-      profile: r.profile || null, evidence: r.evidence || null, provenance: r.provenance || null, confidence: r.confidence,
+      profile: r.profile || null, evidence: r.evidence || null, provenance: pinProvenance,
+      caseId: pinCaseId, captureId: r.captureId || null, confidence: r.confidence,
       enrichment: r.enrichment || null,
       reasonCodes: r.reasonCodes, statusCode: r.statusCode, detectionMethod: r.detectionMethod,
       displayName: r.displayName, resolvedBy: r.resolvedBy, verificationLabel: r.verificationLabel,
-      username: r.username || lastScannedTarget || (usernameInput ? usernameInput.value.trim() : '') });
-    pinStore.putPin(pinnedItems[pinnedItems.length - 1]);
+      username: r.username || lastScannedTarget || (usernameInput ? usernameInput.value.trim() : '') };
+    if (typeof ensurePinId === 'function') ensurePinId(pin);
+    else if (!pin.localId) pin.localId = `pin-${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
+    pinnedItems.push(pin);
+    pinStore.putPin(pin);
     btn.classList.add('pinned');
     // Auto-fetch metadata for newly pinned item
     if (r.url) fetchPinMeta(pinnedItems.length - 1);
@@ -1119,7 +1336,7 @@ function updateNotepad() {
     const linkHtml = (href !== '#' && p.url)
       ? `<a href="${href}" target="_blank" rel="noopener noreferrer">${escHtml(p.name)}</a>`
       : `<span>${escHtml(p.name)}</span>`;
-    const cap = p.url && captures[p.url];
+    const cap = p.url ? captures[p.url] : (captures[p.captureId] || captures[p.localId]);
     const m   = cap ? (cap.metadata || {}) : null;
     const metaHtml = m ? (() => {
       const title = (m.title || m.ogTitle || '').slice(0, 80);
@@ -1139,7 +1356,9 @@ function updateNotepad() {
       ${profile ? profileBlockHtml(profile, enrichment, Object.prototype.hasOwnProperty.call(p, 'enrichment')) : ''}
       ${evidenceParts.length ? `<div class="np-pin-meta">${evidenceParts.map(escHtml).join(' · ')}</div>` : ''}
       ${metaHtml}
-      ${cap && cap.screenshot ? `<img class="np-pin-shot" alt="Page screenshot" src="data:${escHtml(cap.mimeType || 'image/jpeg')};base64,${cap.screenshot}"><button class="np-capture-dl" data-dl-pin-image="${escHtml(p.url)}">↓ image</button>` : ''}
+      ${cap && cap.screenshot && safeImageMime(cap.mimeType) && validBase64(cap.screenshot)
+        ? `<img class="np-pin-shot" alt="Page screenshot" src="data:${escHtml(cap.mimeType)};base64,${cap.screenshot}">${p.url ? `<button class="np-capture-dl" data-dl-pin-image="${escHtml(p.url)}">↓ image</button>` : ''}`
+        : ''}
       ${cap && cap.screenshotEvicted ? '<div class="np-pin-meta">screenshot cleared to save space — download to keep</div>' : ''}
       ${p.captureError ? `<div class="np-pin-meta np-pin-capture-error">${escHtml(p.captureError)}</div>` : ''}
       <button class="np-capture-free" data-capture-idx="${i}">Capture metadata free (512 KiB)</button>
@@ -1195,7 +1414,19 @@ async function captureFreePin(idx, btn) {
     if (!res.ok) throw new Error(data.error === 'free_capture_automatic_sources_only'
       ? 'Free capture covers automatic catalogue sources only; use paid capture for this pin.'
       : (data.error || 'Free capture failed.'));
-    if (p.url) { captures[p.url] = { ...(captures[p.url] || {}), metadata: data.metadata }; pinStore.putCapture(p.url, captures[p.url]); }
+    if (p.url) {
+      captures[p.url] = { ...(captures[p.url] || {}), metadata: data.metadata };
+      if (!captures[p.url].captureId) captures[p.url].captureId = localId('capture');
+      const saved = await pinStore.putCapture(p.url, captures[p.url]);
+      if (!saved || saved.ok === false) p.captureError = 'Capture was free, but it was not saved in this browser. Download important captures.';
+    } else {
+      ensurePinId(p);
+      captures[p.localId] = { ...(captures[p.localId] || {}), metadata: data.metadata,
+        captureId: p.captureId || localId('capture'), url: null };
+      p.captureId = captures[p.localId].captureId;
+      const saved = await pinStore.putCapture(p.localId, captures[p.localId]);
+      if (!saved || saved.ok === false) p.captureError = 'Capture was free, but it was not saved in this browser.';
+    }
     p.captureError = data.truncated ? 'Free capture truncated at 512 KiB.' : '';
     p.capturedMetadata = data.metadata;
   } catch (error) {
@@ -1246,13 +1477,37 @@ async function captureMetadataPin(idx, btn, action = 'metadata') {
       captures[p.url] = { ...(captures[p.url] || {}), metadata: data.metadata,
         screenshot: data.screenshot || captures[p.url]?.screenshot || '',
         mimeType: data.mimeType || captures[p.url]?.mimeType || '' };
-      await pinStore.putCapture(p.url, captures[p.url], () => {
+      if (!captures[p.url].captureId) captures[p.url].captureId = localId('capture');
+      const saved = await pinStore.putCapture(p.url, captures[p.url], () => {
         screenshotTooLarge = true;
       });
+      if (!saved || saved.ok === false) {
+        p.captureError = 'Capture was charged but not saved in this browser — download it now.';
+      } else if (!p.captureError) {
+        p.captureError = screenshotTooLarge
+          ? 'Screenshot too large to save in browser — download it to keep it.' : '';
+      }
+    } else {
+      ensurePinId(p);
+      p.captureId = p.captureId || localId('capture');
+      captures[p.localId] = {
+        ...(captures[p.localId] || {}),
+        metadata: data.metadata,
+        screenshot: data.screenshot || captures[p.localId]?.screenshot || '',
+        mimeType: data.mimeType || captures[p.localId]?.mimeType || '',
+        captureId: p.captureId,
+        url: null,
+      };
+      const saved = await pinStore.putCapture(p.localId, captures[p.localId], () => {
+        screenshotTooLarge = true;
+      });
+      if (!saved || saved.ok === false) {
+        p.captureError = 'Capture was charged but not saved in this browser — download it now.';
+      } else if (!p.captureError) {
+        p.captureError = screenshotTooLarge
+          ? 'Screenshot too large to save in browser — download it to keep it.' : '';
+      }
     }
-    // Do not overwrite the too-large-to-save message with success.
-    p.captureError = screenshotTooLarge
-      ? 'Screenshot too large to save in browser — download it to keep it.' : '';
     p.capturedMetadata = data.metadata;
   } catch (error) {
     p.captureError = error.message;
@@ -1357,7 +1612,7 @@ function renderCaptures() {
         ${extras ? `<div class="np-cap-extras">${extras}</div>` : ''}
         <div class="np-capture-dl-row">
           <button class="np-capture-dl" data-dl-meta="${escHtml(url)}" title="Download metadata JSON">↓ meta</button>
-          ${c.screenshot && !c.screenshotEvicted ? `<button class="np-capture-dl" data-dl-image="${escHtml(url)}" title="Download screenshot">↓ image</button>` : ''}
+          ${c.screenshot && !c.screenshotEvicted && safeImageMime(c.mimeType) && validBase64(c.screenshot) ? `<button class="np-capture-dl" data-dl-image="${escHtml(url)}" title="Download screenshot">↓ image</button>` : ''}
           ${c.screenshotEvicted ? '<span class="np-cap-field">screenshot cleared to save space — download to keep</span>' : ''}
           <button class="np-capture-dl np-preview-btn" data-preview-url="${escHtml(url)}" title="Preview metadata">👁 preview</button>
         </div>
@@ -1378,12 +1633,12 @@ function renderCaptures() {
 function downloadCaptureMeta(url) {
   const c = captures[url];
   if (!c) return;
-  const domain = (() => { try { return new URL(url).hostname.replace(/\./g, '-'); } catch { return 'meta'; } })();
-  const payload = JSON.stringify({ url, ...c.metadata }, null, 2);
+  const safeUrlValue = typeof url === 'string' && safeCaseUrl(url) !== '#' ? safeCaseUrl(url) : null;
+  const payload = JSON.stringify(exportCapture(c, safeUrlValue), null, 2);
   const blob = new Blob([payload], { type: 'application/json' });
   const a = document.createElement('a');
   a.href = URL.createObjectURL(blob);
-  a.download = `meta-${domain}.json`;
+  a.download = `meta-${safeFilenameSlug(safeUrlValue ? (() => { try { return new URL(safeUrlValue).hostname; } catch (_) { return ''; } })() : 'capture', 'capture')}.json`;
   a.click();
   setTimeout(() => URL.revokeObjectURL(a.href), 5000);
 }
@@ -1391,12 +1646,14 @@ function downloadCaptureMeta(url) {
 function downloadCaptureImage(url) {
   const c = captures[url];
   if (!c || !c.screenshot) return;
-  const domain = (() => { try { return new URL(url).hostname.replace(/\./g, '-'); } catch { return 'capture'; } })();
+  const mime = safeImageMime(c.mimeType);
+  if (!mime || !validBase64(c.screenshot)) return;
+  const domain = (() => { try { return safeFilenameSlug(new URL(url).hostname, 'capture'); } catch { return 'capture'; } })();
   const bytes = Uint8Array.from(atob(c.screenshot), ch => ch.charCodeAt(0));
-  const blob = new Blob([bytes], { type: c.mimeType || 'image/jpeg' });
+  const blob = new Blob([bytes], { type: mime });
   const a = document.createElement('a');
   a.href = URL.createObjectURL(blob);
-  a.download = `capture-${domain}.jpg`;
+  a.download = `capture-${domain}.${mime === 'image/png' ? 'png' : 'jpg'}`;
   a.click();
   setTimeout(() => URL.revokeObjectURL(a.href), 5000);
 }
@@ -1430,8 +1687,9 @@ function previewMeta(url) {
   const isLink = k => k === 'URL' || k === 'Canonical' || k === 'OG Image';
   body.innerHTML = fields.map(([k, v]) => {
     const safeV = escHtml(v);
+    const linkSafe = isLink(k) ? safeCaseUrl(v) : '#';
     const val = isLink(k)
-      ? `<a href="${safeV}" target="_blank" rel="noopener noreferrer">${safeV}</a>`
+      ? (linkSafe !== '#' ? `<a href="${escHtml(linkSafe)}" target="_blank" rel="noopener noreferrer">${escHtml(linkSafe)}</a>` : '<span>[url withheld]</span>')
       : safeV;
     return `<div class="meta-preview-row">
       <span class="meta-preview-key">${escHtml(k)}</span>
@@ -1440,10 +1698,11 @@ function previewMeta(url) {
   }).join('');
 
   // Add screenshot preview at top if available
-  if (c.screenshot) {
+  const previewMime = safeImageMime(c.mimeType);
+  if (c.screenshot && previewMime && validBase64(c.screenshot)) {
     body.insertAdjacentHTML('afterbegin',
       `<div class="meta-preview-screenshot">
-        <img src="data:${c.mimeType};base64,${c.screenshot}" alt="Page screenshot" style="width:100%;border-radius:6px;margin-bottom:10px;">
+        <img src="data:${previewMime};base64,${c.screenshot}" alt="Page screenshot" style="width:100%;border-radius:6px;margin-bottom:10px;">
        </div>`);
   }
 
@@ -1462,9 +1721,356 @@ document.addEventListener('DOMContentLoaded', () => {
   }
 });
 
+function safeCaseUrl(value) {
+  return safeUrl(value);
+}
+
+function caseExportFilename(title) {
+  const slug = stripControls(title, 200)
+    .replace(/[^a-z0-9]+/gi, '-')
+    .replace(/^-+|-+$/g, '')
+    .toLowerCase()
+    .slice(0, 60)
+    .replace(/-+$/g, '');
+  return slug || 'case';
+}
+
+function exportEvidence(evidence) {
+  if (!evidence || typeof evidence !== 'object' || Array.isArray(evidence)) return null;
+  const out = {};
+  for (const key of ['schemaVersion', 'classifierVersion', 'catalogueHash', 'evidenceHash']) {
+    if (typeof evidence[key] === 'string') out[key] = stripControls(evidence[key], 1000);
+    else if (typeof evidence[key] === 'number') out[key] = evidence[key];
+  }
+  if (typeof evidence.checkedAt === 'string') out.checkedAt = stripControls(evidence.checkedAt, 100);
+  if (typeof evidence.method === 'string') out.method = stripControls(evidence.method, 100);
+  if (typeof evidence.statusCode === 'number') out.statusCode = evidence.statusCode;
+  return Object.keys(out).length ? out : null;
+}
+
+function exportProfile(profile) {
+  if (!profile || typeof profile !== 'object' || Array.isArray(profile)) return null;
+  const out = {};
+  for (const key of ['name', 'bio', 'location', 'joined', 'followers', 'following', 'posts',
+    'verified', 'accountId', 'lastActive', 'contactEmail']) {
+    if (!Object.prototype.hasOwnProperty.call(profile, key)) continue;
+    const value = profile[key];
+    if (typeof value === 'string') out[key] = stripControls(value, key === 'bio' ? 10000 : 1000);
+    else if (typeof value === 'number' || typeof value === 'boolean') out[key] = value;
+  }
+  out.picture = typeof profile.picture === 'string' ? (safeCaseUrl(profile.picture) === '#' ? null : safeCaseUrl(profile.picture)) : null;
+  out.links = Array.isArray(profile.links)
+    ? profile.links.filter(v => typeof v === 'string').map(v => safeCaseUrl(v)).filter(v => v !== '#').slice(0, 100)
+    : [];
+  out.linkedAccounts = Array.isArray(profile.linkedAccounts)
+    ? profile.linkedAccounts.filter(v => v && typeof v === 'object').slice(0, 100).map(v => ({
+        site: typeof v.site === 'string' ? stripControls(v.site, 200) : '',
+        username: typeof v.username === 'string' ? stripControls(v.username, 200) : '',
+        url: typeof v.url === 'string' ? (safeCaseUrl(v.url) === '#' ? null : safeCaseUrl(v.url)) : null,
+      }))
+    : [];
+  return out;
+}
+
+function exportProvenance(provenance) {
+  if (!provenance || typeof provenance !== 'object' || Array.isArray(provenance)) return null;
+  const out = {};
+  for (const key of ['schemaVersion', 'classifierVersion', 'catalogueHash', 'evidenceHash', 'observedAt', 'captureId', 'caseId']) {
+    if (typeof provenance[key] === 'string') out[key] = stripControls(provenance[key], 1000);
+    else if (typeof provenance[key] === 'number') out[key] = provenance[key];
+  }
+  if (provenance.source && typeof provenance.source === 'object' && !Array.isArray(provenance.source)) {
+    out.source = {
+      sourceId: typeof provenance.source.sourceId === 'string' ? stripControls(provenance.source.sourceId, 500) : null,
+      name: typeof provenance.source.name === 'string' ? stripControls(provenance.source.name, 500) : null,
+    };
+  }
+  if (provenance.decision && typeof provenance.decision === 'object' && !Array.isArray(provenance.decision)) {
+    out.decision = {};
+    if (typeof provenance.decision.status === 'string') out.decision.status = stripControls(provenance.decision.status, 100);
+    if (typeof provenance.decision.confidence === 'number') out.decision.confidence = provenance.decision.confidence;
+    if (Array.isArray(provenance.decision.reasonCodes)) {
+      out.decision.reasonCodes = provenance.decision.reasonCodes.filter(v => typeof v === 'string').slice(0, 200).map(v => stripControls(v, 500));
+    }
+  }
+  return Object.keys(out).length ? out : null;
+}
+
+function exportResult(result) {
+  if (!result || typeof result !== 'object' || Array.isArray(result)) return null;
+  const out = {};
+  for (const key of ['name', 'category', 'sourceId', 'status', 'statusCode', 'confidence',
+    'reasonCodes', 'username', 'detectionMethod', 'localId', 'captureId']) {
+    if (!Object.prototype.hasOwnProperty.call(result, key)) continue;
+    const value = result[key];
+    if (typeof value === 'string') out[key] = stripControls(value, key === 'name' ? 300 : 1000);
+    else if (typeof value === 'number' || typeof value === 'boolean') out[key] = value;
+    else if (key === 'reasonCodes' && Array.isArray(value)) {
+      out.reasonCodes = value.filter(v => typeof v === 'string').slice(0, 200).map(v => stripControls(v, 500));
+    }
+  }
+  out.url = typeof result.url === 'string' && safeCaseUrl(result.url) !== '#' ? stripControls(result.url, 2000) : null;
+  out.profile = exportProfile(result.profile);
+  out.evidence = exportEvidence(result.evidence);
+  out.provenance = exportProvenance(result.provenance);
+  if (out.profile && typeof normaliseProfile === 'function' && typeof normaliseEnrichment === 'function') {
+    const profile = normaliseProfile(out.profile);
+    out.enrichment = profile ? normaliseEnrichment(result.enrichment, profile) : null;
+  }
+  return out;
+}
+
+function exportCapture(capture, url) {
+  if (!capture || typeof capture !== 'object') return null;
+  const metadata = capture.metadata && typeof capture.metadata === 'object' ? exportMetadata(capture.metadata) : {};
+  const captureTime = typeof capture.capturedAt === 'number' && Number.isFinite(capture.capturedAt)
+    ? capture.capturedAt
+    : (typeof capture.capturedAt === 'string' && isIsoTimestamp(capture.capturedAt)
+      ? Date.parse(capture.capturedAt)
+      : (typeof metadata.capturedAt === 'string' && isIsoTimestamp(metadata.capturedAt)
+        ? Date.parse(metadata.capturedAt) : null));
+  return {
+    url: typeof url === 'string' && safeCaseUrl(url) !== '#' ? stripControls(url, 2000) : null,
+    captureId: typeof capture.captureId === 'string' ? stripControls(capture.captureId, 200) : localId('capture'),
+    capturedAt: captureTime,
+    mimeType: safeImageMime(capture.mimeType),
+    metadata,
+    screenshotOmitted: true,
+  };
+}
+
+function exportMetadata(metadata) {
+  if (!metadata || typeof metadata !== 'object' || Array.isArray(metadata)) return {};
+  const out = {};
+  for (const key of ['title', 'description', 'ogTitle', 'ogSiteName', 'author',
+    'keywords', 'publishedTime', 'twitterCard', 'capturedAt']) {
+    if (typeof metadata[key] === 'string'
+      && (key !== 'capturedAt' || isIsoTimestamp(metadata[key]))) {
+      out[key] = stripControls(metadata[key], key === 'description' ? 10000 : 1000);
+    }
+  }
+  for (const key of ['url', 'ogImage', 'canonical']) {
+    out[key] = typeof metadata[key] === 'string' && safeCaseUrl(metadata[key]) !== '#'
+      ? stripControls(metadata[key], 2000) : null;
+  }
+  return out;
+}
+
+function buildCaseBundle() {
+  const screenshotOmissionNotice = 'Screenshots are omitted from case bundles.';
+  if (pinnedItems.length > 2000 || Object.keys(captures).length > 2000) {
+    throw new Error('Case bundle contains too many pins or captures.');
+  }
+  const title = stripControls(($('npTitle') || {}).value || '', 200);
+  const editor = $('npEditor') || {};
+  const notesText = stripControls(editor.innerText || '', 100000);
+  const caseId = ensureCurrentCaseId();
+  const pins = pinnedItems.slice(0, 2000).map(pin => {
+    if (typeof ensurePinId === 'function') ensurePinId(pin);
+    else if (!pin.localId) pin.localId = `pin-${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
+    const exported = exportResult(pin) || {};
+    exported.localId = pin.localId;
+    exported.pinnedAt = typeof pin.pinnedAt === 'number' ? pin.pinnedAt : Date.now();
+    return exported;
+  });
+  const captureEntries = Object.keys(captures).slice(0, 2000).map(url => exportCapture(captures[url], url)).filter(Boolean);
+  return {
+    bundleVersion: 1,
+    schemaVersion: 1,
+    evidenceSchemaVersion: 1,
+    caseId,
+    title,
+    notesText,
+    generatedAt: new Date().toISOString(),
+    pins,
+    captures: captureEntries,
+    notes: screenshotOmissionNotice,
+  };
+}
+
+function validateCaseBundle(bundle) {
+  if (!bundle || typeof bundle !== 'object' || Array.isArray(bundle)) throw new Error('Invalid case bundle.');
+  if (bundle.bundleVersion !== 1 || bundle.schemaVersion !== 1 || bundle.evidenceSchemaVersion !== 1) {
+    throw new Error('Unsupported case bundle version.');
+  }
+  if (!Array.isArray(bundle.pins) || !Array.isArray(bundle.captures)) throw new Error('Case bundle arrays are invalid.');
+  if (bundle.pins.length > 2000 || bundle.captures.length > 2000) throw new Error('Case bundle contains too many entries.');
+  const validIso = value => typeof value === 'string'
+    && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,3})?(?:Z|[+-]\d{2}:?\d{2})$/.test(value)
+    && Number.isFinite(new Date(value).getTime());
+  if (typeof bundle.generatedAt === 'string' && !validIso(bundle.generatedAt)) throw new Error('Case bundle timestamp is invalid.');
+  for (const pin of bundle.pins) {
+    if (pin.pinnedAt != null && (typeof pin.pinnedAt !== 'number' || !Number.isFinite(pin.pinnedAt))) throw new Error('Pin timestamp is invalid.');
+  }
+  for (const capture of bundle.captures) {
+    if (capture.capturedAt != null
+      && !((typeof capture.capturedAt === 'number' && Number.isFinite(capture.capturedAt))
+        || validIso(capture.capturedAt))) throw new Error('Capture timestamp is invalid.');
+    if (capture.metadata && typeof capture.metadata === 'object' && typeof capture.metadata.capturedAt === 'string'
+      && !validIso(capture.metadata.capturedAt)) throw new Error('Capture metadata timestamp is invalid.');
+  }
+  const forbidden = new Set(['__proto__', 'constructor', 'prototype']);
+  const stack = [{ value: bundle, depth: 0 }];
+  const visited = new WeakSet();
+  while (stack.length) {
+    const { value } = stack.pop();
+    if (!value || typeof value !== 'object') continue;
+    if (visited.has(value)) continue;
+    visited.add(value);
+    for (const key of Object.keys(value)) {
+      if (forbidden.has(key)) throw new Error('Case bundle contains a forbidden key.');
+      if (value[key] && typeof value[key] === 'object') stack.push({ value: value[key] });
+    }
+  }
+  return true;
+}
+
+function parseCaseBundle(text) {
+  if (typeof text !== 'string') throw new Error('Case bundle must be text.');
+  if (new Blob([text]).size > CASE_BUNDLE_MAX_BYTES) throw new Error('Case bundle exceeds 10 MiB.');
+  let bundle;
+  try { bundle = JSON.parse(text); } catch (_) { throw new Error('Case bundle is not valid JSON.'); }
+  validateCaseBundle(bundle);
+  const notesText = typeof bundle.notesText === 'string' ? stripControls(bundle.notesText, 100000) : '';
+  const out = {
+    bundleVersion: 1,
+    schemaVersion: 1,
+    evidenceSchemaVersion: 1,
+    caseId: typeof bundle.caseId === 'string' ? stripControls(bundle.caseId, 200) : null,
+    title: typeof bundle.title === 'string' ? stripControls(bundle.title, 200) : '',
+    notesText,
+    generatedAt: typeof bundle.generatedAt === 'string' ? stripControls(bundle.generatedAt, 100) : new Date().toISOString(),
+    pins: bundle.pins.map(pin => {
+        const exported = exportResult(pin) || {};
+        exported.localId = localId('pin');
+        exported.pinnedAt = typeof pin.pinnedAt === 'number' ? pin.pinnedAt : Date.now();
+        return exported;
+      }),
+    captures: bundle.captures.map(capture => ({
+      url: typeof capture.url === 'string' && safeCaseUrl(capture.url) !== '#'
+        ? stripControls(capture.url, 2000) : null,
+      captureId: typeof capture.captureId === 'string' ? stripControls(capture.captureId, 200) : localId('capture'),
+      capturedAt: typeof capture.capturedAt === 'number' ? capture.capturedAt
+        : (isIsoTimestamp(capture.capturedAt) ? Date.parse(capture.capturedAt) : null),
+      mimeType: typeof capture.mimeType === 'string' ? safeImageMime(capture.mimeType) : null,
+      metadata: exportMetadata(capture.metadata),
+      screenshotOmitted: true,
+    })),
+    notes: 'Screenshots are omitted from case bundles.',
+  };
+  return out;
+}
+
+function exportCaseBundle() {
+  try {
+    const bundle = buildCaseBundle();
+    const text = JSON.stringify(bundle, null, 2);
+    if (new Blob([text]).size > CASE_BUNDLE_MAX_BYTES) {
+      showCaseWarning('Case bundle exceeds 10 MiB and was not downloaded. Reduce notes or captures and try again.');
+      return null;
+    }
+    downloadText(text, `${caseExportFilename(bundle.title)}-case-bundle.json`, 'application/json');
+    return bundle;
+  } catch (error) {
+    showCaseWarning(error.message || 'Case bundle could not be exported.');
+    return null;
+  }
+}
+
+async function importCaseBundle(file) {
+  if (!file) return false;
+  if (typeof file.size === 'number' && file.size > CASE_BUNDLE_MAX_BYTES) {
+    showCaseWarning('Case bundle exceeds 10 MiB.');
+    return false;
+  }
+  let text;
+  try {
+    text = typeof file.text === 'function' ? await file.text()
+      : await new Promise((resolve, reject) => {
+          const reader = new FileReader();
+          reader.onload = () => resolve(String(reader.result || ''));
+          reader.onerror = () => reject(reader.error || new Error('Could not read file.'));
+          reader.readAsText(file);
+        });
+  } catch (error) {
+    showCaseWarning(`Could not read case bundle: ${error.message || 'file read failed'}`);
+    return false;
+  }
+  let bundle;
+  try { bundle = parseCaseBundle(text); }
+  catch (error) {
+    showCaseWarning(error.message || 'Invalid case bundle.');
+    return false;
+  }
+  if (!window.confirm('Merge this case bundle into the current case? Existing pins and captures are kept. Screenshots are not included.')) return false;
+  const importedPins = bundle.pins.map(pin => {
+    if (typeof ensurePinId === 'function') ensurePinId(pin);
+    else if (!pin.localId) pin.localId = `pin-${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
+    pin.key = pin.localId;
+    pin.imported = true;
+    return pin;
+  });
+  for (const pin of importedPins) {
+    if (!pinnedItems.some(existing => existing.localId === pin.localId)) pinnedItems.push(pin);
+  }
+  for (const capture of bundle.captures) {
+    const key = capture.url || (capture.captureId ? capture.captureId : null);
+    if (!key) continue;
+    if (Object.prototype.hasOwnProperty.call(captures, key)) continue;
+    captures[key] = {
+      metadata: capture.metadata || {},
+      mimeType: capture.mimeType || '',
+      captureId: capture.captureId,
+      capturedAt: capture.capturedAt,
+      screenshot: '',
+      screenshotEvicted: true,
+      screenshotOmitted: true,
+    };
+  }
+  const title = $('npTitle');
+  const editor = $('npEditor');
+  if (title && !title.value) title.value = bundle.title;
+  if (editor) {
+    const existingNotes = stripControls(editor.textContent || editor.innerText || '', 100000);
+    if (bundle.notesText && existingNotes !== bundle.notesText) {
+      if (existingNotes) {
+        editor.append(document.createElement('br'), document.createElement('br'));
+      }
+      editor.append(document.createTextNode(bundle.notesText));
+    }
+  }
+  const mergedTitle = title ? title.value : '';
+  let localStorageFailed = false;
+  let notesNotSaved = false;
+  try {
+    localStorage.setItem('probe_case_title', mergedTitle);
+    notesNotSaved = !saveCaseNotes(editor ? editor.innerHTML || '' : '');
+  } catch (_) {
+    localStorageFailed = true;
+    showCaseWarning('Not saved in this browser — export your case bundle.');
+  }
+  let storageFailed = false;
+  for (const pin of pinnedItems) {
+    const saved = await pinStore.putPin(pin);
+    if (!saved || saved.ok === false) storageFailed = true;
+  }
+  for (const [url, capture] of Object.entries(captures)) {
+    const saved = await pinStore.putCapture(url, capture);
+    if (!saved || saved.ok === false) storageFailed = true;
+  }
+  if (!notesNotSaved) {
+    showCaseWarning(storageFailed || localStorageFailed
+      ? 'Not saved in this browser — export your case bundle.' : '');
+  }
+  updateNotepad();
+  return true;
+}
+
 function markdownText(value) {
   return String(value ?? '')
+    .slice(0, 10000)
     .replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029]+/g, ' ')
+    .replace(/[\u200e\u200f\u202a-\u202e\u2066-\u2069]/g, '')
     .replace(/\\/g, '\\\\')
     .replace(/&/g, '&amp;')
     .replace(/</g, '&lt;')
@@ -1478,13 +2084,20 @@ function exportMarkdown() {
   const title   = ($('npTitle') || {}).value || '';
   const content = ($('npEditor') || {}).innerText || '';
   const lines   = [];
-  if (title)   lines.push(`# ${title}`, '');
-  if (content) lines.push(content, '');
+  if (title)   lines.push(`# ${markdownText(stripControls(title, 200))}`, '');
+  if (content) {
+    lines.push(...stripControls(content, 100000).split('\n').map(line => markdownText(line)));
+    lines.push('');
+  }
   if (pinnedItems.length) {
     lines.push('## Pinned Sources', '');
     pinnedItems.forEach(p => {
-      const capKey = p.url && captures[p.url] ? p.url : null;
-      lines.push(`- **[${markdownText(String(p.status || 'unknown').toUpperCase())}]** ${markdownText(p.name)}: ${markdownText(p.url || '(no url)')}`);
+      const capKey = p.url && captures[p.url] ? p.url
+        : (p.captureId && captures[p.captureId] ? p.captureId : null);
+      const capture = capKey ? captures[capKey] : null;
+      const screenshotMime = capture ? safeImageMime(capture.mimeType) : null;
+      const hasScreenshot = Boolean(capture?.screenshot && screenshotMime && validBase64(capture.screenshot));
+      lines.push(`- **[${markdownText(String(p.status || 'unknown').toUpperCase())}]** ${markdownText(p.name)}: ${mdUrl(p.url)}`);
       const profile = p.status === 'found' && p.profile ? normaliseProfile(p.profile) : null;
       const enrichment = profile && p.status === 'found' ? normaliseEnrichment(p.enrichment, profile) : null;
       if (profile) {
@@ -1498,9 +2111,9 @@ function exportMarkdown() {
           }
         }
         if (profile.verified) lines.push('  - Verified: yes');
-        for (const link of profile.links || []) lines.push(`  - Link: ${markdownText(link)}`);
+        for (const link of profile.links || []) lines.push(`  - Link: ${mdUrl(link)}`);
         for (const account of profile.linkedAccounts || []) {
-          lines.push(`  - Linked account: ${markdownText(account.site)} @${markdownText(account.username)} (${markdownText(account.url)})`);
+          lines.push(`  - Linked account: ${markdownText(account.site)} @${markdownText(account.username)} (${mdUrl(account.url)})`);
         }
         if (enrichment) {
           for (const [field, entry] of Object.entries(enrichment.fields)) {
@@ -1527,15 +2140,15 @@ function exportMarkdown() {
       }
       if (capKey) {
         const m = captures[capKey].metadata || {};
-        const domain = (() => { try { return new URL(capKey).hostname.replace(/\./g, '-'); } catch { return 'capture'; } })();
-        const ext = captures[capKey].mimeType === 'image/jpeg' ? 'jpg' : 'png';
+        const domain = (() => { try { return safeFilenameSlug(new URL(capKey).hostname, 'capture'); } catch { return 'capture'; } })();
+        const ext = screenshotMime === 'image/jpeg' ? 'jpg' : 'png';
         if (m.title)       lines.push(`  - Title: ${markdownText(m.title)}`);
         if (m.description) lines.push(`  - Description: ${markdownText(m.description)}`);
         if (m.author)      lines.push(`  - Author: ${markdownText(m.author)}`);
         if (m.keywords)    lines.push(`  - Keywords: ${markdownText(m.keywords)}`);
         if (m.publishedTime) lines.push(`  - Published: ${markdownText(m.publishedTime)}`);
         if (m.capturedAt)  lines.push(`  - Captured: ${markdownText(m.capturedAt)}`);
-        lines.push(`  - Screenshot file: ${markdownText(`capture-${domain}.${ext}`)}`);
+        if (hasScreenshot) lines.push(`  - Screenshot file: ${markdownText(`capture-${domain}.${ext}`)}`);
       }
     });
     lines.push('');
@@ -1544,19 +2157,21 @@ function exportMarkdown() {
   const blob = new Blob([md], { type: 'text/plain; charset=utf-8' });
   const a = document.createElement('a');
   a.href = URL.createObjectURL(blob);
-  a.download = `${title.replace(/[^a-z0-9]+/gi, '-').toLowerCase() || 'case-notes'}.txt`;
+  a.download = `${safeFilenameSlug(title, 'case-notes')}.txt`;
   a.click();
   setTimeout(() => URL.revokeObjectURL(a.href), 5000);
 }
 
 function exportAllImages() {
-  Object.keys(captures).forEach(url => downloadCaptureImage(url));
+  Object.keys(captures).forEach(url => {
+    if (safeCaseUrl(url) !== '#') downloadCaptureImage(url);
+  });
 }
 
 function exportAllMeta() {
-  const all = {};
-  Object.keys(captures).forEach(url => { all[url] = captures[url].metadata; });
-  const blob = new Blob([JSON.stringify(all, null, 2)], { type: 'application/json' });
+  const all = Object.keys(captures).map(url => exportCapture(captures[url],
+    safeCaseUrl(url) === '#' ? null : safeCaseUrl(url))).filter(Boolean);
+  const blob = new Blob([JSON.stringify({ captures: all }, null, 2)], { type: 'application/json' });
   const a = document.createElement('a');
   a.href = URL.createObjectURL(blob);
   a.download = 'captures-metadata.json';
@@ -1844,9 +2459,12 @@ function initSidePanel() {
     try { new URL(t); } catch (_) { return false; }
     if (pinnedItems.some(p => p.url === t)) return false;
     const label = t.replace(/^https?:\/\//, '').replace(/\/$/, '').substring(0, 55);
-    pinnedItems.push({ name: label, url: t, status: 'found', category: source || 'manual',
-      sourceId: null, profile: null, evidence: null });
-    pinStore.putPin(pinnedItems[pinnedItems.length - 1]);
+    const pin = { name: label, url: t, status: 'found', category: source || 'manual',
+      sourceId: null, profile: null, evidence: null, provenance: null };
+    if (typeof ensurePinId === 'function') ensurePinId(pin);
+    else if (!pin.localId) pin.localId = `pin-${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
+    pinnedItems.push(pin);
+    pinStore.putPin(pin);
     updateNotepad();
     fetchPinMeta(pinnedItems.length - 1);
     return true;
@@ -1862,8 +2480,14 @@ function initSidePanel() {
   }
   if (npEditor) {
     const sv = localStorage.getItem('probe_case_content');
-    if (sv) npEditor.innerHTML = sanitizeRichHtml(sv);
-    npEditor.addEventListener('input', () => localStorage.setItem('probe_case_content', sanitizeRichHtml(npEditor.innerHTML)));
+    if (sv) {
+      const restored = sanitizeRichHtml(sv);
+      if (restored !== null) npEditor.innerHTML = restored;
+      else showCaseWarning('Saved notes exceed 100 KiB after formatting and were not loaded. They are preserved until you explicitly agree to replace them.');
+    }
+    npEditor.addEventListener('input', () => {
+      saveCaseNotes(npEditor.innerHTML || '');
+    });
   }
 
   // ── Format bar ──────────────────────────────────────────────────────
@@ -1877,6 +2501,18 @@ function initSidePanel() {
   // ── Export (markdown only) ───────────────────────────────────────────
   const npExportBtn = $('npExportBtn');
   if (npExportBtn) npExportBtn.addEventListener('click', exportMarkdown);
+  const npExportBundleBtn = $('npExportBundleBtn');
+  if (npExportBundleBtn) npExportBundleBtn.addEventListener('click', exportCaseBundle);
+  const npImportBundleBtn = $('npImportBundleBtn');
+  const npBundleFile = $('npBundleFile');
+  if (npImportBundleBtn && npBundleFile) {
+    npImportBundleBtn.addEventListener('click', () => npBundleFile.click());
+    npBundleFile.addEventListener('change', async () => {
+      const file = npBundleFile.files && npBundleFile.files[0];
+      if (file) await importCaseBundle(file);
+      npBundleFile.value = '';
+    });
+  }
 
   // ── URL pin input ────────────────────────────────────────────────────
   const npAddUrl   = $('npAddUrl');
@@ -2266,11 +2902,15 @@ function profileBlockHtml(profile, enrichment = null, isCurrentCapture = false) 
   if (profile.following !== null) facts.push(`<span>${escHtml(compactCount(profile.following))} following</span>`);
   if (profile.posts !== null) facts.push(`<span>${escHtml(compactCount(profile.posts))} posts</span>`);
   if (profile.contactEmail) facts.push(`<span title="Shown publicly on the profile">${escHtml(profile.contactEmail)}</span>`);
-  const linked = new Set(profile.linkedAccounts.map(account => account.url));
-  profile.linkedAccounts.forEach(account => {
-    facts.push(`<a href="${escHtml(account.url)}" target="_blank" rel="noopener noreferrer nofollow" title="Linked from this profile">${escHtml(account.site)} @${escHtml(account.username)}</a>`);
+  const linkedAccounts = Array.isArray(profile.linkedAccounts) ? profile.linkedAccounts : [];
+  const links = Array.isArray(profile.links) ? profile.links : [];
+  const linked = new Set(linkedAccounts.map(account => safeUrl(account.url)).filter(url => url !== '#'));
+  linkedAccounts.forEach(account => {
+    const safe = safeUrl(account.url);
+    if (safe === '#') return;
+    facts.push(`<a href="${escHtml(safe)}" target="_blank" rel="noopener noreferrer nofollow" title="Linked from this profile">${escHtml(account.site)} @${escHtml(account.username)}</a>`);
   });
-  profile.links.filter(link => !linked.has(link)).slice(0, 2).forEach(link => {
+  links.map(link => safeUrl(link)).filter(link => link !== '#' && !linked.has(link)).slice(0, 2).forEach(link => {
     let host = link;
     try { host = new URL(link).hostname.replace(/^www\./, ''); } catch (_) {}
     facts.push(`<a href="${escHtml(link)}" target="_blank" rel="noopener noreferrer nofollow">${escHtml(host)}</a>`);
@@ -2882,31 +3522,37 @@ function resetDomainScanControls() {
 /* ── Export helpers ──────────────────────────────────────────────────── */
 function csvCell(value) {
   let text = String(value ?? '');
+  text = stripControls(text, 1000).replace(/^[\s\uFEFF]+/, '');
   // Profile fields come from third-party pages; neutralise spreadsheet formulas.
-  if (/^[\s\u0000-\u001f\u007f-\u009f]*[=+\-@]/.test(text)) text = `'${text}`;
+  if (/^[=+\-@]/.test(text) || /^[|%]/.test(text)) text = `'${text}`;
   return `"${text.replace(/"/g, '""')}"`;
 }
 
 function buildCsvRows(subset) {
-  const header = 'Name,Category,Status,Confidence,Reasons,URL,Profile name,Bio,Picture,Location,Joined,Followers,Links,Format rule,Method,Following,Posts,Verified,Account ID,Last active,Public email,Linked accounts,Enrichment fetched,Field provenance';
+  const header = 'Name,Category,Status,Confidence,Reasons,URL,Profile name,Bio,Picture,Location,Joined,Followers,Links,Format rule,Method,Following,Posts,Verified,Account ID,Last active,Public email,Linked accounts,Evidence hash,Classifier version,Catalogue hash,Checked at,Enrichment fetched,Field provenance';
   const rows = subset.map(r => {
     const profile = r.status === 'found' ? normaliseProfile(r.profile) : null;
     const p = profile || {};
+    const e = r.evidence || {};
+    const provenance = r.provenance || {};
     const enrichment = profile ? normaliseEnrichment(r.enrichment, profile) : null;
     const fetchedAt = enrichment && validEnrichmentDate(enrichment.fetchedAt);
-    const provenance = enrichment
+    const fieldProvenance = enrichment
       ? Object.entries(enrichment.fields).map(([field, entry]) =>
         `${field}:${entry.provenance.epistemicState}:${entry.provenance.schema}@${entry.provenance.source.host}`).join('|')
       : '';
     return [r.name, r.category, r.status,
      typeof r.confidence === 'number' ? Math.round(r.confidence * 100) : '',
-     Array.isArray(r.reasonCodes) ? r.reasonCodes.join('|') : '', r.url,
-     p.name || '', p.bio || '', p.picture || '', p.location || '', p.joined || '',
-     p.followers ?? '', Array.isArray(p.links) ? p.links.join(' ') : '',
+     Array.isArray(r.reasonCodes) ? r.reasonCodes.join('|') : '',
+     (safeCaseUrl(r.url) === '#' ? '' : safeCaseUrl(r.url)),
+     p.name || '', p.bio || '', (safeCaseUrl(p.picture) === '#' ? '' : safeCaseUrl(p.picture)), p.location || '', p.joined || '',
+     p.followers ?? '', Array.isArray(p.links) ? p.links.map(v => safeCaseUrl(v)).filter(v => v !== '#').join(' ') : '',
      r.formatReason || '', r.detectionMethod || '',
      p.following ?? '', p.posts ?? '', p.verified ? 'yes' : '', p.accountId || '', p.lastActive || '', p.contactEmail || '',
-     Array.isArray(p.linkedAccounts) ? p.linkedAccounts.map(a => `${a.site}:${a.username}`).join(' ') : '',
-     fetchedAt ? fetchedAt.slice(0, 10) : '', provenance]
+     Array.isArray(p.linkedAccounts) ? p.linkedAccounts.map(a => `${a.site}:${a.username}:${safeCaseUrl(a.url) === '#' ? '' : safeCaseUrl(a.url)}`).join(' ') : '',
+     provenance.evidenceHash || e.evidenceHash || '', provenance.classifierVersion || e.classifierVersion || '',
+     provenance.catalogueHash || e.catalogueHash || '', e.checkedAt || provenance.observedAt || '',
+     fetchedAt ? fetchedAt.slice(0, 10) : '', fieldProvenance]
       .map(csvCell)
       .join(',');
   });
@@ -2915,17 +3561,20 @@ function buildCsvRows(subset) {
 
 function exportCsv() {
   const csv = buildCsvRows(results);
-  downloadText(csv, `probe_${usernameInput.value}_all_${Date.now()}.csv`, 'text/csv');
+  downloadText(csv, `probe_${safeFilenameSlug(usernameInput ? usernameInput.value : '', 'scan')}_all_${Date.now()}.csv`, 'text/csv');
 }
 
 function exportCsvFound() {
   const subset = results.filter(r => r.status === 'found' || r.status === 'deleted');
   const csv = buildCsvRows(subset);
-  downloadText(csv, `probe_${usernameInput.value}_found_${Date.now()}.csv`, 'text/csv');
+  downloadText(csv, `probe_${safeFilenameSlug(usernameInput ? usernameInput.value : '', 'scan')}_found_${Date.now()}.csv`, 'text/csv');
 }
 
 function exportJson() {
   const payload = {
+    schemaVersion: 1,
+    evidenceSchemaVersion: 1,
+    caseId: ensureCurrentCaseId(),
     query: currentMode === 'email'
       ? (emailInput ? emailInput.value.trim() : '')
       : currentMode === 'phone'
@@ -2943,9 +3592,9 @@ function exportJson() {
       skipped: results.filter(r => r.status === 'skipped').length,
       unknown: results.filter(r => r.status === 'unknown').length,
     },
-    results,
+    results: results.map(exportResult).filter(Boolean),
   };
-  downloadText(JSON.stringify(payload, null, 2), `probe_${payload.query || 'scan'}_all_${Date.now()}.json`, 'application/json');
+  downloadText(JSON.stringify(payload, null, 2), `probe_${safeFilenameSlug(payload.query, 'scan')}_all_${Date.now()}.json`, 'application/json');
 }
 
 function exportJsonFound() {
@@ -2958,13 +3607,16 @@ function exportJsonFound() {
         ? (domainInput ? domainInput.value.trim() : '')
         : usernameInput.value.trim();
   const payload = {
+    schemaVersion: 1,
+    evidenceSchemaVersion: 1,
+    caseId: ensureCurrentCaseId(),
     query,
     mode: currentMode,
     generatedAt: new Date().toISOString(),
     totals: { found: found.filter(r => r.status === 'found').length, deleted: found.filter(r => r.status === 'deleted').length },
-    results: found,
+    results: found.map(exportResult).filter(Boolean),
   };
-  downloadText(JSON.stringify(payload, null, 2), `probe_${payload.query || 'scan'}_found_${Date.now()}.json`, 'application/json');
+  downloadText(JSON.stringify(payload, null, 2), `probe_${safeFilenameSlug(payload.query, 'scan')}_found_${Date.now()}.json`, 'application/json');
 }
 
 function openFoundLinks() {

@@ -431,16 +431,20 @@
         <button class="np-fmt-btn" id="npFmtUnder" title="Underline"><u>U</u></button>
         <button class="np-fmt-btn" id="npFmtBullet" title="Bullet list">•</button>
         <span class="np-fmt-sep"></span>
-        <button class="np-fmt-btn np-export-btn" id="npExportBtn" title="Export notes as markdown">↓</button>
+        <button class="np-fmt-btn np-export-btn" id="npExportBtn" title="Export notes as markdown" aria-label="Export notes as markdown">↓</button>
+        <button class="np-fmt-btn" id="npExportBundleBtn" title="Export case bundle" aria-label="Export case bundle">⇩</button>
+        <button class="np-fmt-btn" id="npImportBundleBtn" title="Import case bundle" aria-label="Import case bundle">⇧</button>
+        <input type="file" id="npBundleFile" accept=".json,application/json" hidden>
         <button class="np-icon-btn" id="notepadDetachBtn" title="Detach from edge">⊞</button>
         <button class="np-icon-btn" id="notepadCloseBtn" title="Close">✕</button>
       </div>
+      <div id="npCaseWarning" role="alert" aria-live="assertive" class="np-case-warning" style="display:none"></div>
       <div class="np-editor" id="npEditor" contenteditable="true" spellcheck="false" role="textbox" aria-label="Case notes" aria-multiline="true"></div>
       <div class="np-pins-section">
         <span class="np-pins-label">pinned <span id="npPinCount">0</span></span>
         <div class="np-pins" id="npPins"><span class="np-empty">No pins yet</span></div>
         <button class="np-capture-dl" id="npClearSaved" style="display:none">Clear saved pins &amp; captures</button>
-        <p class="np-storage-note" role="note">Screenshots are limited to about 2 MiB each. Oldest screenshots may be evicted toward a soft 25 MiB target; metadata can exceed it. Browser storage failures may not be reported, so download important captures.</p>
+        <p class="np-storage-note" role="note">Screenshots are limited to about 2 MiB each. Oldest screenshots may be evicted toward a soft 25 MiB target; metadata can exceed it. Browser storage failures show a visible warning; export the case bundle for metadata and notes, and download screenshots separately.</p>
         <div id="npCapturesSection" style="display:none"><span class="np-pins-label">captures <span id="npCaptureCount">0</span></span><div id="npCaptures"></div></div>
         <div class="np-url-row">
           <input class="np-url-input" id="npUrlInput" type="url" placeholder="+ paste URL to pin" autocomplete="off" aria-label="URL to pin">

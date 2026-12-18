@@ -15,6 +15,32 @@ function between(start, end) {
   return script.slice(first, last);
 }
 
+function functionSlice(name) {
+  const re = new RegExp(`(?:async\\s+)?function\\s+${name}\\s*\\(`);
+  const match = re.exec(script);
+  assert.ok(match, `missing function ${name}`);
+  const open = script.indexOf('{', match.index);
+  let depth = 0;
+  let quote = null;
+  let escaped = false;
+  for (let i = open; i < script.length; i++) {
+    const ch = script[i];
+    if (quote) {
+      if (escaped) escaped = false;
+      else if (ch === '\\') escaped = true;
+      else if (ch === quote) quote = null;
+      continue;
+    }
+    if (ch === '"' || ch === "'" || ch === '`') quote = ch;
+    else if (ch === '{') depth++;
+    else if (ch === '}') {
+      depth--;
+      if (depth === 0) return script.slice(match.index, i + 1);
+    }
+  }
+  assert.fail(`unterminated function ${name}`);
+}
+
 function pinContext() {
   const nodes = {
     npPins: { innerHTML: '', querySelectorAll: () => [] },
@@ -83,10 +109,14 @@ test('pinning retains the assertion and unpinning deletes it', () => {
   context.result = result;
   context.button = button;
   vm.runInContext('togglePin(result, button)', context);
-  for (const field of ['profile', 'evidence', 'provenance', 'confidence', 'reasonCodes', 'sourceId', 'username',
+  for (const field of ['profile', 'evidence', 'confidence', 'reasonCodes', 'sourceId', 'username',
     'statusCode', 'detectionMethod', 'displayName', 'resolvedBy', 'verificationLabel']) {
     assert.deepEqual(saved[0][field], result[field], field);
   }
+  assert.deepEqual({ ...saved[0].provenance }, { ...result.provenance, caseId: saved[0].caseId });
+  assert.ok(saved[0].caseId);
+  assert.ok(saved[0].localId);
+  assert.equal(result.provenance.caseId, undefined);
   vm.runInContext('togglePin(result, button)', context);
   assert.equal(context.pinnedItems.length, 0);
   assert.equal(deleted[0], saved[0]);
@@ -118,7 +148,7 @@ test('notepad and export include profile and evidence while accepting legacy pin
   const text = await blob.text();
   for (const expected of ['&lt;Alice&gt;', 'A bio', 'Earth', '2020\\-01\\-02', '0', '12', '34',
     'Verified', 'id\\-1', '2025\\-01\\-02', 'alice@example\\.test',
-    'https&#58;//example\\.test/alice', 'Example @alice', '87%', 'match\\_&lt;tag&gt;',
+    'https://example.test/alice', 'Example @alice', '87%', 'match\\_&lt;tag&gt;',
     '2026\\-01\\-02T03&#58;04&#58;05Z', 'http', '200', 'Old pin']) {
     assert.ok(text.includes(expected), expected);
   }
@@ -175,7 +205,8 @@ test('persisted enrichment is rendered with Markdown provenance', async () => {
   context.result = enriched;
   context.button = { classList: { add() {}, remove() {} } };
   vm.runInContext('togglePin(result, button)', context);
-  assert.deepEqual(context.pinnedItems[0].provenance, result.provenance);
+  assert.deepEqual({ ...context.pinnedItems[0].provenance },
+    { ...result.provenance, caseId: context.pinnedItems[0].caseId });
   assert.deepEqual(context.pinnedItems[0].enrichment, enriched.enrichment);
   vm.runInContext('updateNotepad()', context);
   assert.match(nodes.npPins.innerHTML, /Bio — extracted · meta · source\.example\.test · fetched 2026-01-03/);
@@ -188,6 +219,70 @@ test('persisted enrichment is rendered with Markdown provenance', async () => {
   assert.ok(text.includes(
     'Provenance bio: extracted via meta from source\\.example\\.test, fetched 2026\\-01\\-03; clue only, not identity proof',
   ), text);
+});
+
+test('JSON and case bundle exports retain only safely normalised enrichment provenance', () => {
+  const { context } = pinContext();
+  const enrichment = buildEnrichment({
+    site: { name: 'Example', sourceId: 'example', url: 'https://example.test/{}' },
+    username: 'alice',
+    profile,
+    fields: { followers: { schema: 'json_api', epistemicState: 'observed' } },
+    fetchedAt: '2026-01-03T04:05:06Z',
+  });
+  context.CASE_BUNDLE_MAX_BYTES = 10 * 1024 * 1024;
+  vm.runInContext([
+    between('function safeCaseUrl(', '\nfunction caseExportFilename('),
+    ...['stripControls', 'exportEvidence', 'exportProfile', 'exportProvenance',
+      'exportResult', 'isIsoTimestamp', 'exportMetadata', 'localId',
+      'validateCaseBundle', 'parseCaseBundle']
+      .map(functionSlice),
+  ].join('\n'), context);
+  const raw = { ...result, captureId: 'capture-local', profile, enrichment };
+  const exported = vm.runInContext(`exportResult(${JSON.stringify(raw)})`, context);
+  assert.equal(exported.captureId, 'capture-local');
+  assert.equal(exported.enrichment.verdictContribution, 'none');
+  assert.equal(exported.enrichment.fields.followers.value, 0);
+  assert.equal(exported.enrichment.fields.followers.provenance.schema, 'json_api');
+
+  const hostile = structuredClone(raw);
+  hostile.enrichment.verdictContribution = 'identity';
+  const rejected = vm.runInContext(`exportResult(${JSON.stringify(hostile)})`, context);
+  assert.equal(rejected.enrichment, null);
+
+  context.bundleText = JSON.stringify({
+    bundleVersion: 1, schemaVersion: 1, evidenceSchemaVersion: 1,
+    caseId: 'case-1', title: 'Case', notesText: '', notes: '',
+    generatedAt: '2026-01-03T04:05:06Z', pins: [exported], captures: [],
+  });
+  const parsed = vm.runInContext('parseCaseBundle(bundleText)', context);
+  assert.equal(parsed.pins[0].captureId, 'capture-local');
+  assert.equal(parsed.pins[0].enrichment.fields.followers.value, 0);
+  assert.equal(parsed.pins[0].enrichment.verdictContribution, 'none');
+});
+
+test('CSV retains evidence and field provenance alongside format rules', () => {
+  const { context } = pinContext();
+  vm.runInContext(between('function safeCaseUrl(', '\nfunction caseExportFilename('), context);
+  vm.runInContext(between('function csvCell(', '\nfunction exportCsv('), context);
+  context.result = {
+    ...result,
+    formatReason: 'matched format',
+    enrichment: buildEnrichment({
+      site: { name: 'Example', sourceId: 'example', url: 'https://example.test/{}' },
+      username: 'alice', profile,
+      fields: { bio: { schema: 'meta', epistemicState: 'extracted' } },
+      fetchedAt: '2026-01-03T04:05:06Z',
+    }),
+  };
+  const csv = vm.runInContext('buildCsvRows([result])', context);
+  const [header, row] = csv.split('\r\n');
+  assert.match(header, /Format rule,Method/);
+  assert.match(header, /Evidence hash,Classifier version,Catalogue hash,Checked at,Enrichment fetched,Field provenance/);
+  assert.match(row, /"matched format"/);
+  assert.match(row, /"fixture-hash"/);
+  assert.match(row, /"2026-01-03"/);
+  assert.match(row, /bio:extracted:meta@example\.test/);
 });
 
 test('captured zero counters retain provenance in the client and saved pin', () => {

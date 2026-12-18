@@ -95,15 +95,23 @@ This initial additive envelope does not change classifier decision logic.
   evidence and provenance; size depends on identifiers and result content.
   [OPERATOR CONFIRM: measure serialized bytes per result and aggregate impact
   on representative scans before committing to an external contract.]
-- **Pins and exports:** existing local pins and exports predate this envelope;
-  passing scan tests does not establish round-trip compatibility for every
-  pin, older saved case, CSV, JSON or markdown export. [OPERATOR CONFIRM:
-  exercise old/new pin and export round trips and document what is retained.]
-- **Capture bundles:** optional local IDs enable correlation without
-  server-side search storage, but no capture/local-case bundle format,
-  persistence or end-to-end compatibility is implemented by this schema.
-  [OPERATOR CONFIRM: specify and test bundle serialization, import, missing
-  identifiers and offline replay before a paid or API commitment.]
+- **Pins, captures and exports:** existing local pins and captures predate bundle
+  v1. The implemented case bundle shape is
+  `{bundleVersion,schemaVersion,evidenceSchemaVersion,caseId,title,notesText,generatedAt,pins,captures,notes}`;
+  it sanitises allowlisted fields, drops unknown fields, omits screenshots, limits
+  imports to 10 MiB and at most 2000 pins and 2000 captures, merges imports into
+  the local case and performs no fetch or replay. See
+  [`docs/case-bundle.md`](case-bundle.md). The bundle retains allowlisted
+  `evidence`/`provenance` identity and decision fields: schema and classifier
+  versions, catalogue and evidence hashes, observation time, method/status
+  fields, reason codes, source ID/name, decision snapshot and local capture/case
+  IDs. `bodyHash`, full bodies, clues, arbitrary extra fields and entity links
+  are omitted; allowlisted profile enrichment may be retained. Markdown, CSV
+  and JSON scan exports remain separate formats.
+  Round-trip compatibility with old/new pins, captures, those exports and older
+  saved cases is not established merely by scan tests. [OPERATOR CONFIRM:
+  exercise old/new fixture round trips and document exactly what title, notes,
+  pin, capture metadata, provenance and evidence fields are retained or omitted.]
 
 Monitoring fields are reserved/not-yet-defined; this schema does not define or
 implement monitoring.
