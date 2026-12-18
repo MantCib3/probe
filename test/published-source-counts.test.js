@@ -24,27 +24,8 @@ const claims = {
   'package.json': [[/across (\d+) functional/g, ['total']]],
   'llms.txt': [
     [/across (\d+) functional/g, ['total']],
-    [/Maintaining (\d+) sources/g, ['total']],
     [/(\d+) automatic checks and (\d+) manual-only/g, ['automatic', 'manual']],
     [/coverage is (\d+) sources/g, ['total']],
-  ],
-  'roadmap.html': [
-    [/(\d+) active sources: (\d+) automatic checks and (\d+) deliberate/g, ['total', 'automatic', 'manual']],
-  ],
-  'blog/index.html': [
-    [/with (\d+) active sources: (\d+) automatic checks and (\d+) manual-only links/g, ['total', 'automatic', 'manual']],
-    [/its (\d+) functional/g, ['total']],
-    [/Maintaining (\d+) Active Sources/g, ['total']],
-    [/<strong>(\d+)<\/strong>\s*<span>active sources we regularly check/g, ['total']],
-  ],
-  'blog/maintaining-a-source-catalog.html': [
-    [/Maintaining (\d+) Active Sources/g, ['total']],
-    [/maintains (\d+) functional/g, ['total']],
-    [/Maintaining (\d+) active sources: (\d+) automatic checks and (\d+) manual-only links/g, ['total', 'automatic', 'manual']],
-    [/<strong>(\d+)<\/strong><span>functional/g, ['total']],
-    [/<strong>(\d+)<\/strong><span>automatic/g, ['automatic']],
-    [/<strong>(\d+)<\/strong><span>manual/g, ['manual']],
-    [/currently has (\d+) automatic sources and (\d+) that must be opened manually, for (\d+) functional/g, ['automatic', 'manual', 'total']],
   ],
 };
 

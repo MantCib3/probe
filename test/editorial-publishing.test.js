@@ -12,14 +12,20 @@ const root = path.join(__dirname, '..');
 const slugs = [
   'audit-your-username-footprint',
   'choosing-a-private-username',
-  'what-were-building-next',
   'how-to-search-a-username',
-  'the-internet-isnt-forever',
-  'the-soft-404-epidemic',
-  'decay-of-the-open-web',
   'when-a-profile-field-stays-empty',
-  'reading-an-accuracy-snapshot',
 ];
+const newSlugs = ['giving-up-your-privacy', 'accuracy-methodology'];
+const redirects = {
+  'measuring-username-search-accuracy': '/blog/accuracy-methodology',
+  'improving-accuracy-without-guessing': '/blog/accuracy-methodology',
+  'reading-an-accuracy-snapshot': '/blog/accuracy-methodology',
+  'what-were-building-next': '/roadmap',
+  'the-soft-404-epidemic': '/blog/',
+  'decay-of-the-open-web': '/blog/',
+  'the-internet-isnt-forever': '/blog/',
+  'what-your-username-doesnt-hide': '/blog/',
+};
 const read = file => fs.readFileSync(path.join(root, file), 'utf8').replace(/\r\n/g, '\n');
 
 test('new articles have consistent SEO, discovery links and local assets', () => {
@@ -71,15 +77,48 @@ test('cards have 1200 by 630 PNG dimensions and roadmap cache metadata is update
   assert.ok(source.includes('font-size:${STYLE.headline}px;line-height:.86;letter-spacing:-3px;font-weight:700'));
 });
 
-test('snapshot and captions preserve diagnostic limitations and correct arithmetic', () => {
-  const article = cheerio.load(read('blog/reading-an-accuracy-snapshot.html'))('.article-copy').text();
+test('methodology preserves diagnostic limitations and correct arithmetic', () => {
+  const article = cheerio.load(read('blog/accuracy-methodology.html'))('.article-copy').text();
   for (const value of ['772', '265', '620', '152', '129', '643', '99', '30', '98.71%', '80.31%']) assert.ok(article.includes(value), value);
   assert.equal(((186 + 426) / 620 * 100).toFixed(2), '98.71');
   assert.equal((620 / 772 * 100).toFixed(2), '80.31');
   assert.ok(article.includes('No new campaign was run'));
   assert.ok(article.includes('not a guarantee for future searches'));
-  assert.ok(article.includes('definitive held-out accuracy estimate'));
+  assert.ok(article.includes('definitive held-out estimate'));
   assert.ok(read('social/captions.txt').includes('Only 129 rows were calibration-eligible'));
+});
+
+test('index, structured data and sitemap contain exactly the published articles', () => {
+  const index = cheerio.load(read('blog/index.html'));
+  const files = fs.readdirSync(path.join(root, 'blog')).filter(file => file.endsWith('.html') && file !== 'index.html')
+    .map(file => `https://usernameprobe.com/blog/${file.slice(0, -5)}`).sort();
+  const listed = index('.post-row').toArray().map(row => `https://usernameprobe.com${index(row).attr('href')}`).sort();
+  const structured = JSON.parse(index('script[type="application/ld+json"]').text()).blogPost.map(post => post.url).sort();
+  const sitemap = cheerio.load(read('sitemap.xml'), { xmlMode: true });
+  const mapped = sitemap('loc').toArray().map(node => sitemap(node).text()).filter(url => url.startsWith('https://usernameprobe.com/blog/') && !url.endsWith('/')).sort();
+  assert.equal(files.length, 10);
+  assert.deepEqual(listed, files);
+  assert.deepEqual(structured, files);
+  assert.deepEqual(mapped, files);
+  for (const slug of [...Object.keys(redirects), 'honest-by-default']) {
+    assert.ok(!fs.existsSync(path.join(root, 'blog', `${slug}.html`)));
+    assert.ok(!listed.includes(`https://usernameprobe.com/blog/${slug}`));
+  }
+  assert.doesNotMatch(read('blog/index.html') + read('sitemap.xml'), /honest.by.default/i);
+});
+
+test('new articles have organisation authors and roadmap contains dated scope', () => {
+  for (const slug of newSlugs) {
+    const $ = cheerio.load(read(`blog/${slug}.html`));
+    const structured = JSON.parse($('script[type="application/ld+json"]').text());
+    assert.deepEqual([structured.author['@type'], structured.author.name], ['Organization', 'PROBE']);
+    assert.equal($('meta[name="author"], [rel="author"], .byline').length, 0);
+    assert.equal(structured.headline, $('h1').text());
+    assert.equal(structured.datePublished, '2026-12-18');
+  }
+  const roadmap = cheerio.load(read('roadmap.html'))('main').text();
+  for (const value of ['18 December 2026', '425', '382', '43', '424', '50', 'Not planned', 'face identification', 'infostealer', 'considered last']) assert.ok(roadmap.includes(value), value);
+  assert.doesNotMatch(read('roadmap.html'), /paid|purchase|refund|webhook|internal note/i);
 });
 
 test('new clean routes, legacy redirects and PNGs are delivered by the local server', async t => {
@@ -117,6 +156,24 @@ test('new clean routes, legacy redirects and PNGs are delivered by the local ser
       const legacy = await fetch(`${origin}/blog/${slug}.html`, { method, redirect: 'manual' });
       assert.equal(legacy.status, 301);
       assert.equal(legacy.headers.get('location'), `/blog/${slug}`);
+    }
+    for (const [slug, title] of [['giving-up-your-privacy', 'Giving up your privacy'], ['accuracy-methodology', 'Accuracy methodology']]) {
+      for (const method of ['GET', 'HEAD']) {
+        const page = await fetch(`${origin}/blog/${slug}`, { method });
+        assert.equal(page.status, 200);
+        if (method === 'GET') assert.ok((await page.text()).includes(`<h1 class="editorial-title article-title">${title}</h1>`));
+      }
+    }
+    for (const [slug, target] of Object.entries(redirects)) {
+      for (const suffix of ['', '.html']) for (const method of ['GET', 'HEAD']) {
+        const response = await fetch(`${origin}/blog/${slug}${suffix}?test=1`, { method, redirect: 'manual' });
+        assert.equal(response.status, 301);
+        assert.equal(response.headers.get('location'), `${target}?test=1`);
+      }
+    }
+    for (const suffix of ['', '.html']) for (const method of ['GET', 'HEAD']) {
+      const response = await fetch(`${origin}/blog/honest-by-default${suffix}`, { method, redirect: 'manual' });
+      assert.equal(response.status, 404);
     }
   }
   for (const slug of ['probe-roadmap', ...slugs]) {

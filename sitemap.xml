@@ -17,12 +17,12 @@
   </url>
   <url>
     <loc>https://usernameprobe.com/roadmap</loc>
-    <lastmod>2026-10-07</lastmod>
+    <lastmod>2026-12-18</lastmod>
     <changefreq>weekly</changefreq>
   </url>
   <url>
     <loc>https://usernameprobe.com/blog/</loc>
-    <lastmod>2026-10-12</lastmod>
+    <lastmod>2026-12-18</lastmod>
     <changefreq>weekly</changefreq>
   </url>
   <url>
@@ -36,8 +36,13 @@
     <changefreq>monthly</changefreq>
   </url>
   <url>
-    <loc>https://usernameprobe.com/blog/what-were-building-next</loc>
-    <lastmod>2026-10-18</lastmod>
+    <loc>https://usernameprobe.com/blog/giving-up-your-privacy</loc>
+    <lastmod>2026-12-18</lastmod>
+    <changefreq>monthly</changefreq>
+  </url>
+  <url>
+    <loc>https://usernameprobe.com/blog/accuracy-methodology</loc>
+    <lastmod>2026-12-18</lastmod>
     <changefreq>monthly</changefreq>
   </url>
   <url>
@@ -46,27 +51,7 @@
     <changefreq>monthly</changefreq>
   </url>
   <url>
-    <loc>https://usernameprobe.com/blog/the-internet-isnt-forever</loc>
-    <lastmod>2026-10-12</lastmod>
-    <changefreq>monthly</changefreq>
-  </url>
-  <url>
-    <loc>https://usernameprobe.com/blog/the-soft-404-epidemic</loc>
-    <lastmod>2026-10-12</lastmod>
-    <changefreq>monthly</changefreq>
-  </url>
-  <url>
-    <loc>https://usernameprobe.com/blog/decay-of-the-open-web</loc>
-    <lastmod>2026-10-12</lastmod>
-    <changefreq>monthly</changefreq>
-  </url>
-  <url>
     <loc>https://usernameprobe.com/blog/when-a-profile-field-stays-empty</loc>
-    <lastmod>2026-10-07</lastmod>
-    <changefreq>monthly</changefreq>
-  </url>
-  <url>
-    <loc>https://usernameprobe.com/blog/reading-an-accuracy-snapshot</loc>
     <lastmod>2026-10-07</lastmod>
     <changefreq>monthly</changefreq>
   </url>
@@ -81,28 +66,13 @@
     <changefreq>monthly</changefreq>
   </url>
   <url>
-    <loc>https://usernameprobe.com/blog/what-your-username-doesnt-hide</loc>
-    <lastmod>2026-09-28</lastmod>
-    <changefreq>monthly</changefreq>
-  </url>
-  <url>
-    <loc>https://usernameprobe.com/blog/improving-accuracy-without-guessing</loc>
-    <lastmod>2026-09-28</lastmod>
-    <changefreq>monthly</changefreq>
-  </url>
-  <url>
-    <loc>https://usernameprobe.com/blog/measuring-username-search-accuracy</loc>
-    <lastmod>2026-09-28</lastmod>
-    <changefreq>monthly</changefreq>
-  </url>
-  <url>
     <loc>https://usernameprobe.com/blog/why-probe-abstains</loc>
     <lastmod>2026-09-19</lastmod>
     <changefreq>monthly</changefreq>
   </url>
   <url>
     <loc>https://usernameprobe.com/blog/maintaining-a-source-catalog</loc>
-    <lastmod>2026-10-03</lastmod>
+    <lastmod>2026-12-18</lastmod>
     <changefreq>monthly</changefreq>
   </url>
 </urlset>

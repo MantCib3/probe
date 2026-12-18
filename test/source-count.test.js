@@ -20,26 +20,8 @@ const references = {
   'index.html': [`across ${total} functional`, `<span id="siteCount">${total}</span>`, `<strong id="heroCount">${total}</strong>`],
   'script.js': [`el.textContent = '${total}';`],
   'script.min.js': [`textContent="${total}"`],
-  'llms.txt': [`across ${total} functional`, `Maintaining ${total} sources`, `${automatic} automatic checks and ${manual} manual-only`, `coverage is ${total} sources`],
+  'llms.txt': [`across ${total} functional`, `${automatic} automatic checks and ${manual} manual-only`, `coverage is ${total} sources`],
   'package.json': [`across ${total} functional`],
-  'roadmap.html': [`${total} active sources: ${automatic} automatic checks and ${manual} deliberate`],
-  'blog/index.html': [
-    `with ${total} active sources`,
-    `its ${total} functional`,
-    `Maintaining ${total} Active Sources`,
-    `<strong>${total}</strong>`,
-    `${total} active sources: ${automatic} automatic checks and ${manual} manual-only links`,
-  ],
-  'blog/maintaining-a-source-catalog.html': [
-    `Maintaining ${total} Active Sources`,
-    `maintains ${total} functional`,
-    `<strong>${total}</strong><span>functional`,
-    `<strong>${automatic}</strong><span>automatic`,
-    `<strong>${manual}</strong><span>manual`,
-    `currently has ${automatic} automatic sources and ${manual} that must be opened manually, for ${total} functional`,
-    `property="og:image:alt" content="Maintaining ${total} active sources: ${automatic} automatic checks and ${manual} manual-only links."`,
-    `name="twitter:image:alt" content="Maintaining ${total} active sources: ${automatic} automatic checks and ${manual} manual-only links."`,
-  ],
 };
 
 describe('published source counts', () => {
