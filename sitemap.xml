@@ -11,6 +11,11 @@
     <changefreq>monthly</changefreq>
   </url>
   <url>
+    <loc>https://usernameprobe.com/terms</loc>
+    <lastmod>2026-12-18</lastmod>
+    <changefreq>monthly</changefreq>
+  </url>
+  <url>
     <loc>https://usernameprobe.com/roadmap</loc>
     <lastmod>2026-10-07</lastmod>
     <changefreq>weekly</changefreq>

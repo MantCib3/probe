@@ -52,7 +52,7 @@ test('static routes expose only required frontend bundles, not source scripts or
       await response.text();
     }
   }
-  for (const route of ['/', '/roadmap', '/script.min.js?v=17', '/roadmap.min.js?v=4', '/styles.min.css', '/sites.json']) {
+  for (const route of ['/', '/roadmap', '/terms', '/script.min.js?v=17', '/roadmap.min.js?v=4', '/styles.min.css', '/sites.json']) {
     const response = await fetch(`${origin}${route}`);
     assert.equal(response.status, 200, route);
     await response.text();
