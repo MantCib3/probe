@@ -1,6 +1,17 @@
 'use strict';
 
 let paidCaptureEnabled = false;
+let paidRecoveryCodeConfigured = false;
+const paidRecoveryPrompt = 'Create and save a recovery code first.';
+
+function setPaidRecoveryCodeConfigured(configured) {
+  const changed = paidRecoveryCodeConfigured !== Boolean(configured);
+  paidRecoveryCodeConfigured = Boolean(configured);
+  if (changed) {
+    if (paidCaptureEnabled) updateNotepad();
+    document.dispatchEvent(new Event('paid-recovery-code-change'));
+  }
+}
 
 function revealPaidPanelIfEnabled(panel, config) {
   if (!config.enabled && !config.prepaid?.enabled) return false;
@@ -67,8 +78,11 @@ document.addEventListener('DOMContentLoaded', async () => {
     element('paidConfirmCode').disabled = busy || !csrf ||
       element('paidCodeOutput').hidden || !element('paidCodeSaved').checked;
     element('paidBuyPack').disabled = busy || !config?.prepaid?.enabled ||
-      !element('paidPackConsent').checked;
+      !element('paidPackConsent').checked || (!paidRecoveryCodeConfigured &&
+        (element('paidCodeOutput').hidden || !element('paidCodeSaved').checked));
+    element('paidPackStatus').textContent = paidRecoveryCodeConfigured ? '' : paidRecoveryPrompt;
   };
+  document.addEventListener('paid-recovery-code-change', sync);
   async function api(path, body) {
     const response = await fetch(`/api/paid/${path}`, {
       method: body === undefined ? 'GET' : 'POST', credentials: 'same-origin',
@@ -89,6 +103,7 @@ document.addEventListener('DOMContentLoaded', async () => {
     catch (error) {
       if (error.httpStatus === 401) {
         csrf = undefined;
+        setPaidRecoveryCodeConfigured(false);
         state = 'session_missing';
         optIn.checked = false;
         element('paidSessionHelp').open = true;
@@ -97,6 +112,7 @@ document.addEventListener('DOMContentLoaded', async () => {
       }
       if (error.message === 'legacy_currency_frozen') {
         csrf = undefined;
+        setPaidRecoveryCodeConfigured(false);
         state = 'legacy_frozen';
         optIn.checked = false;
         sync();
@@ -104,6 +120,7 @@ document.addEventListener('DOMContentLoaded', async () => {
       throw error;
     }
     csrf = status.csrf;
+    setPaidRecoveryCodeConfigured(status.recoveryCodeConfigured);
     state = status.state === 'active' && status.termsHash !== config.termsHash ? 'consent_required' : status.state;
     collectibleDebt = BigInt(status.debtMicros) >= 10000n;
     debtBelowMinimum = collectibleDebt && BigInt(status.debtMicros) < 500000n;
@@ -179,6 +196,7 @@ document.addEventListener('DOMContentLoaded', async () => {
           existing_session_present: 'This browser already has a billing session, so the link was not used. Open it in a private window or a different browser profile to restore the other session; the link stays valid until it expires.',
           session_invalid: 'The browser session is invalid or expired. Restore it with your saved recovery code.',
           session_required: 'Restore your billing session with its saved recovery code.',
+          recovery_code_required: paidRecoveryPrompt,
           invalid_email: 'Enter a valid email address.',
           email_recovery_unavailable: 'Email recovery is not available yet; your recovery code still works.',
           invalid_email_token: 'That recovery link is invalid, expired or already used. Request a new one or use your recovery code.',
@@ -186,6 +204,7 @@ document.addEventListener('DOMContentLoaded', async () => {
           explicit_recovery_email_consent_required: 'Confirm storing the email only to restore access to your balance.',
           legacy_currency_frozen: legacyMessage,
         };
+        if (error.message === 'recovery_code_required') setPaidRecoveryCodeConfigured(false);
         notice.textContent = `Sandbox: ${messages[error.message] || error.message}. No automatic paid retry.`;
       }
       finally { busy = false; sync(); }
@@ -217,6 +236,7 @@ document.addEventListener('DOMContentLoaded', async () => {
       throw new Error('Save the new code privately and confirm it is saved first; your old code stays valid until then.');
     }
     await api('recovery-code/confirm', { confirmRecoveryCode: true });
+    setPaidRecoveryCodeConfigured(true);
     element('paidNewCode').value = '';
     element('paidCodeOutput').hidden = true;
     element('paidCodeSaved').checked = false;
@@ -298,6 +318,7 @@ document.addEventListener('DOMContentLoaded', async () => {
     }
     if (!element('paidCodeOutput').hidden) {
       await api('recovery-code/confirm', { confirmRecoveryCode: true });
+      setPaidRecoveryCodeConfigured(true);
       element('paidNewCode').value = '';
       element('paidCodeOutput').hidden = true;
       element('paidCodeSaved').checked = false;
@@ -317,6 +338,7 @@ document.addEventListener('DOMContentLoaded', async () => {
     }
     if (!element('paidCodeOutput').hidden) {
       await api('recovery-code/confirm', { confirmRecoveryCode: true });
+      setPaidRecoveryCodeConfigured(true);
       element('paidNewCode').value = '';
       element('paidCodeOutput').hidden = true;
       element('paidCodeSaved').checked = false;
@@ -1064,8 +1086,9 @@ function togglePin(r, btn) {
 function paidCaptureControlsHtml(idx) {
   if (!paidCaptureEnabled) return '';
   return `
-    <button class="np-capture-meta" data-capture-idx="${idx}">Capture metadata paid (1–2 credits)</button>
-    <button class="np-capture-shot" data-capture-idx="${idx}">Screenshot page (2 credits)</button>
+    ${paidRecoveryCodeConfigured ? '' : `<span>${paidRecoveryPrompt}</span>`}
+    <button class="np-capture-meta" data-capture-idx="${idx}" ${paidRecoveryCodeConfigured ? '' : 'disabled'}>Capture metadata paid (1–2 credits)</button>
+    <button class="np-capture-shot" data-capture-idx="${idx}" ${paidRecoveryCodeConfigured ? '' : 'disabled'}>Screenshot page (2 credits)</button>
     <label class="np-read-limit">Paid read limit
       <select class="np-read-limit-select" data-capture-idx="${idx}">
         <option value="until-decision" selected>Read until found (up to 10 MiB)</option>
@@ -1191,6 +1214,8 @@ async function captureMetadataPin(idx, btn, action = 'metadata') {
     const statusRes = await fetch('/api/paid/status', { credentials: 'same-origin' });
     const status = await statusRes.json();
     if (!statusRes.ok) throw new Error('Buy a credit pack first (paid panel), then capture.');
+    setPaidRecoveryCodeConfigured(status.recoveryCodeConfigured);
+    if (!paidRecoveryCodeConfigured) throw new Error(paidRecoveryPrompt);
     const balance = status.credits?.balanceCredits ?? 0;
     const prompt = action === 'screenshot'
       ? `Screenshot ${p.name} for 2 credits? Your balance is ${balance} credits.`
@@ -1206,7 +1231,13 @@ async function captureMetadataPin(idx, btn, action = 'metadata') {
       body: JSON.stringify(body),
     });
     const data = await res.json();
-    if (!res.ok) throw new Error(data.error || 'Capture failed; no credit was charged.');
+    if (!res.ok) {
+      if (data.error === 'recovery_code_required') {
+        setPaidRecoveryCodeConfigured(false);
+        throw new Error(paidRecoveryPrompt);
+      }
+      throw new Error(data.error || 'Capture failed; no credit was charged.');
+    }
     let screenshotTooLarge = false;
     if (p.url) {
       captures[p.url] = { ...(captures[p.url] || {}), metadata: data.metadata,

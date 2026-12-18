@@ -207,7 +207,7 @@ test('missing termsHash is rejected explicitly on consent routes', async t => {
 
 test('pack purchase requires a fresh paid-action Turnstile token before Checkout', async t => {
   const token = 'p'.repeat(43);
-  const owner = { id: randomUUID(), currency: 'usd', csrf_hash: hash(csrfFor(token)) };
+  const owner = { id: randomUUID(), currency: 'usd', csrf_hash: hash(csrfFor(token)), recovery_code_hash: 'confirmed' };
   const verifyCalls = [];
   let prepared = 0;
   const store = {

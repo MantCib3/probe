@@ -102,6 +102,7 @@ async function attachAndVerify(f, guest, email) {
 test('email recovery: attach, verify, rebind rotates session, ledger untouched', async t => {
   const f = await fixture(t);
   const owner = await f.guest();
+  await f.store.confirmRecoveryCode(owner.id, hash(owner.token));
   // Balance, a reservation and a parked purchase must survive rebind.
   await f.db.query(`INSERT INTO probe_billing.credit_accounts
     (guest_id,balance_credits,reserved_credits,consent_version) VALUES($1,49,1,$2)`,

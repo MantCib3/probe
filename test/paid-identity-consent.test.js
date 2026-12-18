@@ -58,7 +58,7 @@ async function fixture(t) {
     return { id: 'mail_fixture' };
   };
   async function serve(config) {
-    const handler = createBillingHandler({ config, store, stripe: {}, env: {},
+    const handler = createBillingHandler({ config, store, stripe: {}, env: {}, notifyOperator: async () => {},
       verifyToken: async token => token === 'fixture', sendMail,
       onMailFailure: label => mailState.failures.push(label) });
     const server = http.createServer((req, res) => {
@@ -238,12 +238,18 @@ test('Brief G identity: enumeration shape, async mail, squat reclaim/expiry, rep
 test('Brief G recovery code: old valid until new confirmed saved', async t => {
   const f = await fixture(t);
   const guest = await f.guest();
-  // A session-issued code is stored already confirmed, so the
-  // frontend's confirm-before-setup call must succeed as a no-op
-  // rather than 409 and block payment setup / pack checkout.
+  let status = await statusOf(f, guest);
+  assert.equal(status.body.recoveryCodeConfigured, false);
+  assert.equal(status.body.recoveryCodePending, true);
+  const pendingRestore = await f.request('restore-session',
+    { body: { restore: true, recoveryCode: guest.recoveryCode, cfToken: 'fixture' } });
+  assert.equal(pendingRestore.status, 401);
   const sessionConfirm = await f.request('recovery-code/confirm',
     { body: { confirmRecoveryCode: true }, token: guest.token });
   assert.equal(sessionConfirm.status, 200, JSON.stringify(sessionConfirm.body));
+  status = await statusOf(f, guest);
+  assert.equal(status.body.recoveryCodeConfigured, true);
+  assert.equal(status.body.recoveryCodePending, false);
   // A guest with no code at all still has nothing to confirm.
   const codelessToken = 'c'.repeat(43);
   const codeless = await f.store.createGuest(hash(codelessToken), hash(csrfFor(codelessToken)));
@@ -283,6 +289,52 @@ test('Brief G recovery code: old valid until new confirmed saved', async t => {
   assert.equal(reconfirmed.status, 200, JSON.stringify(reconfirmed.body));
 });
 
+test('new prepaid sessions require a confirmed recovery code; existing codes are grandfathered', async t => {
+  const f = await fixture(t);
+  let purchases = 0;
+  let reservations = 0;
+  f.store.preparePackPurchase = async () => {
+    purchases++;
+    return { state: 'ready', checkout_url: 'https://checkout.stripe.com/fixture' };
+  };
+  f.store.reserveCredit = async () => { reservations++; };
+  const created = await f.request('session', { body: { cfToken: 'fixture' } });
+  assert.equal(created.status, 201);
+  const token = created.headers['set-cookie'][0].match(/__Host-probe_paid=([A-Za-z0-9_-]{43})/)[1];
+  const guest = { token };
+  const status = await statusOf(f, guest);
+  assert.equal(status.body.recoveryCodeConfigured, false);
+  assert.equal(status.body.recoveryCodePending, true);
+  const packBody = { consent: true, consentVersion: PREPAID_CONSENT_VERSION, cfToken: 'fixture' };
+  const captureBody = { action: 'metadata', requestKey: randomUUID(), url: 'https://example.com/alice' };
+  for (const [endpoint, body] of [['pack', packBody], ['capture', captureBody]]) {
+    const result = await f.request(endpoint, { body, token });
+    assert.equal(result.status, 403);
+    assert.equal(result.body.error, 'recovery_code_required');
+  }
+  assert.equal(purchases, 0);
+  assert.equal(reservations, 0);
+  assert.equal((await f.request('restore-session',
+    { body: { restore: true, recoveryCode: created.body.recoveryCode, cfToken: 'fixture' } })).status, 401);
+  assert.equal((await f.request('recovery-code/confirm',
+    { body: { confirmRecoveryCode: true }, token })).status, 200);
+  assert.equal((await statusOf(f, guest)).body.recoveryCodeConfigured, true);
+  assert.equal((await f.request('pack', { body: packBody, token })).status, 200);
+  assert.equal((await f.request('capture', { body: {}, token })).body.error, 'invalid_capture_request');
+  assert.equal(purchases, 1);
+  const restored = await f.request('restore-session',
+    { body: { restore: true, recoveryCode: created.body.recoveryCode, cfToken: 'fixture' } });
+  assert.equal(restored.status, 200);
+
+  const old = await f.guest();
+  await f.db.query(`UPDATE probe_billing.guests SET recovery_code_hash=pending_recovery_code_hash,
+    recovery_code_created_at=pending_recovery_code_created_at,
+    pending_recovery_code_hash=NULL,pending_recovery_code_created_at=NULL WHERE id=$1`, [old.id]);
+  assert.equal((await f.request('pack', { body: packBody, token: old.token })).status, 200);
+  assert.equal((await f.request('capture', { body: {}, token: old.token })).body.error, 'invalid_capture_request');
+  assert.equal(purchases, 2);
+});
+
 test('Brief G consent pin: rate card must match v3 (100 credits, balance cap)', t => {
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'probe-brief-g-'));
   t.after(() => fs.rmSync(directory, { recursive: true, force: true }));
@@ -317,7 +369,7 @@ test('Brief G pack route: explicit consent and fresh Turnstile before checkout',
   const token = 'p'.repeat(43);
   let purchases = 0;
   const store = {
-    async authenticate() { return { id: 'guest-fixture', currency: 'usd', csrf_hash: hash(csrfFor(token)) }; },
+    async authenticate() { return { id: 'guest-fixture', currency: 'usd', csrf_hash: hash(csrfFor(token)), recovery_code_hash: 'confirmed' }; },
     async preparePackPurchase() { purchases++; return { state: 'ready', checkout_url: 'https://checkout.stripe.com/fixture' }; },
   };
   const config = { staging: true, enabled: false, origin: prepaid.origin, rates: [], prepaid };
@@ -418,7 +470,7 @@ test('Brief G suppression: URL candidates, paid fail-closed, free warn', async t
   async function paidCall(suppression, endpoint, body) {
     let reservations = 0;
     const store = {
-      async authenticate() { return { id: 'guest-fixture', currency: 'usd', csrf_hash: hash(csrfFor(token)) }; },
+      async authenticate() { return { id: 'guest-fixture', currency: 'usd', csrf_hash: hash(csrfFor(token)), recovery_code_hash: 'confirmed' }; },
       async reserveCredit() { reservations++; },
       async enqueue() { reservations++; },
     };

@@ -565,7 +565,7 @@ test('pack purchase refuses unless operator mail is configured', async t => {
   let preparedIpHash = null;
   const store = {
     async authenticate() {
-      return { id: 'guest-1', currency: 'usd', csrf_hash: hash(csrfFor(token)) };
+      return { id: 'guest-1', currency: 'usd', csrf_hash: hash(csrfFor(token)), recovery_code_hash: 'confirmed' };
     },
     async preparePackPurchase(guestId, config, ipHash) {
       prepareCalls++;
