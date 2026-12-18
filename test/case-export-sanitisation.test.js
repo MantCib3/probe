@@ -195,7 +195,7 @@ test('case bundle builder and parser use the exact v1 shape and preserve closed 
   const slices = [
     'localId', 'stripControls', 'safeUrl', 'safeCaseUrl', 'safeImageMime', 'caseExportFilename',
     'exportEvidence', 'exportProfile', 'exportProvenance', 'exportResult',
-    'exportMetadata', 'exportCapture', 'ensureCurrentCaseId', 'ensurePinId',
+    'exportMetadata', 'isIsoTimestamp', 'exportCapture', 'ensureCurrentCaseId', 'ensurePinId',
     'buildCaseBundle', 'validateCaseBundle', 'parseCaseBundle',
   ];
   vm.runInContext(slices.map(functionSlice).join('\n'), context);
@@ -257,6 +257,55 @@ test('case bundle builder and parser use the exact v1 shape and preserve closed 
   assert.equal(parsed.captures[1].screenshotOmitted, true);
   assert.equal('screenshot' in parsed.captures[1], false);
   assert.equal(parsed.notes, 'Screenshots are omitted from case bundles.');
+
+  vm.runInContext(`pinnedItems = Array.from({ length: 2000 }, (_, i) => ({
+    name: 'User ' + i, url: 'https://example.test/u/' + i, status: 'found', category: 'social',
+    sourceId: 'fixture', username: 'user' + i, confidence: 0.9, reasonCodes: ['profile_found'],
+    statusCode: 200, detectionMethod: 'http', localId: 'pin-' + i,
+    evidence: { checkedAt: '2026-01-01T00:00:00Z', method: 'http', statusCode: 200,
+      schemaVersion: 1, classifierVersion: '1.0.0', catalogueHash: 'catalogue', evidenceHash: 'hash' },
+    provenance: { schemaVersion: 1, classifierVersion: '1.0.0', catalogueHash: 'catalogue',
+      evidenceHash: 'hash', observedAt: '2026-01-01T00:00:00Z', source: { sourceId: 'fixture', name: 'Fixture' },
+      decision: { status: 'found', confidence: 0.9, reasonCodes: ['profile_found'] } },
+    profile: { name: 'Public name', bio: 'A public profile', links: ['https://example.test/link'],
+      linkedAccounts: [{ site: 'Example', username: 'user', url: 'https://example.test/u' }] },
+  })); captures = { 'https://example.test/captured': {
+    captureId: 'capture-iso', mimeType: 'image/png',
+    metadata: { capturedAt: '2026-01-01T00:00:00Z', title: 'Snapshot' },
+  } };`, context);
+  const fullBundle = vm.runInContext('buildCaseBundle()', context);
+  assert.equal(fullBundle.pins.length, 2000);
+  const fullParsed = vm.runInContext(`parseCaseBundle(${JSON.stringify(JSON.stringify(fullBundle))})`, context);
+  assert.equal(fullParsed.pins.length, 2000);
+  assert.equal(fullBundle.captures[0].capturedAt, Date.parse('2026-01-01T00:00:00Z'));
+  assert.equal(fullParsed.captures[0].capturedAt, Date.parse('2026-01-01T00:00:00Z'));
+});
+
+test('oversized case exports warn instead of downloading an unimportable bundle', () => {
+  const warnings = [];
+  let downloaded = false;
+  const context = makeContext({
+    CASE_BUNDLE_MAX_BYTES: 10 * 1024 * 1024,
+    localStorage: { getItem: () => 'case-large', setItem() {} },
+    currentCaseId: 'case-large',
+    $: id => id === 'npTitle' ? { value: 'Large case' } : id === 'npEditor' ? { innerText: '' } : {},
+    pinnedItems: Array.from({ length: 2000 }, (_, i) => ({
+      name: `Large pin ${i}`, url: `https://example.test/${i}`, status: 'found',
+      profile: { bio: 'x'.repeat(6000) },
+    })),
+    captures: {},
+    downloadText: () => { downloaded = true; },
+    showCaseWarning: message => warnings.push(message),
+  });
+  vm.runInContext([
+    'localId', 'ensureCurrentCaseId', 'ensurePinId', 'stripControls', 'safeUrl', 'safeCaseUrl',
+    'safeImageMime', 'isIsoTimestamp', 'exportEvidence', 'exportProfile', 'exportProvenance',
+    'exportResult', 'exportMetadata', 'exportCapture', 'buildCaseBundle', 'safeFilenameSlug',
+    'caseExportFilename', 'exportCaseBundle',
+  ].map(functionSlice).join('\n'), context);
+  assert.equal(context.exportCaseBundle(), null);
+  assert.equal(downloaded, false);
+  assert.match(warnings.at(-1), /exceeds 10 MiB/i);
 });
 
 test('bundle import rejects unsupported versions, forbidden keys, limits and unsafe captures', () => {
@@ -266,7 +315,7 @@ test('bundle import rejects unsupported versions, forbidden keys, limits and uns
   });
   vm.runInContext([
     'localId', 'stripControls', 'safeUrl', 'safeCaseUrl', 'safeImageMime', 'exportEvidence', 'exportProfile',
-    'exportProvenance', 'exportResult', 'exportMetadata', 'exportCapture',
+    'exportProvenance', 'exportResult', 'exportMetadata', 'isIsoTimestamp', 'exportCapture',
     'ensureCurrentCaseId', 'ensurePinId', 'buildCaseBundle',
     'validateCaseBundle', 'parseCaseBundle',
   ].map(functionSlice).join('\n'), context);
@@ -341,13 +390,16 @@ test('bundle UI import merges locally without fetching and warns on storage fail
     $: id => id === 'npTitle' ? title : id === 'npEditor' ? editor : null,
     localStorage: { setItem(key, value) { stored[key] = value; } },
     pinnedItems: [{ name: 'Existing', localId: 'existing' }],
-    captures: { [url]: { screenshot: 'aW1hZ2U=', mimeType: 'image/png' } },
+    captures: { [url]: {
+      screenshot: 'aW1hZ2U=', mimeType: 'image/png', captureId: 'capture-existing',
+      capturedAt: 123, metadata: { title: 'Existing capture' },
+    } },
     pinStore: { putPin: async () => ({ ok: false }), putCapture: async () => ({ ok: true }) },
     showCaseWarning: message => warnings.push(message),
     updateNotepad() {},
   });
   vm.runInContext(['localId', 'ensurePinId', 'stripControls', 'safeUrl', 'safeCaseUrl', 'safeImageMime',
-    'exportEvidence', 'exportProfile', 'exportProvenance', 'exportResult', 'exportMetadata',
+    'exportEvidence', 'exportProfile', 'exportProvenance', 'exportResult', 'exportMetadata', 'isIsoTimestamp',
     'encodePlainText', 'validateCaseBundle', 'parseCaseBundle', 'importCaseBundle'].map(functionSlice).join('\n') +
     between('function escHtml(', '\nfunction safeUrl('), context);
   const bundle = {
@@ -367,7 +419,9 @@ test('bundle UI import merges locally without fetching and warns on storage fail
   assert.equal(context.pinnedItems.length, 2);
   assert.notEqual(context.pinnedItems[1].localId, 'untrusted-id');
   assert.equal(context.captures[url].screenshot, 'aW1hZ2U=');
-  assert.equal(context.captures[url].metadata.title, 'Imported capture');
+  assert.equal(context.captures[url].metadata.title, 'Existing capture');
+  assert.equal(context.captures[url].captureId, 'capture-existing');
+  assert.equal(context.captures[url].capturedAt, 123);
   assert.equal(context.captures['capture-local'].metadata.title, 'URL-less capture');
   assert.equal(context.captures['capture-local'].screenshot, '');
   assert.equal(context.captures['capture-local'].screenshotOmitted, true);

@@ -581,8 +581,6 @@ let currentCaseId = null;
 let caseStorageWarning = '';
 
 const CASE_BUNDLE_MAX_BYTES = 10 * 1024 * 1024;
-const CASE_BUNDLE_MAX_DEPTH = 8;
-const CASE_BUNDLE_MAX_NODES = 10000;
 
 function localId(prefix = 'local') {
   try {
@@ -1789,11 +1787,16 @@ function exportResult(result) {
 function exportCapture(capture, url) {
   if (!capture || typeof capture !== 'object') return null;
   const metadata = capture.metadata && typeof capture.metadata === 'object' ? exportMetadata(capture.metadata) : {};
+  const captureTime = typeof capture.capturedAt === 'number' && Number.isFinite(capture.capturedAt)
+    ? capture.capturedAt
+    : (typeof capture.capturedAt === 'string' && isIsoTimestamp(capture.capturedAt)
+      ? Date.parse(capture.capturedAt)
+      : (typeof metadata.capturedAt === 'string' && isIsoTimestamp(metadata.capturedAt)
+        ? Date.parse(metadata.capturedAt) : null));
   return {
     url: typeof url === 'string' && safeCaseUrl(url) !== '#' ? stripControls(url, 2000) : null,
     captureId: typeof capture.captureId === 'string' ? stripControls(capture.captureId, 200) : localId('capture'),
-    capturedAt: typeof capture.capturedAt === 'number' ? capture.capturedAt
-      : (typeof capture.metadata?.capturedAt === 'string' ? stripControls(capture.metadata.capturedAt, 100) : null),
+    capturedAt: captureTime,
     mimeType: safeImageMime(capture.mimeType),
     metadata,
     screenshotOmitted: true,
@@ -1805,7 +1808,10 @@ function exportMetadata(metadata) {
   const out = {};
   for (const key of ['title', 'description', 'ogTitle', 'ogSiteName', 'author',
     'keywords', 'publishedTime', 'twitterCard', 'capturedAt']) {
-    if (typeof metadata[key] === 'string') out[key] = stripControls(metadata[key], key === 'description' ? 10000 : 1000);
+    if (typeof metadata[key] === 'string'
+      && (key !== 'capturedAt' || isIsoTimestamp(metadata[key]))) {
+      out[key] = stripControls(metadata[key], key === 'description' ? 10000 : 1000);
+    }
   }
   for (const key of ['url', 'ogImage', 'canonical']) {
     out[key] = typeof metadata[key] === 'string' && safeCaseUrl(metadata[key]) !== '#'
@@ -1860,22 +1866,23 @@ function validateCaseBundle(bundle) {
     if (pin.pinnedAt != null && (typeof pin.pinnedAt !== 'number' || !Number.isFinite(pin.pinnedAt))) throw new Error('Pin timestamp is invalid.');
   }
   for (const capture of bundle.captures) {
-    if (capture.capturedAt != null && (typeof capture.capturedAt !== 'number' || !Number.isFinite(capture.capturedAt))) throw new Error('Capture timestamp is invalid.');
+    if (capture.capturedAt != null
+      && !((typeof capture.capturedAt === 'number' && Number.isFinite(capture.capturedAt))
+        || validIso(capture.capturedAt))) throw new Error('Capture timestamp is invalid.');
     if (capture.metadata && typeof capture.metadata === 'object' && typeof capture.metadata.capturedAt === 'string'
       && !validIso(capture.metadata.capturedAt)) throw new Error('Capture metadata timestamp is invalid.');
   }
   const forbidden = new Set(['__proto__', 'constructor', 'prototype']);
   const stack = [{ value: bundle, depth: 0 }];
-  let nodeCount = 0;
+  const visited = new WeakSet();
   while (stack.length) {
-    const { value, depth } = stack.pop();
-    if (depth > CASE_BUNDLE_MAX_DEPTH) throw new Error('Case bundle nesting is too deep.');
+    const { value } = stack.pop();
     if (!value || typeof value !== 'object') continue;
-    nodeCount++;
-    if (nodeCount > CASE_BUNDLE_MAX_NODES) throw new Error('Case bundle has too many nodes.');
+    if (visited.has(value)) continue;
+    visited.add(value);
     for (const key of Object.keys(value)) {
       if (forbidden.has(key)) throw new Error('Case bundle contains a forbidden key.');
-      if (value[key] && typeof value[key] === 'object') stack.push({ value: value[key], depth: depth + 1 });
+      if (value[key] && typeof value[key] === 'object') stack.push({ value: value[key] });
     }
   }
   return true;
@@ -1907,7 +1914,8 @@ function parseCaseBundle(text) {
       url: typeof capture.url === 'string' && safeCaseUrl(capture.url) !== '#'
         ? stripControls(capture.url, 2000) : null,
       captureId: typeof capture.captureId === 'string' ? stripControls(capture.captureId, 200) : localId('capture'),
-      capturedAt: typeof capture.capturedAt === 'number' ? capture.capturedAt : null,
+      capturedAt: typeof capture.capturedAt === 'number' ? capture.capturedAt
+        : (isIsoTimestamp(capture.capturedAt) ? Date.parse(capture.capturedAt) : null),
       mimeType: typeof capture.mimeType === 'string' ? safeImageMime(capture.mimeType) : null,
       metadata: exportMetadata(capture.metadata),
       screenshotOmitted: true,
@@ -1918,10 +1926,19 @@ function parseCaseBundle(text) {
 }
 
 function exportCaseBundle() {
-  const bundle = buildCaseBundle();
-  const text = JSON.stringify(bundle, null, 2);
-  downloadText(text, `${caseExportFilename(bundle.title)}-case-bundle.json`, 'application/json');
-  return bundle;
+  try {
+    const bundle = buildCaseBundle();
+    const text = JSON.stringify(bundle, null, 2);
+    if (new Blob([text]).size > CASE_BUNDLE_MAX_BYTES) {
+      showCaseWarning('Case bundle exceeds 10 MiB and was not downloaded. Reduce notes or captures and try again.');
+      return null;
+    }
+    downloadText(text, `${caseExportFilename(bundle.title)}-case-bundle.json`, 'application/json');
+    return bundle;
+  } catch (error) {
+    showCaseWarning(error.message || 'Case bundle could not be exported.');
+    return null;
+  }
 }
 
 async function importCaseBundle(file) {
@@ -1963,15 +1980,14 @@ async function importCaseBundle(file) {
   for (const capture of bundle.captures) {
     const key = capture.url || (capture.captureId ? capture.captureId : null);
     if (!key) continue;
-    const existing = captures[key] || {};
+    if (Object.prototype.hasOwnProperty.call(captures, key)) continue;
     captures[key] = {
-      ...existing,
       metadata: capture.metadata || {},
-      mimeType: capture.mimeType || existing.mimeType || '',
-      captureId: capture.captureId || existing.captureId,
-      capturedAt: capture.capturedAt || existing.capturedAt,
-      screenshot: existing.screenshot || '',
-      screenshotEvicted: existing.screenshot ? !!existing.screenshotEvicted : true,
+      mimeType: capture.mimeType || '',
+      captureId: capture.captureId,
+      capturedAt: capture.capturedAt,
+      screenshot: '',
+      screenshotEvicted: true,
       screenshotOmitted: true,
     };
   }
