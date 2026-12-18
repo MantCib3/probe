@@ -29,7 +29,10 @@ test('operator diagnostics identify failures without echoing connection credenti
   for (const value of ['jobs;DROP', 'bad value', 'bad routine', 'secret message']) {
     assert.equal(malicious.includes(value), false);
   }
+  assert.equal(safeDatabaseError({ message: 'DATABASE_URL secret user data' }).includes('secret user data'), false);
   assert.match(safeDatabaseError({ code: 'P0001', message: 'attempt_owner_immutable' }), /message=attempt_owner_immutable/);
+  assert.equal(safeDatabaseError({ message: 'Run this check only on staging (PROBE_STAGING=1).' }),
+    'Run this check only on staging (PROBE_STAGING=1).');
   assert.throws(() => connectionOptions({ DATABASE_URL: 'my-password-only' }), /connection URI/);
   assert.throws(() => connectionOptions({ DATABASE_URL: 'postgresql://u:%5BYOUR-PASSWORD%5D@host/db' }), /placeholder/);
 });

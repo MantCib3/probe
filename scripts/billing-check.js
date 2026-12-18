@@ -17,9 +17,21 @@ function safeDatabaseError(error) {
   let message = Object.hasOwn(messages, error?.code) ? messages[error.code] : undefined;
   if (!message) {
     const errorMessage = error?.message || '';
-    const prefixes = ['DATABASE_URL ', 'Replace the password ', 'Run this check ', 'Keep PAID_INFRA_ENABLED',
-      'STRIPE_SECRET_KEY ', 'ZYTE_API_KEY ', 'Database check requires '];
-    message = prefixes.some(prefix => errorMessage.startsWith(prefix))
+    const safeMessages = new Set([
+      'DATABASE_URL is required.',
+      'DATABASE_URL needs only the connection URI, without psql, DATABASE_URL= or jdbc: prefixes.',
+      'DATABASE_URL must be a PostgreSQL connection URI. The received input does not start with postgresql:// or postgres://; check that the whole URI was pasted.',
+      'DATABASE_URL contains whitespace or control characters inside the URI. Copy a single-line URI and percent-encode password spaces.',
+      'DATABASE_URL starts with a PostgreSQL prefix but its structure is invalid. Check the host, port, and percent-encoded password; no connection attempted.',
+      'DATABASE_URL must contain a PostgreSQL host, username and password.',
+      'Replace the password placeholder in DATABASE_URL privately.',
+      'Run this check only on staging (PROBE_STAGING=1).',
+      'Keep PAID_INFRA_ENABLED=0 during setup.',
+      'STRIPE_SECRET_KEY must be a Stripe sandbox/test secret key, not a live or publishable key.',
+      'ZYTE_API_KEY is required.',
+      'Database check requires PostgreSQL 14+, a read-only transaction and TLS.',
+    ]);
+    message = safeMessages.has(errorMessage)
       ? errorMessage
       : 'Database connection/check failed. Connection details withheld; check the private URI, project status and TLS settings.';
   }
