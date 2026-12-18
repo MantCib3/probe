@@ -63,7 +63,8 @@ test('hostile URLs are rejected or returned as an inert Markdown link', () => {
     assert.equal(context.safeUrl(value), '#', JSON.stringify(value));
   }
   assert.equal(context.safeUrl('  https://example.test/path  '), '#');
-  assert.match(vm.runInContext("mdUrl('https://example.test/a_(b)?x=1&y=2')", context), /^https:/);
+  assert.equal(vm.runInContext("mdUrl('https://example.test/a_(b)?x=1&y=2')", context),
+    'https://example.test/a_(b)?x=1&y=2');
 });
 
 test('download slugs neutralize traversal and preserve safe names', () => {
@@ -198,7 +199,7 @@ test('case bundle builder and parser use the exact v1 shape and preserve closed 
     'localId', 'stripControls', 'safeUrl', 'safeCaseUrl', 'safeImageMime', 'caseExportFilename',
     'exportEvidence', 'exportProfile', 'exportProvenance', 'exportResult',
     'exportMetadata', 'isIsoTimestamp', 'exportCapture', 'ensureCurrentCaseId', 'ensurePinId',
-    'buildCaseBundle', 'validateCaseBundle', 'parseCaseBundle',
+    'sanitizeRichHtml', 'buildCaseBundle', 'validateCaseBundle', 'parseCaseBundle',
   ];
   vm.runInContext(slices.map(functionSlice).join('\n'), context);
   vm.runInContext('globalThis.pinnedItems = []; globalThis.captures = {};', context);
@@ -302,7 +303,7 @@ test('oversized case exports warn instead of downloading an unimportable bundle'
   vm.runInContext([
     'localId', 'ensureCurrentCaseId', 'ensurePinId', 'stripControls', 'safeUrl', 'safeCaseUrl',
     'safeImageMime', 'isIsoTimestamp', 'exportEvidence', 'exportProfile', 'exportProvenance',
-    'exportResult', 'exportMetadata', 'exportCapture', 'buildCaseBundle', 'safeFilenameSlug',
+    'exportResult', 'exportMetadata', 'exportCapture', 'sanitizeRichHtml', 'buildCaseBundle', 'safeFilenameSlug',
     'caseExportFilename', 'exportCaseBundle',
   ].map(functionSlice).join('\n'), context);
   assert.equal(context.exportCaseBundle(), null);
@@ -318,7 +319,7 @@ test('bundle import rejects unsupported versions, forbidden keys, limits and uns
   vm.runInContext([
     'localId', 'stripControls', 'safeUrl', 'safeCaseUrl', 'safeImageMime', 'exportEvidence', 'exportProfile',
     'exportProvenance', 'exportResult', 'exportMetadata', 'isIsoTimestamp', 'exportCapture',
-    'ensureCurrentCaseId', 'ensurePinId', 'buildCaseBundle',
+    'ensureCurrentCaseId', 'ensurePinId', 'sanitizeRichHtml', 'buildCaseBundle',
     'validateCaseBundle', 'parseCaseBundle',
   ].map(functionSlice).join('\n'), context);
   vm.runInContext('globalThis.pinnedItems = []; globalThis.captures = {}; globalThis.currentCaseId = null;', context);
@@ -380,8 +381,14 @@ test('bundle UI import merges locally without fetching and warns on storage fail
   const title = { value: 'old' };
   const editor = {
     textContent: 'Existing case notes',
+    innerHTML: 'Existing case notes',
     get innerText() { return this.textContent; },
     set innerText(value) { this.textContent = value; },
+    append(...nodes) {
+      const text = nodes.map(node => String(node)).join('');
+      this.textContent += text;
+      this.innerHTML += text;
+    },
   };
   const stored = {};
   const url = 'https://example.test/a';
@@ -390,7 +397,7 @@ test('bundle UI import merges locally without fetching and warns on storage fail
     fetch: () => { fetchCount++; throw new Error('unexpected network request'); },
     window: { confirm: () => true },
     $: id => id === 'npTitle' ? title : id === 'npEditor' ? editor : null,
-    localStorage: { setItem(key, value) { stored[key] = value; } },
+    localStorage: { getItem(key) { return stored[key] || null; }, setItem(key, value) { stored[key] = value; } },
     pinnedItems: [{ name: 'Existing', localId: 'existing' }],
     captures: { [url]: {
       screenshot: 'aW1hZ2U=', mimeType: 'image/png', captureId: 'capture-existing',
@@ -399,16 +406,32 @@ test('bundle UI import merges locally without fetching and warns on storage fail
     pinStore: { putPin: async () => ({ ok: false }), putCapture: async () => ({ ok: true }) },
     showCaseWarning: message => warnings.push(message),
     updateNotepad() {},
+    document: {
+      createElement: tag => {
+        if (tag === 'br') return { toString: () => '\n' };
+        if (tag === 'template') {
+          let html = '';
+          return {
+            get innerHTML() { return html; },
+            set innerHTML(value) { html = String(value); },
+            content: { querySelectorAll: () => [] },
+          };
+        }
+        return {};
+      },
+      createTextNode: text => ({ toString: () => text }),
+    },
   });
   vm.runInContext(['localId', 'ensurePinId', 'stripControls', 'safeUrl', 'safeCaseUrl', 'safeImageMime',
     'exportEvidence', 'exportProfile', 'exportProvenance', 'exportResult', 'exportMetadata', 'isIsoTimestamp',
-    'encodePlainText', 'validateCaseBundle', 'parseCaseBundle', 'importCaseBundle'].map(functionSlice).join('\n') +
+    'encodePlainText', 'sanitizeRichHtml', 'saveCaseNotes', 'validateCaseBundle', 'parseCaseBundle', 'importCaseBundle'].map(functionSlice).join('\n') +
     between('function escHtml(', '\nfunction safeUrl('), context);
   const bundle = {
     bundleVersion: 1, schemaVersion: 1, evidenceSchemaVersion: 1, caseId: 'case-1',
-    title: 'Imported', notesText: '<img src=x onerror=alert(1)>',
+    title: 'Imported', notesText: '<img src=x onerror=alert(1)>', notesHtml: '<b>untrusted</b>',
     generatedAt: '2026-01-01T00:00:00Z',
-    pins: [{ name: 'Imported', url, localId: 'untrusted-id' }],
+    pins: [{ name: 'Imported', url, localId: 'untrusted-id' },
+      { name: 'Imported local', localId: 'untrusted-local', captureId: 'capture-local' }],
     captures: [
       { url, captureId: 'capture-1', metadata: { title: 'Imported capture' }, screenshot: 'bad' },
       { url: null, captureId: 'capture-local', metadata: { title: 'URL-less capture' }, screenshot: 'bad' },
@@ -418,8 +441,9 @@ test('bundle UI import merges locally without fetching and warns on storage fail
   const text = JSON.stringify(bundle);
   assert.equal(await context.importCaseBundle({ size: Buffer.byteLength(text), text: async () => text }), true);
   assert.equal(fetchCount, 0);
-  assert.equal(context.pinnedItems.length, 2);
+  assert.equal(context.pinnedItems.length, 3);
   assert.notEqual(context.pinnedItems[1].localId, 'untrusted-id');
+  assert.equal(context.pinnedItems[2].captureId, 'capture-local');
   assert.equal(context.captures[url].screenshot, 'aW1hZ2U=');
   assert.equal(context.captures[url].metadata.title, 'Existing capture');
   assert.equal(context.captures[url].captureId, 'capture-existing');
@@ -427,6 +451,7 @@ test('bundle UI import merges locally without fetching and warns on storage fail
   assert.equal(context.captures['capture-local'].metadata.title, 'URL-less capture');
   assert.equal(context.captures['capture-local'].screenshot, '');
   assert.equal(context.captures['capture-local'].screenshotOmitted, true);
+  assert.equal(context.captures['capture-local'].captureId, 'capture-local');
   assert.ok(editor.textContent.includes('Existing case notes'));
   assert.ok(editor.textContent.includes(bundle.notesText));
   assert.ok(stored.probe_case_content.includes('Existing case notes'));
@@ -437,6 +462,151 @@ test('bundle UI import merges locally without fetching and warns on storage fail
   assert.equal(context.pinnedItems.length, before);
   assert.ok(warnings.at(-1));
   assert.equal(fetchCount, 0);
+});
+
+test('real DOM restores and saves sanitized rich notes and imports plain notes without markup', async t => {
+  const { chromium } = require('playwright');
+  let browser;
+  try {
+    const executablePath = fs.existsSync(chromium.executablePath())
+      ? chromium.executablePath() : '/usr/bin/chromium';
+    browser = await chromium.launch({ headless: true, executablePath });
+  } catch (error) {
+    t.skip(`Chromium unavailable: ${error.message}`);
+    return;
+  }
+  const server = http.createServer((_req, res) => {
+    res.writeHead(200, { 'content-type': 'text/html' });
+    res.end('<!doctype html><title>Local rich notes fixture</title>');
+  });
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  t.after(async () => {
+    await browser.close();
+    await new Promise(resolve => server.close(resolve));
+  });
+  const page = await browser.newPage();
+  await page.goto(`http://127.0.0.1:${server.address().port}/`);
+  await page.setContent('<input id="npTitle"><div id="npEditor" contenteditable></div>');
+  const persistence = between('  // ── Notepad content (localStorage)', '\n  // ── Format bar');
+  const source = [
+    functionSlice('stripControls'), functionSlice('sanitizeRichHtml'), functionSlice('saveCaseNotes'),
+    'globalThis.notesWarning = ""; globalThis.showCaseWarning = message => { notesWarning = message; };',
+    `globalThis.$ = id => document.getElementById(id);`,
+    `globalThis.attachNotes = function () { ${persistence} };`,
+  ].join('\n');
+  await page.addScriptTag({ content: source });
+  const initial = await page.evaluate(() => {
+    localStorage.setItem('probe_case_content',
+      '<b onclick="alert(1)">Bold</b><u>under</u><img src=x onerror=alert(1)><script>bad()</script>');
+    attachNotes();
+    return document.getElementById('npEditor').innerHTML;
+  });
+  assert.equal(initial, '<b>Bold</b><u>under</u>');
+
+  await page.evaluate(() => {
+    const editor = document.getElementById('npEditor');
+    editor.innerHTML += '<div>Line\tkept</div><p>next</p>';
+    editor.dispatchEvent(new Event('input'));
+  });
+  const saved = await page.evaluate(() => localStorage.getItem('probe_case_content'));
+  assert.match(saved, /<b>Bold<\/b><u>under<\/u>/);
+  assert.match(saved, /<div>Line\tkept<\/div>/);
+
+  const bounded = await page.evaluate(() => {
+    const input = '<div>'.repeat(60000) + '你好'.repeat(30000) + '\u202e\u0000';
+    const clean = sanitizeRichHtml(input);
+    return clean === null ? null : { bytes: new Blob([clean]).size, html: clean };
+  });
+  assert.equal(bounded, null);
+  assert.equal(await page.evaluate(() => sanitizeRichHtml('a'.repeat(102401))), null);
+  assert.equal(await page.evaluate(() => sanitizeRichHtml('你'.repeat(40000))), null);
+
+  await page.evaluate(() => {
+    const editor = document.getElementById('npEditor');
+    editor.innerHTML = '<b>Keep me</b>';
+    localStorage.setItem('probe_case_content', '<b>Previous</b>');
+    editor.innerHTML = '你好'.repeat(40000) + '<script>bad()</script>';
+    editor.dispatchEvent(new Event('input'));
+  });
+  assert.equal(await page.evaluate(() => localStorage.getItem('probe_case_content')), '<b>Previous</b>');
+
+  await page.addScriptTag({ content: [
+    'var pinnedItems = [], captures = {}, currentCaseId = null;',
+    'var CASE_BUNDLE_MAX_BYTES = 10 * 1024 * 1024;',
+    'var pinStore = { putPin: async () => ({ ok: true }), putCapture: async () => ({ ok: true }) };',
+    'var showCaseWarning = () => {}, updateNotepad = () => {};',
+    'fetch = () => { throw new Error("unexpected network request"); };',
+    ...['localId', 'ensurePinId', 'stripControls', 'safeUrl', 'safeCaseUrl', 'safeImageMime',
+      'exportEvidence', 'exportProfile', 'exportProvenance', 'exportResult', 'exportMetadata',
+      'isIsoTimestamp', 'validateCaseBundle', 'parseCaseBundle', 'importCaseBundle',
+    ].map(functionSlice),
+  ].join('\n') });
+  await page.evaluate(async () => {
+    window.confirm = () => true;
+    const editor = document.getElementById('npEditor');
+    editor.innerHTML = '<b>Existing</b>';
+    const file = {
+      size: 300,
+      text: async () => JSON.stringify({
+        bundleVersion: 1, schemaVersion: 1, evidenceSchemaVersion: 1,
+        title: 'Imported', notesText: '<img src=x onerror=alert(1)>',
+        notesHtml: '<b>trusted?</b>', generatedAt: '2026-01-01T00:00:00Z',
+        pins: [], captures: [],
+      }),
+    };
+    await importCaseBundle(file);
+  });
+  const imported = await page.evaluate(() => {
+    const editor = document.getElementById('npEditor');
+    return { html: editor.innerHTML, text: editor.textContent,
+      stored: localStorage.getItem('probe_case_content') };
+  });
+  assert.match(imported.html, /^<b>Existing<\/b>/);
+  assert.match(imported.html, /&lt;img src=x onerror=alert\(1\)&gt;/);
+  assert.doesNotMatch(imported.html, /<img|trusted\?|onerror=["']/i);
+  assert.match(imported.text, /<img src=x onerror=alert\(1\)>/);
+  assert.equal(imported.stored, imported.html);
+
+  const protectedNotes = await page.evaluate(async () => {
+    const raw = '<b>Legacy notes</b>' + '你'.repeat(40000);
+    const warnings = [];
+    showCaseWarning = message => warnings.push(message);
+    localStorage.setItem('probe_case_content', raw);
+    const editor = document.getElementById('npEditor');
+    editor.innerHTML = '';
+    attachNotes();
+    const loadWarning = warnings.at(-1);
+    let replacementPrompts = 0;
+    window.confirm = message => {
+      if (message.includes('Replace those saved notes')) {
+        replacementPrompts++;
+        return false;
+      }
+      return true;
+    };
+    editor.innerHTML = '<b>New editing</b>';
+    editor.dispatchEvent(new Event('input'));
+    const afterEdit = localStorage.getItem('probe_case_content');
+    await importCaseBundle({ text: async () => JSON.stringify({
+      bundleVersion: 1, schemaVersion: 1, evidenceSchemaVersion: 1,
+      notesText: 'Imported plain text', title: '', pins: [], captures: [],
+    }) });
+    const afterImport = localStorage.getItem('probe_case_content');
+    const importWarning = warnings.at(-1);
+    window.confirm = () => true;
+    editor.dispatchEvent(new Event('input'));
+    return {
+      loadWarning, importWarning, replacementPrompts,
+      editPreserved: afterEdit === raw, importPreserved: afterImport === raw,
+      accepted: localStorage.getItem('probe_case_content'),
+    };
+  });
+  assert.match(protectedNotes.loadWarning, /preserved until you explicitly agree/i);
+  assert.equal(protectedNotes.editPreserved, true);
+  assert.equal(protectedNotes.importPreserved, true);
+  assert.ok(protectedNotes.replacementPrompts >= 2);
+  assert.match(protectedNotes.importWarning, /oversized notes are preserved/i);
+  assert.match(protectedNotes.accepted, /<b>New editing<\/b><br><br>Imported plain text/);
 });
 
 test('legacy URL-keyed pins migrate once, survive reload and stay deleted', async t => {

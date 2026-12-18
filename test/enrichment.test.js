@@ -335,6 +335,6 @@ test('frontend provenance, export, CSV, and hostile Markdown source protections 
   assert.ok(markdownHelper.includes(".replace(/:/g, '&#58;')"));
   assert.ok(markdownHelper.includes("replace(/([`*_{}"));
   assert.match(script, /markdownText\(profile\[key\]\)/);
-  assert.match(script, /markdownText\(link\)/);
-  assert.match(script, /markdownText\(p\.url/);
+  assert.match(script, /mdUrl\(link\)/);
+  assert.match(script, /mdUrl\(p\.url/);
 });

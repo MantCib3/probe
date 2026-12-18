@@ -64,6 +64,9 @@ Case title and note text are sanitised before export. The title is capped at
 reduced to the allowed note elements and attributes are removed; plain text is
 derived without script, event-handler, stylesheet or untrusted markup payloads.
 Pin and capture fields are reconstructed from allowlisted values only.
+Rich notes remain formatted in browser storage, capped at 100 KiB; oversized
+notes are not saved, and previously saved oversized notes require confirmation
+before replacement.
 
 URLs are retained only when safe: HTTP(S) values pass, while unsafe or malformed
 values are withheld. Profile enrichment is allowlisted rather than copied
@@ -92,7 +95,8 @@ their 200-character and 100000-character caps.
 Import merges the bundle's pinned-result and capture lists into the current
 browser case, fills missing local IDs locally and does not replace server or
 account state. Imported `title` and `notesText` follow the case fields; `notes`
-is informational and does not contain note text.
+is informational and does not contain note text. Imported notes are appended as
+plain text without replacing existing formatting.
 
 Unknown top-level fields and unknown fields inside pins, captures, notes or
 provenance are dropped. Allowlisted pins and captures are reconstructed rather

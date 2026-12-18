@@ -15,6 +15,32 @@ function between(start, end) {
   return script.slice(first, last);
 }
 
+function functionSlice(name) {
+  const re = new RegExp(`(?:async\\s+)?function\\s+${name}\\s*\\(`);
+  const match = re.exec(script);
+  assert.ok(match, `missing function ${name}`);
+  const open = script.indexOf('{', match.index);
+  let depth = 0;
+  let quote = null;
+  let escaped = false;
+  for (let i = open; i < script.length; i++) {
+    const ch = script[i];
+    if (quote) {
+      if (escaped) escaped = false;
+      else if (ch === '\\') escaped = true;
+      else if (ch === quote) quote = null;
+      continue;
+    }
+    if (ch === '"' || ch === "'" || ch === '`') quote = ch;
+    else if (ch === '{') depth++;
+    else if (ch === '}') {
+      depth--;
+      if (depth === 0) return script.slice(match.index, i + 1);
+    }
+  }
+  assert.fail(`unterminated function ${name}`);
+}
+
 function pinContext() {
   const nodes = {
     npPins: { innerHTML: '', querySelectorAll: () => [] },
@@ -122,7 +148,7 @@ test('notepad and export include profile and evidence while accepting legacy pin
   const text = await blob.text();
   for (const expected of ['&lt;Alice&gt;', 'A bio', 'Earth', '2020\\-01\\-02', '0', '12', '34',
     'Verified', 'id\\-1', '2025\\-01\\-02', 'alice@example\\.test',
-    'https&#58;//example\\.test/alice', 'Example @alice', '87%', 'match\\_&lt;tag&gt;',
+    'https://example.test/alice', 'Example @alice', '87%', 'match\\_&lt;tag&gt;',
     '2026\\-01\\-02T03&#58;04&#58;05Z', 'http', '200', 'Old pin']) {
     assert.ok(text.includes(expected), expected);
   }
@@ -193,6 +219,46 @@ test('persisted enrichment is rendered with Markdown provenance', async () => {
   assert.ok(text.includes(
     'Provenance bio: extracted via meta from source\\.example\\.test, fetched 2026\\-01\\-03; clue only, not identity proof',
   ), text);
+});
+
+test('JSON and case bundle exports retain only safely normalised enrichment provenance', () => {
+  const { context } = pinContext();
+  const enrichment = buildEnrichment({
+    site: { name: 'Example', sourceId: 'example', url: 'https://example.test/{}' },
+    username: 'alice',
+    profile,
+    fields: { followers: { schema: 'json_api', epistemicState: 'observed' } },
+    fetchedAt: '2026-01-03T04:05:06Z',
+  });
+  context.CASE_BUNDLE_MAX_BYTES = 10 * 1024 * 1024;
+  vm.runInContext([
+    between('function safeCaseUrl(', '\nfunction caseExportFilename('),
+    ...['stripControls', 'exportEvidence', 'exportProfile', 'exportProvenance',
+      'exportResult', 'isIsoTimestamp', 'exportMetadata', 'localId',
+      'validateCaseBundle', 'parseCaseBundle']
+      .map(functionSlice),
+  ].join('\n'), context);
+  const raw = { ...result, captureId: 'capture-local', profile, enrichment };
+  const exported = vm.runInContext(`exportResult(${JSON.stringify(raw)})`, context);
+  assert.equal(exported.captureId, 'capture-local');
+  assert.equal(exported.enrichment.verdictContribution, 'none');
+  assert.equal(exported.enrichment.fields.followers.value, 0);
+  assert.equal(exported.enrichment.fields.followers.provenance.schema, 'json_api');
+
+  const hostile = structuredClone(raw);
+  hostile.enrichment.verdictContribution = 'identity';
+  const rejected = vm.runInContext(`exportResult(${JSON.stringify(hostile)})`, context);
+  assert.equal(rejected.enrichment, null);
+
+  context.bundleText = JSON.stringify({
+    bundleVersion: 1, schemaVersion: 1, evidenceSchemaVersion: 1,
+    caseId: 'case-1', title: 'Case', notesText: '', notes: '',
+    generatedAt: '2026-01-03T04:05:06Z', pins: [exported], captures: [],
+  });
+  const parsed = vm.runInContext('parseCaseBundle(bundleText)', context);
+  assert.equal(parsed.pins[0].captureId, 'capture-local');
+  assert.equal(parsed.pins[0].enrichment.fields.followers.value, 0);
+  assert.equal(parsed.pins[0].enrichment.verdictContribution, 'none');
 });
 
 test('CSV retains evidence and field provenance alongside format rules', () => {

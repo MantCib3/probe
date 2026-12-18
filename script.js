@@ -988,17 +988,30 @@ function safeUrl(url) {
 }
 
 function sanitizeRichHtml(html) {
+  const maxBytes = 100 * 1024;
+  const raw = String(html == null ? '' : html);
+  if (new Blob([raw]).size > maxBytes) return null;
+  const text = raw
+    .replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F-\u009F\u200E\u200F\u202A-\u202E\u2066-\u2069]/g, '');
+  if (!text) return '';
   const template = document.createElement('template');
-  template.innerHTML = String(html || '');
+  template.innerHTML = text;
   const allowed = new Set(['B', 'STRONG', 'U', 'UL', 'OL', 'LI', 'BR', 'DIV', 'P']);
+  const blocked = new Set(['SCRIPT', 'STYLE', 'TEMPLATE', 'IFRAME', 'OBJECT', 'EMBED']);
   [...template.content.querySelectorAll('*')].forEach(element => {
+    if (blocked.has(element.tagName)) {
+      element.remove();
+      return;
+    }
     if (!allowed.has(element.tagName)) {
       element.replaceWith(...element.childNodes);
       return;
     }
     [...element.attributes].forEach(attribute => element.removeAttribute(attribute.name));
   });
-  return template.innerHTML;
+
+  const output = template.innerHTML;
+  return new Blob([output]).size <= maxBytes ? output : null;
 }
 
 function mdText(value) {
@@ -1007,9 +1020,25 @@ function mdText(value) {
     .replace(/[*_{}\[\]()#+\-.!|<>&]/g, match => `\\${match}`);
 }
 
+function saveCaseNotes(html) {
+  const saved = sanitizeRichHtml(html);
+  if (saved === null) {
+    showCaseWarning('Notes exceed 100 KiB after formatting and were not saved in this browser. Export your case bundle or shorten the notes.');
+    return false;
+  }
+  const previous = localStorage.getItem('probe_case_content');
+  if (previous && sanitizeRichHtml(previous) === null &&
+      !window.confirm('Previously saved notes exceed 100 KiB and could not be loaded. Replace those saved notes with the current editor contents? The previous notes will be lost. Cancel to keep them.')) {
+    showCaseWarning('Previously saved oversized notes are preserved. Current notes were not saved. Export the current case bundle before leaving.');
+    return false;
+  }
+  localStorage.setItem('probe_case_content', saved);
+  return true;
+}
+
 function mdUrl(value) {
   const safe = safeUrl(value);
-  return safe === '#' ? '[url withheld]' : mdText(safe);
+  return safe === '#' ? '[url withheld]' : safe;
 }
 
 function stripControls(value, limit = 1000) {
@@ -1307,7 +1336,7 @@ function updateNotepad() {
     const linkHtml = (href !== '#' && p.url)
       ? `<a href="${href}" target="_blank" rel="noopener noreferrer">${escHtml(p.name)}</a>`
       : `<span>${escHtml(p.name)}</span>`;
-    const cap = p.url ? captures[p.url] : captures[p.localId];
+    const cap = p.url ? captures[p.url] : (captures[p.captureId] || captures[p.localId]);
     const m   = cap ? (cap.metadata || {}) : null;
     const metaHtml = m ? (() => {
       const title = (m.title || m.ogTitle || '').slice(0, 80);
@@ -1771,7 +1800,7 @@ function exportResult(result) {
   if (!result || typeof result !== 'object' || Array.isArray(result)) return null;
   const out = {};
   for (const key of ['name', 'category', 'sourceId', 'status', 'statusCode', 'confidence',
-    'reasonCodes', 'username', 'detectionMethod', 'localId']) {
+    'reasonCodes', 'username', 'detectionMethod', 'localId', 'captureId']) {
     if (!Object.prototype.hasOwnProperty.call(result, key)) continue;
     const value = result[key];
     if (typeof value === 'string') out[key] = stripControls(value, key === 'name' ? 300 : 1000);
@@ -1784,6 +1813,10 @@ function exportResult(result) {
   out.profile = exportProfile(result.profile);
   out.evidence = exportEvidence(result.evidence);
   out.provenance = exportProvenance(result.provenance);
+  if (out.profile && typeof normaliseProfile === 'function' && typeof normaliseEnrichment === 'function') {
+    const profile = normaliseProfile(out.profile);
+    out.enrichment = profile ? normaliseEnrichment(result.enrichment, profile) : null;
+  }
   return out;
 }
 
@@ -1829,7 +1862,8 @@ function buildCaseBundle() {
     throw new Error('Case bundle contains too many pins or captures.');
   }
   const title = stripControls(($('npTitle') || {}).value || '', 200);
-  const notesText = stripControls(($('npEditor') || {}).innerText || '', 100000);
+  const editor = $('npEditor') || {};
+  const notesText = stripControls(editor.innerText || '', 100000);
   const caseId = ensureCurrentCaseId();
   const pins = pinnedItems.slice(0, 2000).map(pin => {
     if (typeof ensurePinId === 'function') ensurePinId(pin);
@@ -1897,8 +1931,7 @@ function parseCaseBundle(text) {
   let bundle;
   try { bundle = JSON.parse(text); } catch (_) { throw new Error('Case bundle is not valid JSON.'); }
   validateCaseBundle(bundle);
-  const notesText = typeof bundle.notesText === 'string' ? stripControls(bundle.notesText, 100000)
-    : (typeof bundle.notes === 'string' ? stripControls(bundle.notes, 100000) : '');
+  const notesText = typeof bundle.notesText === 'string' ? stripControls(bundle.notesText, 100000) : '';
   const out = {
     bundleVersion: 1,
     schemaVersion: 1,
@@ -2000,15 +2033,18 @@ async function importCaseBundle(file) {
   if (editor) {
     const existingNotes = stripControls(editor.textContent || editor.innerText || '', 100000);
     if (bundle.notesText && existingNotes !== bundle.notesText) {
-      editor.textContent = existingNotes ? `${existingNotes}\n\n${bundle.notesText}` : bundle.notesText;
+      if (existingNotes) {
+        editor.append(document.createElement('br'), document.createElement('br'));
+      }
+      editor.append(document.createTextNode(bundle.notesText));
     }
   }
   const mergedTitle = title ? title.value : '';
-  const mergedNotes = editor ? stripControls(editor.textContent || '', 100000) : '';
   let localStorageFailed = false;
+  let notesNotSaved = false;
   try {
     localStorage.setItem('probe_case_title', mergedTitle);
-    localStorage.setItem('probe_case_content', encodePlainText(mergedNotes));
+    notesNotSaved = !saveCaseNotes(editor ? editor.innerHTML || '' : '');
   } catch (_) {
     localStorageFailed = true;
     showCaseWarning('Not saved in this browser — export your case bundle.');
@@ -2022,8 +2058,10 @@ async function importCaseBundle(file) {
     const saved = await pinStore.putCapture(url, capture);
     if (!saved || saved.ok === false) storageFailed = true;
   }
-  if (storageFailed || localStorageFailed) showCaseWarning('Not saved in this browser — export your case bundle.');
-  else showCaseWarning('');
+  if (!notesNotSaved) {
+    showCaseWarning(storageFailed || localStorageFailed
+      ? 'Not saved in this browser — export your case bundle.' : '');
+  }
   updateNotepad();
   return true;
 }
@@ -2054,8 +2092,12 @@ function exportMarkdown() {
   if (pinnedItems.length) {
     lines.push('## Pinned Sources', '');
     pinnedItems.forEach(p => {
-      const capKey = p.url && captures[p.url] ? p.url : null;
-      lines.push(`- **[${markdownText(String(p.status || 'unknown').toUpperCase())}]** ${markdownText(p.name)}: ${safeUrl(p.url) !== '#' ? markdownText(p.url) : '[url withheld]'}`);
+      const capKey = p.url && captures[p.url] ? p.url
+        : (p.captureId && captures[p.captureId] ? p.captureId : null);
+      const capture = capKey ? captures[capKey] : null;
+      const screenshotMime = capture ? safeImageMime(capture.mimeType) : null;
+      const hasScreenshot = Boolean(capture?.screenshot && screenshotMime && validBase64(capture.screenshot));
+      lines.push(`- **[${markdownText(String(p.status || 'unknown').toUpperCase())}]** ${markdownText(p.name)}: ${mdUrl(p.url)}`);
       const profile = p.status === 'found' && p.profile ? normaliseProfile(p.profile) : null;
       const enrichment = profile && p.status === 'found' ? normaliseEnrichment(p.enrichment, profile) : null;
       if (profile) {
@@ -2069,9 +2111,9 @@ function exportMarkdown() {
           }
         }
         if (profile.verified) lines.push('  - Verified: yes');
-        for (const link of profile.links || []) lines.push(`  - Link: ${safeUrl(link) !== '#' ? markdownText(link) : '[url withheld]'}`);
+        for (const link of profile.links || []) lines.push(`  - Link: ${mdUrl(link)}`);
         for (const account of profile.linkedAccounts || []) {
-          lines.push(`  - Linked account: ${markdownText(account.site)} @${markdownText(account.username)} (${safeUrl(account.url) !== '#' ? markdownText(account.url) : '[url withheld]'})`);
+          lines.push(`  - Linked account: ${markdownText(account.site)} @${markdownText(account.username)} (${mdUrl(account.url)})`);
         }
         if (enrichment) {
           for (const [field, entry] of Object.entries(enrichment.fields)) {
@@ -2099,14 +2141,14 @@ function exportMarkdown() {
       if (capKey) {
         const m = captures[capKey].metadata || {};
         const domain = (() => { try { return safeFilenameSlug(new URL(capKey).hostname, 'capture'); } catch { return 'capture'; } })();
-        const ext = captures[capKey].mimeType === 'image/jpeg' ? 'jpg' : 'png';
+        const ext = screenshotMime === 'image/jpeg' ? 'jpg' : 'png';
         if (m.title)       lines.push(`  - Title: ${markdownText(m.title)}`);
         if (m.description) lines.push(`  - Description: ${markdownText(m.description)}`);
         if (m.author)      lines.push(`  - Author: ${markdownText(m.author)}`);
         if (m.keywords)    lines.push(`  - Keywords: ${markdownText(m.keywords)}`);
         if (m.publishedTime) lines.push(`  - Published: ${markdownText(m.publishedTime)}`);
         if (m.capturedAt)  lines.push(`  - Captured: ${markdownText(m.capturedAt)}`);
-        lines.push(`  - Screenshot file: ${markdownText(`capture-${domain}.${ext}`)}`);
+        if (hasScreenshot) lines.push(`  - Screenshot file: ${markdownText(`capture-${domain}.${ext}`)}`);
       }
     });
     lines.push('');
@@ -2438,8 +2480,14 @@ function initSidePanel() {
   }
   if (npEditor) {
     const sv = localStorage.getItem('probe_case_content');
-    if (sv) npEditor.textContent = decodePlainText(sv);
-    npEditor.addEventListener('input', () => localStorage.setItem('probe_case_content', encodePlainText(npEditor.innerText || '')));
+    if (sv) {
+      const restored = sanitizeRichHtml(sv);
+      if (restored !== null) npEditor.innerHTML = restored;
+      else showCaseWarning('Saved notes exceed 100 KiB after formatting and were not loaded. They are preserved until you explicitly agree to replace them.');
+    }
+    npEditor.addEventListener('input', () => {
+      saveCaseNotes(npEditor.innerHTML || '');
+    });
   }
 
   // ── Format bar ──────────────────────────────────────────────────────
@@ -3495,8 +3543,9 @@ function buildCsvRows(subset) {
       : '';
     return [r.name, r.category, r.status,
      typeof r.confidence === 'number' ? Math.round(r.confidence * 100) : '',
-     Array.isArray(r.reasonCodes) ? r.reasonCodes.join('|') : '', r.url,
-     p.name || '', p.bio || '', p.picture || '', p.location || '', p.joined || '',
+     Array.isArray(r.reasonCodes) ? r.reasonCodes.join('|') : '',
+     (safeCaseUrl(r.url) === '#' ? '' : safeCaseUrl(r.url)),
+     p.name || '', p.bio || '', (safeCaseUrl(p.picture) === '#' ? '' : safeCaseUrl(p.picture)), p.location || '', p.joined || '',
      p.followers ?? '', Array.isArray(p.links) ? p.links.map(v => safeCaseUrl(v)).filter(v => v !== '#').join(' ') : '',
      r.formatReason || '', r.detectionMethod || '',
      p.following ?? '', p.posts ?? '', p.verified ? 'yes' : '', p.accountId || '', p.lastActive || '', p.contactEmail || '',
