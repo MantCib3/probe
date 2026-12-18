@@ -86,7 +86,7 @@ test('a server done event retains the completed state', async () => {
 test('paid pin controls are absent until prepaid capture is enabled', () => {
   const helper = between(script, 'function paidCaptureControlsHtml(', '\nfunction updateNotepad(');
   const context = vm.createContext({});
-  vm.runInContext('let paidCaptureEnabled = false;', context);
+  vm.runInContext("let paidCaptureEnabled = false; let paidRecoveryCodeConfigured = false; const paidRecoveryPrompt = 'Create and save a recovery code first.';", context);
   vm.runInContext(helper, context);
   assert.equal(vm.runInContext('paidCaptureControlsHtml(1)', context), '');
 

@@ -23,16 +23,27 @@ function pinContext() {
   const deleted = [];
   const context = vm.createContext({
     pinnedItems: [], captures: {}, paidCaptureEnabled: false,
+    paidRecoveryCodeConfigured: false,
+    paidRecoveryPrompt: 'Create and save a recovery code first.',
     lastScannedTarget: 'alice', usernameInput: null,
     $: id => nodes[id], URL, Blob, setTimeout() {},
-    document: { createElement: () => ({ click() {} }) },
+    document: { createElement: () => ({ click() {} }), dispatchEvent() {} },
+    Event,
     pinStore: { putPin: pin => saved.push(pin), deletePin: pin => deleted.push(pin), deleteCapture() {} },
     fetchPinMeta() {}, renderCaptures() {},
     resultsGrid: { querySelector: () => null }, CSS: { escape: x => x },
+    linkMatchers: [{ name: 'Example', regex: /^example\.test\/([A-Za-z0-9._-]{1,50})\/?$/i }],
   });
   vm.runInContext(between('function escHtml(', '\nfunction humanizeReasons('), context);
+  vm.runInContext(between('function setPaidRecoveryCodeConfigured(', '\nfunction revealPaidPanelIfEnabled('), context);
+  vm.runInContext(between('function httpsUrl(', '\nfunction isPrivateProfileHost('), context);
+  vm.runInContext(between('function isPrivateProfileHost(', '\nconst ENRICHMENT_FIELDS'), context);
+  vm.runInContext(between('const ENRICHMENT_FIELDS', '\n// Profile links that point at another catalog source'), context);
   vm.runInContext(between('function togglePin(', '\n/* Capture metadata on a pin:'), context);
-  vm.runInContext(between('function compactCount(', '\nfunction attachProfileAvatar('), context);
+  vm.runInContext(between('function linkedAccountsFor(', '\nfunction compactCount('), context);
+  vm.runInContext(between('function compactCount(', '\nfunction profileProvenanceHtml('), context);
+  vm.runInContext(between('function profileProvenanceHtml(', '\nfunction attachProfileAvatar('), context);
+  vm.runInContext(between('function markdownText(', '\nfunction exportMarkdown('), context);
   vm.runInContext(between('function exportMarkdown(', '\nfunction exportAllImages('), context);
   return { context, nodes, saved, deleted };
 }
@@ -101,11 +112,13 @@ test('notepad and export include profile and evidence while accepting legacy pin
   context.URL.createObjectURL = value => { blob = value; return 'blob:fixture'; };
   vm.runInContext('exportMarkdown()', context);
   const text = await blob.text();
-  for (const expected of ['<Alice>', 'A bio', 'Earth', '2020-01-02', '0', '12', '34',
-    'Verified', 'id-1', '2025-01-02', 'alice@example.test', 'https://example.test/alice',
-    'Example @alice', '87%', 'match_<tag>', '2026-01-02T03:04:05Z', 'http', '200', 'Old pin']) {
+  for (const expected of ['&lt;Alice&gt;', 'A bio', 'Earth', '2020\\-01\\-02', '0', '12', '34',
+    'Verified', 'id\\-1', '2025\\-01\\-02', 'alice@example\\.test',
+    'https&#58;//example\\.test/alice', 'Example @alice', '87%', 'match\\_&lt;tag&gt;',
+    '2026\\-01\\-02T03&#58;04&#58;05Z', 'http', '200', 'Old pin']) {
     assert.ok(text.includes(expected), expected);
   }
+  assert.doesNotMatch(text, /<Alice>|match_<tag>/);
   assert.doesNotMatch(text, /undefined/);
 });
 
@@ -126,6 +139,63 @@ test('zero confidence and status are not dropped and evidence is escaped', async
   assert.match(text, /HTTP status: 0/);
 });
 
+test('persisted enrichment is rendered with Markdown provenance', async () => {
+  const { context, nodes } = pinContext();
+  const enriched = {
+    ...result,
+    enrichment: {
+      schemaVersion: 1,
+      kind: 'profile_enrichment',
+      verdictContribution: 'none',
+      fetchedAt: '2026-01-03T04:05:06Z',
+      source: {
+        sourceId: 'example',
+        name: 'Example',
+        host: 'example.test',
+        profileUrl: 'https://example.test/alice',
+        fetchedUrl: 'https://example.test/alice/profile',
+      },
+      fields: {
+        bio: {
+          value: 'A bio',
+          provenance: {
+            epistemicState: 'extracted',
+            schema: 'meta',
+            source: { sourceId: 'example', name: 'Example', host: 'source.example.test' },
+            fetchedAt: '2026-01-03T04:05:06Z',
+          },
+        },
+      },
+    },
+  };
+  context.pinnedItems.push(enriched);
+  vm.runInContext('updateNotepad()', context);
+  assert.match(nodes.npPins.innerHTML, /Bio — extracted · meta · source\.example\.test · fetched 2026-01-03/);
+
+  let blob;
+  context.URL = class extends URL {};
+  context.URL.createObjectURL = value => { blob = value; return 'blob:fixture'; };
+  vm.runInContext('exportMarkdown()', context);
+  const text = await blob.text();
+  assert.ok(text.includes(
+    'Provenance bio: extracted via meta from source\\.example\\.test, fetched 2026\\-01\\-03; clue only, not identity proof',
+  ), text);
+});
+
+test('fresh scans with incomplete provenance are not mislabeled as legacy pins', () => {
+  const { context, nodes } = pinContext();
+  const freshPin = { ...result, enrichment: null };
+  const legacyPin = { ...result };
+  delete legacyPin.enrichment;
+  context.pinnedItems.push(freshPin, legacyPin);
+
+  vm.runInContext('updateNotepad()', context);
+  assert.match(nodes.npPins.innerHTML,
+    /Provenance unavailable — one or more displayed fields lack matching captured-field provenance; treat as an unverified clue\./);
+  assert.match(nodes.npPins.innerHTML,
+    /Provenance unavailable — pinned before provenance tracking; treat as an unverified clue\./);
+});
+
 test('paid metadata selects catalogue or URL body based on the pin', async () => {
   const { context } = pinContext();
   const bodies = [];
@@ -136,7 +206,9 @@ test('paid metadata selects catalogue or URL body based on the pin', async () =>
   context.pinStore.putCapture = async () => {};
   context.fetch = async (url, options) => {
     if (url === '/api/paid/config') return { json: async () => ({ prepaid: { enabled: true } }) };
-    if (url === '/api/paid/status') return { ok: true, json: async () => ({ credits: {}, csrf: 'fixture' }) };
+    if (url === '/api/paid/status') return { ok: true, json: async () => ({
+      credits: {}, csrf: 'fixture', recoveryCodeConfigured: true,
+    }) };
     bodies.push(JSON.parse(options.body));
     return { ok: true, json: async () => ({ metadata: {} }) };
   };

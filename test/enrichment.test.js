@@ -40,30 +40,66 @@ test('provenance variant keeps winning schema and removes bio provenance when bi
     'application/json', 'https://example.com/u/alice',
   );
   assert.equal(mismatched.profile.name, 'Bob Jones');
-  assert.equal(mismatched.fields.name, undefined);
+  assert.deepEqual(mismatched.fields.name, { schema: 'json_api', epistemicState: 'observed' });
 });
 
-test('mismatched microdata does not emit observed provenance', t => {
+test('allowlisted microdata records provenance without an extra identity signal', t => {
   const site = { name: 'Example', category: 'test', url: 'https://example.com/u/{}' };
   hints(t, { name: [{ schema: 'microdata' }] });
   const body = '<html><body><div itemscope itemtype="https://schema.org/Person"><span itemprop="name">Bob Jones</span></div></body></html>';
   const result = metadata.extractProfileWithProvenance(site, 'alice', body, 'text/html', 'https://example.com/u/alice');
   assert.equal(result.profile.name, 'Bob Jones');
-  assert.equal(result.fields.name, undefined);
+  assert.deepEqual(result.fields.name, { schema: 'microdata', epistemicState: 'observed' });
 });
 
-test('unrelated JSON-LD Person nodes do not emit provenance but legacy profile stays', t => {
+test('allowlisted JSON-LD records provenance without an extra identity signal', t => {
   const site = { name: 'Example', category: 'test', url: 'https://example.com/u/{}' };
   hints(t, { name: [{ schema: 'json_ld' }] });
   const body = '<html><head><script type="application/ld+json">{"@context":"https://schema.org","@type":"Person","name":"Bob Jones","@id":"https://example.com/users/bob"}</script></head></html>';
   const result = metadata.extractProfileWithProvenance(site, 'alice', body, 'text/html', 'https://example.com/u/alice');
   assert.equal(result.profile.name, 'Bob Jones');
-  assert.equal(result.fields.name, undefined);
+  assert.deepEqual(result.fields.name, { schema: 'json_ld', epistemicState: 'extracted' });
 
   const matched = '<html><head><script type="application/ld+json">{"@context":"https://schema.org","@type":"Person","name":"Alice Smith","username":"alice","@id":"https://example.com/users/alice"}</script></head></html>';
   const matchedResult = metadata.extractProfileWithProvenance(site, 'alice', matched, 'text/html', 'https://example.com/u/alice');
   assert.equal(matchedResult.profile.name, 'Alice Smith');
   assert.deepEqual(matchedResult.fields.name, { schema: 'json_ld', epistemicState: 'extracted' });
+});
+
+test('provenance records the first hint that produces an accepted value', t => {
+  const site = { name: 'Example', category: 'test', url: 'https://example.com/u/{}' };
+  hints(t, { name: [{ schema: 'open_graph' }, { schema: 'html_title' }] });
+  const body = '<html><head><meta property="og:title" content="alice"><title>Alice Smith</title></head></html>';
+  assert.deepEqual(metadata.extractProfileWithProvenance(site, 'alice', body, 'text/html', site.url), {
+    profile: { name: 'Alice Smith' },
+    fields: { name: { schema: 'html_title', epistemicState: 'extracted' } },
+  });
+});
+
+test('every supported winning schema records provenance for its emitted field', t => {
+  const site = { name: 'Example', category: 'test', url: 'https://example.com/u/{}' };
+  const cases = [
+    ['open_graph', 'name', '<meta property="og:title" content="Alice Smith">', 'extracted'],
+    ['twitter_card', 'name', '<meta name="twitter:title" content="Alice Smith">', 'extracted'],
+    ['meta', 'bio', '<meta name="description" content="Painter">', 'extracted'],
+    ['html_title', 'name', '<title>Alice Smith</title>', 'extracted'],
+    ['json_ld', 'name', '<script type="application/ld+json">{"@type":"Person","name":"Alice Smith"}</script>', 'extracted'],
+    ['microdata', 'name', '<div itemscope itemtype="https://schema.org/Person"><span itemprop="name">Alice Smith</span></div>', 'observed'],
+    ['embedded_json', 'name', '<script id="__NEXT_DATA__" type="application/json">{"username":"alice","name":"Alice Smith"}</script>', 'observed'],
+    ['json_api', 'name', '{"name":"Alice Smith"}', 'observed'],
+    ['account_json', 'name', '{"username":"alice","name":"Alice Smith"}', 'observed',
+      { accountObject: { path: [], identityKey: 'username', fields: { name: 'name' } } }],
+    ['page_dom', 'name', '<span id="user">alice</span><span id="name">Alice Smith</span>', 'observed',
+      { page: { identity: { selector: '#user' }, fields: { name: { selector: '#name' } } } }],
+    ['link_rel', 'links', '<a rel="me" href="https://elsewhere.example/alice">Link</a>', 'extracted'],
+  ];
+  for (const [schema, field, body, epistemicState, extra] of cases) {
+    hints(t, { [field]: [{ schema }] }, extra);
+    const extracted = metadata.extractProfileWithProvenance(site, 'alice', body, '', site.url);
+    assert.ok(extracted?.profile[field] !== undefined, schema);
+    assert.deepEqual(extracted.fields, { [field]: { schema, epistemicState } }, schema);
+    assert.deepEqual(metadata.extractProfile(site, 'alice', body, '', site.url), extracted.profile, schema);
+  }
 });
 
 test('enrichment envelope is exact, capped, and rejects unknown or unsafe inputs', () => {
@@ -181,6 +217,13 @@ test('scan path remains captured-only and public extractAll shape is unchanged',
   assert.ok(extracted.signals);
   assert.equal(Object.hasOwn(extracted.signals, 'jsonLdMatchedFields'), false);
   assert.equal(Object.hasOwn(extracted.signals, 'jsonLdUserMatched'), false);
+  assert.deepEqual(Object.keys(extracted.signals).sort(), [
+    'isJson', 'ogType', 'profileUsername', 'jsonLdTypes', 'embeddedStateIds',
+    'embeddedUserMatched', 'oembed', 'unparsedStateMarkers', 'usernameInBody',
+    'scriptCount', 'textLength',
+  ].sort());
+  assert.deepEqual(metadata.extractAll('{"name":"Alice Smith"}', 'application/json', 'alice').signals,
+    { isJson: true, userObjectMatched: false });
 });
 
 test('invalid URL and impossible ISO cases are rejected', () => {
@@ -219,13 +262,13 @@ test('URL length cap applies after URL normalization to pictures and links', () 
   assert.deepEqual(envelope.fields.links.value, ['https://example.com/safe']);
 });
 
-test('JSON-LD provenance follows the node that wins the field', t => {
+test('JSON-LD provenance describes the schema of the winning field', t => {
   const site = { name: 'Example', category: 'test', url: 'https://example.com/u/{}' };
   hints(t, { name: [{ schema: 'json_ld' }] });
   const body = '<html><head><script type="application/ld+json">[{"@type":"Person","name":"Bob Jones","@id":"https://example.com/users/bob"},{"@type":"Person","name":"Alice Smith","username":"alice","@id":"https://example.com/users/alice"}]</script></head></html>';
   const result = metadata.extractProfileWithProvenance(site, 'alice', body, 'text/html', 'https://example.com/u/alice');
   assert.equal(result.profile.name, 'Bob Jones');
-  assert.equal(result.fields.name, undefined);
+  assert.deepEqual(result.fields.name, { schema: 'json_ld', epistemicState: 'extracted' });
 });
 
 test('frontend provenance, export, CSV, and hostile Markdown source protections are present', () => {

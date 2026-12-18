@@ -128,18 +128,16 @@ function isSelfLink(link, siteHost) {
   } catch (_) { return true; }
 }
 
-function extractAll(body, contentType, username, siteHost = '', identityDetails = false) {
+function extractAll(body, contentType, username, siteHost = '') {
   const schemas = {};
   const put = (schema, field, value, detail) => {
     let text = scalarFor(field, value);
     if (text && field === 'links') {
       text = text.split(' | ').filter(link => !isSelfLink(link, siteHost)).join(' | ') || null;
     }
-    if (!text) return false;
+    if (!text) return;
     schemas[schema] = schemas[schema] || {};
-    if (schemas[schema][field]) return false;
-    schemas[schema][field] = { value: text, ...(detail ? { detail } : {}) };
-    return true;
+    if (!schemas[schema][field]) schemas[schema][field] = { value: text, ...(detail ? { detail } : {}) };
   };
 
   const trimmed = body.trimStart();
@@ -179,26 +177,6 @@ function extractAll(body, contentType, username, siteHost = '', identityDetails 
 
   // JSON-LD: Person / ProfilePage.mainEntity / Organization
   const ldTypes = new Set();
-  const jsonLdMatchedFields = {};
-  const jsonLdIdentityMatches = (node, handle) => {
-    const target = String(handle).toLowerCase().replace(/^@/, '');
-    for (const key of ['@id', 'identifier', 'url', 'sameAs', 'username', 'handle', 'login', 'slug', 'alternateName']) {
-      const values = [].concat(node[key] || []);
-      for (const value of values) {
-        if (typeof value !== 'string') continue;
-        const text = value.trim();
-        if (text.toLowerCase().replace(/^@/, '') === target) return true;
-        try {
-          const parsed = new URL(text);
-          const segments = `${parsed.pathname}${parsed.search}`.split(/[/?=&]/).map(v => {
-            try { return decodeURIComponent(v).replace(/^@/, '').toLowerCase(); } catch (_) { return ''; }
-          });
-          if (segments.includes(target)) return true;
-        } catch (_) {}
-      }
-    }
-    return false;
-  };
   $('script[type="application/ld+json"]').each((_, el) => {
     let data;
     try { data = JSON.parse($(el).contents().text()); } catch (_) { return; }
@@ -216,17 +194,16 @@ function extractAll(body, contentType, username, siteHost = '', identityDetails 
       const types = [].concat(node['@type'] || []).map(String);
       types.forEach(t => ldTypes.add(t));
       if (!types.some(t => /^(Person|Organization|ProfilePage)$/.test(t))) continue;
-      const jsonLdNodeMatched = jsonLdIdentityMatches(node, username);
       if (types.includes('ProfilePage') && !node.name && !node.description) continue;
-      if (put('json_ld', 'name', node.name || node.alternateName, types.join(',')) && jsonLdNodeMatched) jsonLdMatchedFields.name = true;
-      if (put('json_ld', 'bio', node.description) && jsonLdNodeMatched) jsonLdMatchedFields.bio = true;
-      if (put('json_ld', 'picture', node.image || node.logo) && jsonLdNodeMatched) jsonLdMatchedFields.picture = true;
-      if (put('json_ld', 'location', node.homeLocation || node.address || node.location) && jsonLdNodeMatched) jsonLdMatchedFields.location = true;
-      if (put('json_ld', 'links', [].concat(node.sameAs || [], node.url || [])) && jsonLdNodeMatched) jsonLdMatchedFields.links = true;
-      if (put('json_ld', 'joined', node.dateCreated || node.foundingDate) && jsonLdNodeMatched) jsonLdMatchedFields.joined = true;
+      put('json_ld', 'name', node.name || node.alternateName, types.join(','));
+      put('json_ld', 'bio', node.description);
+      put('json_ld', 'picture', node.image || node.logo);
+      put('json_ld', 'location', node.homeLocation || node.address || node.location);
+      put('json_ld', 'links', [].concat(node.sameAs || [], node.url || []));
+      put('json_ld', 'joined', node.dateCreated || node.foundingDate);
       const stats = [].concat(node.interactionStatistic || []);
       const followers = stats.find(s => /Follow|Subscribe/i.test(JSON.stringify(s.interactionType || '')));
-      if (followers && put('json_ld', 'followers', followers.userInteractionCount) && jsonLdNodeMatched) jsonLdMatchedFields.followers = true;
+      if (followers) put('json_ld', 'followers', followers.userInteractionCount);
     }
   });
 
@@ -261,7 +238,6 @@ function extractAll(body, contentType, username, siteHost = '', identityDetails 
     ogType,
     profileUsername,
     jsonLdTypes: [...ldTypes],
-    ...(identityDetails ? { jsonLdMatchedFields } : {}),
     embeddedStateIds: embeddedSources.map(s => s.id),
     embeddedUserMatched: Boolean(embeddedMatched),
     oembed: $('link[type="application/json+oembed"]').attr('href') || null,
@@ -494,16 +470,13 @@ function extractWith(hint, site, username, body, contentType, pageUrl, withProve
   }
   const source = hint.headOnly ? headSlice(body) : body;
   let schemas;
-  let extractionSignals = null;
   try {
     if (hint.accountObject) {
       schemas = extractAccountObject(source, username, hint.accountObject);
     } else if (hint.page) {
       schemas = {};
     } else {
-      const extracted = extractAll(source, contentType || '', username, hostOf(site), true);
-      schemas = extracted.schemas;
-      extractionSignals = extracted.signals;
+      schemas = extractAll(source, contentType || '', username, hostOf(site)).schemas;
     }
     if (hint.page) schemas.page_dom = extractPage(source, username, hint.page);
   } catch (_) {
@@ -518,22 +491,10 @@ function extractWith(hint, site, username, body, contentType, pageUrl, withProve
     for (const rule of rules) {
       const raw = schemas[rule.schema] && schemas[rule.schema][field] && schemas[rule.schema][field].value;
       if (!raw) continue;
-      let identityMatched = true;
-      if (rule.schema === 'json_api') {
-        identityMatched = Boolean(extractionSignals?.isJson && extractionSignals?.userObjectMatched);
-      } else if (rule.schema === 'embedded_json') {
-        identityMatched = Boolean(extractionSignals?.embeddedUserMatched);
-      } else if (rule.schema === 'json_ld') {
-        identityMatched = Boolean(extractionSignals?.jsonLdMatchedFields?.[field]);
-      } else if (rule.schema === 'microdata') {
-        const profileUsername = extractionSignals?.profileUsername;
-        identityMatched = typeof profileUsername === 'string' &&
-          profileUsername.toLowerCase() === username.toLowerCase();
-      }
       const value = finalise(field, raw, rule, ctx);
       if (value !== null && value !== undefined) {
         profile[field] = value;
-        if (identityMatched && SCHEMA_EPISTEMIC_STATE[rule.schema]) {
+        if (Object.hasOwn(SCHEMA_EPISTEMIC_STATE, rule.schema)) {
           fields[field] = { schema: rule.schema, epistemicState: SCHEMA_EPISTEMIC_STATE[rule.schema] };
         }
         break;

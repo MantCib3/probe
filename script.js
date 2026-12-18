@@ -1136,7 +1136,7 @@ function updateNotepad() {
         ${linkHtml}
         <button class="np-unpin" data-unpin-idx="${i}" title="Remove">✕</button>
       </div>
-      ${profile ? profileBlockHtml(profile, enrichment) : ''}
+      ${profile ? profileBlockHtml(profile, enrichment, Object.prototype.hasOwnProperty.call(p, 'enrichment')) : ''}
       ${evidenceParts.length ? `<div class="np-pin-meta">${evidenceParts.map(escHtml).join(' · ')}</div>` : ''}
       ${metaHtml}
       ${cap && cap.screenshot ? `<img class="np-pin-shot" alt="Page screenshot" src="data:${escHtml(cap.mimeType || 'image/jpeg')};base64,${cap.screenshot}"><button class="np-capture-dl" data-dl-pin-image="${escHtml(p.url)}">↓ image</button>` : ''}
@@ -2215,7 +2215,7 @@ function compactCount(n) {
   return String(n);
 }
 
-function profileProvenanceHtml(profile, enrichment) {
+function profileProvenanceHtml(profile, enrichment, isCurrentCapture = false) {
   const fieldLabels = [
     ['picture', 'Picture'], ['name', 'Name'], ['bio', 'Bio'], ['location', 'Location'],
     ['joined', 'Joined'], ['followers', 'Followers'], ['following', 'Following'],
@@ -2247,7 +2247,7 @@ function profileProvenanceHtml(profile, enrichment) {
   }
   if (profile.linkedAccounts.length && !enrichment?.fields?.links) missingProvenance = true;
   if (missingProvenance) {
-    lines.push(enrichment
+    lines.push(isCurrentCapture
       ? '<li>Provenance unavailable — one or more displayed fields lack matching captured-field provenance; treat as an unverified clue.</li>'
       : '<li>Provenance unavailable — pinned before provenance tracking; treat as an unverified clue.</li>');
   }
@@ -2256,7 +2256,7 @@ function profileProvenanceHtml(profile, enrichment) {
     : '';
 }
 
-function profileBlockHtml(profile, enrichment = null) {
+function profileBlockHtml(profile, enrichment = null, isCurrentCapture = false) {
   const facts = [];
   if (profile.verified) facts.push('<span class="profile-verified" title="The platform marks this account as verified">Verified</span>');
   if (profile.location) facts.push(`<span>${escHtml(profile.location)}</span>`);
@@ -2281,7 +2281,7 @@ function profileBlockHtml(profile, enrichment = null) {
         ${profile.name ? `<div class="profile-name">${escHtml(profile.name)}</div>` : ''}
         ${profile.bio ? `<div class="profile-bio">${escHtml(profile.bio)}</div>` : ''}
         ${facts.length ? `<div class="profile-facts">${facts.join('')}</div>` : ''}
-        ${profileProvenanceHtml(profile, enrichment)}
+        ${profileProvenanceHtml(profile, enrichment, isCurrentCapture)}
       </div>
     </div>`;
 }
@@ -2335,7 +2335,8 @@ function makeCard(r, animDelay = 0) {
   const displayNameHtml = !profile && r.displayName
     ? `<div class="display-name">${escHtml(r.displayName)}</div>`
     : '';
-  const profileHtml = profile ? profileBlockHtml(profile, enrichment) : '';
+  const profileHtml = profile
+    ? profileBlockHtml(profile, enrichment, Object.prototype.hasOwnProperty.call(r, 'enrichment')) : '';
 
   const reasons = humanizeReasons(Array.isArray(r.reasonCodes) ? r.reasonCodes.slice(0, 2) : []);
   if (r.formatReason) reasons.push(r.formatReason);
