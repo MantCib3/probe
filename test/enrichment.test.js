@@ -170,6 +170,50 @@ test('URL, schema, and epistemic allowlists reject unsafe values and missing fie
   assert.equal(envelope, null);
 });
 
+test('captured zero counters require valid provenance and missing or unsupported values remain absent', () => {
+  const site = { name: 'Example', sourceId: 'example', url: 'https://example.com/u/{}' };
+  const observed = { schema: 'json_api', epistemicState: 'observed' };
+  const fields = { followers: observed, following: observed, posts: observed, verified: observed };
+  const build = profile => enrichment.buildEnrichment({
+    site, username: 'alice', profile, fields, fetchedAt: '2026-01-02T03:04:05Z',
+  });
+  const envelope = build({ followers: 0, following: 0, posts: 0, verified: false });
+  for (const field of ['followers', 'following', 'posts']) {
+    assert.equal(envelope.fields[field].value, 0);
+    assert.deepEqual(envelope.fields[field].provenance, {
+      epistemicState: 'observed', schema: 'json_api',
+      source: { sourceId: 'example', name: 'Example', host: 'example.com' },
+      fetchedAt: '2026-01-02T03:04:05.000Z',
+    });
+  }
+  assert.equal(envelope.fields.verified, undefined);
+  for (const value of [undefined, null, '', false, NaN, Infinity, {}, []]) {
+    assert.equal(build({ followers: value }), null);
+  }
+  assert.equal(build({ verified: 0 }), null);
+  assert.equal(enrichment.buildEnrichment({ site, profile: { followers: 0 }, fields: {} }), null);
+  assert.equal(enrichment.buildEnrichment({
+    site, profile: { followers: 0 },
+    fields: { followers: { schema: 'unsupported', epistemicState: 'observed' } },
+  }), null);
+});
+
+test('captured zero counters from a JSON response retain their winning provenance', t => {
+  const site = { name: 'Example', category: 'test', url: 'https://example.com/u/{}' };
+  hints(t, {
+    followers: [{ schema: 'json_api' }],
+    following: [{ schema: 'json_api' }],
+    posts: [{ schema: 'json_api' }],
+  });
+  const result = withProfile({ status: 'found' }, site, 'alice',
+    '{"followers":0,"following":0,"postsCount":0}', 'application/json', 'https://example.com/u/alice');
+  for (const field of ['followers', 'following', 'posts']) {
+    assert.equal(result.profile[field], 0);
+    assert.equal(result.enrichment.fields[field].value, 0);
+    assert.equal(result.enrichment.fields[field].provenance.schema, 'json_api');
+  }
+});
+
 test('withProfile is synchronous, found-only, and never mutates verdict fields', t => {
   const site = { name: 'Example', category: 'test', url: 'https://example.com/u/{}', sourceId: 'example-id' };
   hints(t, { name: [{ schema: 'html_title' }] });

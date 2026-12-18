@@ -5,6 +5,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const test = require('node:test');
 const vm = require('node:vm');
+const { buildEnrichment } = require('../lib/enrichment');
 
 const script = fs.readFileSync(path.join(__dirname, '..', 'script.js'), 'utf8');
 function between(start, end) {
@@ -180,6 +181,30 @@ test('persisted enrichment is rendered with Markdown provenance', async () => {
   assert.ok(text.includes(
     'Provenance bio: extracted via meta from source\\.example\\.test, fetched 2026\\-01\\-03; clue only, not identity proof',
   ), text);
+});
+
+test('captured zero counters retain provenance in the client and saved pin', () => {
+  const { context, nodes, saved } = pinContext();
+  const counters = { followers: 0, following: 0, posts: 0 };
+  const observed = { schema: 'json_api', epistemicState: 'observed' };
+  const enrichment = buildEnrichment({
+    site: { name: 'Example', sourceId: 'example', url: 'https://example.test/{}' },
+    username: 'alice', profile: counters,
+    fields: { followers: observed, following: observed, posts: observed },
+    fetchedAt: '2026-01-03T04:05:06Z',
+  });
+  context.rawProfile = counters;
+  context.rawEnrichment = enrichment;
+  vm.runInContext('this.profile = normaliseProfile(rawProfile); this.enrichment = normaliseEnrichment(rawEnrichment, profile);', context);
+  context.result = { ...result, profile: context.profile, enrichment: context.enrichment };
+  context.button = { classList: { add() {}, remove() {} } };
+  vm.runInContext('togglePin(result, button); updateNotepad();', context);
+  for (const [field, label] of [['followers', 'Followers'], ['following', 'Following'], ['posts', 'Posts']]) {
+    assert.equal(saved[0].profile[field], 0);
+    assert.equal(saved[0].enrichment.fields[field].value, 0);
+    assert.match(nodes.npPins.innerHTML, new RegExp(`${label} — observed · json_api · example\\.test`));
+  }
+  assert.doesNotMatch(nodes.npPins.innerHTML, /Provenance unavailable/);
 });
 
 test('fresh scans with incomplete provenance are not mislabeled as legacy pins', () => {
