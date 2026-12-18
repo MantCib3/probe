@@ -4,27 +4,27 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Privacy &amp; Acceptable Use | PROBE</title>
-  <meta name="description" content="How PROBE handles searches, contact submissions, local notes, and acceptable use.">
+  <meta name="description" content="How PROBE handles searches, payments, contact submissions, and privacy requests.">
   <link rel="canonical" href="https://usernameprobe.com/privacy">
   <link rel="icon" href="/favicon.svg" type="image/svg+xml">
   <meta property="og:type" content="website">
   <meta property="og:title" content="Privacy &amp; Acceptable Use | PROBE">
-  <meta property="og:description" content="How PROBE handles searches, contact submissions, local notes, and acceptable use.">
+  <meta property="og:description" content="How PROBE handles searches, payments, contact submissions, and privacy requests.">
   <meta property="og:url" content="https://usernameprobe.com/privacy">
   <meta name="twitter:card" content="summary">
   <meta name="twitter:title" content="Privacy &amp; Acceptable Use | PROBE">
-  <meta name="twitter:description" content="How PROBE handles searches, contact submissions, local notes, and acceptable use.">
+  <meta name="twitter:description" content="How PROBE handles searches, payments, contact submissions, and privacy requests.">
   <script type="application/ld+json">
   {
     "@context": "https://schema.org",
     "@type": "WebPage",
     "name": "Privacy & Acceptable Use",
-    "description": "How PROBE handles searches, contact submissions, local notes, and acceptable use.",
+    "description": "How PROBE handles searches, payments, contact submissions, and privacy requests.",
     "url": "https://usernameprobe.com/privacy",
     "isPartOf": { "@type": "WebSite", "name": "PROBE", "url": "https://usernameprobe.com/" }
   }
   </script>
-  <link rel="stylesheet" href="/styles.min.css?v=21">
+  <link rel="stylesheet" href="/styles.min.css?v=27">
 </head>
 <body>
   <nav class="navbar">
@@ -32,31 +32,36 @@
   </nav>
   <main class="policy-page container">
     <h1>Privacy &amp; Acceptable Use</h1>
-    <p>PROBE searches publicly reachable services on your behalf. Search terms may be transmitted to those services and may appear in infrastructure logs operated by PROBE, its hosting providers, or the destination service.</p>
+    <p class="policy-effective-date">Effective date: [OPERATOR TO CONFIRM: effective date]</p>
+    <p><strong>Operator:</strong> [OPERATOR TO CONFIRM: legal entity and contact email]</p>
 
-    <h2>Information handling</h2>
-    <p>Case titles and notes are stored in your browser's localStorage. They do not expire in PROBE, and there is no in-app control to clear them; clear this site's browser data to remove them.</p>
-    <p>Pinned links and captures are stored in this browser's IndexedDB. They expire after 90 days. “Clear saved pins &amp; captures” removes pins and captures, but not the case title or notes. Pinning a link sends its URL to PROBE's link-preview endpoint, which fetches page metadata. If you confirm a paid capture after reviewing its credit cost, the selected URL or catalogue source ID and username are sent to the paid-capture endpoint.</p>
-    <p>Browser storage is best-effort: each screenshot is limited to about 2 MiB, and the oldest screenshots may be evicted toward a soft 25 MiB target. Metadata can exceed that target, so 25 MiB is not a hard storage limit. Browser quota or storage errors may prevent a save and may not be reported; download important captures. Exporting or downloading creates files under your control. Contact messages and accuracy reports are retained to respond to requests and improve source quality. Do not submit passwords, authentication tokens, or other secrets.</p>
-    <p>The optional “Search web” action sends the username to PROBE's search endpoint, which queries an external search provider. Results may also be sent to PROBE's link-preview endpoint to load thumbnails. Selecting a search engine does not search by itself.</p>
-    <p>When a source is found in a free scan, PROBE may show basic public profile details (such as a picture, display name, short bio, or join date) read from the same public page the scan already fetched. These details are passed straight to your browser and are not stored by PROBE. Profile pictures load directly from the source site.</p>
+    <h2>Searches and results</h2>
+    <p>PROBE does not store free searches or results on its servers for reuse. When you run a search, the username is sent to the destination services being checked and may appear in infrastructure logs. The username is sent to an external search provider only if you click “Search web”. Paid capture sends the selected URL or catalogue source and username to Zyte.</p>
+    <p>Results are passed to your browser and are not retained server-side for reuse. When a source is found, PROBE may show basic public profile details read from the same public page; profile pictures load directly from the source site. Pinning a link sends its URL to PROBE's link-preview endpoint, which fetches page metadata.</p>
+    <p>Case titles and notes are stored in your browser's localStorage. They do not expire in PROBE, and there is no in-app control to clear them; clear this site's browser data to remove them. Pinned links and captures are stored in this browser's IndexedDB and expire after 90 days. Each screenshot is limited to about 2 MiB, and the oldest screenshots may be evicted toward a soft 25 MiB target. Metadata can exceed that target, so it is not a hard storage limit. Browser quota or storage errors may prevent a save and may not be reported; download important captures.</p>
 
-    <h2>Optional paid infrastructure sandbox</h2>
-    <p>Paid checks are staging-only, disabled until operator verification and measured rates are approved, and off by default. No account or Supabase Auth is required. If you explicitly enable a sandbox payment setup, Stripe hosts the card form and may collect and retain identity and payment information. PROBE does not store billing names or card details; if you opt in to email recovery, PROBE stores that email only to restore access to your balance (see below); it stores pseudonymous Stripe references, consent, hashed guest credentials, reservations and a financial ledger. A secure HttpOnly cookie gives access to your own guest meter; losing it does not erase existing debt.</p>
-    <p>A private recovery code lets you restore the same billing session when its cookie is lost or expired. PROBE stores only the code's hash and creation timestamp, not the code itself. Save the code in a password manager: anyone holding it can access the billing session. Restoring replaces old browser credentials, preserves debt and caps, and never reverses revocation or resumes spending automatically. The code remains valid until you confirm a replacement code is saved; only then does the previous code stop working. An unconfirmed replacement code expires after 72 hours. If both cookie and code are lost, contact the operator without sending a recovery code or card details. Operator assistance is not a guarantee of recovery when ownership cannot be established.</p>
-    <p>Optional email recovery: if you give us an email for recovery, we store it only to restore access to your balance. It is used for nothing else — no marketing, and no notifications beyond verification, recovery, change, removal and successful-restoration notices. An unverified address is held as pending for at most 72 hours and cannot restore anything; your verified address stays valid until a replacement address is verified, and addresses are stored lowercased. Recovery links are single-use and expire after 30 minutes; expired links and used-link records are pruned, as are the hashed rate-limit counters after two days. You can remove the email even while paid features are disabled. anyone with a link can restore your balance, so treat it like your recovery code. You can remove the email at any time from the paid panel, which deletes it and any outstanding links. Restoring by email replaces old browser credentials exactly as the recovery code does and never clears debt, caps or revocation.</p>
-    <p>Paid job inputs and results, including the username, target URL, source name, rate card and public profile details, are scrubbed seven days after the job finishes; hosted-checkout links on finished payment records are cleared on the same schedule by a scheduled scrub that runs whether or not paid checks are enabled. Jobs still queued, leased or in reconciliation are scrubbed after 90 days and flagged for operator review. Financial, consent and supplier-reference records have separate retention requirements and are not automatically erased with the cookie. USD usage charges allocate measured pre-credit supplier totals equally across comparable requests, plus a separately disclosed margin, including inconclusive results. PROBE test, duplicate and error shares are absorbed, never redistributed. Fractional usage carries forward without per-request rounding up. Card issuers may charge conversion fees. Historical AUD financial records remain frozen and are not converted. Revocation stops new spending, not already incurred debt.</p>
+    <h2>Payments and paid services</h2>
+    <p>Stripe hosts payment and card-entry forms. PROBE does not store card details. A pseudonymous guest billing session may store hashed credentials and recovery-code hashes, your consent, credit balance and ledger, and Stripe references. An optional recovery email is used only to restore access to your balance. A new email is pending for up to 72 hours; recovery links are single-use and expire after 30 minutes.</p>
+    <p>Paid job inputs and results, including the username and target URL, are scrubbed seven days after the job finishes. Jobs that remain stuck are scrubbed after 90 days and flagged for operator review. Financial, consent and supplier-reference records have separate retention requirements: [OPERATOR TO CONFIRM: financial-record retention period].</p>
+    <p>A secure HttpOnly, Secure, SameSite=Strict billing cookie lasts 30 days. PROBE does not use advertising or analytics cookies.</p>
+
+    <h2>Suppression requests</h2>
+    <p>To honour a suppression request, PROBE stores keyed HMAC hashes only, not usernames. These hashes are used only to skip matching results. Suppression checks are not logged with the username. This is the limited exception to not storing free search terms.</p>
+    <p>If a username is yours or you are its authorised representative, use the <a href="/#contact">contact form</a> and choose “Privacy / removal request”. We may ask you to verify control, for example by temporarily adding a code to the public profile. Suppression stops PROBE returning results in the requested scope; it does not delete content at the source, remove existing exports, or affect other services. We aim to acknowledge requests within five business days and decide within 14 days.</p>
+    <p>You may also complain to the Office of the Australian Information Commissioner (OAIC) at <a href="https://www.oaic.gov.au/">oaic.gov.au</a>.</p>
+
+    <h2>Contact submissions, providers and international processing</h2>
+    <p>Contact form submissions are sent using Resend and retained to respond to you: [OPERATOR TO CONFIRM: contact-message retention period]. Do not submit passwords, authentication tokens, recovery codes, card details, or other secrets. Third-party services loaded by this site include Cloudflare Turnstile and Google Fonts. PROBE subprocessors include Stripe, Supabase, Render/Railway, Cloudflare, Resend, Zyte, and the search provider. These providers may process information overseas.</p>
+    <p>Infrastructure log retention: [OPERATOR TO CONFIRM: log retention period]. Age limit: [OPERATOR TO CONFIRM: minimum age].</p>
 
     <h2>Acceptable use</h2>
-    <p>Request identity: automatic HTTP checks currently use browser-style headers by default. Some source-specific adapters explicitly identify as PROBE. The service does not claim that every outgoing request identifies itself as PROBE; a browser-style user-agent does not grant permission to access a source.</p>
-    <p>Use PROBE only for lawful research and investigations. Respect privacy, platform terms, access controls, and applicable law. Do not use the service for harassment, stalking, unauthorized access, or bulk collection of personal data.</p>
+    <p>Use PROBE for lawful research only. Do not use it for harassment, stalking, doxxing, unauthorised access, bulk collection of personal data, or evading suppression or rate limits. Respect privacy, access controls, platform terms, and applicable law.</p>
 
-    <h2>Removal / suppression requests</h2>
-    <p>If a username is yours or you are its authorised representative, use the <a href="/#contact">contact form</a> and choose “Privacy / removal request”, or reply to an email from us. Tell us the username and whether you want suppression for one platform or all sources. We may ask you to prove control, for example by temporarily adding a code to the public profile or writing from an email publicly listed on the account. Do not send passwords or identity documents; we do not normally request identity documents.</p>
-    <p>Suppression stops PROBE returning results for that username in the requested scope. It does not delete accounts or content at the source, remove existing exports or copies, or affect search engines and other tools. Direct URL captures are checked for suppression wherever a username can be identified from the URL, including catalogue profile addresses; a URL that contains no identifiable username cannot be matched. You can appeal or request correction or removal of suppression by replying to the decision; we may ask you to verify control again. We aim to acknowledge requests within five business days and decide within 14 days.</p>
-    <p>Suppression list exception: to honour removal requests we keep a list of keyed cryptographic hashes of suppressed usernames. The list contains no usernames and cannot be read back into usernames without the secret key, which is held separately. This is the one deliberate exception to our rule of not storing search terms: an entry exists only where someone asked us not to return results for that username, and it is used only to skip those results. Suppression checks are not logged with the username.</p>
-    <h2>Other requests</h2>
-    <p>Use the <a href="/#contact">contact form</a> for other privacy questions or responsible security reports.</p>
+    <h2>Your browser data</h2>
+    <p>Browser storage is best-effort. Exporting or downloading creates files under your control. “Clear saved pins &amp; captures” removes pins and captures, but not case titles or notes; clear this site's browser data to remove those notes.</p>
+
+    <h2>Privacy contact</h2>
+    <p>For privacy questions or requests, use the <a href="/#contact">contact form</a>. Contact email: [OPERATOR TO CONFIRM: contact email].</p>
   </main>
   <footer class="footer">
     <div class="container footer-inner">
@@ -64,7 +69,7 @@
       <nav class="footer-links" aria-label="Footer navigation">
         <div><span class="footer-label">Explore</span><a href="/#search">Search</a><a href="/#about">About</a><a href="/#sites">Platforms</a></div>
         <div><span class="footer-label">Follow the work</span><a href="/blog/">Blog</a><a href="/roadmap">Roadmap</a></div>
-        <div><span class="footer-label">Use responsibly</span><a href="/privacy" aria-current="page">Privacy &amp; acceptable use</a><a href="/#contact">Contact</a></div>
+        <div><span class="footer-label">Use responsibly</span><a href="/privacy" aria-current="page">Privacy &amp; acceptable use</a><a href="/terms">Terms &amp; refunds</a><a href="/#contact">Contact</a></div>
       </nav>
     </div>
     <div class="container footer-bottom"><span>Public data is a lead, not proof. Verify before drawing conclusions.</span><span>&copy; 2026 PROBE</span></div>

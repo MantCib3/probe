@@ -1839,9 +1839,16 @@ a.site-url::after { content: ' ↗'; font-size: 0.7rem; opacity: 0.6; }
 }
 
 .policy-page h1 { font-size: 2.6rem; margin-bottom: 1.5rem; }
-.policy-page h2 { font-size: 1.25rem; margin: 2rem 0 0.5rem; }
+.policy-page h2 { font-size: 1.25rem; margin: 2.25rem 0 0.75rem; }
 .policy-page p { color: var(--muted); margin-bottom: 1rem; }
 .policy-page a { color: var(--text); }
+.policy-page ul,
+.policy-page ol { padding-left: 1.5rem; margin: 0 0 1.25rem; }
+.policy-page li { color: var(--muted); margin: 0.4rem 0; }
+.policy-page table { display: block; max-width: 100%; overflow-x: auto; border-collapse: collapse; }
+.policy-page th,
+.policy-page td { padding: 0.65rem 0.8rem; border: 1px solid var(--border, #ddd); text-align: left; }
+.policy-effective-date { color: var(--muted); font-size: 0.85rem; }
 
 /* ── Animations ──────────────────────────────────────────────────────── */
 @keyframes fadeInUp {
@@ -3032,14 +3039,82 @@ a.site-url::after { content: ' ↗'; font-size: 0.7rem; opacity: 0.6; }
   margin: 1rem auto;
   max-width: 42rem;
   text-align: left;
-  padding: 1rem;
+  padding: 0.75rem 1rem 1rem;
   border: 1px solid var(--border, #ddd);
   border-radius: 0.75rem;
   font-size: 0.85rem;
+  background: #fff;
+  color: var(--text, #222);
 }
-.paid-panel summary { cursor: pointer; font-weight: 600; }
+.paid-panel > summary {
+  cursor: pointer;
+  font-weight: 700;
+  padding: 0.8rem 0.25rem;
+  min-height: 44px;
+}
+.paid-panel[open] > summary { border-bottom: 1px solid var(--border, #ddd); }
 .paid-panel p { margin: 0.75rem 0; }
-#paidControls { display: flex; flex-wrap: wrap; gap: 0.75rem; align-items: center; }
+#paidStatus,
+#paidRates,
+#paidMeter,
+#paidJobs {
+  margin: 0.8rem 0;
+  padding: 0.8rem;
+  border: 1px solid var(--border, #ddd);
+  border-radius: 0.55rem;
+  background: #fafafa;
+}
+#paidPackBalance { font-size: 1.3rem; font-weight: 700; color: var(--text, #222); }
+#paidTerms {
+  padding: 0.75rem;
+  border: 1px solid var(--border, #ddd);
+  border-radius: 0.5rem;
+  background: #f8f8f8;
+  color: var(--muted, #666);
+  font-size: 0.76rem;
+}
+#paidControls { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.75rem; align-items: start; }
 #paidControls[hidden] { display: none; }
-#paidControls input, #paidControls select { padding: 0.4rem; max-width: 13rem; }
-#paidJobs { padding-left: 1.25rem; overflow-wrap: anywhere; }
+#paidControls details,
+#paidPack,
+#paidRecovery {
+  grid-column: 1 / -1;
+  min-width: 0;
+  padding: 0.85rem;
+  border: 1px solid var(--border, #ddd);
+  border-radius: 0.6rem;
+  background: #fafafa;
+}
+#paidControls details summary { cursor: pointer; min-height: 44px; padding: 0.6rem 0; font-weight: 600; }
+#paidControls label { display: grid; gap: 0.35rem; }
+#paidControls input:not([type="checkbox"]),
+#paidControls select { box-sizing: border-box; padding: 0.55rem; max-width: 100%; }
+#paidJobs { padding-left: 2rem; overflow-wrap: anywhere; }
+.paid-panel :focus-visible,
+.side-panel :focus-visible {
+  outline: 3px solid #1769aa;
+  outline-offset: 2px;
+}
+.side-panel.detached .sp-inner {
+  max-width: min(92vw, 420px);
+  background: #fff;
+  box-shadow: 0 8px 32px rgba(0,0,0,0.2) !important;
+}
+@media (max-width: 900px) {
+  .side-panel.detached .sp-inner { width: min(92vw, 420px); }
+  #notepadCloseBtn,
+  .np-capture-meta,
+  .np-capture-shot,
+  .np-capture-free,
+  .np-capture-dl {
+    min-width: 44px;
+    min-height: 44px;
+  }
+}
+@media (max-width: 600px) {
+  .paid-panel { width: 100%; box-sizing: border-box; padding: 0.5rem 0.75rem 0.85rem; }
+  #paidControls { grid-template-columns: minmax(0, 1fr); }
+  #paidControls button { width: 100%; min-height: 44px; }
+  #paidControls input:not([type="checkbox"]),
+  #paidControls select { width: 100%; }
+}

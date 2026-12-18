@@ -62,7 +62,7 @@ test('static server never serves private repository files (GET and HEAD)', t => 
 
 test('static server still serves every public page and asset (GET and HEAD agree)', () => {
   const publicPaths = [
-    '/', '/privacy', '/roadmap', '/blog', '/script.min.js', '/roadmap.min.js', '/styles.min.css',
+    '/', '/privacy', '/terms', '/roadmap', '/blog', '/script.min.js', '/roadmap.min.js', '/styles.min.css',
     '/editorial.min.css', '/sites.json', '/robots.txt', '/sitemap.xml', '/llms.txt',
     '/favicon.svg', '/.well-known/security.txt', '/social/probe-blog.png',
   ];
@@ -70,6 +70,14 @@ test('static server still serves every public page and asset (GET and HEAD agree
     assert.equal(get(pathname).statusCode, 200, `GET ${pathname}`);
     assert.equal(head(pathname).statusCode, 200, `HEAD ${pathname}`);
   }
+});
+
+test('terms route serves the prepaid terms and refund policy', () => {
+  const response = get('/terms');
+  assert.equal(response.statusCode, 200);
+  assert.match(String(response.body), /USD 5 buys 100 credits/);
+  assert.match(String(response.body), /\[OPERATOR TO CONFIRM: governing law\]/);
+  assert.equal(head('/terms').statusCode, 200);
 });
 
 async function internalListener(t) {

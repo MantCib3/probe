@@ -121,6 +121,32 @@ test('case-file storage disclosure identifies the soft cap and possible silent f
   assert.match(read('privacy.html'), /do not expire in PROBE/);
 });
 
+test('public pages share one stylesheet version and paid markup is prepaid-only', () => {
+  const pages = ['index.html', 'privacy.html', 'terms.html', 'roadmap.html',
+    ...fs.readdirSync(path.join(root, 'blog')).filter(file => file.endsWith('.html')).map(file => `blog/${file}`)];
+  const versions = pages.map(file => {
+    const matches = [...read(file).matchAll(/styles\.min\.css\?v=(\d+)/g)];
+    assert.equal(matches.length, 1, `${file} should load styles.min.css exactly once`);
+    return matches[0][1];
+  });
+  assert.equal(new Set(versions).size, 1, 'all public pages should use one styles.min.css version');
+
+  const html = read('index.html');
+  const paidPanel = html.slice(html.indexOf('<details id="paid"'), html.indexOf('<div id="turnstileContainerPaid">'));
+  assert.match(paidPanel, /Optional paid credits/);
+  assert.match(paidPanel, /Terms load with paid configuration/);
+  assert.doesNotMatch(paidPanel, /sandbox|postpaid/i);
+  assert.match(paidPanel, /href="\/terms"/);
+  assert.match(paidPanel, /href="\/privacy"/);
+
+  const privacy = read('privacy.html');
+  assert.doesNotMatch(privacy, /sandbox|postpaid|AUD financial|allocation/i);
+  for (const phrase of ['Zyte', 'Search web', 'HttpOnly', 'SameSite=Strict', 'keyed HMAC hashes',
+    'within five business days', 'within 14 days', 'OAIC', '[OPERATOR TO CONFIRM: log retention period]']) {
+    assert.ok(privacy.includes(phrase), `privacy page should explain ${phrase}`);
+  }
+});
+
 test('not-found and note placeholders meet AA contrast and note fields have visible focus', () => {
   const css = read('styles.css');
   const color = pattern => {
@@ -146,4 +172,6 @@ test('not-found and note placeholders meet AA contrast and note fields have visi
     assert.ok(contrast(foreground) >= 4.5, `${foreground} contrast is below 4.5:1`);
   }
   assert.match(css, /\.np-title-input:focus-visible,\s*\.np-editor:focus-visible\s*\{\s*outline:\s*2px solid/);
+  assert.match(css, /@media \(max-width: 600px\)[\s\S]*?#paidControls button \{ width: 100%; min-height: 44px; \}/);
+  assert.match(css, /\.side-panel\.detached \.sp-inner \{\s*max-width: min\(92vw, 420px\)/);
 });
