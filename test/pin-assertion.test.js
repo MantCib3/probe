@@ -60,18 +60,21 @@ const result = {
   name: 'Example', url: 'https://example.test/alice', status: 'found', category: 'test',
   sourceId: 'example', username: 'alice', profile, evidence: {
     checkedAt: '2026-01-02T03:04:05Z', method: 'http', statusCode: 200,
-  }, confidence: 0.87, reasonCodes: ['match_<tag>'], statusCode: 200,
+  }, provenance: { catalogueHash: 'fixture-hash', source: { sourceId: 'example' } },
+  confidence: 0.87, reasonCodes: ['match_<tag>'], statusCode: 200,
   detectionMethod: 'http', displayName: 'Alice', resolvedBy: 'browser', verificationLabel: 'not verified',
 };
 
-test('result construction copies sourceId and defaults missing IDs to null', () => {
+test('result construction copies sourceId and provenance and defaults missing values to null', () => {
   const construction = between('      const category = msg.category', '\n      results.push(result);');
-  const context = vm.createContext({ msg: { name: 'Fixture', sourceId: 'example' } });
+  const context = vm.createContext({ msg: { name: 'Fixture', sourceId: 'example', provenance: result.provenance } });
   vm.runInContext(`${construction}\nthis.value = result;`, context);
   assert.equal(context.value.sourceId, 'example');
+  assert.deepEqual(context.value.provenance, result.provenance);
   context.msg = { name: 'Fixture' };
   vm.runInContext(`{${construction}\nthis.value = result;}`, context);
   assert.equal(context.value.sourceId, null);
+  assert.equal(context.value.provenance, null);
 });
 
 test('pinning retains the assertion and unpinning deletes it', () => {
@@ -80,7 +83,7 @@ test('pinning retains the assertion and unpinning deletes it', () => {
   context.result = result;
   context.button = button;
   vm.runInContext('togglePin(result, button)', context);
-  for (const field of ['profile', 'evidence', 'confidence', 'reasonCodes', 'sourceId', 'username',
+  for (const field of ['profile', 'evidence', 'provenance', 'confidence', 'reasonCodes', 'sourceId', 'username',
     'statusCode', 'detectionMethod', 'displayName', 'resolvedBy', 'verificationLabel']) {
     assert.deepEqual(saved[0][field], result[field], field);
   }
@@ -169,7 +172,11 @@ test('persisted enrichment is rendered with Markdown provenance', async () => {
       },
     },
   };
-  context.pinnedItems.push(enriched);
+  context.result = enriched;
+  context.button = { classList: { add() {}, remove() {} } };
+  vm.runInContext('togglePin(result, button)', context);
+  assert.deepEqual(context.pinnedItems[0].provenance, result.provenance);
+  assert.deepEqual(context.pinnedItems[0].enrichment, enriched.enrichment);
   vm.runInContext('updateNotepad()', context);
   assert.match(nodes.npPins.innerHTML, /Bio — extracted · meta · source\.example\.test · fetched 2026-01-03/);
 
