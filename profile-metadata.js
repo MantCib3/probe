@@ -14,6 +14,7 @@
 
 const fs = require('fs');
 const path = require('path');
+const { SCHEMA_EPISTEMIC_STATE } = require('./lib/enrichment');
 
 let cheerio = null;
 const loadCheerio = () => (cheerio = cheerio || require('cheerio'));
@@ -413,7 +414,15 @@ function headSlice(body) {
 /* Returns { picture?, name?, bio?, location?, links?, joined?, followers? }
  * or null. Only call for results already classified as found. */
 function extractProfile(site, username, body, contentType, pageUrl) {
-  return extractWith(hintFor(site), site, username, body, contentType, pageUrl);
+  const extracted = extractProfileWithProvenance(site, username, body, contentType, pageUrl);
+  return extracted ? extracted.profile : null;
+}
+
+
+/* Captured-fields-only variant. Existing extractProfile/extractWith return
+ * shapes stay unchanged; provenance records only the winning hint rule. */
+function extractProfileWithProvenance(site, username, body, contentType, pageUrl) {
+  return extractWith(hintFor(site), site, username, body, contentType, pageUrl, true);
 }
 
 /* The follow-up GET for fields the scan page cannot supply, or null when the
@@ -451,7 +460,7 @@ function mergeFollowUp(site, username, profile, body, contentType, pageUrl) {
   return Object.keys(ordered).length ? ordered : null;
 }
 
-function extractWith(hint, site, username, body, contentType, pageUrl) {
+function extractWith(hint, site, username, body, contentType, pageUrl, withProvenance = false) {
   if (!hint || !hint.fields || !Object.keys(hint.fields).length || !body) return null;
   if (hint.accountObject) {
     try { validateAccountObjectRule(hint.accountObject); } catch (_) { return null; }
@@ -462,15 +471,20 @@ function extractWith(hint, site, username, body, contentType, pageUrl) {
   const source = hint.headOnly ? headSlice(body) : body;
   let schemas;
   try {
-    schemas = hint.accountObject
-      ? extractAccountObject(source, username, hint.accountObject)
-      : hint.page ? {} : extractAll(source, contentType || '', username, hostOf(site)).schemas;
+    if (hint.accountObject) {
+      schemas = extractAccountObject(source, username, hint.accountObject);
+    } else if (hint.page) {
+      schemas = {};
+    } else {
+      schemas = extractAll(source, contentType || '', username, hostOf(site)).schemas;
+    }
     if (hint.page) schemas.page_dom = extractPage(source, username, hint.page);
   } catch (_) {
     return null;
   }
   const ctx = { site, username, hint, pageUrl: pageUrl || site.url.replace(/\{\}/g, encodeURIComponent(username)) };
   const profile = {};
+  const fields = {};
   for (const field of FIELDS) {
     const rules = hint.fields[field];
     if (!Array.isArray(rules)) continue;
@@ -478,11 +492,21 @@ function extractWith(hint, site, username, body, contentType, pageUrl) {
       const raw = schemas[rule.schema] && schemas[rule.schema][field] && schemas[rule.schema][field].value;
       if (!raw) continue;
       const value = finalise(field, raw, rule, ctx);
-      if (value !== null && value !== undefined) { profile[field] = value; break; }
+      if (value !== null && value !== undefined) {
+        profile[field] = value;
+        if (Object.hasOwn(SCHEMA_EPISTEMIC_STATE, rule.schema)) {
+          fields[field] = { schema: rule.schema, epistemicState: SCHEMA_EPISTEMIC_STATE[rule.schema] };
+        }
+        break;
+      }
     }
   }
-  if (profile.bio && profile.name && profile.bio === profile.name) delete profile.bio;
-  return Object.keys(profile).length ? profile : null;
+  if (profile.bio && profile.name && profile.bio === profile.name) {
+    delete profile.bio;
+    delete fields.bio;
+  }
+  if (!Object.keys(profile).length) return null;
+  return withProvenance ? { profile, fields } : profile;
 }
 
 const safeAccountKey = key => typeof key === 'string' && key.length > 0 &&
@@ -712,8 +736,10 @@ module.exports = {
   FIELDS,
   HEAD_SCHEMAS,
   MAX_EXTENDED_BYTES,
+  SCHEMA_EPISTEMIC_STATE,
   extractAll,
   extractProfile,
+  extractProfileWithProvenance,
   extractWith,
   findUserObject,
   followUpPlan,

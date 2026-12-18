@@ -17,7 +17,7 @@ test('paid catalogue capture and enqueue reject suppression before reserving', a
   const token = 'f'.repeat(43);
   let reservations = 0;
   const store = {
-    async authenticate() { return { id: 'guest-fixture', currency: 'usd', csrf_hash: hash(csrfFor(token)) }; },
+    async authenticate() { return { id: 'guest-fixture', currency: 'usd', recovery_code_hash: 'configured', csrf_hash: hash(csrfFor(token)) }; },
     async enqueue() { reservations++; },
     async reserveCredit() { reservations++; },
   };

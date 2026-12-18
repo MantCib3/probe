@@ -1257,6 +1257,7 @@ function togglePin(r, btn) {
       sourceId: r.sourceId || null,
       profile: r.profile || null, evidence: r.evidence || null, provenance: pinProvenance,
       caseId: pinCaseId, captureId: r.captureId || null, confidence: r.confidence,
+      enrichment: r.enrichment || null,
       reasonCodes: r.reasonCodes, statusCode: r.statusCode, detectionMethod: r.detectionMethod,
       displayName: r.displayName, resolvedBy: r.resolvedBy, verificationLabel: r.verificationLabel,
       username: r.username || lastScannedTarget || (usernameInput ? usernameInput.value.trim() : '') };
@@ -1300,6 +1301,8 @@ function updateNotepad() {
     return;
   }
   npPins.innerHTML = pinnedItems.map((p, i) => {
+    const profile = p.status === 'found' && p.profile ? normaliseProfile(p.profile) : null;
+    const enrichment = profile && p.status === 'found' ? normaliseEnrichment(p.enrichment, profile) : null;
     const href = p.url ? escHtml(safeUrl(p.url)) : '#';
     const linkHtml = (href !== '#' && p.url)
       ? `<a href="${href}" target="_blank" rel="noopener noreferrer">${escHtml(p.name)}</a>`
@@ -1321,7 +1324,7 @@ function updateNotepad() {
         ${linkHtml}
         <button class="np-unpin" data-unpin-idx="${i}" title="Remove">✕</button>
       </div>
-      ${p.profile ? profileBlockHtml(p.profile) : ''}
+      ${profile ? profileBlockHtml(profile, enrichment, Object.prototype.hasOwnProperty.call(p, 'enrichment')) : ''}
       ${evidenceParts.length ? `<div class="np-pin-meta">${evidenceParts.map(escHtml).join(' · ')}</div>` : ''}
       ${metaHtml}
       ${cap && cap.screenshot && safeImageMime(cap.mimeType) && validBase64(cap.screenshot)
@@ -2025,55 +2028,85 @@ async function importCaseBundle(file) {
   return true;
 }
 
+function markdownText(value) {
+  return String(value ?? '')
+    .slice(0, 10000)
+    .replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029]+/g, ' ')
+    .replace(/[\u200e\u200f\u202a-\u202e\u2066-\u2069]/g, '')
+    .replace(/\\/g, '\\\\')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/([`*_{}\[\]()#+.!|])/g, '\\$1')
+    .replace(/-/g, '\\-')
+    .replace(/:/g, '&#58;');
+}
+
 function exportMarkdown() {
   const title   = ($('npTitle') || {}).value || '';
   const content = ($('npEditor') || {}).innerText || '';
   const lines   = [];
-  if (title)   lines.push(`# ${mdText(stripControls(title, 200))}`, '');
+  if (title)   lines.push(`# ${markdownText(stripControls(title, 200))}`, '');
   if (content) {
-    lines.push(...stripControls(content, 100000).split('\n').map(line => mdText(line)));
+    lines.push(...stripControls(content, 100000).split('\n').map(line => markdownText(line)));
     lines.push('');
   }
   if (pinnedItems.length) {
     lines.push('## Pinned Sources', '');
     pinnedItems.forEach(p => {
       const capKey = p.url && captures[p.url] ? p.url : null;
-      lines.push(`- **[${mdText((p.status || 'unknown').toUpperCase())}]** ${mdText(p.name)}: ${mdUrl(p.url)}`);
-      if (p.profile) {
-        const profile = p.profile;
+      lines.push(`- **[${markdownText(String(p.status || 'unknown').toUpperCase())}]** ${markdownText(p.name)}: ${safeUrl(p.url) !== '#' ? markdownText(p.url) : '[url withheld]'}`);
+      const profile = p.status === 'found' && p.profile ? normaliseProfile(p.profile) : null;
+      const enrichment = profile && p.status === 'found' ? normaliseEnrichment(p.enrichment, profile) : null;
+      if (profile) {
         for (const [key, label] of [
           ['name', 'Name'], ['bio', 'Bio'], ['location', 'Location'], ['joined', 'Joined'],
           ['followers', 'Followers'], ['following', 'Following'], ['posts', 'Posts'],
           ['accountId', 'Account ID'], ['lastActive', 'Last active'], ['contactEmail', 'Contact email'],
         ]) {
           if (profile[key] !== null && profile[key] !== undefined && profile[key] !== '') {
-            lines.push(`  - ${mdText(label)}: ${mdText(profile[key])}`);
+            lines.push(`  - ${label}: ${markdownText(profile[key])}`);
           }
         }
         if (profile.verified) lines.push('  - Verified: yes');
-        for (const link of profile.links || []) lines.push(`  - Link: ${mdUrl(link)}`);
+        for (const link of profile.links || []) lines.push(`  - Link: ${safeUrl(link) !== '#' ? markdownText(link) : '[url withheld]'}`);
         for (const account of profile.linkedAccounts || []) {
-          lines.push(`  - Linked account: ${mdText(account.site)} @${mdText(account.username)} (${mdUrl(account.url)})`);
+          lines.push(`  - Linked account: ${markdownText(account.site)} @${markdownText(account.username)} (${safeUrl(account.url) !== '#' ? markdownText(account.url) : '[url withheld]'})`);
+        }
+        if (enrichment) {
+          for (const [field, entry] of Object.entries(enrichment.fields)) {
+            const provenance = entry.provenance;
+            const label = markdownText(field);
+            const state = markdownText(provenance.epistemicState);
+            const schema = markdownText(provenance.schema);
+            const host = markdownText(provenance.source.host);
+            const fetchedAt = provenance.fetchedAt && validEnrichmentDate(provenance.fetchedAt);
+            const fetched = fetchedAt ? `, fetched ${markdownText(fetchedAt.slice(0, 10))}` : '';
+            lines.push(`  - Provenance ${label}: ${state} via ${schema} from ${host}${fetched}; clue only, not identity proof`);
+          }
+          if (profile.linkedAccounts.length && enrichment.fields.links) {
+            lines.push('  - Provenance linked accounts: inferred · derived from profile link; clue only, not identity proof');
+          }
         }
       }
-      if (typeof p.confidence === 'number') lines.push(`  - Confidence: ${Math.round(p.confidence * 100)}%`);
-      if (Array.isArray(p.reasonCodes) && p.reasonCodes.length) lines.push(`  - Reasons: ${mdText(p.reasonCodes.join(', '))}`);
+      if (typeof p.confidence === 'number') lines.push(`  - Confidence: ${markdownText(Math.round(p.confidence * 100))}%`);
+      if (Array.isArray(p.reasonCodes) && p.reasonCodes.length) lines.push(`  - Reasons: ${markdownText(p.reasonCodes.join(', '))}`);
       if (p.evidence) {
-        if (p.evidence.checkedAt) lines.push(`  - Checked: ${mdText(p.evidence.checkedAt)}`);
-        if (p.evidence.method) lines.push(`  - Method: ${mdText(p.evidence.method)}`);
-        if (p.evidence.statusCode !== null && p.evidence.statusCode !== undefined) lines.push(`  - HTTP status: ${p.evidence.statusCode}`);
+        if (p.evidence.checkedAt) lines.push(`  - Checked: ${markdownText(p.evidence.checkedAt)}`);
+        if (p.evidence.method) lines.push(`  - Method: ${markdownText(p.evidence.method)}`);
+        if (p.evidence.statusCode !== null && p.evidence.statusCode !== undefined) lines.push(`  - HTTP status: ${markdownText(p.evidence.statusCode)}`);
       }
       if (capKey) {
         const m = captures[capKey].metadata || {};
         const domain = (() => { try { return safeFilenameSlug(new URL(capKey).hostname, 'capture'); } catch { return 'capture'; } })();
         const ext = captures[capKey].mimeType === 'image/jpeg' ? 'jpg' : 'png';
-        if (m.title)       lines.push(`  - Title: ${mdText(m.title)}`);
-        if (m.description) lines.push(`  - Description: ${mdText(m.description)}`);
-        if (m.author)      lines.push(`  - Author: ${mdText(m.author)}`);
-        if (m.keywords)    lines.push(`  - Keywords: ${mdText(m.keywords)}`);
-        if (m.publishedTime) lines.push(`  - Published: ${mdText(m.publishedTime)}`);
-        if (m.capturedAt)  lines.push(`  - Captured: ${mdText(m.capturedAt)}`);
-        lines.push(`  - Screenshot: ![${domain}](capture-${domain}.${ext})`);
+        if (m.title)       lines.push(`  - Title: ${markdownText(m.title)}`);
+        if (m.description) lines.push(`  - Description: ${markdownText(m.description)}`);
+        if (m.author)      lines.push(`  - Author: ${markdownText(m.author)}`);
+        if (m.keywords)    lines.push(`  - Keywords: ${markdownText(m.keywords)}`);
+        if (m.publishedTime) lines.push(`  - Published: ${markdownText(m.publishedTime)}`);
+        if (m.capturedAt)  lines.push(`  - Captured: ${markdownText(m.capturedAt)}`);
+        lines.push(`  - Screenshot file: ${markdownText(`capture-${domain}.${ext}`)}`);
       }
     });
     lines.push('');
@@ -2540,8 +2573,78 @@ function initPlatformsGrid(sites) {
 function httpsUrl(value) {
   try {
     const u = new URL(String(value));
-    return u.protocol === 'https:' ? u.href : null;
+    return u.protocol === 'https:' && u.href.length <= 2048 &&
+      !u.username && !u.password && !isPrivateProfileHost(u.hostname)
+      ? u.href : null;
   } catch (_) { return null; }
+}
+
+function isPrivateProfileHost(value) {
+  const host = String(value || '').toLowerCase().replace(/^\[|\]$/g, '').replace(/\.$/, '');
+  if (!host || host === 'localhost' || host.endsWith('.localhost') || host.endsWith('.local') ||
+      host.endsWith('.internal') || host.endsWith('.home.arpa')) return true;
+  if (/^\d{1,3}(?:\.\d{1,3}){3}$/.test(host)) {
+    return isPrivateProfileIpv4(host);
+  }
+  if (host.includes(':')) {
+    return isPrivateProfileIpv6(host);
+  }
+  return false;
+}
+
+function isPrivateProfileIpv4(value) {
+  const octets = String(value).split('.').map(Number);
+  if (octets.length !== 4 || octets.some(part => !Number.isInteger(part) || part < 0 || part > 255)) return true;
+  const [a, b] = octets;
+  return a === 0 || a === 10 || a === 127 || a >= 224 ||
+    (a === 100 && b >= 64 && b <= 127) || (a === 169 && b === 254) ||
+    (a === 172 && b >= 16 && b <= 31) || (a === 192 && (b === 0 || b === 168)) ||
+    (a === 198 && (b === 18 || b === 19));
+}
+
+function ipv6Words(value) {
+  let address = String(value).toLowerCase();
+  if (address.includes('%')) return null;
+  if (address.includes('.')) {
+    const lastColon = address.lastIndexOf(':');
+    const ipv4 = address.slice(lastColon + 1);
+    if (isPrivateProfileIpv4(ipv4) && !/^\d{1,3}(?:\.\d{1,3}){3}$/.test(ipv4)) return null;
+    const octets = ipv4.split('.').map(Number);
+    if (octets.length !== 4 || octets.some(part => !Number.isInteger(part) || part < 0 || part > 255)) return null;
+    address = `${address.slice(0, lastColon)}:${((octets[0] << 8) | octets[1]).toString(16)}:${((octets[2] << 8) | octets[3]).toString(16)}`;
+  }
+  const halves = address.split('::');
+  if (halves.length > 2) return null;
+  const left = halves[0] ? halves[0].split(':') : [];
+  const right = halves.length === 2 && halves[1] ? halves[1].split(':') : [];
+  if (halves.length === 1 && left.length !== 8) return null;
+  const zeroCount = halves.length === 2 ? 8 - left.length - right.length : 0;
+  if (zeroCount < (halves.length === 2 ? 1 : 0)) return null;
+  const words = [...left, ...Array(zeroCount).fill('0'), ...right].map(part => /^[0-9a-f]{1,4}$/.test(part) ? parseInt(part, 16) : NaN);
+  return words.length === 8 && words.every(Number.isFinite) ? words : null;
+}
+
+function isPrivateProfileIpv6(address) {
+  const words = ipv6Words(address);
+  if (!words) return true;
+  const [a, b, c, d, e, f, g, h] = words;
+  const allZeroPrefix = words.slice(0, 6).every(word => word === 0);
+  if (allZeroPrefix && (g !== 0 || h !== 0)) {
+    const ipv4 = `${g >> 8}.${g & 255}.${h >> 8}.${h & 255}`;
+    if (isPrivateProfileIpv4(ipv4)) return true;
+  }
+  if (words.every(word => word === 0) || (allZeroPrefix && g === 0 && h === 1) ||
+      (a & 0xfe00) === 0xfc00 || (a & 0xffc0) === 0xfe80 ||
+      (a & 0xffc0) === 0xfec0 || (a & 0xff00) === 0xff00) return true;
+
+  // Avoid translated/private destinations and transition mechanisms whose
+  // embedded IPv4 address can otherwise bypass the hostname checks.
+  if (a === 0x0064 && b === 0xff9b) return true; // Well-known/local-use NAT64
+  if (a === 0x2001 && b === 0x0000) return true; // Teredo
+  if (a === 0x2002) return true; // 6to4 transition prefix
+  if (a === 0x2001 && b === 0x0db8) return true; // Documentation prefix
+  if (a === 0 && b === 0 && c === 0 && d === 0 && e === 0 && f === 0xffff) return true; // IPv4-mapped
+  return false;
 }
 
 function normaliseProfile(raw) {
@@ -2569,6 +2672,105 @@ function normaliseProfile(raw) {
     profile.followers !== null || profile.following !== null || profile.posts !== null || profile.verified || profile.accountId ||
     profile.lastActive || profile.contactEmail;
   return hasAny ? profile : null;
+}
+
+const ENRICHMENT_FIELDS = new Set([
+  'picture', 'name', 'bio', 'location', 'links', 'joined', 'followers', 'following',
+  'posts', 'verified', 'accountId', 'lastActive', 'contactEmail',
+]);
+const ENRICHMENT_SCHEMAS = new Set([
+  'open_graph', 'twitter_card', 'meta', 'html_title', 'json_ld', 'microdata',
+  'embedded_json', 'json_api', 'account_json', 'page_dom', 'link_rel',
+]);
+const ENRICHMENT_STATES = new Set(['observed', 'extracted', 'inferred']);
+
+function normalizedFieldValue(field, value) {
+  if (!ENRICHMENT_FIELDS.has(field)) return null;
+  const profile = normaliseProfile({ [field]: value });
+  return profile ? profile[field] : null;
+}
+
+function validEnrichmentDate(value) {
+  if (typeof value !== 'string') return null;
+  const match = value.match(/^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})(?:\.(\d{1,3}))?(Z|[+-]\d{2}:\d{2})$/);
+  if (!match) return null;
+  const [, year, month, day, hour, minute, second, , zone] = match;
+  const y = Number(year), m = Number(month), d = Number(day);
+  const h = Number(hour), min = Number(minute), sec = Number(second);
+  const calendar = new Date(Date.UTC(y, m - 1, d));
+  if (calendar.getUTCFullYear() !== y || calendar.getUTCMonth() !== m - 1 ||
+      calendar.getUTCDate() !== d || h > 23 || min > 59 || sec > 59) return null;
+  if (zone !== 'Z') {
+    const [, offsetHour, offsetMinute] = zone.match(/^[+-](\d{2}):(\d{2})$/) || [];
+    if (offsetHour === undefined || Number(offsetHour) > 14 || Number(offsetMinute) > 59 ||
+        (Number(offsetHour) === 14 && Number(offsetMinute) !== 0)) return null;
+  }
+  const timestamp = Date.parse(value);
+  return Number.isFinite(timestamp) ? new Date(timestamp).toISOString() : null;
+}
+
+function safeProvenanceHost(value) {
+  if (typeof value !== 'string' || !value.trim() || value.length > 253) return null;
+  const candidate = value.trim().toLowerCase();
+  try {
+    const parsed = new URL(`https://${candidate}`);
+    if (parsed.username || parsed.password || parsed.pathname !== '/' ||
+        parsed.search || parsed.hash || parsed.host !== candidate ||
+        isPrivateProfileHost(parsed.hostname)) return null;
+    return parsed.hostname;
+  } catch (_) { return null; }
+}
+
+function normaliseEnrichment(raw, profile) {
+  if (!profile || !raw || typeof raw !== 'object' || Array.isArray(raw) ||
+      raw.schemaVersion !== 1 || raw.kind !== 'profile_enrichment' ||
+      raw.verdictContribution !== 'none' || !validEnrichmentDate(raw.fetchedAt) ||
+      !raw.source || typeof raw.source !== 'object' || Array.isArray(raw.source) ||
+      !raw.fields || typeof raw.fields !== 'object' || Array.isArray(raw.fields)) return null;
+
+  const source = raw.source;
+  const sourceId = typeof source.sourceId === 'string' ? source.sourceId.slice(0, 128) : null;
+  const sourceName = typeof source.name === 'string' ? source.name.slice(0, 120) : null;
+  const sourceHost = safeProvenanceHost(source.host);
+  const fields = {};
+  for (const [field, entry] of Object.entries(raw.fields)) {
+    if (!ENRICHMENT_FIELDS.has(field) || !entry || typeof entry !== 'object' || Array.isArray(entry) ||
+        !entry.provenance || typeof entry.provenance !== 'object' || Array.isArray(entry.provenance)) continue;
+    const provenance = entry.provenance;
+    if (!ENRICHMENT_SCHEMAS.has(provenance.schema) || !ENRICHMENT_STATES.has(provenance.epistemicState)) continue;
+    const provenanceSource = provenance.source;
+    if (!provenanceSource || typeof provenanceSource !== 'object' || Array.isArray(provenanceSource)) continue;
+    const host = safeProvenanceHost(provenanceSource.host);
+    const fetchedAt = validEnrichmentDate(provenance.fetchedAt);
+    if (!host) continue;
+
+    const value = normalizedFieldValue(field, entry.value);
+    if (value === null || value === undefined || value === '' ||
+        JSON.stringify(value) !== JSON.stringify(profile[field])) continue;
+    fields[field] = {
+      value,
+      provenance: {
+        epistemicState: provenance.epistemicState,
+        schema: provenance.schema,
+        source: {
+          sourceId: typeof provenanceSource.sourceId === 'string' ? provenanceSource.sourceId.slice(0, 128) : null,
+          name: typeof provenanceSource.name === 'string' ? provenanceSource.name.slice(0, 120) : null,
+          host,
+        },
+        fetchedAt,
+      },
+    };
+  }
+  const profileUrl = httpsUrl(source.profileUrl);
+  const fetchedUrl = httpsUrl(source.fetchedUrl);
+  return {
+    schemaVersion: 1,
+    kind: 'profile_enrichment',
+    verdictContribution: 'none',
+    fetchedAt: validEnrichmentDate(raw.fetchedAt),
+    source: { sourceId, name: sourceName, host: sourceHost, profileUrl, fetchedUrl },
+    fields,
+  };
 }
 
 // Profile links that point at another catalog source become pivots: the
@@ -2601,7 +2803,48 @@ function compactCount(n) {
   return String(n);
 }
 
-function profileBlockHtml(profile) {
+function profileProvenanceHtml(profile, enrichment, isCurrentCapture = false) {
+  const fieldLabels = [
+    ['picture', 'Picture'], ['name', 'Name'], ['bio', 'Bio'], ['location', 'Location'],
+    ['joined', 'Joined'], ['followers', 'Followers'], ['following', 'Following'],
+    ['posts', 'Posts'], ['verified', 'Verified'], ['lastActive', 'Last active'],
+    ['contactEmail', 'Public email'], ['links', 'Links'],
+  ];
+  const lines = [];
+  let missingProvenance = false;
+  for (const [field, label] of fieldLabels) {
+    const value = profile[field];
+    const displayed = field === 'picture' ? Boolean(value)
+      : field === 'links' ? Array.isArray(value) && value.length > 0
+        : field === 'verified' ? value === true
+          : value !== null && value !== undefined && value !== '';
+    const entry = enrichment?.fields?.[field];
+    if (!displayed) continue;
+    if (!entry || JSON.stringify(entry.value) !== JSON.stringify(value)) {
+      missingProvenance = true;
+      continue;
+    }
+    const { epistemicState, schema, source, fetchedAt } = entry.provenance;
+    const parts = [epistemicState, schema, source.host];
+    const date = fetchedAt && validEnrichmentDate(fetchedAt);
+    if (date) parts.push(`fetched ${date.slice(0, 10)}`);
+    lines.push(`<li>${escHtml(label)} — ${parts.map(escHtml).join(' · ')}</li>`);
+  }
+  if (profile.linkedAccounts.length && enrichment?.fields?.links) {
+    lines.push('<li>Linked accounts — inferred · derived from profile link</li>');
+  }
+  if (profile.linkedAccounts.length && !enrichment?.fields?.links) missingProvenance = true;
+  if (missingProvenance) {
+    lines.push(isCurrentCapture
+      ? '<li>Provenance unavailable — one or more displayed fields lack matching captured-field provenance; treat as an unverified clue.</li>'
+      : '<li>Provenance unavailable — pinned before provenance tracking; treat as an unverified clue.</li>');
+  }
+  return lines.length
+    ? `<details class="profile-provenance"><summary>Field provenance · clues only, not identity proof</summary><ul>${lines.join('')}</ul></details>`
+    : '';
+}
+
+function profileBlockHtml(profile, enrichment = null, isCurrentCapture = false) {
   const facts = [];
   if (profile.verified) facts.push('<span class="profile-verified" title="The platform marks this account as verified">Verified</span>');
   if (profile.location) facts.push(`<span>${escHtml(profile.location)}</span>`);
@@ -2630,6 +2873,7 @@ function profileBlockHtml(profile) {
         ${profile.name ? `<div class="profile-name">${escHtml(profile.name)}</div>` : ''}
         ${profile.bio ? `<div class="profile-bio">${escHtml(profile.bio)}</div>` : ''}
         ${facts.length ? `<div class="profile-facts">${facts.join('')}</div>` : ''}
+        ${profileProvenanceHtml(profile, enrichment, isCurrentCapture)}
       </div>
     </div>`;
 }
@@ -2679,10 +2923,12 @@ function makeCard(r, animDelay = 0) {
     : `<span class="site-url">${urlDisplay}</span>`;
 
   const profile = r.status === 'found' ? normaliseProfile(r.profile) : null;
+  const enrichment = profile ? normaliseEnrichment(r.enrichment, profile) : null;
   const displayNameHtml = !profile && r.displayName
     ? `<div class="display-name">${escHtml(r.displayName)}</div>`
     : '';
-  const profileHtml = profile ? profileBlockHtml(profile) : '';
+  const profileHtml = profile
+    ? profileBlockHtml(profile, enrichment, Object.prototype.hasOwnProperty.call(r, 'enrichment')) : '';
 
   const reasons = humanizeReasons(Array.isArray(r.reasonCodes) ? r.reasonCodes.slice(0, 2) : []);
   if (r.formatReason) reasons.push(r.formatReason);
@@ -3019,6 +3265,7 @@ function startScan(username, cfToken) {
 
     if (msg.type === 'result') {
       const category = msg.category || 'misc';
+      const profile = msg.status === 'found' ? normaliseProfile(msg.profile) : null;
       const result = {
         name        : msg.name,
         category,
@@ -3034,7 +3281,8 @@ function startScan(username, cfToken) {
         evidence    : msg.evidence || null,
         provenance  : msg.provenance || null,
         displayName : msg.displayName || null,
-        profile     : msg.status === 'found' ? normaliseProfile(msg.profile) : null,
+        profile,
+        enrichment  : profile ? normaliseEnrichment(msg.enrichment, profile) : null,
         resolvedBy  : msg.resolvedBy || null,
         engineMode  : msg.engineMode || null,
         verificationLabel: msg.verificationLabel || null,
@@ -3228,26 +3476,34 @@ function csvCell(value) {
   let text = String(value ?? '');
   text = stripControls(text, 1000).replace(/^[\s\uFEFF]+/, '');
   // Profile fields come from third-party pages; neutralise spreadsheet formulas.
-  if (/^[=+\-@|%]/.test(text)) text = `'${text}`;
+  if (/^[=+\-@]/.test(text) || /^[|%]/.test(text)) text = `'${text}`;
   return `"${text.replace(/"/g, '""')}"`;
 }
 
 function buildCsvRows(subset) {
-  const header = 'Name,Category,Status,Confidence,Reasons,URL,Profile name,Bio,Picture,Location,Joined,Followers,Links,Method,Following,Posts,Verified,Account ID,Last active,Public email,Linked accounts,Evidence hash,Classifier version,Catalogue hash,Checked at';
+  const header = 'Name,Category,Status,Confidence,Reasons,URL,Profile name,Bio,Picture,Location,Joined,Followers,Links,Format rule,Method,Following,Posts,Verified,Account ID,Last active,Public email,Linked accounts,Evidence hash,Classifier version,Catalogue hash,Checked at,Enrichment fetched,Field provenance';
   const rows = subset.map(r => {
-    const p = r.profile || {};
+    const profile = r.status === 'found' ? normaliseProfile(r.profile) : null;
+    const p = profile || {};
     const e = r.evidence || {};
     const provenance = r.provenance || {};
+    const enrichment = profile ? normaliseEnrichment(r.enrichment, profile) : null;
+    const fetchedAt = enrichment && validEnrichmentDate(enrichment.fetchedAt);
+    const fieldProvenance = enrichment
+      ? Object.entries(enrichment.fields).map(([field, entry]) =>
+        `${field}:${entry.provenance.epistemicState}:${entry.provenance.schema}@${entry.provenance.source.host}`).join('|')
+      : '';
     return [r.name, r.category, r.status,
      typeof r.confidence === 'number' ? Math.round(r.confidence * 100) : '',
      Array.isArray(r.reasonCodes) ? r.reasonCodes.join('|') : '', r.url,
      p.name || '', p.bio || '', p.picture || '', p.location || '', p.joined || '',
      p.followers ?? '', Array.isArray(p.links) ? p.links.map(v => safeCaseUrl(v)).filter(v => v !== '#').join(' ') : '',
-     r.detectionMethod || '',
+     r.formatReason || '', r.detectionMethod || '',
      p.following ?? '', p.posts ?? '', p.verified ? 'yes' : '', p.accountId || '', p.lastActive || '', p.contactEmail || '',
      Array.isArray(p.linkedAccounts) ? p.linkedAccounts.map(a => `${a.site}:${a.username}:${safeCaseUrl(a.url) === '#' ? '' : safeCaseUrl(a.url)}`).join(' ') : '',
      provenance.evidenceHash || e.evidenceHash || '', provenance.classifierVersion || e.classifierVersion || '',
-     provenance.catalogueHash || e.catalogueHash || '', e.checkedAt || provenance.observedAt || '']
+     provenance.catalogueHash || e.catalogueHash || '', e.checkedAt || provenance.observedAt || '',
+     fetchedAt ? fetchedAt.slice(0, 10) : '', fieldProvenance]
       .map(csvCell)
       .join(',');
   });

@@ -13,11 +13,11 @@ reason rewrites. It does not interpret clues or change a verdict.
 | `evidence.method`, `statusCode`, `bodyHash`, `reasons` | Existing observation fields, unchanged |
 | `evidence.schemaVersion` / `provenance.schemaVersion` | Envelope schema version, currently `1` |
 | `evidence.classifierVersion` / `provenance.classifierVersion` | Decision-logic semver, initially `1.0.0` |
-| `evidence.catalogueHash` / `provenance.catalogueHash` | SHA-256 of raw catalogue source, or `null` without context |
+| `evidence.catalogueHash` / `provenance.catalogueHash` | SHA-256 of raw `sites.json`, or `null` without context or prior value |
 | `evidence.evidenceHash` / `provenance.evidenceHash` | SHA-256 of the canonical hash inputs below |
 | `provenance.observedAt` | `evidence.checkedAt`, else context observation time, else `null` |
-| `provenance.captureId` / `provenance.caseId` | Optional, nullable client/local-generated capture and local-case identifiers supplied in context; not required for a verdict or stored by the server by this envelope |
-| `provenance.source.sourceId` | Result source ID, else context source ID, else `null` |
+| `provenance.captureId` / `provenance.caseId` | Optional, nullable client/local-generated capture and local-case identifiers supplied in context or retained from prior provenance; not required for a verdict or stored by the server by this envelope |
+| `provenance.source.sourceId` | Explicit context source ID, else result source ID, else prior provenance source ID, else `null` |
 | `provenance.source.name` | Result `source`, else `name`, else `null` |
 | `provenance.decision` | Snapshot of `status`, `confidence`, copied `reasonCodes` array |
 
@@ -50,9 +50,15 @@ The scan and lab boundaries pass the current catalogue fingerprint into
 `normalizeResult(result, { catalogueHash, sourceId })`; normalization recomputes
 the envelope even for already-classified results. Attachment returns new result
 and evidence objects without mutation and is idempotent for the same context.
-The intel helper has no catalogue fingerprint dependency and remains a
-single-argument caller with `catalogueHash: null`. Test callers also intentionally
-exercise that supported fallback.
+Intel routes pass the same fingerprint to email, phone and domain pivot builders;
+their `sourceId` remains `null` because these pivots are not catalogue sources.
+Callers without context or prior provenance still use `null`.
+
+On re-normalization, explicit context values (including `null`) win for
+catalogue, capture, case and source IDs. Otherwise prior provenance is retained;
+catalogue hash also falls back to the prior evidence field. The current result's
+source ID precedes the prior provenance source ID. Decision, evidence hash,
+observation time and classifier version are recomputed, not carried forward.
 
 `/version.json` exposes `classifierVersion`, `evidenceSchemaVersion` and
 `catalogueHash`, retaining `catalogSha256` as the compatible alias. Its
@@ -71,6 +77,17 @@ not a classifier-version bump. Bump `EVIDENCE_SCHEMA_VERSION` if the envelope or
 canonical hash contract changes; preserve old fixtures/readers for replay. The
 hash input list is closed: adding any input requires a schema-version bump.
 This initial additive envelope does not change classifier decision logic.
+
+## Freeze blockers (not yet frozen)
+
+- Public verdict-API envelope and verdict-enum mapping are partner-gated.
+- Per-field enrichment provenance, the Clue shape/`createClue`, and local-case
+  IndexedDB v2 remain unimplemented.
+- The catalogue hash covers only `sites.json`, not engine templates, instances,
+  or metadata hints; changing hash inputs requires a schema-version decision.
+- Handle is not among the hash inputs.
+- Pin/export round trips and per-result overhead need the operator confirmations
+  below.
 
 ## Spike findings / open questions
 

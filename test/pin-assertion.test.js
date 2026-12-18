@@ -5,6 +5,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const test = require('node:test');
 const vm = require('node:vm');
+const { buildEnrichment } = require('../lib/enrichment');
 
 const script = fs.readFileSync(path.join(__dirname, '..', 'script.js'), 'utf8');
 function between(start, end) {
@@ -23,16 +24,27 @@ function pinContext() {
   const deleted = [];
   const context = vm.createContext({
     pinnedItems: [], captures: {}, paidCaptureEnabled: false,
+    paidRecoveryCodeConfigured: false,
+    paidRecoveryPrompt: 'Create and save a recovery code first.',
     lastScannedTarget: 'alice', usernameInput: null,
     $: id => nodes[id], URL, Blob, setTimeout() {},
-    document: { createElement: () => ({ click() {} }) },
+    document: { createElement: () => ({ click() {} }), dispatchEvent() {} },
+    Event,
     pinStore: { putPin: pin => saved.push(pin), deletePin: pin => deleted.push(pin), deleteCapture() {} },
     fetchPinMeta() {}, renderCaptures() {},
     resultsGrid: { querySelector: () => null }, CSS: { escape: x => x },
+    linkMatchers: [{ name: 'Example', regex: /^example\.test\/([A-Za-z0-9._-]{1,50})\/?$/i }],
   });
   vm.runInContext(between('function escHtml(', '\nfunction humanizeReasons('), context);
+  vm.runInContext(between('function setPaidRecoveryCodeConfigured(', '\nfunction revealPaidPanelIfEnabled('), context);
+  vm.runInContext(between('function httpsUrl(', '\nfunction isPrivateProfileHost('), context);
+  vm.runInContext(between('function isPrivateProfileHost(', '\nconst ENRICHMENT_FIELDS'), context);
+  vm.runInContext(between('const ENRICHMENT_FIELDS', '\n// Profile links that point at another catalog source'), context);
   vm.runInContext(between('function togglePin(', '\n/* Capture metadata on a pin:'), context);
-  vm.runInContext(between('function compactCount(', '\nfunction attachProfileAvatar('), context);
+  vm.runInContext(between('function linkedAccountsFor(', '\nfunction compactCount('), context);
+  vm.runInContext(between('function compactCount(', '\nfunction profileProvenanceHtml('), context);
+  vm.runInContext(between('function profileProvenanceHtml(', '\nfunction attachProfileAvatar('), context);
+  vm.runInContext(between('function markdownText(', '\nfunction exportMarkdown('), context);
   vm.runInContext(between('function exportMarkdown(', '\nfunction exportAllImages('), context);
   return { context, nodes, saved, deleted };
 }
@@ -48,18 +60,21 @@ const result = {
   name: 'Example', url: 'https://example.test/alice', status: 'found', category: 'test',
   sourceId: 'example', username: 'alice', profile, evidence: {
     checkedAt: '2026-01-02T03:04:05Z', method: 'http', statusCode: 200,
-  }, confidence: 0.87, reasonCodes: ['match_<tag>'], statusCode: 200,
+  }, provenance: { catalogueHash: 'fixture-hash', source: { sourceId: 'example' } },
+  confidence: 0.87, reasonCodes: ['match_<tag>'], statusCode: 200,
   detectionMethod: 'http', displayName: 'Alice', resolvedBy: 'browser', verificationLabel: 'not verified',
 };
 
-test('result construction copies sourceId and defaults missing IDs to null', () => {
+test('result construction copies sourceId and provenance and defaults missing values to null', () => {
   const construction = between('      const category = msg.category', '\n      results.push(result);');
-  const context = vm.createContext({ msg: { name: 'Fixture', sourceId: 'example' } });
+  const context = vm.createContext({ msg: { name: 'Fixture', sourceId: 'example', provenance: result.provenance } });
   vm.runInContext(`${construction}\nthis.value = result;`, context);
   assert.equal(context.value.sourceId, 'example');
+  assert.deepEqual(context.value.provenance, result.provenance);
   context.msg = { name: 'Fixture' };
   vm.runInContext(`{${construction}\nthis.value = result;}`, context);
   assert.equal(context.value.sourceId, null);
+  assert.equal(context.value.provenance, null);
 });
 
 test('pinning retains the assertion and unpinning deletes it', () => {
@@ -72,6 +87,10 @@ test('pinning retains the assertion and unpinning deletes it', () => {
     'statusCode', 'detectionMethod', 'displayName', 'resolvedBy', 'verificationLabel']) {
     assert.deepEqual(saved[0][field], result[field], field);
   }
+  assert.deepEqual({ ...saved[0].provenance }, { ...result.provenance, caseId: saved[0].caseId });
+  assert.ok(saved[0].caseId);
+  assert.ok(saved[0].localId);
+  assert.equal(result.provenance.caseId, undefined);
   vm.runInContext('togglePin(result, button)', context);
   assert.equal(context.pinnedItems.length, 0);
   assert.equal(deleted[0], saved[0]);
@@ -101,11 +120,13 @@ test('notepad and export include profile and evidence while accepting legacy pin
   context.URL.createObjectURL = value => { blob = value; return 'blob:fixture'; };
   vm.runInContext('exportMarkdown()', context);
   const text = await blob.text();
-  for (const expected of ['\\<Alice\\>', 'A bio', 'Earth', '2020\\-01\\-02', '0', '12', '34',
-    'Verified', 'id\\-1', '2025\\-01\\-02', 'alice@example\\.test', 'https://example\\.test/alice',
-    'Example @alice', '87%', 'match\\_\\<tag\\>', '2026\\-01\\-02T03:04:05Z', 'http', '200', 'Old pin']) {
+  for (const expected of ['&lt;Alice&gt;', 'A bio', 'Earth', '2020\\-01\\-02', '0', '12', '34',
+    'Verified', 'id\\-1', '2025\\-01\\-02', 'alice@example\\.test',
+    'https&#58;//example\\.test/alice', 'Example @alice', '87%', 'match\\_&lt;tag&gt;',
+    '2026\\-01\\-02T03&#58;04&#58;05Z', 'http', '200', 'Old pin']) {
     assert.ok(text.includes(expected), expected);
   }
+  assert.doesNotMatch(text, /<Alice>|match_<tag>/);
   assert.doesNotMatch(text, /undefined/);
 });
 
@@ -126,6 +147,116 @@ test('zero confidence and status are not dropped and evidence is escaped', async
   assert.match(text, /HTTP status: 0/);
 });
 
+test('persisted enrichment is rendered with Markdown provenance', async () => {
+  const { context, nodes } = pinContext();
+  const enriched = {
+    ...result,
+    enrichment: {
+      schemaVersion: 1,
+      kind: 'profile_enrichment',
+      verdictContribution: 'none',
+      fetchedAt: '2026-01-03T04:05:06Z',
+      source: {
+        sourceId: 'example',
+        name: 'Example',
+        host: 'example.test',
+        profileUrl: 'https://example.test/alice',
+        fetchedUrl: 'https://example.test/alice/profile',
+      },
+      fields: {
+        bio: {
+          value: 'A bio',
+          provenance: {
+            epistemicState: 'extracted',
+            schema: 'meta',
+            source: { sourceId: 'example', name: 'Example', host: 'source.example.test' },
+            fetchedAt: '2026-01-03T04:05:06Z',
+          },
+        },
+      },
+    },
+  };
+  context.result = enriched;
+  context.button = { classList: { add() {}, remove() {} } };
+  vm.runInContext('togglePin(result, button)', context);
+  assert.deepEqual({ ...context.pinnedItems[0].provenance },
+    { ...result.provenance, caseId: context.pinnedItems[0].caseId });
+  assert.deepEqual(context.pinnedItems[0].enrichment, enriched.enrichment);
+  vm.runInContext('updateNotepad()', context);
+  assert.match(nodes.npPins.innerHTML, /Bio — extracted · meta · source\.example\.test · fetched 2026-01-03/);
+
+  let blob;
+  context.URL = class extends URL {};
+  context.URL.createObjectURL = value => { blob = value; return 'blob:fixture'; };
+  vm.runInContext('exportMarkdown()', context);
+  const text = await blob.text();
+  assert.ok(text.includes(
+    'Provenance bio: extracted via meta from source\\.example\\.test, fetched 2026\\-01\\-03; clue only, not identity proof',
+  ), text);
+});
+
+test('CSV retains evidence and field provenance alongside format rules', () => {
+  const { context } = pinContext();
+  vm.runInContext(between('function safeCaseUrl(', '\nfunction caseExportFilename('), context);
+  vm.runInContext(between('function csvCell(', '\nfunction exportCsv('), context);
+  context.result = {
+    ...result,
+    formatReason: 'matched format',
+    enrichment: buildEnrichment({
+      site: { name: 'Example', sourceId: 'example', url: 'https://example.test/{}' },
+      username: 'alice', profile,
+      fields: { bio: { schema: 'meta', epistemicState: 'extracted' } },
+      fetchedAt: '2026-01-03T04:05:06Z',
+    }),
+  };
+  const csv = vm.runInContext('buildCsvRows([result])', context);
+  const [header, row] = csv.split('\r\n');
+  assert.match(header, /Format rule,Method/);
+  assert.match(header, /Evidence hash,Classifier version,Catalogue hash,Checked at,Enrichment fetched,Field provenance/);
+  assert.match(row, /"matched format"/);
+  assert.match(row, /"fixture-hash"/);
+  assert.match(row, /"2026-01-03"/);
+  assert.match(row, /bio:extracted:meta@example\.test/);
+});
+
+test('captured zero counters retain provenance in the client and saved pin', () => {
+  const { context, nodes, saved } = pinContext();
+  const counters = { followers: 0, following: 0, posts: 0 };
+  const observed = { schema: 'json_api', epistemicState: 'observed' };
+  const enrichment = buildEnrichment({
+    site: { name: 'Example', sourceId: 'example', url: 'https://example.test/{}' },
+    username: 'alice', profile: counters,
+    fields: { followers: observed, following: observed, posts: observed },
+    fetchedAt: '2026-01-03T04:05:06Z',
+  });
+  context.rawProfile = counters;
+  context.rawEnrichment = enrichment;
+  vm.runInContext('this.profile = normaliseProfile(rawProfile); this.enrichment = normaliseEnrichment(rawEnrichment, profile);', context);
+  context.result = { ...result, profile: context.profile, enrichment: context.enrichment };
+  context.button = { classList: { add() {}, remove() {} } };
+  vm.runInContext('togglePin(result, button); updateNotepad();', context);
+  for (const [field, label] of [['followers', 'Followers'], ['following', 'Following'], ['posts', 'Posts']]) {
+    assert.equal(saved[0].profile[field], 0);
+    assert.equal(saved[0].enrichment.fields[field].value, 0);
+    assert.match(nodes.npPins.innerHTML, new RegExp(`${label} — observed · json_api · example\\.test`));
+  }
+  assert.doesNotMatch(nodes.npPins.innerHTML, /Provenance unavailable/);
+});
+
+test('fresh scans with incomplete provenance are not mislabeled as legacy pins', () => {
+  const { context, nodes } = pinContext();
+  const freshPin = { ...result, enrichment: null };
+  const legacyPin = { ...result };
+  delete legacyPin.enrichment;
+  context.pinnedItems.push(freshPin, legacyPin);
+
+  vm.runInContext('updateNotepad()', context);
+  assert.match(nodes.npPins.innerHTML,
+    /Provenance unavailable — one or more displayed fields lack matching captured-field provenance; treat as an unverified clue\./);
+  assert.match(nodes.npPins.innerHTML,
+    /Provenance unavailable — pinned before provenance tracking; treat as an unverified clue\./);
+});
+
 test('paid metadata selects catalogue or URL body based on the pin', async () => {
   const { context } = pinContext();
   const bodies = [];
@@ -136,7 +267,9 @@ test('paid metadata selects catalogue or URL body based on the pin', async () =>
   context.pinStore.putCapture = async () => {};
   context.fetch = async (url, options) => {
     if (url === '/api/paid/config') return { json: async () => ({ prepaid: { enabled: true } }) };
-    if (url === '/api/paid/status') return { ok: true, json: async () => ({ credits: {}, csrf: 'fixture' }) };
+    if (url === '/api/paid/status') return { ok: true, json: async () => ({
+      credits: {}, csrf: 'fixture', recoveryCodeConfigured: true,
+    }) };
     bodies.push(JSON.parse(options.body));
     return { ok: true, json: async () => ({ metadata: {} }) };
   };

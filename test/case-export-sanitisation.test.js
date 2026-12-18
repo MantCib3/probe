@@ -146,6 +146,8 @@ test('case Markdown export treats pinned fields and URLs as untrusted text', asy
   context.URL.revokeObjectURL = () => {};
   vm.runInContext(functionSlice('mdText') + functionSlice('stripControls') + functionSlice('mdUrl') +
     functionSlice('safeUrl') + functionSlice('safeFilenameSlug') +
+    between('function markdownText(', '\nfunction exportMarkdown(') +
+    between('function httpsUrl(', '\nfunction compactCount(') +
     between('function exportMarkdown(', '\nfunction exportAllImages('), context);
   vm.runInContext('exportMarkdown()', context);
   const text = await blob.text();
