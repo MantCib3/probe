@@ -15,6 +15,7 @@ const { isPrivateHost } = require('./lib/net-guard');
 const {
   hasIntegrityAbstention, makeClassifiedResult, normalizeResult, classify, classifyVerifyResponse,
   redirectRetainsProfileIdentity,
+  CLASSIFIER_VERSION, EVIDENCE_SCHEMA_VERSION,
 } = require('./lib/classifier');
 const {
   withProfile, makeReqOptions, probe, requestedRetryDelayMs, usernamePreflight, planUsernameScan,
@@ -209,6 +210,9 @@ const server = http.createServer((req, res) => {
     return res.end(req.method === 'HEAD' ? undefined : JSON.stringify({
       commit: deploymentIdentity().commit,
       catalogSha256: LAB_RUNTIME_FINGERPRINT.catalogSha256,
+      catalogueHash: LAB_RUNTIME_FINGERPRINT.catalogSha256,
+      classifierVersion: CLASSIFIER_VERSION,
+      evidenceSchemaVersion: EVIDENCE_SCHEMA_VERSION,
       classifierSha256: LAB_RUNTIME_FINGERPRINT.classifierSha256,
       sourceRequestAdapterSha256: LAB_RUNTIME_FINGERPRINT.sourceRequestAdapterSha256,
       node: process.version,
@@ -267,5 +271,6 @@ if (require.main === module) {
 }
 
 module.exports = { publicConfig, isPrivateHost, classify, classifyVerifyResponse, makeClassifiedResult, normalizeResult, probe, probeWithDeadline, withProfile, usernamePreflight, planUsernameScan, hasIntegrityAbstention, LAB_RUNTIME_FINGERPRINT,
+  CLASSIFIER_VERSION, EVIDENCE_SCHEMA_VERSION,
   reserveScanSlot, refundScanSlot, acquireScanCapacity, releaseScanCapacity, sourceCooldownResult, recordSourceHealth,
   requestedRetryDelayMs, makeReqOptions, redirectRetainsProfileIdentity, RATE_LIMIT_MAX, MAX_ACTIVE_SCANS, MAX_QUEUED_SCANS, SOURCE_COOLDOWN_THRESHOLD };

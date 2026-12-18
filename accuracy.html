@@ -1,0 +1,67 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="robots" content="noindex,nofollow">
+  <title>Accuracy Methodology — DRAFT | PROBE</title>
+  <meta name="description" content="Draft accuracy methodology awaiting operator confirmation. Not a current performance claim.">
+  <link rel="canonical" href="https://usernameprobe.com/accuracy">
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="Accuracy Methodology — DRAFT">
+  <meta property="og:description" content="Draft methodology; operator confirmation required before publication.">
+  <meta property="og:url" content="https://usernameprobe.com/accuracy">
+  <script type="application/ld+json">
+  {"@context":"https://schema.org","@type":"WebPage","name":"Accuracy Methodology — DRAFT","url":"https://usernameprobe.com/accuracy","creativeWorkStatus":"Draft","isPartOf":{"@type":"WebSite","name":"PROBE","url":"https://usernameprobe.com/"}}
+  </script>
+  <link rel="stylesheet" href="/styles.min.css?v=28">
+  <link rel="stylesheet" href="/editorial.min.css?v=4">
+</head>
+<body class="editorial-body">
+  <nav class="navbar editorial-nav"><div class="nav-container"><a href="/" class="nav-logo">PROBE</a></div></nav>
+  <main class="editorial-main article-main">
+    <header class="article-header">
+      <p class="editorial-kicker">DRAFT — operator confirmation required before publication</p>
+      <h1 class="editorial-title">How we would report accuracy</h1>
+      <p class="editorial-deck">Methodology first. This unpublished draft reports no new campaign or current performance figures.</p>
+    </header>
+    <article class="article-copy">
+      <h2>Controls and scope</h2>
+      <p>Pair independently verified known-existing usernames with expected-missing controls for each automatically testable source. Record how and when each control was verified, resolve disputed controls before scoring, and separate calibration controls from held-out evaluation controls. Manual-only sources are excluded from automated accuracy denominators, not counted as successful checks.</p>
+      <p>Use the same classifier and catalogue snapshot for both control groups. Report source mix, sample counts, exclusions, uncertainty and blocked responses alongside any headline. A snapshot describes its campaign, not every future search.</p>
+      <h2>What the metrics mean</h2>
+      <dl>
+        <dt>Decision accuracy</dt><dd>Correct decisive verdicts divided by all decisive verdicts against verified controls. Report false positives and false negatives separately.</dd>
+        <dt>Coverage</dt><dd>Decisive verdicts divided by all eligible attempted checks, including abstentions in the denominator.</dd>
+        <dt>Recall</dt><dd>Correct found verdicts divided by all eligible known-existing controls, including those where the system abstained. Always state the denominator.</dd>
+        <dt>Abstention</dt><dd>A check that does not make an existence decision because evidence is insufficient, blocked or unavailable. Report unknown, blocked, timeout and error counts separately.</dd>
+      </dl>
+      <p>Abstentions are not incorrect existence claims and are excluded from decision accuracy, but they reduce coverage and can reduce recall. They must never be silently discarded to imply universal reliability. [OPERATOR CONFIRM: decisive-status mapping, including deleted accounts, and control adjudication rules]</p>
+      <h2>Reproducibility record</h2>
+      <dl>
+        <dt>Campaign date</dt><dd>[OPERATOR CONFIRM: campaign date and observation window]</dd>
+        <dt>classifierVersion</dt><dd>[OPERATOR CONFIRM: classifierVersion]</dd>
+        <dt>catalogueHash</dt><dd>[OPERATOR CONFIRM: catalogueHash]</dd>
+        <dt>classifierSha256</dt><dd>[OPERATOR CONFIRM: classifierSha256]</dd>
+        <dt>Controls and exclusions</dt><dd>[OPERATOR CONFIRM: fixture manifest, source scope, exclusions and archived report reference]</dd>
+      </dl>
+      <h2>Results awaiting verification</h2>
+      <table>
+        <thead><tr><th scope="col">Measure</th><th scope="col">Campaign result</th><th scope="col">Denominator / uncertainty</th></tr></thead>
+        <tbody>
+          <tr><th scope="row">Decision accuracy</th><td>[OPERATOR CONFIRM]</td><td>[OPERATOR CONFIRM]</td></tr>
+          <tr><th scope="row">Coverage</th><td>[OPERATOR CONFIRM]</td><td>[OPERATOR CONFIRM]</td></tr>
+          <tr><th scope="row">Recall</th><td>[OPERATOR CONFIRM]</td><td>[OPERATOR CONFIRM]</td></tr>
+          <tr><th scope="row">Abstentions by reason</th><td>[OPERATOR CONFIRM]</td><td>[OPERATOR CONFIRM]</td></tr>
+          <tr><th scope="row">False positives / false negatives</th><td>[OPERATOR CONFIRM]</td><td>[OPERATOR CONFIRM]</td></tr>
+        </tbody>
+      </table>
+      <h2>Previously published snapshots, not current results</h2>
+      <p><a href="/blog/checking-the-checks">Checking the checks</a> — published <time datetime="2026-10-02">2 October 2026</time>, describing the October campaign. Historical methodology and results only.</p>
+      <p><a href="/blog/improving-accuracy-without-guessing">Improving accuracy without guessing</a> — published <time datetime="2026-09-28">28 September 2026</time>. Historical methodology and results only.</p>
+      <p>No new metrics are asserted here. Publication requires operator confirmation of the campaign evidence and every placeholder above.</p>
+    </article>
+  </main>
+</body>
+</html>

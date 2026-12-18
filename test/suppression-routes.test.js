@@ -96,6 +96,11 @@ test('normal scan results carry the catalogue source ID when present', async () 
   const results = (await scan('fixture-user')).filter(event => event.type === 'result');
   assert.equal(results[0].sourceId, 'fixture-source');
   assert.equal(results[1].sourceId, null);
+  for (const result of results) {
+    assert.equal(result.provenance.source.sourceId, result.sourceId);
+    assert.equal(result.provenance.catalogueHash, config.LAB_RUNTIME_FINGERPRINT.catalogSha256);
+    assert.equal(result.evidence.evidenceHash, result.provenance.evidenceHash);
+  }
 });
 test('source suppression also replaces preflight skips without exposing the source URL', async () => {
   preflightSkip = true;
