@@ -265,8 +265,14 @@ test('offline browser: prepaid summary and collapsed terms preserve consent gati
   const html = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
   const css = fs.readFileSync(path.join(__dirname, '..', 'styles.min.css'), 'utf8');
   const source = fs.readFileSync(path.join(__dirname, '..', 'script.js'), 'utf8');
-  const prefix = source.split('/* ── Constants')[0] + '\nfunction updateNotepad() {}\n';
+  const captureControls = source.slice(source.indexOf('function paidCaptureControlsHtml('), source.indexOf('function updateNotepad()'));
+  const captureAction = source.slice(source.indexOf('async function captureMetadataPin('), source.indexOf('async function capturePin('));
+  const prefix = source.split('/* ── Constants')[0] + '\nfunction updateNotepad() {}\n' + captureControls +
+    captureAction + "\nconst pinnedItems = [{ name: 'Fixture', url: 'https://example.test/alice' }];\n" +
+    "\nasync function acquireTurnstileToken() { return 'fixture-token'; }\n";
   const calls = [];
+  let sessionAvailable = false;
+  let recoveryCodeConfigured = false;
   await page.route('**/*', async route => {
     const url = new URL(route.request().url());
     if (url.origin !== 'https://staging.example.test') return route.abort();
@@ -278,7 +284,21 @@ test('offline browser: prepaid summary and collapsed terms preserve consent gati
         consentVersion: 'prepaid-credits-v3', packPriceCents: 700, creditsPerPack: 140, capCents: 1500 },
     } });
     calls.push(url.pathname);
-    if (url.pathname === '/api/paid/status') return route.fulfill({ status: 401, json: { error: 'session_required' } });
+    if (url.pathname === '/api/paid/status' && !sessionAvailable) return route.fulfill({ status: 401, json: { error: 'session_required' } });
+    if (url.pathname === '/api/paid/status') return route.fulfill({ json: {
+      state: 'new', csrf: 'fixture', debtMicros: '0', reservedMicros: '0', paidMicros: '0',
+      capMicros: null, jobs: [], collections: [], recoveryCodeConfigured,
+    } });
+    if (url.pathname === '/api/paid/session') {
+      sessionAvailable = true;
+      return route.fulfill({ json: { csrf: 'fixture', recoveryCode: 'q'.repeat(43) } });
+    }
+    if (url.pathname === '/api/paid/recovery-code/confirm') {
+      recoveryCodeConfigured = true;
+      return route.fulfill({ json: { ok: true } });
+    }
+    if (url.pathname === '/api/paid/pack') return route.fulfill({ status: 403, json: { error: 'recovery_code_required' } });
+    if (url.pathname === '/api/paid/capture') return route.fulfill({ status: 403, json: { error: 'recovery_code_required' } });
     return route.fulfill({ status: 404, json: {} });
   });
   await page.goto('https://staging.example.test/');
@@ -296,7 +316,38 @@ test('offline browser: prepaid summary and collapsed terms preserve consent gati
   await page.locator('#paidPack details summary').click();
   assert.equal(await page.locator('#paidPackTerms').isVisible(), true);
   await page.locator('#paidPackConsent').check();
+  assert.equal(await page.locator('#paidBuyPack').isDisabled(), true);
+  assert.match(await page.locator('#paidPackStatus').textContent(), /Create and save a recovery code first/);
+  const controls = await page.evaluate(() => paidCaptureControlsHtml(0));
+  assert.match(controls, /Create and save a recovery code first/);
+  assert.match(controls, /np-capture-meta[^>]*disabled/);
+  assert.match(controls, /np-capture-shot[^>]*disabled/);
+  await page.locator('#paidCodeReplaceConsent').check();
+  await page.locator('#paidCreateCode').click();
+  await page.waitForFunction(() => !document.getElementById('paidCodeOutput').hidden);
+  assert.equal(await page.locator('#paidBuyPack').isDisabled(), true);
+  await page.locator('#paidCodeSaved').check();
   assert.equal(await page.locator('#paidBuyPack').isEnabled(), true);
+  await page.locator('#paidBuyPack').click();
+  await page.waitForFunction(() => document.getElementById('paidStatus').textContent.includes('Create and save a recovery code first'));
+  assert.ok(calls.indexOf('/api/paid/recovery-code/confirm') < calls.indexOf('/api/paid/pack'));
+  assert.equal(await page.locator('#paidBuyPack').isDisabled(), true);
   await page.locator('#paidPackConsent').uncheck();
   assert.equal(await page.locator('#paidBuyPack').isDisabled(), true);
+  recoveryCodeConfigured = false;
+  await page.evaluate(async () => {
+    const btn = document.createElement('button');
+    await captureMetadataPin(0, btn);
+  });
+  assert.equal(await page.evaluate(() => pinnedItems[0].captureError), 'Create and save a recovery code first.');
+  assert.equal(calls.includes('/api/paid/capture'), false);
+  recoveryCodeConfigured = true;
+  page.once('dialog', dialog => dialog.accept());
+  await page.evaluate(async () => {
+    const btn = document.createElement('button');
+    await captureMetadataPin(0, btn);
+  });
+  assert.equal(await page.evaluate(() => pinnedItems[0].captureError), 'Create and save a recovery code first.');
+  assert.equal(calls.filter(call => call === '/api/paid/capture').length, 1);
+  assert.match(await page.evaluate(() => paidCaptureControlsHtml(0)), /np-capture-meta[^>]*disabled/);
 });

@@ -33,7 +33,7 @@ function fakeStore(balance, extra = () => ({})) {
     delivered: 0, usedKeys: new Set(), order: [] };
   const store = {
     async authenticate() {
-      return { id: 'guest-1', currency: 'usd', csrf_hash: hash(csrfFor(token)) };
+      return { id: 'guest-1', currency: 'usd', csrf_hash: hash(csrfFor(token)), recovery_code_hash: 'confirmed' };
     },
     async status() { return { state: 'new', jobs: [] }; },
     async creditStatus() { return { balanceCredits: state.balance, reservedCredits: 0 }; },
