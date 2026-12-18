@@ -181,7 +181,8 @@ test('persisted enrichment is rendered with Markdown provenance', async () => {
       schemaVersion: 1,
       kind: 'profile_enrichment',
       verdictContribution: 'none',
-      fetchedAt: '2026-01-03T04:05:06Z',
+      observedAt: '2026-01-03T04:05:06.000Z',
+      fetchedAt: '2026-01-03T04:05:06.000Z',
       source: {
         sourceId: 'example',
         name: 'Example',
@@ -196,7 +197,8 @@ test('persisted enrichment is rendered with Markdown provenance', async () => {
             epistemicState: 'extracted',
             schema: 'meta',
             source: { sourceId: 'example', name: 'Example', host: 'source.example.test' },
-            fetchedAt: '2026-01-03T04:05:06Z',
+            observedAt: '2026-01-03T04:05:06.000Z',
+            fetchedAt: '2026-01-03T04:05:06.000Z',
           },
         },
       },
@@ -209,7 +211,7 @@ test('persisted enrichment is rendered with Markdown provenance', async () => {
     { ...result.provenance, caseId: context.pinnedItems[0].caseId });
   assert.deepEqual(context.pinnedItems[0].enrichment, enriched.enrichment);
   vm.runInContext('updateNotepad()', context);
-  assert.match(nodes.npPins.innerHTML, /Bio — extracted · meta · source\.example\.test · fetched 2026-01-03/);
+  assert.match(nodes.npPins.innerHTML, /Bio — extracted · meta · Example \(source\.example\.test\) · observed 2026-01-03 04:05 UTC/);
 
   let blob;
   context.URL = class extends URL {};
@@ -217,7 +219,7 @@ test('persisted enrichment is rendered with Markdown provenance', async () => {
   vm.runInContext('exportMarkdown()', context);
   const text = await blob.text();
   assert.ok(text.includes(
-    'Provenance bio: extracted via meta from source\\.example\\.test, fetched 2026\\-01\\-03; clue only, not identity proof',
+    'Provenance bio: extracted via meta from Example \\(source\\.example\\.test\\), observed 2026\\-01\\-03 04&#58;05 UTC; clue only, not identity proof',
   ), text);
 });
 
@@ -281,8 +283,8 @@ test('CSV retains evidence and field provenance alongside format rules', () => {
   assert.match(header, /Evidence hash,Classifier version,Catalogue hash,Checked at,Enrichment fetched,Field provenance/);
   assert.match(row, /"matched format"/);
   assert.match(row, /"fixture-hash"/);
-  assert.match(row, /"2026-01-03"/);
-  assert.match(row, /bio:extracted:meta@example\.test/);
+  assert.match(row, /"2026-01-03T04:05:06\.000Z"/);
+  assert.match(row, /bio:extracted:meta@example\.test:2026-01-03T04:05:06\.000Z/);
 });
 
 test('captured zero counters retain provenance in the client and saved pin', () => {
@@ -304,7 +306,7 @@ test('captured zero counters retain provenance in the client and saved pin', () 
   for (const [field, label] of [['followers', 'Followers'], ['following', 'Following'], ['posts', 'Posts']]) {
     assert.equal(saved[0].profile[field], 0);
     assert.equal(saved[0].enrichment.fields[field].value, 0);
-    assert.match(nodes.npPins.innerHTML, new RegExp(`${label} — observed · json_api · example\\.test`));
+    assert.match(nodes.npPins.innerHTML, new RegExp(`${label} — captured · json_api · Example \\(example\\.test\\) · observed 2026-01-03 04:05 UTC`));
   }
   assert.doesNotMatch(nodes.npPins.innerHTML, /Provenance unavailable/);
 });
@@ -321,6 +323,54 @@ test('fresh scans with incomplete provenance are not mislabeled as legacy pins',
     /Provenance unavailable — one or more displayed fields lack matching captured-field provenance; treat as an unverified clue\./);
   assert.match(nodes.npPins.innerHTML,
     /Provenance unavailable — pinned before provenance tracking; treat as an unverified clue\./);
+});
+
+test('provenance UI labels captured/inferred, covers accountId, and rejects relabelled or undated fields', () => {
+  const { context, nodes } = pinContext();
+  const enrichment = buildEnrichment({
+    site: { name: 'Example', sourceId: 'example', url: 'https://example.test/{}' },
+    username: 'alice', profile,
+    fields: {
+      accountId: { schema: 'account_json', epistemicState: 'observed' },
+      links: { schema: 'link_rel', epistemicState: 'extracted' },
+    },
+    fetchedAt: '2026-01-03T04:05:06Z',
+  });
+  context.result = { ...result, enrichment };
+  context.button = { classList: { add() {}, remove() {} } };
+  vm.runInContext('togglePin(result, button); updateNotepad();', context);
+  assert.match(nodes.npPins.innerHTML,
+    /Account ID — captured · account_json · Example \(example\.test\) · observed 2026-01-03 04:05 UTC/);
+  assert.match(nodes.npPins.innerHTML,
+    /Linked accounts — inferred · derived from profile link · Example \(example\.test\) · observed 2026-01-03 04:05 UTC/);
+
+  // Legacy fetchedAt-only envelopes still normalise, gaining observedAt.
+  const legacy = structuredClone(enrichment);
+  delete legacy.observedAt;
+  delete legacy.fields.accountId.provenance.observedAt;
+  context.rawProfile = profile;
+  context.rawEnrichment = legacy;
+  vm.runInContext('this.normalised = normaliseEnrichment(rawEnrichment, normaliseProfile(rawProfile));', context);
+  assert.equal(context.normalised.observedAt, '2026-01-03T04:05:06.000Z');
+  assert.equal(context.normalised.fields.accountId.provenance.observedAt, '2026-01-03T04:05:06.000Z');
+
+  // An imported bundle cannot relabel extracted as captured, claim a field
+  // is inferred, or keep provenance with no observation time.
+  for (const mutate of [
+    e => { e.fields.links.provenance.epistemicState = 'observed'; },
+    e => { e.fields.accountId.provenance.epistemicState = 'inferred'; },
+    e => {
+      delete e.fields.accountId.provenance.observedAt;
+      delete e.fields.accountId.provenance.fetchedAt;
+    },
+  ]) {
+    const hostile = structuredClone(enrichment);
+    mutate(hostile);
+    context.rawEnrichment = hostile;
+    vm.runInContext('this.normalised = normaliseEnrichment(rawEnrichment, normaliseProfile(rawProfile));', context);
+    const field = hostile.fields.links.provenance.epistemicState === 'observed' ? 'links' : 'accountId';
+    assert.equal(context.normalised.fields[field], undefined);
+  }
 });
 
 test('paid metadata selects catalogue or URL body based on the pin', async () => {

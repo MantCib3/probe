@@ -7,20 +7,34 @@ extraction, or backfill missing fields. Clues do not contribute to or change
 the verdict, confidence, reason codes, or evidence.
 
 The `profile_enrichment` envelope has `schemaVersion`, `kind`,
-`verdictContribution: "none"`, `fetchedAt`, `source`, and `fields`. Each
+`verdictContribution: "none"`, `observedAt`, `fetchedAt` (the same
+captured-page instant, kept for v1 consumers), `source`, and `fields`. Each
 field contains its value and provenance with `epistemicState`, `schema`,
-`source` (`sourceId`, `name`, `host`), and `fetchedAt`. The source also
-records the profile and fetched URLs. Legacy pins may lack provenance.
+`source` (`sourceId`, `name`, `host`), and `observedAt`/`fetchedAt`. The
+source also records the profile and fetched URLs. Legacy pins may lack
+provenance, and legacy envelopes may carry only `fetchedAt`; the client
+normalises both names to the same instant and drops any field whose
+provenance lacks a source host or a valid observation time.
 
 The fixed mapping is:
 
-- **Observed:** `account_json`, `page_dom`, `embedded_json`, `json_api`,
-  `microdata`.
+- **Captured** (`epistemicState: "observed"`): `account_json`, `page_dom`,
+  `embedded_json`, `json_api`, `microdata`.
 - **Extracted:** `open_graph`, `twitter_card`, `meta`, `html_title`,
   `json_ld`, `link_rel`.
+- **Inferred:** never a captured field (below).
+
+Cards, pins, and Markdown/CSV exports show one provenance line per displayed
+field — captured/extracted/inferred, schema, source name and host, and the
+full `observedAt` time (UTC) — including `accountId`, whose value itself is
+not shown on the card. The client rejects envelope fields whose
+`epistemicState` does not match the fixed schema mapping above, so an
+imported case bundle cannot relabel an extracted field as captured or
+smuggle in an inferred one.
 
 The server does not emit inferred fields. Client-derived linked-account pivots
-are inferred clues, not observed or extracted fields. Clues are not identity
+are inferred clues, labelled with the profile-link source and its
+`observedAt`, not captured or extracted fields. Clues are not identity
 proof. Third-party text is escaped for display and Markdown export, CSV
 formulas are neutralised, and enrichment URLs require HTTPS without credentials
 or private/loopback hostnames and address literals.
