@@ -263,6 +263,7 @@ test('offline browser: prepaid summary and collapsed terms preserve consent gati
   t.after(() => browser.close());
   const page = await browser.newPage({ viewport: { width: 375, height: 812 } });
   const html = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
+  const css = fs.readFileSync(path.join(__dirname, '..', 'styles.min.css'), 'utf8');
   const source = fs.readFileSync(path.join(__dirname, '..', 'script.js'), 'utf8');
   const prefix = source.split('/* ── Constants')[0] + '\nfunction updateNotepad() {}\n';
   const calls = [];
@@ -271,6 +272,7 @@ test('offline browser: prepaid summary and collapsed terms preserve consent gati
     if (url.origin !== 'https://staging.example.test') return route.abort();
     if (url.pathname === '/') return route.fulfill({ contentType: 'text/html', body: html });
     if (url.pathname === '/script.min.js') return route.fulfill({ contentType: 'application/javascript', body: prefix });
+    if (url.pathname === '/styles.min.css') return route.fulfill({ contentType: 'text/css', body: css });
     if (url.pathname === '/api/paid/config') return route.fulfill({ json: {
       enabled: false, reason: 'Prepaid enabled', prepaid: { enabled: true, consentText: 'Full prepaid fixture',
         consentVersion: 'prepaid-credits-v3', packPriceCents: 700, creditsPerPack: 140, capCents: 1500 },
@@ -286,6 +288,9 @@ test('offline browser: prepaid summary and collapsed terms preserve consent gati
   assert.equal(await page.locator('#paidCheckTermsDetails').isHidden(), true);
   assert.equal(await page.locator('#paidPackTerms').isVisible(), false);
   assert.equal(await page.locator('#paidPackTerms').textContent(), 'Full prepaid fixture');
+  assert.ok((await page.locator('#paidPack details summary').boundingBox()).height >= 44);
+  assert.ok((await page.locator('#paidPackConsent').locator('..').boundingBox()).height >= 44);
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true);
   assert.equal(await page.locator('#paidBuyPack').isDisabled(), true);
   assert.equal(calls.includes('/api/paid/pack'), false);
   await page.locator('#paidPack details summary').click();
