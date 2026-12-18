@@ -1,0 +1,191 @@
+'use strict';
+
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const test = require('node:test');
+const vm = require('node:vm');
+
+const root = path.join(__dirname, '..');
+const read = file => fs.readFileSync(path.join(root, file), 'utf8');
+const script = read('script.js');
+
+function between(source, start, end) {
+  const startAt = source.indexOf(start);
+  assert.notEqual(startAt, -1, `missing start marker: ${start}`);
+  const endAt = source.indexOf(end, startAt);
+  assert.notEqual(endAt, -1, `missing end marker: ${end}`);
+  return source.slice(startAt, endAt);
+}
+
+function loadFinishScan() {
+  const events = [];
+  const progressBarFill = {
+    parentElement: { classList: { remove() {} } },
+    style: {},
+  };
+  const context = vm.createContext({
+    evtSource: null,
+    progressBarFill,
+    progressStatus: { innerHTML: '', textContent: '' },
+    results: [{ status: 'found' }, { status: 'unknown' }, { status: 'blocked' }],
+    _cvQueue: [],
+    pushCaseEvent: (message, kind) => events.push({ message, kind }),
+    setScanAction() {},
+    renderPivotSources() {},
+    resetScanControls() {},
+    runClientVerifyQueue: () => Promise.resolve(),
+    document: { getElementById: () => null },
+    populateManualPanel() {},
+    updateStats() {},
+    escHtml: value => String(value),
+  });
+  const finish = between(script, 'function finishScan(', '\n/* Add sites still');
+  vm.runInContext(finish, context);
+  return { context, events, progressBarFill };
+}
+
+test('dork search runs only after the explicit search button is clicked', () => {
+  const startScan = between(script, 'function startScan(', '\n/* ── Email / Phone / Domain scans');
+  const finishScan = between(script, 'function finishScan(', '\n/* Add sites still');
+  const tabHandler = between(script, 'if (dorkTabs) {', '\n  if (dorkSearchBtn)');
+  const callSites = script.match(/\brunDorkSearch\(\)/g) || [];
+
+  assert.doesNotMatch(startScan, /\brunDorkSearch\s*\(/);
+  assert.doesNotMatch(finishScan, /\brunDorkSearch\s*\(/);
+  assert.doesNotMatch(tabHandler, /\brunDorkSearch\s*\(/);
+  assert.equal(callSites.length, 2, 'one declaration and one explicit-button call');
+  assert.match(script, /dorkSearchBtn\.addEventListener\('click',\s*\(\)\s*=>\s*\{\s*void runDorkSearch\(\);\s*\}\)/);
+  assert.match(read('index.html'), /id="dorkSearchBtn" disabled/);
+  assert.match(read('index.html'), /Clicking Search web sends this username through PROBE to an external search provider/);
+});
+
+test('an interrupted scan preserves partial progress and uses a distinct terminal label', async () => {
+  const { context, events, progressBarFill } = loadFinishScan();
+  vm.runInContext("finishScan('alice', 3, 425, { partial: true });", context);
+  await new Promise(setImmediate);
+
+  assert.ok(Number.parseFloat(progressBarFill.style.width) > 0);
+  assert.ok(Number.parseFloat(progressBarFill.style.width) < 100);
+  assert.match(context.progressStatus.textContent, /Scan interrupted — partial results/);
+  assert.match(context.progressStatus.textContent, /3 of 425 sources received/);
+  assert.equal(events.at(-1).kind, 'partial');
+  assert.match(events.at(-1).message, /interrupted/);
+});
+
+test('a server done event retains the completed state', async () => {
+  const { context, events, progressBarFill } = loadFinishScan();
+  vm.runInContext("finishScan('alice', 425, 425);", context);
+  await new Promise(setImmediate);
+
+  assert.equal(progressBarFill.style.width, '100%');
+  assert.match(context.progressStatus.innerHTML, /Scan complete/);
+  assert.equal(events.at(-1).kind, 'done');
+});
+
+test('paid pin controls are absent until prepaid capture is enabled', () => {
+  const helper = between(script, 'function paidCaptureControlsHtml(', '\nfunction updateNotepad(');
+  const context = vm.createContext({});
+  vm.runInContext('let paidCaptureEnabled = false;', context);
+  vm.runInContext(helper, context);
+  assert.equal(vm.runInContext('paidCaptureControlsHtml(1)', context), '');
+
+  vm.runInContext('paidCaptureEnabled = true;', context);
+  const controls = vm.runInContext('paidCaptureControlsHtml(1)', context);
+  assert.match(controls, /Capture metadata paid/);
+  assert.match(controls, /np-read-limit-select/);
+  assert.match(controls, /up to 10 MiB/);
+});
+
+test('paid panel stays hidden until either paid feature flag is enabled', () => {
+  const helper = between(script, 'function revealPaidPanelIfEnabled(', '\nfunction paidUsd(');
+  const context = vm.createContext({});
+  vm.runInContext(helper, context);
+
+  const disabledPanel = { hidden: true };
+  assert.equal(vm.runInContext('revealPaidPanelIfEnabled(disabledPanel, { enabled: false, prepaid: { enabled: false } })',
+    Object.assign(context, { disabledPanel })), false);
+  assert.equal(disabledPanel.hidden, true);
+
+  const prepaidPanel = { hidden: true };
+  context.prepaidPanel = prepaidPanel;
+  assert.equal(vm.runInContext('revealPaidPanelIfEnabled(prepaidPanel, { enabled: false, prepaid: { enabled: true } })',
+    context), true);
+  assert.equal(prepaidPanel.hidden, false);
+});
+
+test('case-file storage disclosure identifies the soft cap and possible silent failure', () => {
+  assert.match(read('index.html'), /soft 25 MiB target; metadata can exceed it/);
+  assert.match(read('index.html'), /Browser storage failures may not be reported/);
+  assert.match(read('privacy.html'), /soft 25 MiB target/);
+  assert.match(read('privacy.html'), /do not expire in PROBE/);
+});
+
+test('public pages share one stylesheet version and paid markup is prepaid-only', () => {
+  const pages = ['index.html', 'privacy.html', 'terms.html', 'roadmap.html',
+    ...fs.readdirSync(path.join(root, 'blog')).filter(file => file.endsWith('.html')).map(file => `blog/${file}`)];
+  const versions = pages.map(file => {
+    const matches = [...read(file).matchAll(/styles\.min\.css\?v=(\d+)/g)];
+    assert.equal(matches.length, 1, `${file} should load styles.min.css exactly once`);
+    return matches[0][1];
+  });
+  assert.equal(new Set(versions).size, 1, 'all public pages should use one styles.min.css version');
+  assert.equal(versions[0], '28');
+
+  const html = read('index.html');
+  const paidPanel = html.slice(html.indexOf('<details id="paid"'), html.indexOf('<div id="turnstileContainerPaid">'));
+  assert.match(paidPanel, /Optional paid credits/);
+  assert.match(paidPanel, /Terms load with paid configuration/);
+  assert.doesNotMatch(paidPanel, /sandbox|postpaid/i);
+  assert.match(paidPanel, /href="\/terms"/);
+  assert.match(paidPanel, /href="\/privacy"/);
+  for (const id of ['paidTerms', 'paidPackTerms']) {
+    assert.match(paidPanel, new RegExp(`<details[^>]*>\\s*<summary>[^<]+</summary>\\s*<p id="${id}"`));
+  }
+  for (const id of ['paidOptIn', 'paidPackConsent']) {
+    const label = paidPanel.match(new RegExp(`<label[^>]*><input[^>]*id="${id}"[^>]*>[\\s\\S]*?</label>`))[0];
+    for (const href of ['/terms', '/privacy']) {
+      assert.ok(label.includes(`href="${href}" target="_blank" rel="noopener"`));
+    }
+  }
+  assert.match(paidPanel, /id="paidPackSummary"/);
+
+  const privacy = read('privacy.html');
+  assert.doesNotMatch(privacy, /sandbox|postpaid|AUD financial|allocation/i);
+  for (const phrase of ['Zyte', 'Search web', 'HttpOnly', 'SameSite=Strict', 'keyed HMAC hashes',
+    'within five business days', 'within 14 days', 'OAIC', '[OPERATOR TO CONFIRM: log retention period]']) {
+    assert.ok(privacy.includes(phrase), `privacy page should explain ${phrase}`);
+  }
+});
+
+test('not-found and note placeholders meet AA contrast and note fields have visible focus', () => {
+  const css = read('styles.css');
+  const color = pattern => {
+    const match = css.match(pattern);
+    assert.ok(match, `missing color matching ${pattern}`);
+    return match[1];
+  };
+  const luminance = hex => {
+    const rgb = hex.slice(1).match(/../g).map(channel => parseInt(channel, 16) / 255)
+      .map(value => value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4);
+    return rgb[0] * 0.2126 + rgb[1] * 0.7152 + rgb[2] * 0.0722;
+  };
+  const contrast = hex => {
+    const lighter = Math.max(luminance(hex), 1);
+    const darker = Math.min(luminance(hex), 1);
+    return (lighter + 0.05) / (darker + 0.05);
+  };
+  const notFound = color(/\.status-badge\.not_found\s*\{\s*color:\s*(#[0-9a-f]{6})/i);
+  const titlePlaceholder = color(/\.np-title-input::placeholder\s*\{\s*color:\s*(#[0-9a-f]{6})/i);
+  const editorPlaceholder = color(/\.np-editor:empty::before\s*\{[^}]*color:\s*(#[0-9a-f]{6})/i);
+
+  for (const foreground of [notFound, titlePlaceholder, editorPlaceholder]) {
+    assert.ok(contrast(foreground) >= 4.5, `${foreground} contrast is below 4.5:1`);
+  }
+  assert.match(css, /\.np-title-input:focus-visible,\s*\.np-editor:focus-visible\s*\{\s*outline:\s*2px solid/);
+  assert.match(css, /@media \(max-width: 600px\)[\s\S]*?#paidControls button \{ width: 100%; min-height: 44px; \}/);
+  assert.match(css, /\.side-panel\.detached \.sp-inner \{\s*max-width: min\(92vw, 420px\)/);
+  assert.match(css, /#paidTerms,\s*#paidPackTerms\s*\{[^}]*border:[^}]*color:\s*var\(--muted/s);
+  assert.match(css, /#paidControls label:not\(:has\(input\[type="checkbox"\]\)\)\s*\{\s*display:\s*grid/);
+  assert.match(css, /#paidControls label:has\(input\[type="checkbox"\]\)\s*\{\s*display:\s*inline-flex;[^}]*gap:/);
+});

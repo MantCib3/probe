@@ -50,8 +50,14 @@ test('real local PostgreSQL: cap race, durable recovery, reconciliation and webh
   const url = new URL(localUri);
   assert.ok(['localhost', '127.0.0.1', '[::1]'].includes(url.hostname), 'Remote databases are forbidden in this test.');
   assert.match(url.pathname, /^\/probe_billing_test_[a-z0-9_]+$/, 'Use a dedicated test database.');
+  // Brief G: claimJob fail-closes when suppression is unconfigured, so
+  // this gate configures an explicit empty fixture list (nobody
+  // suppressed) instead of weakening the claim-time check. The hosted
+  // accounting check keeps using the real environment and still fails
+  // closed there if suppression is missing.
   const settings = { PROBE_STAGING: '1', PAID_INFRA_ENABLED: '0', PAID_WORKER_ENABLED: '0',
-    PAID_MONEY_PATH_VERIFIED: '0', PAID_USD_MONEY_PATH_VERIFIED: '0' };
+    PAID_MONEY_PATH_VERIFIED: '0', PAID_USD_MONEY_PATH_VERIFIED: '0',
+    SUPPRESSION_HMAC_KEY: 'fixture-only-key', SUPPRESSION_HASHES: '', SUPPRESSION_FILE: '' };
   const previous = Object.fromEntries(Object.keys(settings).map(name => [name, process.env[name]]));
   Object.assign(process.env, settings);
   t.after(() => Object.entries(previous).forEach(([name, value]) => {

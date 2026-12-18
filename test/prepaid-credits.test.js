@@ -148,7 +148,12 @@ test('capture path table and duplicate guard', () => {
   assert.equal(guard.claim('guest', 'metadata', 'url:https://example.com/a'), null);
   assert.ok(guard.claim('guest', 'screenshot', 'url:https://example.com/a'));
   first.fail();
-  assert.ok(guard.claim('guest', 'metadata', 'url:https://example.com/a'));
+  // A failed capture cools down instead of freeing the target at once.
+  assert.equal(guard.claim('guest', 'metadata', 'url:https://example.com/a'), null);
+  const releasable = new DuplicateGuard('fixture-secret');
+  const claim = releasable.claim('guest', 'metadata', 'url:https://example.com/a');
+  claim.release();
+  assert.ok(releasable.claim('guest', 'metadata', 'url:https://example.com/a'));
 });
 
 /* Endpoint tests through the handler with a fake store/transport. */
@@ -160,7 +165,7 @@ function fakeStore(balance) {
   const state = { balance, settled: 0, refunded: 0, reserved: 0, usedKeys: new Set() };
   const store = {
     async authenticate() {
-      return { id: 'guest-1', currency: 'usd', csrf_hash: hash(csrfFor(token)) };
+      return { id: 'guest-1', currency: 'usd', csrf_hash: hash(csrfFor(token)), recovery_code_hash: 'confirmed' };
     },
     async status() { return { state: 'new', jobs: [] }; },
     async creditStatus() { return { balanceCredits: state.balance, reservedCredits: 0 }; },
@@ -178,7 +183,7 @@ function fakeStore(balance) {
 async function captureServer(t, store, options = {}) {
   const config = { staging: true, enabled: false, origin: prepaid.origin, rates: options.rates || [],
     prepaid };
-  const handler = createBillingHandler({ config, sites: [site], store, stripe: {}, ...options.handler });
+  const handler = createBillingHandler({ config, sites: [site], store, stripe: {}, suppression: { suppressionConfigured: () => true, isSuppressed: () => false }, ...options.handler });
   const server = http.createServer((req, res) => { void handler(new URL(req.url, 'http://localhost').pathname, req, res); });
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
   t.after(() => new Promise(resolve => server.close(resolve)));
@@ -270,6 +275,7 @@ test('capture endpoint: client disconnect before write refunds', async t => {
   const { store, state, token } = fakeStore(2);
   const config = { staging: true, enabled: false, origin: prepaid.origin, rates: [], prepaid };
   const handler = createBillingHandler({ config, sites: [site], store, stripe: {},
+    suppression: { suppressionConfigured: () => true, isSuppressed: () => false },
     captureTransport: async () => {
       await new Promise(resolve => setTimeout(resolve, 150));
       return { status: 200, headers: { 'content-type': 'text/html' }, body: HTML };
@@ -304,7 +310,8 @@ test('screenshot endpoint: Zyte path charges 2, private target refused before Zy
     async () => {}), /capture_forbidden_url/);
   assert.equal(zyteCalls, 0);
 
-  const shot = Buffer.alloc(4096, 7).toString('base64');
+  const shot = Buffer.concat([Buffer.from([0xff, 0xd8]), Buffer.alloc(4092, 7),
+    Buffer.from([0xff, 0xd9])]).toString('base64');
   const ok = fakeStore(5);
   const capture = await captureServer(t, ok.store, { token: ok.token,
     handler: { captureScreenshotFetch: async () => ({ status: 200,
@@ -343,7 +350,8 @@ test('prepaid consent wording reflects tiered pricing, cap and device storage at
 
 test('screenshot browserHtml respects editable paid read limit; image unaffected', async () => {
   const { fetchUrlScreenshot } = require('../lib/billing/zyte');
-  const shot = Buffer.alloc(4096, 7).toString('base64');
+  const shot = Buffer.concat([Buffer.from([0xff, 0xd8]), Buffer.alloc(4092, 7),
+    Buffer.from([0xff, 0xd9])]).toString('base64');
   const html = 'x'.repeat(600 * 1024) + '<title>Late</title>';
   const fetchImpl = async (url, init) => {
     const req = JSON.parse(init.body);

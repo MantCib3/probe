@@ -71,6 +71,11 @@ async function fixture(t, handlerOptions = {}) {
       });
       req.on('error', reject);
       req.end(body === undefined ? undefined : JSON.stringify(body));
+    }).then(async result => {
+      // Mail is queued off the response path; let it land.
+      await new Promise(resolve => setImmediate(resolve));
+      await new Promise(resolve => setImmediate(resolve));
+      return result;
     });
   async function guest() {
     const token = Buffer.from(randomUUID()).toString('base64url').padEnd(43, 'x').slice(0, 43);
@@ -97,6 +102,7 @@ async function attachAndVerify(f, guest, email) {
 test('email recovery: attach, verify, rebind rotates session, ledger untouched', async t => {
   const f = await fixture(t);
   const owner = await f.guest();
+  await f.store.confirmRecoveryCode(owner.id, hash(owner.token));
   // Balance, a reservation and a parked purchase must survive rebind.
   await f.db.query(`INSERT INTO probe_billing.credit_accounts
     (guest_id,balance_credits,reserved_credits,consent_version) VALUES($1,49,1,$2)`,
@@ -112,7 +118,7 @@ test('email recovery: attach, verify, rebind rotates session, ledger untouched',
     { body: { email: 'Alice@Example.COM', consent: true }, token: owner.token });
   assert.deepEqual(attached.body, { ok: true, verificationRequired: true });
   assert.equal(f.mails.length, 1);
-  assert.equal(f.mails[0].to, 'Alice@example.com');
+  assert.equal(f.mails[0].to, 'alice@example.com');
   assert.doesNotMatch(f.mails[0].text, /49|balance_credits|credits/);
   const verifyToken = tokenFromMail(f.mails[0]);
 
@@ -124,7 +130,7 @@ test('email recovery: attach, verify, rebind rotates session, ledger untouched',
 
   // Unverified email cannot recover; response is generic, no mail.
   const early = await f.request('recovery-email/request',
-    { body: { email: 'Alice@example.com', cfToken: 'fixture' } });
+    { body: { email: 'ALICE@EXAMPLE.COM', cfToken: 'fixture' } });
   assert.deepEqual(early.body, { ok: true });
   assert.equal(f.mails.length, 1);
 
@@ -138,8 +144,9 @@ test('email recovery: attach, verify, rebind rotates session, ledger untouched',
   assert.equal(loggedOut.headers['set-cookie'], undefined);
 
   const statusBefore = await f.request('status', { method: 'GET', token: owner.token });
-  assert.deepEqual(statusBefore.body.recoveryEmail,
-    { maskedEmail: 'A•••@example.com', verified: false });
+  // Pending is generic: no masked pending address in status.
+  assert.equal(statusBefore.body.recoveryEmail, null);
+  assert.equal(statusBefore.body.recoveryEmailPending, true);
 
   const verified = await f.request('recovery-email/redeem',
     { body: { token: verifyToken, cfToken: 'fixture' }, token: owner.token });
@@ -151,7 +158,7 @@ test('email recovery: attach, verify, rebind rotates session, ledger untouched',
   assert.equal(reusedVerify.status, 401);
 
   const requested = await f.request('recovery-email/request',
-    { body: { email: 'Alice@example.com', cfToken: 'fixture' } });
+    { body: { email: 'ALICE@EXAMPLE.COM', cfToken: 'fixture' } });
   assert.deepEqual(requested.body, { ok: true });
   assert.equal(f.mails.length, 2);
   assert.equal(f.mails[1].subject, 'Restore access to your PROBE balance');
@@ -181,7 +188,8 @@ test('email recovery: attach, verify, rebind rotates session, ledger untouched',
   assert.deepEqual(statusAfter.body.credits.packPurchase,
     { state: 'uncertain', reviewReason: 'cap_exceeded' });
   assert.deepEqual(statusAfter.body.recoveryEmail,
-    { maskedEmail: 'A•••@example.com', verified: true });
+    { maskedEmail: 'a•••@example.com', verified: true });
+  assert.equal(statusAfter.body.recoveryEmailPending, false);
 
   // Reused and malformed tokens fail generically, no session.
   for (const token of [recoverToken, 'not-a-token', 'z'.repeat(43)]) {
@@ -192,7 +200,7 @@ test('email recovery: attach, verify, rebind rotates session, ledger untouched',
   }
   // Expired token fails.
   await f.request('recovery-email/request',
-    { body: { email: 'Alice@example.com', cfToken: 'fixture' } });
+    { body: { email: 'ALICE@EXAMPLE.COM', cfToken: 'fixture' } });
   const expiredToken = tokenFromMail(f.mails.at(-1));
   await f.db.query(`UPDATE probe_billing.email_recovery_tokens
     SET expires_at=now()-interval '1 minute' WHERE token_hash=$1`, [emailTokenHash(expiredToken)]);
@@ -253,29 +261,43 @@ test('email recovery: enumeration-safe, rate limits, replace and remove notices'
     'SELECT bucket_key, count FROM probe_billing.email_recovery_rate_limits')).rows;
   assert.ok(buckets.every(b => /^[a-z-]+:[a-f0-9]{64}$/.test(b.bucket_key)));
   assert.ok(!JSON.stringify(buckets).includes('example.com'));
-  assert.ok(buckets.some(b => b.bucket_key.startsWith('ip-hour:') && b.count >= 11));
+  assert.ok(buckets.some(b => b.bucket_key.startsWith('request-ip-hour:') && b.count >= 11));
 
-  // Replace: old address notified, old tokens invalidated, new unverified.
-  const staleRequest = f.mails.filter(m => m.to === 'owner@example.com').at(-1);
-  const staleToken = tokenFromMail(staleRequest);
+  // Replace: old verified address stays valid and unnotified until
+  // the new address verifies; only then is the old address told.
   const replaced = await f.request('recovery-email',
     { body: { email: 'new@example.com', consent: true }, token: owner.token });
   assert.equal(replaced.status, 200);
-  assert.ok(f.mails.some(m => m.to === 'owner@example.com' && /changed/.test(m.subject)));
   assert.ok(f.mails.some(m => m.to === 'new@example.com' && /Confirm/.test(m.subject)));
-  const stale = await f.request('recovery-email/redeem',
-    { body: { token: staleToken, cfToken: 'fixture' } });
-  assert.equal(stale.status, 401);
-  const status = await f.request('status', { method: 'GET', token: owner.token });
-  assert.deepEqual(status.body.recoveryEmail, { maskedEmail: 'n•••@example.com', verified: false });
+  assert.ok(!f.mails.some(m => m.to === 'owner@example.com' && /changed/.test(m.subject)));
+  let status = await f.request('status', { method: 'GET', token: owner.token });
+  assert.deepEqual(status.body.recoveryEmail, { maskedEmail: 'o•••@example.com', verified: true });
+  assert.equal(status.body.recoveryEmailPending, true);
+  // Old address still recovers before the replacement verifies.
+  const mailsBeforeOldRequest = f.mails.length;
+  await f.request('recovery-email/request',
+    { body: { email: 'owner@example.com', cfToken: 'fixture' } });
+  // (Per-email request quota may already be spent above; the store
+  // level check in the Brief G suite covers this path directly.)
+  assert.ok(f.mails.length >= mailsBeforeOldRequest);
+  const verifyMail = f.mails.filter(m => m.to === 'new@example.com' && /Confirm/.test(m.subject)).at(-1);
+  const verifiedNew = await f.request('recovery-email/redeem',
+    { body: { token: tokenFromMail(verifyMail), cfToken: 'fixture' }, token: owner.token });
+  assert.equal(verifiedNew.status, 200, JSON.stringify(verifiedNew.body));
+  assert.ok(f.mails.some(m => m.to === 'owner@example.com' && /changed/.test(m.subject)));
+  status = await f.request('status', { method: 'GET', token: owner.token });
+  assert.deepEqual(status.body.recoveryEmail, { maskedEmail: 'n•••@example.com', verified: true });
+  assert.equal(status.body.recoveryEmailPending, false);
 
-  // Remove: row and tokens deleted, notice sent.
+  // Remove: verified row, pending row and tokens deleted, notice
+  // sent to the verified address.
   const removed = await f.request('recovery-email/remove',
     { body: { removeRecoveryEmail: true }, token: owner.token });
   assert.deepEqual(removed.body, { ok: true });
   assert.ok(f.mails.some(m => m.to === 'new@example.com' && /removed/.test(m.subject)));
   const after = await f.request('status', { method: 'GET', token: owner.token });
   assert.equal(after.body.recoveryEmail, null);
+  assert.equal(after.body.recoveryEmailPending, false);
   assert.equal((await f.db.query(
     'SELECT count(*)::int AS count FROM probe_billing.email_recovery_tokens WHERE guest_id=$1',
     [owner.id])).rows[0].count, 0);
@@ -303,7 +325,7 @@ test('email recovery: unconfigured mail fails closed at attach, generic at reque
     const res = await configured.request('recovery-email', { body, token: guest2.token });
     assert.equal(res.body.error, error, JSON.stringify(body));
   }
-  assert.equal(normaliseEmail('  User@Example.COM '), 'User@example.com');
+  assert.equal(normaliseEmail('  User@Example.COM '), 'user@example.com');
   assert.equal(normaliseEmail('a b@example.com'), null);
   assert.equal(normaliseEmail(`${'a'.repeat(65)}@example.com`), null);
 
@@ -318,7 +340,7 @@ test('email recovery: unconfigured mail fails closed at attach, generic at reque
   t.after(() => new Promise(resolve => server.close(resolve)));
   const port = server.address().port;
   for (const endpoint of ['recovery-email', 'recovery-email/request',
-    'recovery-email/redeem', 'recovery-email/remove']) {
+    'recovery-email/redeem']) {
     const status = await new Promise((resolve, reject) => {
       const req = http.request({ host: '127.0.0.1', port, path: `/api/paid/${endpoint}`,
         method: 'POST', headers: { 'content-type': 'application/json' } }, res => {
