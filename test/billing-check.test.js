@@ -17,6 +17,24 @@ test('operator diagnostics identify failures without echoing connection credenti
   assert.match(safeDatabaseError({ code: 'SELF_SIGNED_CERT_IN_CHAIN', message: 'secret-host' }), /official Supabase CA/);
   assert.match(safeDatabaseError({ code: '3F000' }), /which service/);
   assert.equal(safeDatabaseError(new Error('secret-password')).includes('secret-password'), false);
+  const diagnostic = safeDatabaseError({
+    code: 'P0001', table: 'jobs', constraint: 'jobs_guard', routine: 'freeze_legacy_job',
+    message: 'legacy_currency_frozen', detail: 'secret detail', hint: 'secret hint',
+  });
+  assert.match(diagnostic, /table=jobs constraint=jobs_guard routine=freeze_legacy_job message=legacy_currency_frozen/);
+  assert.equal(diagnostic.includes('secret detail'), false);
+  assert.equal(diagnostic.includes('secret hint'), false);
+  const malicious = safeDatabaseError({
+    code: 'P0001', table: 'jobs;DROP', constraint: 'bad value', routine: 'bad routine',
+    message: 'secret message',
+  });
+  for (const value of ['jobs;DROP', 'bad value', 'bad routine', 'secret message']) {
+    assert.equal(malicious.includes(value), false);
+  }
+  assert.equal(safeDatabaseError({ message: 'DATABASE_URL secret user data' }).includes('secret user data'), false);
+  assert.match(safeDatabaseError({ code: 'P0001', message: 'attempt_owner_immutable' }), /message=attempt_owner_immutable/);
+  assert.equal(safeDatabaseError({ message: 'Run this check only on staging (PROBE_STAGING=1).' }),
+    'Run this check only on staging (PROBE_STAGING=1).');
   assert.throws(() => connectionOptions({ DATABASE_URL: 'my-password-only' }), /connection URI/);
   assert.throws(() => connectionOptions({ DATABASE_URL: 'postgresql://u:%5BYOUR-PASSWORD%5D@host/db' }), /placeholder/);
 });

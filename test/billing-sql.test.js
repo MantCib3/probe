@@ -51,8 +51,10 @@ test('embedded PostgreSQL executes migration, legacy freeze and exact allocation
   for (const [id, state, days] of [[legacyTerminal, 'absorbed', 8], [legacyCeiling, 'reconcile', 91]]) {
     await db.query(`INSERT INTO probe_billing.jobs
       (id,guest_id,request_key,source,username,target_url,result,rate,terms_hash,reservation_micros,state,created_at)
-      VALUES($1,$2,$1,'LegacyScrubFixture','suppressed-fixture-1','https://example.test/fixture','{}','{}',$3,1,$4,now()-($5::int * interval '1 day'))`,
+      VALUES($1,$2,$1,'LegacyScrubFixture','suppressed-fixture-1','https://example.test/fixture','{}','{"legacy":true}',$3,1,$4,now()-($5::int * interval '1 day'))`,
     [id, legacy, hash('old terms'), state, days]);
+    await db.query(`INSERT INTO probe_billing.attempts(id,job_id,state,dispatch_evidence)
+      VALUES($1,$2,'uncertain','{"legacy":true}')`, [randomUUID(), id]);
   }
   await db.query(`INSERT INTO probe_billing.ledger(guest_id,job_id,kind,micros,supplier_micros)
     VALUES($1,$2,'absorbed',0,0)`, [legacy, legacyTerminal]);
@@ -80,14 +82,17 @@ test('embedded PostgreSQL executes migration, legacy freeze and exact allocation
     for (const [index, finishedDays, createdDays] of [[0, 8, 8], [1, 6, 6], [2, 1, 40], [3, 15, 15]]) {
       await db.query(`INSERT INTO probe_billing.jobs
         (id,guest_id,request_key,source,username,target_url,result,rate,terms_hash,reservation_micros,state,created_at,finished_at)
-        VALUES($1,$2,$1,'ScrubFixture','suppressed-fixture-2','https://example.test/fixture','{}','{}',$3,1,'settled',
+        VALUES($1,$2,$1,'ScrubFixture','suppressed-fixture-2','https://example.test/fixture','{}','{"fixture":true}',$3,1,'settled',
           now()-($4::int * interval '1 day'),now()-($5::int * interval '1 day'))`,
       [ids[index], owner, terms, createdDays, finishedDays]);
     }
     const store = new Store(pool);
+    const usdAttempt = randomUUID();
+    await db.query(`INSERT INTO probe_billing.attempts(id,job_id,state,dispatch_evidence)
+      VALUES($1,$2,'uncertain','{"usd":true}')`, [usdAttempt, ids[0]]);
     const counts = await store.scrubExpiredJobs();
     assert.equal(counts.terminal, 3); assert.equal(counts.ceiling, 1); assert.equal(counts.delayed, 1);
-    const rows = (await db.query('SELECT id,username,target_url,result FROM probe_billing.jobs WHERE id=ANY($1::uuid[])',
+    const rows = (await db.query('SELECT id,username,target_url,result,source,rate FROM probe_billing.jobs WHERE id=ANY($1::uuid[])',
       [[...ids, legacyTerminal, legacyCeiling]])).rows;
     for (const id of [ids[0], ids[3], legacyTerminal, legacyCeiling]) {
       const row = rows.find(item => item.id === id);
@@ -95,8 +100,26 @@ test('embedded PostgreSQL executes migration, legacy freeze and exact allocation
       assert.equal(row.target_url, null);
       assert.equal(row.result, null);
     }
+    for (const id of [ids[0], ids[3]]) {
+      const row = rows.find(item => item.id === id);
+      assert.equal(row.source, 'scrubbed');
+      assert.deepEqual(row.rate, {});
+    }
+    for (const id of [legacyTerminal, legacyCeiling]) {
+      const row = rows.find(item => item.id === id);
+      assert.equal(row.source, 'LegacyScrubFixture');
+      assert.deepEqual(row.rate, { legacy: true });
+    }
     assert.ok(rows.find(item => item.id === ids[1]).username);
     assert.ok(rows.find(item => item.id === ids[2]).username);
+    const usdAttemptRow = (await db.query('SELECT dispatch_evidence FROM probe_billing.attempts WHERE id=$1',
+      [usdAttempt])).rows[0];
+    assert.equal(usdAttemptRow.dispatch_evidence, null);
+    const legacyAttemptRows = (await db.query(`SELECT j.currency,a.dispatch_evidence FROM probe_billing.attempts a
+      JOIN probe_billing.jobs j ON j.id=a.job_id WHERE j.id=ANY($1::uuid[])`,
+    [[legacyTerminal, legacyCeiling]])).rows;
+    assert.equal(legacyAttemptRows.length, 2);
+    assert.ok(legacyAttemptRows.every(row => row.currency === 'aud' && row.dispatch_evidence?.legacy === true));
     assert.equal((await db.query('SELECT count(*)::int AS n FROM probe_billing.ledger WHERE job_id=$1', [legacyTerminal])).rows[0].n, 1);
     const secondScrub = await store.scrubExpiredJobs();
     assert.deepEqual([secondScrub.terminal, secondScrub.ceiling, secondScrub.delayed], [0, 0, 0]);
