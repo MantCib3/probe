@@ -101,6 +101,9 @@ test('offline browser: paid checkbox never spends implicitly, meter and explicit
   await page.waitForFunction(() => document.getElementById('paidMeter').textContent.includes('Confirmed debt'));
   assert.match(await page.locator('#paidRates').textContent(), /Fixture \(http, supplier-selected IP\)/);
   assert.match(await page.locator('#paidTerms').textContent(), /before promotional credits, allocated equally/);
+  assert.equal(await page.locator('#paidTerms').isVisible(), false);
+  await page.locator('#paidCheckTermsDetails summary').click();
+  assert.equal(await page.locator('#paidTerms').isVisible(), true);
   assert.match(await page.locator('#paidMeter').textContent(), /1\/3 of one USD millionth/);
   for (const ipType of ['datacenter', 'residential']) {
     config.rates[0].ipType = ipType;
@@ -248,4 +251,52 @@ test('offline browser: paid checkbox never spends implicitly, meter and explicit
   await page.waitForFunction(() => document.getElementById('paidStatus').textContent.includes('frozen AUD session'));
   assert.equal(await page.locator('#paidOptIn').isDisabled(), true);
   assert.equal(await page.locator('#paidControls').isHidden(), true);
+});
+
+test('offline browser: prepaid summary and collapsed terms preserve consent gating', { timeout: 180000 }, async t => {
+  let browser;
+  try { browser = await chromium.launch({ headless: true }); }
+  catch (error) {
+    if (/Executable doesn't exist/.test(error.message) && process.env.PROBE_REQUIRE_BROWSER !== '1') { t.skip('Existing Playwright browser is unavailable; no installation requested.'); return; }
+    throw error;
+  }
+  t.after(() => browser.close());
+  const page = await browser.newPage({ viewport: { width: 375, height: 812 } });
+  const html = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
+  const css = fs.readFileSync(path.join(__dirname, '..', 'styles.min.css'), 'utf8');
+  const source = fs.readFileSync(path.join(__dirname, '..', 'script.js'), 'utf8');
+  const prefix = source.split('/* ── Constants')[0] + '\nfunction updateNotepad() {}\n';
+  const calls = [];
+  await page.route('**/*', async route => {
+    const url = new URL(route.request().url());
+    if (url.origin !== 'https://staging.example.test') return route.abort();
+    if (url.pathname === '/') return route.fulfill({ contentType: 'text/html', body: html });
+    if (url.pathname === '/script.min.js') return route.fulfill({ contentType: 'application/javascript', body: prefix });
+    if (url.pathname === '/styles.min.css') return route.fulfill({ contentType: 'text/css', body: css });
+    if (url.pathname === '/api/paid/config') return route.fulfill({ json: {
+      enabled: false, reason: 'Prepaid enabled', prepaid: { enabled: true, consentText: 'Full prepaid fixture',
+        consentVersion: 'prepaid-credits-v3', packPriceCents: 700, creditsPerPack: 140, capCents: 1500 },
+    } });
+    calls.push(url.pathname);
+    if (url.pathname === '/api/paid/status') return route.fulfill({ status: 401, json: { error: 'session_required' } });
+    return route.fulfill({ status: 404, json: {} });
+  });
+  await page.goto('https://staging.example.test/');
+  await page.waitForFunction(() => document.getElementById('paidPackSummary').textContent.includes('140 credits'));
+  await page.locator('#paid').evaluate(element => { element.open = true; });
+  assert.match(await page.locator('#paidPackSummary').textContent(), /USD 7\.00 = 140 credits.*USD 15\.00 balance cap/);
+  assert.equal(await page.locator('#paidCheckTermsDetails').isHidden(), true);
+  assert.equal(await page.locator('#paidPackTerms').isVisible(), false);
+  assert.equal(await page.locator('#paidPackTerms').textContent(), 'Full prepaid fixture');
+  assert.ok((await page.locator('#paidPack details summary').boundingBox()).height >= 44);
+  assert.ok((await page.locator('#paidPackConsent').locator('..').boundingBox()).height >= 44);
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true);
+  assert.equal(await page.locator('#paidBuyPack').isDisabled(), true);
+  assert.equal(calls.includes('/api/paid/pack'), false);
+  await page.locator('#paidPack details summary').click();
+  assert.equal(await page.locator('#paidPackTerms').isVisible(), true);
+  await page.locator('#paidPackConsent').check();
+  assert.equal(await page.locator('#paidBuyPack').isEnabled(), true);
+  await page.locator('#paidPackConsent').uncheck();
+  assert.equal(await page.locator('#paidBuyPack').isDisabled(), true);
 });

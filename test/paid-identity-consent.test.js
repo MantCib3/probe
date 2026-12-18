@@ -8,10 +8,11 @@ const fs = require('node:fs');
 const fsp = require('node:fs/promises');
 const os = require('node:os');
 const path = require('node:path');
-const { randomUUID } = require('node:crypto');
+const { randomUUID, createHash } = require('node:crypto');
 const { PGlite } = require('@electric-sql/pglite');
 const { Store } = require('../lib/billing/store');
-const { PREPAID_CONSENT_VERSION, loadPrepaidConfig } = require('../lib/billing/config');
+const { PREPAID_CONSENT_VERSION, PREPAID_CONSENT_TEXT, CONSENT_VERSION, CONSENT_TEXT,
+  loadPrepaidConfig } = require('../lib/billing/config');
 const { createBillingHandler, COOKIE, csrfFor, hash, recoveryHash } =
   require('../lib/routes/billing');
 const { urlSuppressionCandidates } = require('../lib/suppression');
@@ -359,7 +360,16 @@ test('Brief G pack UI and prepaid-only terms are wired in the panel', () => {
   assert.match(script, /consentVersion: config\.prepaid\.consentVersion, cfToken/);
   assert.match(script, /paidPackTerms'\)\.textContent = config\.prepaid\.consentText/);
   assert.match(script, /element\('paidTerms'\)\.hidden = prepaidOnly/);
+  assert.match(script, /element\('paidCheckTermsDetails'\)\.hidden = prepaidOnly/);
   assert.doesNotMatch(script, /redeemRecoveryEmailLink\(\);\s*\n\s*\} catch/);
+});
+
+test('consent contracts retain their existing versions and text', () => {
+  const digest = text => createHash('sha256').update(text).digest('hex');
+  assert.equal(PREPAID_CONSENT_VERSION, 'prepaid-credits-v3');
+  assert.equal(digest(PREPAID_CONSENT_TEXT), '8685d8edc31bb2db6e3d5ad23e9ef4283f205dbe7bdd18d9c89131ed5ef3ae22');
+  assert.equal(CONSENT_VERSION, 'sandbox-usd-equal-share-v1');
+  assert.equal(digest(CONSENT_TEXT), '7a80ef90123ff76601bdcfe02113d822e4665229e86024c7f8d2ba58b24a7701');
 });
 
 test('Brief G /recover: script inventory, fragment first, explicit confirm only', () => {

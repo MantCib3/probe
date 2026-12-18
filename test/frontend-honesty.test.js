@@ -130,6 +130,7 @@ test('public pages share one stylesheet version and paid markup is prepaid-only'
     return matches[0][1];
   });
   assert.equal(new Set(versions).size, 1, 'all public pages should use one styles.min.css version');
+  assert.equal(versions[0], '28');
 
   const html = read('index.html');
   const paidPanel = html.slice(html.indexOf('<details id="paid"'), html.indexOf('<div id="turnstileContainerPaid">'));
@@ -138,6 +139,16 @@ test('public pages share one stylesheet version and paid markup is prepaid-only'
   assert.doesNotMatch(paidPanel, /sandbox|postpaid/i);
   assert.match(paidPanel, /href="\/terms"/);
   assert.match(paidPanel, /href="\/privacy"/);
+  for (const id of ['paidTerms', 'paidPackTerms']) {
+    assert.match(paidPanel, new RegExp(`<details[^>]*>\\s*<summary>[^<]+</summary>\\s*<p id="${id}"`));
+  }
+  for (const id of ['paidOptIn', 'paidPackConsent']) {
+    const label = paidPanel.match(new RegExp(`<label[^>]*><input[^>]*id="${id}"[^>]*>[\\s\\S]*?</label>`))[0];
+    for (const href of ['/terms', '/privacy']) {
+      assert.ok(label.includes(`href="${href}" target="_blank" rel="noopener"`));
+    }
+  }
+  assert.match(paidPanel, /id="paidPackSummary"/);
 
   const privacy = read('privacy.html');
   assert.doesNotMatch(privacy, /sandbox|postpaid|AUD financial|allocation/i);

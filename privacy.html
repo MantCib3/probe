@@ -24,7 +24,7 @@
     "isPartOf": { "@type": "WebSite", "name": "PROBE", "url": "https://usernameprobe.com/" }
   }
   </script>
-  <link rel="stylesheet" href="/styles.min.css?v=27">
+  <link rel="stylesheet" href="/styles.min.css?v=28">
 </head>
 <body>
   <nav class="navbar">
@@ -38,7 +38,7 @@
     <h2>Searches and results</h2>
     <p>PROBE does not store free searches or results on its servers for reuse. When you run a search, the username is sent to the destination services being checked and may appear in infrastructure logs. The username is sent to an external search provider only if you click “Search web”. Paid capture sends the selected URL or catalogue source and username to Zyte.</p>
     <p>Results are passed to your browser and are not retained server-side for reuse. When a source is found, PROBE may show basic public profile details read from the same public page; profile pictures load directly from the source site. Pinning a link sends its URL to PROBE's link-preview endpoint, which fetches page metadata.</p>
-    <p>Case titles and notes are stored in your browser's localStorage. They do not expire in PROBE, and there is no in-app control to clear them; clear this site's browser data to remove them. Pinned links and captures are stored in this browser's IndexedDB and expire after 90 days. Each screenshot is limited to about 2 MiB, and the oldest screenshots may be evicted toward a soft 25 MiB target. Metadata can exceed that target, so it is not a hard storage limit. Browser quota or storage errors may prevent a save and may not be reported; download important captures.</p>
+    <p>Case titles and notes are stored in your browser's localStorage. They do not expire in PROBE, and there is no in-app control to clear them; clear this site's browser data to remove them. Pinned links and captures are stored in this browser's IndexedDB and expire after 90 days; anyone with access to this device and browser profile may see them. Each screenshot is limited to about 2 MiB, and the oldest screenshots may be evicted toward a soft 25 MiB target. Metadata can exceed that target, so it is not a hard storage limit. Browser quota or storage errors may prevent a save and may not be reported; download important captures.</p>
 
     <h2>Payments and paid services</h2>
     <p>Stripe hosts payment and card-entry forms. PROBE does not store card details. A pseudonymous guest billing session may store hashed credentials and recovery-code hashes, your consent, credit balance and ledger, and Stripe references. An optional recovery email is used only to restore access to your balance. A new email is pending for up to 72 hours; recovery links are single-use and expire after 30 minutes.</p>

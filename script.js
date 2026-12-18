@@ -290,7 +290,7 @@ document.addEventListener('DOMContentLoaded', async () => {
   action('paidBuyPack', async () => {
     if (!config?.prepaid?.enabled) throw new Error('Prepaid credit packs are not enabled yet.');
     if (!element('paidPackConsent').checked) {
-      throw new Error('Agree to the prepaid credit terms above before buying a pack.');
+      throw new Error('Agree to the Terms and Privacy Policy before buying a pack.');
     }
     await session();
     if (!element('paidCodeOutput').hidden && !element('paidCodeSaved').checked) {
@@ -365,10 +365,13 @@ document.addEventListener('DOMContentLoaded', async () => {
     element('paidTerms').textContent = prepaidOnly
       ? config.prepaid.consentText : config.consentText;
     element('paidTerms').hidden = prepaidOnly;
+    element('paidCheckTermsDetails').hidden = prepaidOnly;
     optIn.closest('label').hidden = prepaidOnly;
     if (config.prepaid?.enabled) {
       element('paidPack').hidden = false;
       element('paidPackTerms').textContent = config.prepaid.consentText;
+      element('paidPackSummary').textContent =
+        `USD ${(config.prepaid.packPriceCents / 100).toFixed(2)} = ${config.prepaid.creditsPerPack} credits · capture 1–2 credits · failed capture or screenshot refunded · USD ${(config.prepaid.capCents / 100).toFixed(2)} balance cap · losing the session and recovery methods loses access to the balance.`;
       element('paidBuyPack').textContent =
         `Buy ${config.prepaid.creditsPerPack} credits for USD ${(config.prepaid.packPriceCents / 100).toFixed(2)} with Stripe`;
     }

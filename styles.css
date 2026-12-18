@@ -3054,6 +3054,8 @@ a.site-url::after { content: ' ↗'; font-size: 0.7rem; opacity: 0.6; }
 }
 .paid-panel[open] > summary { border-bottom: 1px solid var(--border, #ddd); }
 .paid-panel p { margin: 0.75rem 0; }
+.paid-panel details summary { cursor: pointer; min-height: 44px; padding: 0.6rem 0; font-weight: 600; }
+.paid-panel label:has(input[type="checkbox"]) { min-height: 44px; }
 #paidStatus,
 #paidRates,
 #paidMeter,
@@ -3086,10 +3088,10 @@ a.site-url::after { content: ' ↗'; font-size: 0.7rem; opacity: 0.6; }
   border-radius: 0.6rem;
   background: #fafafa;
 }
-#paidControls details summary { cursor: pointer; min-height: 44px; padding: 0.6rem 0; font-weight: 600; }
 #paidControls label:not(:has(input[type="checkbox"])) { display: grid; gap: 0.35rem; }
 #paidControls label:has(input[type="checkbox"]) { display: inline-flex; align-items: flex-start; gap: 0.35rem; }
 #paidControls label:has(input[type="checkbox"]) input[type="checkbox"] { flex-shrink: 0; }
+#paidPack details { padding: 0; border: 0; background: transparent; }
 #paidControls input:not([type="checkbox"]),
 #paidControls select { box-sizing: border-box; padding: 0.55rem; max-width: 100%; }
 #paidJobs { padding-left: 2rem; overflow-wrap: anywhere; }
