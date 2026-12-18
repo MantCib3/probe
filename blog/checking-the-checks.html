@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Checking the Checks | PROBE</title>
-  <meta name="description" content="How re-examining PROBE's own test labels raised decision accuracy to 98.69% and recall to 95.87% with zero observed false matches, and which part of the gain came from a smaller catalog.">
+  <meta name="description" content="How re-examining PROBE's test labels changed an October 2026 measurement, and which part of the gain came from a smaller catalog.">
   <link rel="canonical" href="https://usernameprobe.com/blog/checking-the-checks">
   <link rel="icon" href="/favicon.svg" type="image/svg+xml">
   <meta property="og:type" content="article">
@@ -29,7 +29,7 @@
     "@context": "https://schema.org",
     "@type": "BlogPosting",
     "headline": "Checking the Checks",
-    "description": "How re-examining PROBE's own test labels raised decision accuracy to 98.69% and recall to 95.87% with zero observed false matches, and which part of the gain came from a smaller catalog.",
+    "description": "How re-examining PROBE's test labels changed an October 2026 measurement, and which part of the gain came from a smaller catalog.",
     "url": "https://usernameprobe.com/blog/checking-the-checks",
     "mainEntityOfPage": "https://usernameprobe.com/blog/checking-the-checks",
     "image": "https://usernameprobe.com/social/checking-the-checks.png?v=7",
@@ -56,7 +56,7 @@
         <div class="article-meta"><time datetime="2026-10-02">2 October 2026</time><span>6 min read</span></div>
       </header>
       <div class="article-copy">
-        <p>PROBE now makes a correct found-or-not-found decision 98.69% of the time it gives a clear answer, up from 96.38% in our September update. Recall for known accounts rose from 88.70% to 95.87%, and the number of missed accounts fell from 26 to 9. None of the 618 missing-account controls was reported as found.</p>
+        <p>In the campaign reported on 2 October 2026, PROBE made a correct found-or-not-found decision 98.69% of the time it gave a clear answer, up from 96.38% in our September update. Recall for known accounts rose from 88.70% to 95.87%, and the number of missed accounts fell from 26 to 9. None of the 618 missing-account controls was reported as found. See the <a href="/blog/accuracy-methodology">accuracy methodology</a> for the earlier measurement and its limitations.</p>
         <div class="article-metric" aria-label="October accuracy campaign headline metrics">
           <div><strong>98.69%</strong><span>decision accuracy</span></div>
           <div><strong>95.87%</strong><span>known-account recall</span></div>
@@ -81,9 +81,9 @@
         <p>Some fixes were about how pages are read rather than what they say. PROBE reads only the start of each page to keep searches fast. On Cracked, the text that identifies a member profile appears well beyond that limit, so real profiles looked empty. The fix uses a profile marker that appears near the top of the page instead.</p>
         <p>Other sites now answer automated requests with an AWS bot-protection challenge. Those responses are now reported as blocked instead of being interpreted as a profile page or a missing account. That costs some coverage on a few sources, but a challenge page says nothing about whether an account exists.</p>
         <h2>An honest denominator</h2>
-        <p>The catalog changed during this work. PROBE now has 366 functional sources: 309 automatic checks and 57 manual-only links, compared with 373, 324, and 49 in September. Retired sources and login-walled sources no longer count toward the automatic score.</p>
+        <p>The catalog changed during this work. At the time of this October 2026 report, PROBE had 366 functional sources: 309 automatic checks and 57 manual-only links, compared with 373, 324, and 49 in September. Retired sources and login-walled sources no longer counted toward the automatic score.</p>
         <p>That matters when reading the numbers. Removing sources that could never give a clear answer makes coverage look better without making any remaining check smarter. So the headline figure we focus on is accuracy among clear decisions, along with the concrete changes behind it: 205 of 309 automatic sources are now fully verified, compared with 196 in September; 10 source rules were rewritten from paired evidence, 8 sources moved to manual-only, and 7 were retired; and five stale labels were replaced with live evidence. Coverage moved only slightly, from 75.92% to 76.36%, and we do not treat that as a headline gain.</p>
-        <p>We also added a test that compares every published source count on the site with the live catalog. If the catalog changes and a page does not, the build fails.</p>
+        <p>We also added a test that compares current source-count claims with the catalog. Dated historical measurements retain their original counts.</p>
         <h2>What it still does not mean</h2>
         <p>Zero observed false matches is a property of this controlled run, not a guarantee about every future search. Sites change, accounts are deleted, and protections are added without notice. Some correct results in September became blocked or timed out in this run because of rate limits and bot checks; those are counted honestly as unclear answers rather than retried until they look better.</p>
         <p>A found result is still a lead, not proof that two accounts belong to the same person.</p>
