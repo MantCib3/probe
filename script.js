@@ -1071,7 +1071,7 @@ function togglePin(r, btn) {
   } else {
     pinnedItems.push({ name: r.name, url: r.url || '', status: r.status, category: r.category || '',
       sourceId: r.sourceId || null,
-      profile: r.profile || null, evidence: r.evidence || null, confidence: r.confidence,
+      profile: r.profile || null, evidence: r.evidence || null, provenance: r.provenance || null, confidence: r.confidence,
       reasonCodes: r.reasonCodes, statusCode: r.statusCode, detectionMethod: r.detectionMethod,
       displayName: r.displayName, resolvedBy: r.resolvedBy, verificationLabel: r.verificationLabel,
       username: r.username || lastScannedTarget || (usernameInput ? usernameInput.value.trim() : '') });
@@ -2442,6 +2442,7 @@ function startScan(username, cfToken) {
         detectionMethod: msg.detectionMethod || null,
         confidence  : typeof msg.confidence === 'number' ? msg.confidence : null,
         evidence    : msg.evidence || null,
+        provenance  : msg.provenance || null,
         displayName : msg.displayName || null,
         profile     : msg.status === 'found' ? normaliseProfile(msg.profile) : null,
         resolvedBy  : msg.resolvedBy || null,
