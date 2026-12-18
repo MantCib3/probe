@@ -15,9 +15,12 @@ test('accuracy stays an unlinked, noindex draft with only operator-confirm resul
   const $ = cheerio.load(html);
   assert.equal($('meta[name="robots"]').attr('content'), 'noindex,nofollow');
   assert.ok($('body').text().includes('DRAFT — operator confirmation required before publication'));
-  for (const field of ['campaign date', 'classifierVersion', 'catalogueHash', 'classifierSha256']) {
+  for (const field of ['harness run ID', 'control-set version', 'classifierVersion', 'catalogueHash',
+    'classifierSha256', 'exact command and manifest']) {
     assert.ok(html.includes(`[OPERATOR CONFIRM: ${field}`), field);
   }
+  assert.match($('body').text(), /Accuracy figures may only come from a reproducible harness run/);
+  assert.match($('body').text(), /never hand-enter a metric without the run/);
   assert.ok($('tbody td').length > 0);
   for (const cell of $('tbody td').toArray()) assert.equal($(cell).text(), '[OPERATOR CONFIRM]');
   for (const file of ['sitemap.xml', 'index.html', 'llms.txt', 'blog/index.html']) {
@@ -55,6 +58,11 @@ test('pricing scenarios stay labelled proposals and never appear on public pages
     assert.match(line, /proposal|scenario/i);
     assert.ok(line.includes('[OPERATOR CONFIRM: supplier cost, margin, caps]'));
   }
+  assert.match(proposal, /first paid wedge[^.\n]*capture \+ local case file/i);
+  assert.match(proposal, /accounts\/auth[^.\n]*explicit opt-in[^.\n]*operator decision/i);
+  assert.match(proposal, /API.partner/i);
+  for (const field of ['classifierVersion', 'catalogueHash', 'evidenceHash']) assert.ok(proposal.includes(field));
+  assert.match(proposal, /comments.*cut from v1/i);
   const publicPages = fs.readdirSync(root).filter(file => file.endsWith('.html'))
     .concat(fs.readdirSync(path.join(root, 'blog')).filter(file => file.endsWith('.html')).map(file => `blog/${file}`));
   for (const file of publicPages) {

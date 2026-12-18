@@ -47,6 +47,7 @@ for (const [status, fixture] of fixtures) {
     assert.deepEqual(result.provenance, {
       schemaVersion: 1, classifierVersion: '1.0.0', catalogueHash: context.catalogueHash,
       evidenceHash: result.evidence.evidenceHash, observedAt: result.evidence.checkedAt,
+      captureId: null, caseId: null,
       source: { sourceId: context.sourceId, name: 'Example' },
       decision: { status, confidence: result.confidence, reasonCodes: result.reasonCodes },
     });
@@ -66,6 +67,43 @@ test('hash uses exactly the documented fields with explicit nulls for missing va
     statusCode: 404, bodyHash: null, sourceId: 'fixture-source',
     classifierVersion: CLASSIFIER_VERSION, catalogueHash: context.catalogueHash,
   }), '0c7f3de8d3ec1447fe2a173c09c7d901ca665aae106e2962700717ffffcfc7fa');
+});
+
+test('capture and local-case context never affects evidence hash or verdict projection', () => {
+  const input = classifyFixture();
+  const without = normalizeResult(input, context);
+  for (const localContext of [
+    { captureId: 'capture-local-1' },
+    { caseId: 'case-local-1' },
+    { captureId: 'capture-local-2', caseId: 'case-local-2' },
+    { captureId: null, caseId: null },
+  ]) {
+    const withContext = normalizeResult(input, { ...context, ...localContext });
+    assert.equal(withContext.provenance.captureId, localContext.captureId ?? null);
+    assert.equal(withContext.provenance.caseId, localContext.caseId ?? null);
+    assert.equal(withContext.evidence.evidenceHash, without.evidence.evidenceHash);
+    assert.equal(JSON.stringify(verdictProjection(withContext)), JSON.stringify(verdictProjection(without)));
+    assert.deepEqual(attachEvidenceEnvelope(withContext, { ...context, ...localContext }), withContext);
+  }
+});
+
+test('unknown future fields are preserved but do not influence attachment or verdicts', () => {
+  const input = classifyFixture();
+  const baseline = attachEvidenceEnvelope(input, context);
+  const decorated = { ...input, futureField: { arbitrary: ['data'] },
+    evidence: { ...input.evidence, futureEvidence: { value: 42 } } };
+  const original = structuredClone(decorated);
+  const attached = attachEvidenceEnvelope(decorated, context);
+  assert.deepEqual(decorated, original);
+  assert.deepEqual(attached.futureField, decorated.futureField);
+  assert.deepEqual(attached.evidence.futureEvidence, decorated.evidence.futureEvidence);
+  assert.equal(JSON.stringify(verdictProjection(attached)), JSON.stringify(verdictProjection(baseline)));
+  assert.deepEqual(attachEvidenceEnvelope(attached, context), attached);
+  const future = { ...attached, provenance: { ...attached.provenance, futureProvenance: { value: 'extra' } } };
+  const refreshed = attachEvidenceEnvelope(future, context);
+  assert.deepEqual(refreshed.provenance.futureProvenance, { value: 'extra' });
+  assert.equal(JSON.stringify(verdictProjection(refreshed)), JSON.stringify(verdictProjection(baseline)));
+  assert.deepEqual(attachEvidenceEnvelope(refreshed, context), refreshed);
 });
 
 test('timestamps do not affect hashes; every decision/evidence identity input does', () => {
@@ -124,8 +162,13 @@ test('provenance falls back to top-level evidence fields and context without I/O
 
 const cluePayload = {
   clue: { kind: 'link' }, clues: [{ kind: 'bio', value: 'x' }],
-  enrichment: { label: 'unverified' }, profile: { bio: 'x' },
+  enrichment: { fields: {
+    captured: { value: 'page text', origin: 'captured', extraction: { schema: 'page_dom' } },
+    extracted: { value: 'Alice', origin: 'extracted', extraction: { schema: 'open_graph' } },
+    inferred: { value: 'lead', origin: 'inferred', extraction: { schema: 'fixture_rule' } },
+  } }, profile: { bio: 'x' },
   profileMetadata: { name: 'x' }, metadataHints: ['x'],
+  entityLinks: [{ target: 'other-result', assertedBy: 'human', timestamp: checkedAt, rationale: 'manual review' }],
 };
 function assertNoClues(value) {
   if (!value || typeof value !== 'object') return;
@@ -144,6 +187,7 @@ for (const [status, fixture] of fixtures) {
     }, context);
     const before = structuredClone(withClues);
     const stripped = stripClues(withClues);
+    assert.equal(JSON.stringify(verdictProjection(result)), JSON.stringify(verdictProjection(withClues)));
     assert.equal(JSON.stringify(verdictProjection(withClues)), JSON.stringify(verdictProjection(stripped)));
     assert.equal(JSON.stringify(verdictProjection(result)), JSON.stringify(verdictProjection(normalizeResult(stripped, context))));
     assert.deepEqual(withClues, before);

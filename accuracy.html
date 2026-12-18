@@ -39,11 +39,14 @@
       </dl>
       <p>Abstentions are not incorrect existence claims and are excluded from decision accuracy, but they reduce coverage and can reduce recall. They must never be silently discarded to imply universal reliability. [OPERATOR CONFIRM: decisive-status mapping, including deleted accounts, and control adjudication rules]</p>
       <h2>Reproducibility record</h2>
+      <p>Accuracy figures may only come from a reproducible harness run; never hand-enter a metric without the run and its retained evidence. The existing PROBE nightly tests in <code>probe-lab/nightly.ps1</code> invoke <code>node src/run-all.js</code>; guarded staging controls use <code>tools/run-guarded-controls.js</code>. [OPERATOR CONFIRM: which harness and retained artifacts support this campaign]</p>
       <dl>
-        <dt>Campaign date</dt><dd>[OPERATOR CONFIRM: campaign date and observation window]</dd>
+        <dt>Harness run ID and date</dt><dd>[OPERATOR CONFIRM: harness run ID, date and observation window]</dd>
+        <dt>Control-set version</dt><dd>[OPERATOR CONFIRM: control-set version]</dd>
         <dt>classifierVersion</dt><dd>[OPERATOR CONFIRM: classifierVersion]</dd>
         <dt>catalogueHash</dt><dd>[OPERATOR CONFIRM: catalogueHash]</dd>
         <dt>classifierSha256</dt><dd>[OPERATOR CONFIRM: classifierSha256]</dd>
+        <dt>Exact command and manifest</dt><dd>[OPERATOR CONFIRM: exact command and manifest that produced the numbers]</dd>
         <dt>Controls and exclusions</dt><dd>[OPERATOR CONFIRM: fixture manifest, source scope, exclusions and archived report reference]</dd>
       </dl>
       <h2>Results awaiting verification</h2>
