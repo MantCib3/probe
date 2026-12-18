@@ -15,7 +15,7 @@ identity.
 {
   "bundleVersion": 1,
   "schemaVersion": 1,
-  "evidenceSchemaVersion": 1,
+  "evidenceSchemaVersion": 2,
   "caseId": "case-local-generated-id",
   "title": "Case title",
   "notesText": "Plain-text case notes",
@@ -30,7 +30,7 @@ identity.
 |---|---|
 | `bundleVersion` | Case-bundle format version. This is currently `1`. |
 | `schemaVersion` | Local bundle envelope version. This is currently `1`. |
-| `evidenceSchemaVersion` | Verdict evidence schema version included for compatibility context. This is currently `1`. |
+| `evidenceSchemaVersion` | Verdict evidence schema version included for compatibility context. New exports use `2`; imports accept `1` or `2`. |
 | `caseId` | Browser-generated local case identifier. It is not a server identifier or authentication value. |
 | `title` | Sanitised case title. |
 | `notesText` | Sanitised plain-text notes. |
@@ -127,7 +127,8 @@ The v1 exporter currently round-trips:
 - the local evidence schema version.
 
 The retained provenance/evidence surface includes the evidence and provenance
-schema and classifier versions, catalogue and evidence hashes, observation time,
+schema and classifier versions, catalogue and evidence hashes, handle, metadata
+hints hash, observation time,
 method/status fields, reason codes, source ID/name and the verdict
 decision snapshot. `captureId` and `caseId` remain local correlation IDs.
 Allowlisted profile enrichment is retained. Safe result/capture URLs and
@@ -143,8 +144,10 @@ remain separate from JSON bundle content.
 
 Existing saved pins and captures created before v1 may have different fields or
 missing IDs. Conversion is best-effort and must remain loss-aware. No round-trip
-compatibility is promised with older pins, older saved cases, CSV, markdown or
-other future bundle versions until fixtures demonstrate it. Reopening a bundle
+compatibility is promised with older saved cases, CSV, markdown or other future
+bundle versions until fixtures demonstrate it. Synthetic v1 and v2 bundles
+round-trip allowlisted pin provenance without rehashing or upgrading it; new
+exports declare evidence schema v2 even when containing v1 pins. Reopening a bundle
 must not fetch any URL or rerun classification.
 
 ## No fetch or replay

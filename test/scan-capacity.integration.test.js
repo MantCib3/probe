@@ -18,7 +18,7 @@ async function startUpstream(t) {
 async function startProbe(t, upstreamPort) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'probe-scan-'));
   const catalog = path.join(dir, 'sites.json');
-  fs.writeFileSync(catalog, JSON.stringify([{ name: 'Local', category: 'test', url: `http://127.0.0.1:${upstreamPort}/u/{}`, checkMethod: 'status_code' }]));
+  fs.writeFileSync(catalog, JSON.stringify([{ name: 'Local', sourceId: 'fixture-local', category: 'test', url: `http://127.0.0.1:${upstreamPort}/u/{}`, checkMethod: 'status_code' }]));
   const env = { ...process.env, PORT: '0', NODE_ENV: 'test', RENDER: '', PROBE_SITES_PATH: catalog, MAX_ACTIVE_SCANS: '1', TURNSTILE_SECRET: '',
     // The spawned server is a separate process, so it cannot call the
     // in-process test seam — seed its guard allowlist from the env
@@ -76,6 +76,13 @@ test('public scans queue beyond capacity, release on cancel, and enforce the hou
   const second = await scan(base, 'bob');
   const firstEvents = await first;
   assert.equal(firstEvents.at(-1).type, 'done');
+  const identity = await (await fetch(`${base}/version.json`)).json();
+  const result = firstEvents.find(event => event.type === 'result' && event.name === 'Local');
+  assert.ok(result);
+  assert.equal(result.provenance.handle, 'alice');
+  assert.equal(result.provenance.source.sourceId, 'fixture-local');
+  assert.equal(result.provenance.catalogueHash, identity.catalogueHash);
+  assert.equal(result.provenance.metadataHintsHash, identity.metadataHintsSha256);
   assert.equal(second[0].type, 'queued');
   assert.equal(second[0].position, 1);
   assert.deepEqual(second.filter(e => e.type !== 'result').map(e => e.type), ['queued', 'start', 'done']);

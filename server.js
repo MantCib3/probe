@@ -210,7 +210,9 @@ const server = http.createServer((req, res) => {
     return res.end(req.method === 'HEAD' ? undefined : JSON.stringify({
       commit: deploymentIdentity().commit,
       catalogSha256: LAB_RUNTIME_FINGERPRINT.catalogSha256,
-      catalogueHash: LAB_RUNTIME_FINGERPRINT.catalogSha256,
+      catalogueHash: LAB_RUNTIME_FINGERPRINT.catalogueHash,
+      engineCatalogSha256: LAB_RUNTIME_FINGERPRINT.engineCatalogSha256,
+      metadataHintsSha256: LAB_RUNTIME_FINGERPRINT.metadataHintsSha256,
       classifierVersion: CLASSIFIER_VERSION,
       evidenceSchemaVersion: EVIDENCE_SCHEMA_VERSION,
       classifierSha256: LAB_RUNTIME_FINGERPRINT.classifierSha256,

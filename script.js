@@ -1775,9 +1775,10 @@ function exportProfile(profile) {
 function exportProvenance(provenance) {
   if (!provenance || typeof provenance !== 'object' || Array.isArray(provenance)) return null;
   const out = {};
-  for (const key of ['schemaVersion', 'classifierVersion', 'catalogueHash', 'evidenceHash', 'observedAt', 'captureId', 'caseId']) {
+  for (const key of ['schemaVersion', 'classifierVersion', 'catalogueHash', 'evidenceHash', 'observedAt', 'captureId', 'caseId', 'handle', 'metadataHintsHash']) {
     if (typeof provenance[key] === 'string') out[key] = stripControls(provenance[key], 1000);
     else if (typeof provenance[key] === 'number') out[key] = provenance[key];
+    else if (provenance[key] === null) out[key] = null;
   }
   if (provenance.source && typeof provenance.source === 'object' && !Array.isArray(provenance.source)) {
     out.source = {
@@ -1877,7 +1878,7 @@ function buildCaseBundle() {
   return {
     bundleVersion: 1,
     schemaVersion: 1,
-    evidenceSchemaVersion: 1,
+    evidenceSchemaVersion: 2,
     caseId,
     title,
     notesText,
@@ -1890,7 +1891,7 @@ function buildCaseBundle() {
 
 function validateCaseBundle(bundle) {
   if (!bundle || typeof bundle !== 'object' || Array.isArray(bundle)) throw new Error('Invalid case bundle.');
-  if (bundle.bundleVersion !== 1 || bundle.schemaVersion !== 1 || bundle.evidenceSchemaVersion !== 1) {
+  if (bundle.bundleVersion !== 1 || bundle.schemaVersion !== 1 || ![1, 2].includes(bundle.evidenceSchemaVersion)) {
     throw new Error('Unsupported case bundle version.');
   }
   if (!Array.isArray(bundle.pins) || !Array.isArray(bundle.captures)) throw new Error('Case bundle arrays are invalid.');
@@ -1935,7 +1936,7 @@ function parseCaseBundle(text) {
   const out = {
     bundleVersion: 1,
     schemaVersion: 1,
-    evidenceSchemaVersion: 1,
+    evidenceSchemaVersion: bundle.evidenceSchemaVersion,
     caseId: typeof bundle.caseId === 'string' ? stripControls(bundle.caseId, 200) : null,
     title: typeof bundle.title === 'string' ? stripControls(bundle.title, 200) : '',
     notesText,
@@ -3615,7 +3616,7 @@ function exportCsvFound() {
 function exportJson() {
   const payload = {
     schemaVersion: 1,
-    evidenceSchemaVersion: 1,
+    evidenceSchemaVersion: 2,
     caseId: ensureCurrentCaseId(),
     query: currentMode === 'email'
       ? (emailInput ? emailInput.value.trim() : '')
@@ -3650,7 +3651,7 @@ function exportJsonFound() {
         : usernameInput.value.trim();
   const payload = {
     schemaVersion: 1,
-    evidenceSchemaVersion: 1,
+    evidenceSchemaVersion: 2,
     caseId: ensureCurrentCaseId(),
     query,
     mode: currentMode,

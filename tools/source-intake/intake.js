@@ -578,8 +578,12 @@ function edit({ root, id, fields: patch, now = Date.now } = {}) {
 function defaultProbe(site, username) {
   const { probeWithDeadline } = require('../../lib/probe-engine');
   const { normalizeResult } = require('../../lib/classifier');
-  const { PROBE_DEADLINE_MS } = require('../../lib/config');
-  return probeWithDeadline(site, username, PROBE_DEADLINE_MS).promise.then(normalizeResult);
+  const { PROBE_DEADLINE_MS, LAB_RUNTIME_FINGERPRINT } = require('../../lib/config');
+  return probeWithDeadline(site, username, PROBE_DEADLINE_MS).promise.then(result => normalizeResult(result, {
+    catalogueHash: LAB_RUNTIME_FINGERPRINT.catalogueHash,
+    metadataHintsHash: LAB_RUNTIME_FINGERPRINT.metadataHintsSha256,
+    sourceId: site.sourceId, handle: username,
+  }));
 }
 
 // One run = the full control set, once. Runs for the same hash must be at

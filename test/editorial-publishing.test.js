@@ -130,9 +130,11 @@ test('new clean routes, legacy redirects and PNGs are delivered by the local ser
   assert.match(version.headers.get('cache-control'), /no-store/);
   const identity = await version.json();
   assert.match(identity.catalogSha256, /^[0-9a-f]{64}$/);
-  assert.equal(identity.catalogueHash, identity.catalogSha256);
+  assert.equal(identity.catalogueHash, require('../lib/config').LAB_RUNTIME_FINGERPRINT.catalogueHash);
+  assert.match(identity.engineCatalogSha256, /^[0-9a-f]{64}$/);
+  assert.match(identity.metadataHintsSha256, /^[0-9a-f]{64}$/);
   assert.equal(identity.classifierVersion, '1.0.0');
-  assert.equal(identity.evidenceSchemaVersion, 1);
+  assert.equal(identity.evidenceSchemaVersion, 2);
   for (const method of ['GET', 'HEAD']) {
     const draft = await fetch(`${origin}/accuracy`, { method });
     assert.equal(draft.status, 200);

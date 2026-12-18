@@ -506,7 +506,7 @@ describe('classification result helpers', () => {
 
     assert.equal(result.displayName, 'Alice');
     assert.deepEqual(result.evidence, {
-      schemaVersion: 1,
+      schemaVersion: 2,
       classifierVersion: '1.0.0',
       checkedAt: result.evidence.checkedAt,
       method: 'browser',

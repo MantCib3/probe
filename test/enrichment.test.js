@@ -131,7 +131,13 @@ test('enrichment envelope is exact, capped, and rejects unknown or unsafe inputs
   assert.equal(envelope.kind, 'profile_enrichment');
   assert.equal(envelope.verdictContribution, 'none');
   assert.equal(envelope.fetchedAt, '2026-12-18T05:43:39.054Z');
-  assert.deepEqual(Object.keys(envelope).sort(), ['schemaVersion', 'kind', 'verdictContribution', 'observedAt', 'fetchedAt', 'source', 'fields'].sort());
+  assert.deepEqual(Object.keys(envelope).sort(), ['schemaVersion', 'kind', 'verdictContribution', 'metadataHintsHash', 'observedAt', 'fetchedAt', 'source', 'fields'].sort());
+  assert.equal(envelope.metadataHintsHash, null);
+  const withHints = enrichment.buildEnrichment({
+    profile, fields, fetchedAt: envelope.fetchedAt, metadataHintsHash: 'fixture-hints',
+  });
+  assert.equal(withHints.metadataHintsHash, 'fixture-hints');
+  assert.deepEqual(withHints.fields.name.value, envelope.fields.name.value);
   assert.equal(envelope.observedAt, envelope.fetchedAt);
   assert.equal(envelope.fields.name.provenance.observedAt, envelope.fetchedAt);
   assert.equal(envelope.source.sourceId, 'example-id');
@@ -233,6 +239,7 @@ test('withProfile is synchronous, found-only, and never mutates verdict fields',
   assert.deepEqual(enriched.reasonCodes, original.reasonCodes);
   assert.deepEqual(enriched.profile, { name: 'Alice Smith' });
   assert.equal(enriched.enrichment.fields.name.provenance.epistemicState, 'extracted');
+  assert.equal(enriched.enrichment.metadataHintsHash, require('../lib/config').LAB_RUNTIME_FINGERPRINT.metadataHintsSha256);
 
   for (const status of ['not_found', 'unknown', 'blocked', 'deleted']) {
     const result = { status, confidence: 0.2, reasonCodes: [status], evidence: { checkedAt: '2026-12-18T05:43:39.054Z' } };
@@ -244,7 +251,7 @@ test('clues and enrichment cannot change verdict projections or evidence bytes',
   for (const status of ['found', 'not_found', 'unknown', 'blocked', 'deleted']) {
     const plain = { status, confidence: 0.5, reasonCodes: ['fixture'], evidence: { method: 'http', statusCode: 200 } };
     const withClues = { ...plain, profile: { name: 'Alice' }, enrichment: {
-      schemaVersion: 1, kind: 'profile_enrichment', verdictContribution: 'none',
+      schemaVersion: 1, kind: 'profile_enrichment', verdictContribution: 'none', metadataHintsHash: null,
       fields: { name: { value: 'Alice', provenance: { epistemicState: 'extracted', schema: 'html_title' } } },
     } };
     assert.equal(JSON.stringify(stripClues(withClues)), JSON.stringify(stripClues(plain)));
