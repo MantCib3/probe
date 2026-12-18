@@ -1784,6 +1784,11 @@ function exportProvenance(provenance) {
     out.source = {
       sourceId: typeof provenance.source.sourceId === 'string' ? stripControls(provenance.source.sourceId, 500) : null,
       name: typeof provenance.source.name === 'string' ? stripControls(provenance.source.name, 500) : null,
+      // Additive url/host: omitted when absent so v1 pins round-trip exactly.
+      ...(typeof provenance.source.url === 'string' && safeCaseUrl(provenance.source.url) !== '#'
+        ? { url: stripControls(provenance.source.url, 2000) } : {}),
+      ...(typeof provenance.source.host === 'string' && provenance.source.host
+        ? { host: stripControls(provenance.source.host, 500) } : {}),
     };
   }
   if (provenance.decision && typeof provenance.decision === 'object' && !Array.isArray(provenance.decision)) {

@@ -324,6 +324,12 @@ test('v1 and v2 evidence fixtures round-trip without rehashing pins', () => {
     return copy;
   };
   assert.deepEqual(comparable(again), comparable(exported));
+  const withSourceUrl = JSON.parse(JSON.stringify(v1));
+  withSourceUrl.pins[0].provenance.source.url = 'https://example.test/alice';
+  withSourceUrl.pins[0].provenance.source.host = 'example.test';
+  const parsedUrl = context.parseCaseBundle(JSON.stringify(withSourceUrl));
+  assert.equal(JSON.stringify(parsedUrl.pins[0].provenance),
+    JSON.stringify(withSourceUrl.pins[0].provenance));
   assert.throws(() => context.parseCaseBundle(JSON.stringify({ ...v1, evidenceSchemaVersion: 3 })), /Unsupported/);
 });
 

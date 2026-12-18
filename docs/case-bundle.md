@@ -129,7 +129,7 @@ The v1 exporter currently round-trips:
 The retained provenance/evidence surface includes the evidence and provenance
 schema and classifier versions, catalogue and evidence hashes, handle, metadata
 hints hash, observation time,
-method/status fields, reason codes, source ID/name and the verdict
+method/status fields, reason codes, source ID/name/URL/host and the verdict
 decision snapshot. `captureId` and `caseId` remain local correlation IDs.
 Allowlisted profile enrichment is retained. Safe result/capture URLs and
 allowlisted profile picture/profile-link/linked-account fields are retained.
