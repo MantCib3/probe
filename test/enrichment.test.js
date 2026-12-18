@@ -131,13 +131,15 @@ test('enrichment envelope is exact, capped, and rejects unknown or unsafe inputs
   assert.equal(envelope.kind, 'profile_enrichment');
   assert.equal(envelope.verdictContribution, 'none');
   assert.equal(envelope.fetchedAt, '2026-12-18T05:43:39.054Z');
-  assert.deepEqual(Object.keys(envelope).sort(), ['schemaVersion', 'kind', 'verdictContribution', 'metadataHintsHash', 'fetchedAt', 'source', 'fields'].sort());
+  assert.deepEqual(Object.keys(envelope).sort(), ['schemaVersion', 'kind', 'verdictContribution', 'metadataHintsHash', 'observedAt', 'fetchedAt', 'source', 'fields'].sort());
   assert.equal(envelope.metadataHintsHash, null);
   const withHints = enrichment.buildEnrichment({
     profile, fields, fetchedAt: envelope.fetchedAt, metadataHintsHash: 'fixture-hints',
   });
   assert.equal(withHints.metadataHintsHash, 'fixture-hints');
   assert.deepEqual(withHints.fields.name.value, envelope.fields.name.value);
+  assert.equal(envelope.observedAt, envelope.fetchedAt);
+  assert.equal(envelope.fields.name.provenance.observedAt, envelope.fetchedAt);
   assert.equal(envelope.source.sourceId, 'example-id');
   assert.equal(envelope.source.host, 'www.example.com');
   assert.equal(envelope.fields.name.value, 'Alice');
@@ -189,6 +191,7 @@ test('captured zero counters require valid provenance and missing or unsupported
     assert.deepEqual(envelope.fields[field].provenance, {
       epistemicState: 'observed', schema: 'json_api',
       source: { sourceId: 'example', name: 'Example', host: 'example.com' },
+      observedAt: '2026-01-02T03:04:05.000Z',
       fetchedAt: '2026-01-02T03:04:05.000Z',
     });
   }
@@ -332,6 +335,8 @@ test('frontend provenance, export, CSV, and hostile Markdown source protections 
     assert.match(source, /pinned before provenance tracking/);
     assert.match(source, /Escaped Markdown|markdownText|escHtml/);
     assert.match(source, /Enrichment fetched,Field provenance/);
+    assert.match(source, /captured/);
+    assert.match(source, /observedAt/);
   }
   assert.match(script, /function csvCell\(value\)/);
   assert.ok(script.includes('[=+\\-@]'));

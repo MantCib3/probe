@@ -2120,15 +2120,19 @@ function exportMarkdown() {
           for (const [field, entry] of Object.entries(enrichment.fields)) {
             const provenance = entry.provenance;
             const label = markdownText(field);
-            const state = markdownText(provenance.epistemicState);
+            const state = markdownText(enrichmentStateLabel(provenance.epistemicState));
             const schema = markdownText(provenance.schema);
-            const host = markdownText(provenance.source.host);
-            const fetchedAt = provenance.fetchedAt && validEnrichmentDate(provenance.fetchedAt);
-            const fetched = fetchedAt ? `, fetched ${markdownText(fetchedAt.slice(0, 10))}` : '';
-            lines.push(`  - Provenance ${label}: ${state} via ${schema} from ${host}${fetched}; clue only, not identity proof`);
+            const source = markdownText(provenanceSourceLabel(provenance.source));
+            const observed = formatObservedAt(provenance.observedAt || provenance.fetchedAt);
+            const observedText = observed ? `, observed ${markdownText(observed)}` : '';
+            lines.push(`  - Provenance ${label}: ${state} via ${schema} from ${source}${observedText}; clue only, not identity proof`);
           }
           if (profile.linkedAccounts.length && enrichment.fields.links) {
-            lines.push('  - Provenance linked accounts: inferred · derived from profile link; clue only, not identity proof');
+            const linksProvenance = enrichment.fields.links.provenance;
+            const source = markdownText(provenanceSourceLabel(linksProvenance.source));
+            const observed = formatObservedAt(linksProvenance.observedAt || linksProvenance.fetchedAt);
+            const observedText = observed ? `, observed ${markdownText(observed)}` : '';
+            lines.push(`  - Provenance linked accounts: inferred · derived from profile link from ${source}${observedText}; clue only, not identity proof`);
           }
         }
       }
@@ -2731,7 +2735,32 @@ const ENRICHMENT_SCHEMAS = new Set([
   'open_graph', 'twitter_card', 'meta', 'html_title', 'json_ld', 'microdata',
   'embedded_json', 'json_api', 'account_json', 'page_dom', 'link_rel',
 ]);
-const ENRICHMENT_STATES = new Set(['observed', 'extracted', 'inferred']);
+// Captured-page fields are only ever captured (observed in the body) or
+// extracted (parsed from page metadata). 'inferred' is reserved for
+// client-derived clues such as linked accounts and is never accepted from
+// an enrichment envelope, so an imported bundle cannot relabel a field.
+const ENRICHMENT_SCHEMA_STATES = {
+  open_graph: 'extracted', twitter_card: 'extracted', meta: 'extracted',
+  html_title: 'extracted', json_ld: 'extracted', link_rel: 'extracted',
+  microdata: 'observed', embedded_json: 'observed', json_api: 'observed',
+  account_json: 'observed', page_dom: 'observed',
+};
+
+function enrichmentStateLabel(state) {
+  return state === 'observed' ? 'captured' : state;
+}
+
+function provenanceSourceLabel(source) {
+  if (!source) return '';
+  const name = typeof source.name === 'string' ? source.name.trim() : '';
+  const host = typeof source.host === 'string' ? source.host : '';
+  return name && host && name.toLowerCase() !== host ? `${name} (${host})` : (name || host);
+}
+
+function formatObservedAt(value) {
+  const iso = validEnrichmentDate(value);
+  return iso ? `${iso.slice(0, 10)} ${iso.slice(11, 16)} UTC` : '';
+}
 
 function normalizedFieldValue(field, value) {
   if (!ENRICHMENT_FIELDS.has(field)) return null;
@@ -2773,7 +2802,8 @@ function safeProvenanceHost(value) {
 function normaliseEnrichment(raw, profile) {
   if (!profile || !raw || typeof raw !== 'object' || Array.isArray(raw) ||
       raw.schemaVersion !== 1 || raw.kind !== 'profile_enrichment' ||
-      raw.verdictContribution !== 'none' || !validEnrichmentDate(raw.fetchedAt) ||
+      raw.verdictContribution !== 'none' ||
+      !validEnrichmentDate(raw.observedAt || raw.fetchedAt) ||
       !raw.source || typeof raw.source !== 'object' || Array.isArray(raw.source) ||
       !raw.fields || typeof raw.fields !== 'object' || Array.isArray(raw.fields)) return null;
 
@@ -2786,12 +2816,16 @@ function normaliseEnrichment(raw, profile) {
     if (!ENRICHMENT_FIELDS.has(field) || !entry || typeof entry !== 'object' || Array.isArray(entry) ||
         !entry.provenance || typeof entry.provenance !== 'object' || Array.isArray(entry.provenance)) continue;
     const provenance = entry.provenance;
-    if (!ENRICHMENT_SCHEMAS.has(provenance.schema) || !ENRICHMENT_STATES.has(provenance.epistemicState)) continue;
+    if (!ENRICHMENT_SCHEMAS.has(provenance.schema) ||
+        ENRICHMENT_SCHEMA_STATES[provenance.schema] !== provenance.epistemicState) continue;
     const provenanceSource = provenance.source;
     if (!provenanceSource || typeof provenanceSource !== 'object' || Array.isArray(provenanceSource)) continue;
     const host = safeProvenanceHost(provenanceSource.host);
-    const fetchedAt = validEnrichmentDate(provenance.fetchedAt);
-    if (!host) continue;
+    const observedAt = validEnrichmentDate(provenance.observedAt || provenance.fetchedAt);
+    // Provenance without a source host or an observation time is not
+    // provenance: drop the field so the UI reports it as unavailable
+    // rather than presenting an undated clue as captured evidence.
+    if (!host || !observedAt) continue;
 
     const value = normalizedFieldValue(field, entry.value);
     if (value === null || value === undefined || value === '' ||
@@ -2806,7 +2840,8 @@ function normaliseEnrichment(raw, profile) {
           name: typeof provenanceSource.name === 'string' ? provenanceSource.name.slice(0, 120) : null,
           host,
         },
-        fetchedAt,
+        observedAt,
+        fetchedAt: observedAt,
       },
     };
   }
@@ -2816,7 +2851,8 @@ function normaliseEnrichment(raw, profile) {
     schemaVersion: 1,
     kind: 'profile_enrichment',
     verdictContribution: 'none',
-    fetchedAt: validEnrichmentDate(raw.fetchedAt),
+    observedAt: validEnrichmentDate(raw.observedAt || raw.fetchedAt),
+    fetchedAt: validEnrichmentDate(raw.observedAt || raw.fetchedAt),
     source: { sourceId, name: sourceName, host: sourceHost, profileUrl, fetchedUrl },
     fields,
   };
@@ -2856,7 +2892,8 @@ function profileProvenanceHtml(profile, enrichment, isCurrentCapture = false) {
   const fieldLabels = [
     ['picture', 'Picture'], ['name', 'Name'], ['bio', 'Bio'], ['location', 'Location'],
     ['joined', 'Joined'], ['followers', 'Followers'], ['following', 'Following'],
-    ['posts', 'Posts'], ['verified', 'Verified'], ['lastActive', 'Last active'],
+    ['posts', 'Posts'], ['verified', 'Verified'], ['accountId', 'Account ID'],
+    ['lastActive', 'Last active'],
     ['contactEmail', 'Public email'], ['links', 'Links'],
   ];
   const lines = [];
@@ -2873,14 +2910,19 @@ function profileProvenanceHtml(profile, enrichment, isCurrentCapture = false) {
       missingProvenance = true;
       continue;
     }
-    const { epistemicState, schema, source, fetchedAt } = entry.provenance;
-    const parts = [epistemicState, schema, source.host];
-    const date = fetchedAt && validEnrichmentDate(fetchedAt);
-    if (date) parts.push(`fetched ${date.slice(0, 10)}`);
-    lines.push(`<li>${escHtml(label)} — ${parts.map(escHtml).join(' · ')}</li>`);
+    const { epistemicState, schema, source, observedAt, fetchedAt } = entry.provenance;
+    const parts = [enrichmentStateLabel(epistemicState), schema, provenanceSourceLabel(source)];
+    const observed = formatObservedAt(observedAt || fetchedAt);
+    if (observed) parts.push(`observed ${observed}`);
+    lines.push(`<li>${escHtml(label)} — ${parts.filter(Boolean).map(escHtml).join(' · ')}</li>`);
   }
   if (profile.linkedAccounts.length && enrichment?.fields?.links) {
-    lines.push('<li>Linked accounts — inferred · derived from profile link</li>');
+    const linksProvenance = enrichment.fields.links.provenance;
+    const parts = ['inferred', 'derived from profile link',
+      provenanceSourceLabel(linksProvenance.source)];
+    const observed = formatObservedAt(linksProvenance.observedAt || linksProvenance.fetchedAt);
+    if (observed) parts.push(`observed ${observed}`);
+    lines.push(`<li>Linked accounts — ${parts.filter(Boolean).map(escHtml).join(' · ')}</li>`);
   }
   if (profile.linkedAccounts.length && !enrichment?.fields?.links) missingProvenance = true;
   if (missingProvenance) {
@@ -3537,10 +3579,10 @@ function buildCsvRows(subset) {
     const e = r.evidence || {};
     const provenance = r.provenance || {};
     const enrichment = profile ? normaliseEnrichment(r.enrichment, profile) : null;
-    const fetchedAt = enrichment && validEnrichmentDate(enrichment.fetchedAt);
+    const fetchedAt = enrichment && validEnrichmentDate(enrichment.observedAt || enrichment.fetchedAt);
     const fieldProvenance = enrichment
       ? Object.entries(enrichment.fields).map(([field, entry]) =>
-        `${field}:${entry.provenance.epistemicState}:${entry.provenance.schema}@${entry.provenance.source.host}`).join('|')
+        `${field}:${enrichmentStateLabel(entry.provenance.epistemicState)}:${entry.provenance.schema}@${entry.provenance.source.host}:${entry.provenance.observedAt || entry.provenance.fetchedAt || ''}`).join('|')
       : '';
     return [r.name, r.category, r.status,
      typeof r.confidence === 'number' ? Math.round(r.confidence * 100) : '',
@@ -3553,7 +3595,7 @@ function buildCsvRows(subset) {
      Array.isArray(p.linkedAccounts) ? p.linkedAccounts.map(a => `${a.site}:${a.username}:${safeCaseUrl(a.url) === '#' ? '' : safeCaseUrl(a.url)}`).join(' ') : '',
      provenance.evidenceHash || e.evidenceHash || '', provenance.classifierVersion || e.classifierVersion || '',
      provenance.catalogueHash || e.catalogueHash || '', e.checkedAt || provenance.observedAt || '',
-     fetchedAt ? fetchedAt.slice(0, 10) : '', fieldProvenance]
+     fetchedAt || '', fieldProvenance]
       .map(csvCell)
       .join(',');
   });
