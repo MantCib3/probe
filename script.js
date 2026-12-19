@@ -856,6 +856,8 @@ let lastScannedTarget = ''; // current dork panel target
 let activeDorkEngine  = 'google'; // active tab in dork panel
 let activePivotMode = 'email';
 let dorkResults = [];
+const dorkResultsCache = new Map();
+let dorkSearchGeneration = 0;
 let activeStatusFilter = null; // null = no filter, else a status string
 
 /* ── Turnstile state ─────────────────────────────────────────────────── */
@@ -5648,7 +5650,7 @@ function renderPivotSources() {
  * clickable blue title, green breadcrumb URL, gray snippet text, and an
  * optional lazy-loaded thumbnail pulled from the target page's og:image.
  * Every engine (google/bing/ddg/yandex) renders with this exact layout. */
-function renderDorkResults(searched) {
+function renderDorkResults(searched, loadPreviews = true) {
   if (!dorkResultsList || !dorkStatus) return;
   if (!dorkResults.length) {
     dorkStatus.textContent = searched
@@ -5685,7 +5687,7 @@ function renderDorkResults(searched) {
     `;
   }).join('');
 
-  loadDorkThumbnails();
+  if (loadPreviews) loadDorkThumbnails();
 }
 
 // Lazily fetch an og:image/twitter:image preview for each rendered result.
@@ -5721,6 +5723,7 @@ async function runDorkSearch() {
   if (!lastScannedTarget) return;
   const target = lastScannedTarget;
   const engine = activeDorkEngine;
+  const generation = ++dorkSearchGeneration;
   if (dorkSearchBtn) dorkSearchBtn.disabled = true;
   if (dorkTabs) dorkTabs.querySelectorAll('.dork-tab').forEach(button => button.disabled = true);
   dorkStatus.textContent = `Searching for ${target}. This sends the username to an external search provider…`;
@@ -5730,20 +5733,29 @@ async function runDorkSearch() {
     });
     const payload = await response.json();
     if (!response.ok || !payload.ok) throw new Error(payload.error || 'Dork lookup failed');
-    dorkResults = (Array.isArray(payload.results) ? payload.results : []).slice(0, 8).map((item, idx) => ({
+    if (lastScannedTarget !== target || dorkSearchGeneration !== generation) return;
+    const results = (Array.isArray(payload.results) ? payload.results : []).slice(0, 8).map((item, idx) => ({
       title: item.title || `Result ${idx + 1}`,
       url: item.url,
       snippet: item.snippet || '',
       engine: item.engine || engine,
     }));
-    renderDorkResults(true);
+    dorkResultsCache.set(`${target}\n${engine}`, results);
+    if (activeDorkEngine === engine) {
+      dorkResults = results;
+      renderDorkResults(true);
+    }
   } catch (err) {
-    dorkResults = [];
-    dorkStatus.textContent = (err && err.name === 'TimeoutError') ? 'Dork lookup timed out.' : 'Dork lookup failed.';
-    dorkResultsList.innerHTML = '<div class="wmn-empty">Search failed. Try again when ready.</div>';
+    if (lastScannedTarget === target && dorkSearchGeneration === generation && activeDorkEngine === engine) {
+      dorkResults = [];
+      dorkStatus.textContent = (err && err.name === 'TimeoutError') ? 'Dork lookup timed out.' : 'Dork lookup failed.';
+      dorkResultsList.innerHTML = '<div class="wmn-empty">Search failed. Try again when ready.</div>';
+    }
   } finally {
-    if (dorkSearchBtn) dorkSearchBtn.disabled = !lastScannedTarget;
-    if (dorkTabs) dorkTabs.querySelectorAll('.dork-tab').forEach(button => button.disabled = !lastScannedTarget);
+    if (dorkSearchGeneration === generation) {
+      if (dorkSearchBtn) dorkSearchBtn.disabled = !lastScannedTarget;
+      if (dorkTabs) dorkTabs.querySelectorAll('.dork-tab').forEach(button => button.disabled = !lastScannedTarget);
+    }
   }
 }
 
@@ -6735,6 +6747,8 @@ function startScan(username, cfToken) {
 
   resetScanState();
   renderQuickChecks([]);
+  dorkSearchGeneration++;
+  dorkResultsCache.clear();
   dorkResults = [];
   renderDorkResults();
 
@@ -7204,9 +7218,11 @@ function initEvents() {
       if (!tab || tab.disabled) return;
       activeDorkEngine = tab.dataset.engine || 'google';
       dorkTabs.querySelectorAll('.dork-tab').forEach(btn => btn.classList.toggle('active', btn === tab));
-      dorkResults = [];
-      renderDorkResults();
       updateDorkPanel(lastScannedTarget);
+      const cacheKey = `${lastScannedTarget}\n${activeDorkEngine}`;
+      const searched = dorkResultsCache.has(cacheKey);
+      dorkResults = dorkResultsCache.get(cacheKey) || [];
+      renderDorkResults(searched, false);
     });
   }
   if (dorkSearchBtn) dorkSearchBtn.addEventListener('click', () => { void runDorkSearch(); });
