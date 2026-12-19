@@ -67,6 +67,7 @@ function analystContext(extra = {}) {
   });
   const slices = [
     'stripControls',
+    'safeUrl',
     'localId',
     'ensurePinId',
     'isIsoTimestamp',
@@ -80,6 +81,9 @@ function analystContext(extra = {}) {
   const analystEnd = script.indexOf('\nfunction exportEvidence(', analystStart);
   assert.ok(analystStart >= 0 && analystEnd > analystStart);
   vm.runInContext(script.slice(analystStart, analystEnd), context);
+  vm.runInContext([
+    'mergeDatedRecordLists', 'mergeHandlingPairs', 'prepareSlice3Import',
+  ].map(functionSlice).join('\n'), context);
   return { context, storage };
 }
 
@@ -119,10 +123,16 @@ test('analyst constants and state use the closed slice 1 contract', () => {
     requirement: { decision: '# retain', deadline: '2026-12-31', stopCriteria: 'stop\nnow' },
     actions: [],
   }))), {
-    analystVersion: 2,
+    analystVersion: 3,
     requirement: { decision: '# retain', deadline: '2026-12-31', stopCriteria: 'stop\nnow', updatedAt: null },
     actions: [],
     ach: { ratings: {}, diagnosticity: {}, hypothesisNotes: {}, assumptions: [], sensitivity: [] },
+    caseHandling: null,
+    caseHandlingNote: '',
+    clusters: [],
+    nextProbeTasks: [],
+    nextProbeDismissals: [],
+    clusterSuggestionDismissals: [],
   });
 });
 
@@ -218,7 +228,7 @@ test('analyst state has storage and action bounds and can round-trip', () => {
     })))} }`, context);
   assert.equal(context.saveAnalystState(), true);
   assert.equal(context.loadAnalystState().actions.length, maxActions);
-  assert.equal(context.loadAnalystState().analystVersion, 2);
+  assert.equal(context.loadAnalystState().analystVersion, 3);
 });
 
 test('analyst bundle roundtrip preserves workspace and remaps imported pin IDs', () => {
@@ -252,13 +262,40 @@ test('analyst bundle roundtrip preserves workspace and remaps imported pin IDs',
     stopCriteria: 'Two sources',
   });
   context.setPinDisposition(pin, 'confirmed', 'identity confirmed');
+  context.analystState.clusters = [
+    { id: 'one', label: 'Shared', createdAt: '2026-12-19T00:00:00Z' },
+    { id: 'two', label: 'Shared', createdAt: '2026-12-19T00:00:00Z' },
+  ];
+  pin.analystCluster = { id: 'one', label: 'Shared' };
+  pin.analystHandling = 'local_only';
+  context.analystState.caseHandling = 'share_with_conditions';
+  context.analystState.caseHandlingNote = 'Review first';
+  context.analystState.nextProbeTasks = [{ id: 'task', sourceKey: 's', username: 'alice',
+    label: 'Source @alice', status: 'unknown', createdAt: '2026-12-19T00:00:00Z' }];
+  context.analystState.nextProbeDismissals = [{ key: 'alice|s2', sourceKey: 's2', username: 'alice',
+    label: 'Other @alice', dismissedAt: '2026-12-19T00:00:00Z' }];
+  context.analystState.clusterSuggestionDismissals = [{ key: 'dismissed', basis: 'shared_host',
+    dismissedAt: '2026-12-19T00:00:00Z' }];
   const bundle = context.buildCaseBundle();
-  assert.equal(bundle.analyst.analystVersion, 2);
+  assert.equal(Object.hasOwn(bundle, 'handlingNotice'), false);
+  assert.equal(bundle.analyst.analystVersion, 3);
   assert.equal(bundle.analyst.requirement.decision, 'Identify account');
   assert.equal(bundle.pins[0].analystDisposition, 'confirmed');
   assert.equal(bundle.pins[0].analystGrade.sourceReliability, 'high');
 
   const parsed = context.parseCaseBundle(JSON.stringify(bundle));
+  assert.equal(parsed.analyst.clusters.length, 2);
+  assert.equal(parsed.analyst.nextProbeTasks.length, 1);
+  assert.equal(parsed.analyst.nextProbeDismissals.length, 1);
+  assert.equal(parsed.analyst.clusterSuggestionDismissals.length, 1);
+  assert.equal(parsed.analyst.caseHandling, 'share_with_conditions');
+  assert.equal(parsed.pins[0].analystHandling, 'local_only');
+  assert.equal(parsed.pins[0].analystCluster.id, 'one');
+  const merged = context.prepareSlice3Import({ analystVersion: 3, clusters: [
+    { id: 'local', label: 'Shared', createdAt: '2026-12-19T00:00:00Z' },
+  ] }, parsed.analyst);
+  assert.equal(merged.clusters.filter(cluster => cluster.label === 'Shared').length, 3);
+  assert.doesNotMatch(JSON.stringify(bundle), /"(?:score|total|rank|probability)"\s*:/i);
   assert.equal(parsed.analyst.requirement.decision, 'Identify account');
   assert.notEqual(parsed.pins[0].localId, 'pin-old');
   for (const action of parsed.analyst.actions) {
@@ -270,7 +307,7 @@ test('analyst bundle roundtrip preserves workspace and remaps imported pin IDs',
   const oldBundle = JSON.parse(JSON.stringify(bundle));
   delete oldBundle.analyst;
   const legacy = context.parseCaseBundle(JSON.stringify(oldBundle));
-  assert.equal(legacy.analyst.analystVersion, 2);
+  assert.equal(legacy.analyst.analystVersion, 3);
   assert.equal(legacy.analyst.requirement, null);
   assert.deepEqual(Array.from(legacy.analyst.actions), []);
 });
@@ -537,7 +574,7 @@ test('bundle imports deduplicate/sort actions, preserve existing requirements an
     requirement: { decision: 'local', deadline: null, stopCriteria: '', updatedAt: '2026-12-17T00:00:00Z' },
     actions: [action('duplicate', '2026-12-18T00:00:02Z'), action('old', '2026-12-18T00:00:00Z')],
   });
-  assert.equal(await context.importCaseBundle({ size: 2, async text() { return '{}'; } }), true);
+  assert.equal(await context.importCaseBundle({ size: 2, async text() { return '{}'; } }), true, context.lastWarning);
   assert.equal(context.analystState.requirement.decision, 'local');
   assert.deepEqual(context.analystState.actions.map(entry => entry.id), ['old', 'new', 'duplicate']);
   assert.equal(context.importEvent.type, 'import');
@@ -591,7 +628,7 @@ test('Markdown exports requirement, separate grade axes and escaped hostile log 
     safeFilenameSlug: value => value || 'case',
     mdUrl: () => '[url withheld]',
   });
-  const start = script.indexOf('function exportMarkdown() {');
+  const start = script.indexOf('function exportMarkdown(');
   const end = script.indexOf('\nfunction exportAllImages(', start);
   assert.ok(start >= 0 && end > start);
   const markdownStart = script.indexOf('function markdownText(');
@@ -610,6 +647,9 @@ test('Markdown exports requirement, separate grade axes and escaped hostile log 
   assert.match(exportedMarkdown, /Basis pins: unpinned evidence/);
   assert.match(exportedMarkdown, /Target pin: unpinned evidence/);
   assert.doesNotMatch(exportedMarkdown, /missing\\?-basis\\?-id|missing\\?-target\\?-id/);
+  assert.match(exportedMarkdown, /## Handling/);
+  assert.match(exportedMarkdown, /## Independence clusters/);
+  assert.match(exportedMarkdown, /## Suggested next manual checks/);
 });
 
 test('analyst controls, clear behavior and offline analyst functions stay browser-local', () => {
@@ -624,7 +664,7 @@ test('analyst controls, clear behavior and offline analyst functions stay browse
   assert.match(script, /localStorage\.removeItem\(`\$\{ANALYST_STORAGE_KEY\}_backup`\)/);
   assert.match(script, /if \(reason === null \|\| !reason\.trim\(\)\) return;/);
   assert.match(script, /if \(text === null \|\| !text\.trim\(\)\) return;/);
-  assert.match(script, /window\.confirm\('Delete all saved pins, captures, requirement and analyst log from this browser/);
+  assert.match(script, /window\.confirm\('Delete all saved pins, captures and analyst grades, log, clusters, markings and tasks from this browser/);
   const analystFunctions = [
     'loadAnalystState', 'saveAnalystState', 'recordAnalystAction', 'setPinDisposition',
     'setPinGradeAxis', 'saveRequirement', 'annotatePin', 'revertAnalystAction',
@@ -694,10 +734,12 @@ test('ACH exact action payloads, summary, clear-at-cap and no verdict mutation',
   context.analystBaselineState = JSON.stringify({
     requirement: context.analystState.requirement,
     ach: context.analystState.ach,
+    caseHandling: null, caseHandlingNote: '', clusters: [], nextProbeTasks: [],
+    nextProbeDismissals: [], clusterSuggestionDismissals: [],
   });
   const key = vm.runInContext('ANALYST_STORAGE_KEY', context);
   storage.set(key, JSON.stringify({
-    analystVersion: 2,
+    analystVersion: 3,
     requirement: context.analystState.requirement,
     actions: context.analystState.actions,
     ach: context.analystState.ach,
@@ -713,7 +755,7 @@ test('ACH migration preserves v1 requirement and actions', () => {
     requirement: { decision: 'Assess', deadline: null, stopCriteria: '', updatedAt: null },
     actions: [{ id: 'a', at: '2026-12-18T00:00:00Z', type: 'annotate', reason: 'note' }] };
   const migrated = context.sanitiseAnalystState(v1);
-  assert.equal(migrated.analystVersion, 2);
+  assert.equal(migrated.analystVersion, 3);
   assert.deepEqual(migrated.requirement, context.sanitiseAnalystRequirement(v1.requirement));
   assert.deepEqual(migrated.actions[0], context.sanitiseAnalystAction(v1.actions[0]));
   assert.deepEqual(migrated.ach, context.emptyAchState());
@@ -964,7 +1006,7 @@ test('ACH Markdown escapes notes and never reports rankings or scores', () => {
   assert.match(script, /## Analysis of competing hypotheses/);
   assert.match(script, /This worksheet contains analyst-entered working notes/);
   const achStart = script.indexOf('## Analysis of competing hypotheses');
-  const achEnd = script.indexOf('if (pinnedItems.length)', achStart);
+  const achEnd = script.indexOf('if (exportPins.length)', achStart);
   assert.doesNotMatch(script.slice(achStart, achEnd), /leading|most likely|%/i);
 });
 
@@ -996,4 +1038,457 @@ test('clear-saved removes analyst state and backup without deleting case title o
   assert.equal(storage.get('probe_case_content'), '<p>keep notes</p>');
   assert.equal(context.analystState.actions.length, 0);
   assert.equal(context.requirementForm.dataset.requirementSnapshot, undefined);
+});
+
+test('slice-3 sanitizers migrate v1/v2, allowlist state, and cap handling and cluster data', () => {
+  const { context } = analystContext();
+  const clean = context.sanitiseAnalystState({
+    analystVersion: 2,
+    requirement: { decision: 'retain' },
+    ach: { ratings: { pin: { same_person: 'consistent' } } },
+    caseHandling: 'share_with_conditions',
+    caseHandlingNote: 'c'.repeat(600),
+    clusters: [
+      { id: 'group', label: '<b>Origin</b>', createdAt: '2026-12-19T00:00:00Z', note: 'n'.repeat(600), injected: true },
+      { id: 'group', label: 'Duplicate', createdAt: '2026-12-19T00:00:00Z' },
+    ],
+    unknown: true,
+  });
+  assert.equal(clean.analystVersion, 3);
+  assert.equal(clean.ach.ratings.pin.same_person, 'consistent');
+  assert.equal(clean.caseHandlingNote.length, 500);
+  assert.equal(clean.clusters.length, 1);
+  assert.equal(clean.clusters[0].note.length, 500);
+  assert.equal(Object.hasOwn(clean, 'unknown'), false);
+  assert.equal(context.sanitiseAnalystHandling('private'), null);
+  assert.deepEqual(JSON.parse(JSON.stringify(context.sanitiseHandlingPair({
+    code: 'shareable', note: 'discard this',
+  }))), { code: 'shareable', note: '' });
+  assert.equal(context.sanitiseAnalystClusterRef({ id: '__proto__', label: 'Bad' }), null);
+  assert.equal(context.sanitiseAnalystClusterRef({ id: 'safe', label: '' }), null);
+  assert.equal(context.sanitiseAnalystState({
+    analystVersion: 1, requirement: null, actions: [],
+  }).clusters.length, 0);
+});
+
+test('slice-3 task and dismissal actions are username-scoped and latest-only revertible', () => {
+  const { context } = analystContext();
+  context.analystState = context.emptyAnalystState();
+  context.lastScannedTarget = 'Target';
+  context.$ = () => ({ value: 'Target' });
+  context.saveAnalystState = () => true;
+  context.showCaseWarning = message => { context.lastWarning = message; };
+  const candidate = { name: 'Manual source', sourceId: 'manual-source',
+    category: 'social', status: 'unknown', url: 'https://manual.example/',
+    confidence: 0.4, reasonCodes: ['unchanged'], evidence: { detail: 'unchanged' } };
+  const originalCandidate = JSON.stringify(candidate);
+  assert.equal(context.taskNextProbe(candidate), true);
+  assert.equal(context.pinnedItems.length, 0);
+  assert.equal(context.analystState.nextProbeTasks.length, 1);
+  assert.equal(context.analystState.actions[0].type, 'next_probe_task');
+  const task = context.analystState.nextProbeTasks[0];
+  const getCandidates = state => context.computeNextProbeRecommendations({
+    results: [candidate], username: 'Target', pins: [], analystState: state,
+  });
+  assert.equal(getCandidates(context.analystState).totalCandidates, 0);
+  assert.equal(context.setNextProbeTaskDone(task.id, true), true);
+  assert.equal(getCandidates(context.analystState).totalCandidates, 1);
+  assert.equal(context.setNextProbeTaskDone(task.id, false), true);
+  assert.equal(context.canRevertAnalystAction(context.analystState.actions[0].id), false);
+
+  context.analystState.nextProbeTasks = [];
+  assert.equal(context.dismissNextProbe(candidate, ''), false);
+  assert.equal(context.analystState.actions.length, 3);
+  assert.equal(context.dismissNextProbe(candidate, 'not useful now'), true);
+  const dismissal = context.analystState.nextProbeDismissals[0];
+  assert.equal(getCandidates(context.analystState).totalCandidates, 0);
+  assert.equal(context.restoreNextProbeDismissal(dismissal.key), true);
+  assert.equal(getCandidates(context.analystState).totalCandidates, 1);
+  const restoreAction = context.analystState.actions.at(-1);
+  assert.equal(context.canRevertAnalystAction(restoreAction.id), true);
+  assert.ok(context.revertAnalystAction(restoreAction.id));
+  assert.equal(getCandidates(context.analystState).totalCandidates, 0);
+  assert.equal(context.canRevertAnalystAction(restoreAction.id), false);
+  assert.equal(JSON.stringify(candidate), originalCandidate);
+});
+
+test('slice-3 cluster imports remap colliding IDs and refuse list-cap overflow', () => {
+  const { context } = analystContext();
+  const existing = {
+    analystVersion: 3, clusters: [{ id: 'cluster-a', label: 'Local',
+      createdAt: '2026-12-19T00:00:00Z' }],
+  };
+  const imported = {
+    analystVersion: 3, clusters: [
+      { id: 'cluster-a', label: 'Imported', createdAt: '2026-12-19T00:01:00Z' },
+      { id: 'cluster-b', label: 'Local', createdAt: '2026-12-19T00:02:00Z' },
+    ],
+  };
+  const merged = context.prepareSlice3Import(existing, imported);
+  assert.notEqual(merged.clusterIdMap.get('cluster-a'), 'cluster-a');
+  assert.equal(merged.clusterIdMap.get('cluster-b'), 'cluster-b');
+  assert.equal(merged.clusters.length, 3);
+  assert.throws(() => context.prepareSlice3Import({
+    analystVersion: 3, clusters: Array.from({ length: 100 }, (_, index) => ({
+      id: `c${index}`, label: `Cluster ${index}`, createdAt: '2026-12-19T00:00:00Z',
+    })),
+  }, { analystVersion: 3, clusters: [{
+    id: 'new', label: 'Over cap', createdAt: '2026-12-19T00:00:00Z',
+  }] }), /list limit/);
+});
+
+test('slice-3 imports refuse over-cap merged tasks and dismissals without mutating input', () => {
+  const { context } = analystContext();
+  const at = '2026-12-19T00:00:00Z';
+  const tasks = Array.from({ length: 200 }, (_, i) => ({
+    id: `t${i}`, sourceKey: `s${i}`, username: 'user', label: `Source ${i}`,
+    status: 'unknown', createdAt: at,
+  }));
+  const dismissals = Array.from({ length: 200 }, (_, i) => ({
+    key: `user|s${i}`, sourceKey: `s${i}`, username: 'user',
+    label: `Source ${i}`, dismissedAt: at,
+  }));
+  const suggestions = Array.from({ length: 200 }, (_, i) => ({
+    key: `suggestion-${i}`, basis: 'shared_host', dismissedAt: at,
+  }));
+  for (const [field, values, extra] of [
+    ['nextProbeTasks', tasks, { ...tasks[0], id: 'extra', sourceKey: 'extra' }],
+    ['nextProbeDismissals', dismissals, { ...dismissals[0], key: 'user|extra', sourceKey: 'extra' }],
+    ['clusterSuggestionDismissals', suggestions, { ...suggestions[0], key: 'extra' }],
+  ]) {
+    const existing = { analystVersion: 3, [field]: values };
+    const incoming = { analystVersion: 3, [field]: [extra] };
+    const before = JSON.stringify([existing, incoming]);
+    assert.throws(() => context.prepareSlice3Import(existing, incoming), /list limit/);
+    assert.equal(JSON.stringify([existing, incoming]), before);
+  }
+});
+
+test('slice-3 whole-state baseline refuses stale handling writes without overwriting stored markings', () => {
+  const { context, storage } = analystContext();
+  const baseline = context.emptyAnalystState();
+  const key = vm.runInContext('ANALYST_STORAGE_KEY', context);
+  context.showCaseWarning = message => { context.lastWarning = message; };
+  context.analystState = baseline;
+  context.analystBaselineState = context.analystStateBaseline(baseline);
+  storage.set(key, JSON.stringify({
+    ...baseline, caseHandling: 'local_only', caseHandlingNote: '',
+  }));
+  context.analystState = { ...baseline, caseHandling: 'shareable' };
+  assert.equal(context.saveAnalystState(), false);
+  assert.equal(JSON.parse(storage.get(key)).caseHandling, 'local_only');
+  assert.match(context.lastWarning, /changed in another tab.*markings/i);
+});
+
+test('slice-3 handling distinguishes unmarked, enforces checkpoints, and keeps case markings restrictive', () => {
+  const { context } = analystContext();
+  context.analystState = context.emptyAnalystState();
+  context.saveAnalystState = () => true;
+  const pin = { localId: 'pin', name: 'Source', status: 'unknown' };
+  const verdict = JSON.stringify({ status: pin.status, confidence: pin.confidence, reasonCodes: pin.reasonCodes });
+  context.pinnedItems = [pin];
+  assert.equal(context.setPinHandling(pin, 'share_with_conditions', 'review first', ''), false);
+  assert.equal(pin.analystHandling, undefined);
+  assert.equal(context.setPinHandling(pin, 'share_with_conditions', 'review first', 'case reason'), true);
+  assert.equal(context.analystState.caseHandling, null);
+  assert.equal(context.effectiveHandlingCode(pin, context.analystState), 'share_with_conditions');
+  assert.equal(context.planHandlingExport([pin], context.analystState).requiresCheckpoint, true);
+  assert.equal(context.setCaseHandling('local_only', '', 'keep private'), true);
+  const plan = context.planHandlingExport([pin], context.analystState);
+  assert.equal(context.effectiveHandlingCode(pin, context.analystState), 'local_only');
+  assert.equal(plan.redactionAvailable, false);
+  assert.equal(context.planHandlingExport([{ name: 'Unmarked' }], context.emptyAnalystState()).unmarkedCount, 1);
+  context.buildRedactedExport([pin], {}, context.analystState);
+  assert.equal(JSON.stringify({ status: pin.status, confidence: pin.confidence, reasonCodes: pin.reasonCodes }), verdict);
+});
+
+test('handling checkpoint opens only for a pending export and remains closed after cancellation', () => {
+  const { context } = analystContext();
+  const cancel = { addEventListener(_type, handler) { this.handler = handler; } };
+  const checkpoint = {
+    dataset: {}, innerHTML: '',
+    querySelector: () => cancel,
+    querySelectorAll: () => [],
+  };
+  context.$ = id => id === 'npExportCheckpoint' ? checkpoint : null;
+  context.escHtml = value => String(value);
+  context.pinnedItems = [{ localId: 'private', analystHandling: 'local_only' }];
+  context.analystState = context.emptyAnalystState();
+  vm.runInContext(functionSlice('renderHandling'), context);
+  vm.runInContext(functionSlice('exportCaseBundle'), context);
+  context.renderHandling();
+  assert.equal(checkpoint.innerHTML, '');
+  assert.equal(context.exportCaseBundle(), null);
+  assert.equal(checkpoint.dataset.exportKind, 'bundle');
+  assert.match(checkpoint.innerHTML, /Export handling checkpoint/);
+  cancel.handler();
+  context.renderHandling();
+  assert.equal(checkpoint.dataset.exportKind, undefined);
+  assert.equal(checkpoint.innerHTML, '');
+});
+
+test('redacted Markdown includes safe handling, clusters and recommendation reasons', () => {
+  let output = '';
+  const { context } = analystContext({
+    pinnedItems: [
+      { localId: 'private', name: 'Secret pin', sourceId: 'private', status: 'found', analystHandling: 'local_only' },
+      { localId: 'public', name: 'Public', status: 'found', analystCluster: { id: 'cluster', label: '<script>origin</script>' } },
+    ],
+    analystState: { analystVersion: 3, clusters: [{
+      id: 'cluster', label: '<script>origin</script>', createdAt: '2026-12-19T00:00:00Z',
+    }] },
+    results: [{ name: '<script>candidate</script>', sourceId: 'candidate', category: 'forum', status: 'unknown' }],
+    manualResults: [], lastScannedTarget: 'alice',
+    $: id => id === 'npTitle' ? { value: 'Case' } : { innerText: '' },
+    URL: { createObjectURL: blob => { output = blob.parts.join(''); return 'blob:fixture'; }, revokeObjectURL() {} },
+    Blob: class { constructor(parts) { this.parts = parts; } },
+    document: { createElement: () => ({ click() {} }) },
+    safeFilenameSlug: () => 'case', mdUrl: () => '[url withheld]',
+  });
+  const start = script.indexOf('function markdownText(');
+  const end = script.indexOf('\nfunction exportAllImages(', start);
+  vm.runInContext(script.slice(start, end), context);
+  context.analystState = context.sanitiseAnalystState(context.analystState);
+  context.saveAnalystState = () => true;
+  context.exportMarkdown('redacted');
+  assert.match(output, /## Handling/);
+  assert.match(output, /redacted; 1 local\\?-only pin/);
+  assert.match(output, /## Independence clusters/);
+  assert.match(output, /&lt;script&gt;origin&lt;\/script&gt;/);
+  assert.match(output, /&lt;script&gt;candidate&lt;\/script&gt;/);
+  assert.match(output, /Automatic check could not decide/);
+  assert.doesNotMatch(output, /Secret pin|<script>/i);
+  assert.doesNotMatch(output, /\b(?:score|total|rank|probability)\s*:/i);
+});
+
+test('next-probe candidates are status-aware, deduplicated and ranked without exposing points', () => {
+  const { context } = analystContext();
+  const pins = [
+    { localId: 'confirmed', name: 'Source A', category: 'social', status: 'found', analystDisposition: 'confirmed' },
+    { localId: 'graded', name: 'Source B', category: 'forum', status: 'found',
+      analystGrade: { sourceReliability: 'high' } },
+    { localId: 'rated', name: 'Source C', category: 'video', status: 'found' },
+  ];
+  const input = {
+    username: 'Target',
+    results: [
+      { name: 'Social next', sourceId: 'social-next', category: 'social', status: 'unknown', url: 'https://social.example/u' },
+      { name: 'Forum next', sourceId: 'forum-next', category: 'forum', status: 'blocked' },
+      { name: 'Open category', sourceId: 'new-next', category: 'new', status: 'unknown' },
+      { name: 'Decided', sourceId: 'decided', category: 'new', status: 'not_found' },
+      { name: 'Manual duplicate', sourceId: 'manual-id', category: 'new', status: 'blocked' },
+    ],
+    manualResults: [{ name: 'Manual duplicate', sourceId: 'manual-id', category: 'new', status: 'unknown' }],
+    pins,
+    analystState: { analystVersion: 2, ach: { ratings: { rated: { same_person: 'consistent' } } } },
+  };
+  const result = JSON.parse(JSON.stringify(context.computeNextProbeRecommendations(input)));
+  assert.equal(result.totalCandidates, 4);
+  assert.deepEqual(result.recommendations.map(item => item.sourceKey),
+    ['social-next', 'manual-id', 'new-next', 'forum-next']);
+  const newCategory = result.recommendations.find(item => item.sourceKey === 'new-next');
+  assert.deepEqual(newCategory.reasons, [
+    'Automatic check could not decide (unknown). A manual check may resolve it.',
+    "No confirmed or found pin yet in category 'new'; this would open a new category.",
+    "Open hypotheses have no rated evidence in category 'new' yet; a result here could help discriminate between them.",
+  ]);
+  assert.match(result.recommendations.find(item => item.sourceKey === 'social-next').reasons[1], /already has confirmed pin/);
+  assert.match(result.recommendations.find(item => item.sourceKey === 'manual-id').reasons[0], /unknown/);
+  assert.ok(result.recommendations.find(item => item.sourceKey === 'manual-id').reasons
+    .includes('Also listed with status blocked.'));
+  assert.match(result.recommendations.find(item => item.sourceKey === 'forum-next').reasons[0], /blocked/);
+  assert.equal(result.recommendations.every(item => !Object.hasOwn(item, 'points')
+    && !Object.hasOwn(item, 'score')), true);
+  assert.equal(context.computeNextProbeRecommendations({ username: '', results: input.results }).totalCandidates, 0);
+  const pinned = context.computeNextProbeRecommendations({ ...input,
+    pins: [...pins, { name: 'Pinned', sourceId: 'new-next', category: 'new' }] });
+  assert.equal(pinned.totalCandidates, 3);
+  const dismissed = context.computeNextProbeRecommendations({ ...input,
+    analystState: { analystVersion: 3, nextProbeDismissals: [{
+      key: 'other|new-next', sourceKey: 'new-next', username: 'other',
+      label: 'Open category @other', reason: 'skip', dismissedAt: '2026-12-19T00:00:00Z', restoredAt: null,
+    }] } });
+  assert.equal(dismissed.totalCandidates, 4);
+  const active = context.computeNextProbeRecommendations({ ...input,
+    analystState: { analystVersion: 3, nextProbeDismissals: [{
+      key: 'target|new-next', sourceKey: 'new-next', username: 'target',
+      label: 'Open category @target', reason: 'skip', dismissedAt: '2026-12-19T00:00:00Z', restoredAt: null,
+    }] } });
+  assert.equal(active.totalCandidates, 3);
+});
+
+test('cluster summary and origin suggestions are derived without assigning identity', () => {
+  const { context } = analystContext({ linkedAccountsFor: () => [] });
+  const pins = [
+    { localId: 'p1', name: 'One', category: 'social', status: 'found', analystDisposition: 'confirmed',
+      url: 'https://same.example/a', analystCluster: { id: 'c1', label: 'Origin' } },
+    { localId: 'p2', name: 'Two', category: 'forum', status: 'found', analystDisposition: 'confirmed',
+      url: 'https://same.example/b' },
+    { localId: 'p3', name: 'Three', category: 'video', status: 'found', analystDisposition: 'confirmed',
+      url: 'https://other.example/c' },
+  ];
+  const summary = JSON.parse(JSON.stringify(context.computeClusterSummary(pins, [
+    { id: 'c1', label: 'Origin', createdAt: '2026-12-19T00:00:00Z' },
+  ])));
+  assert.equal(summary.distinctClusterCount, 1);
+  assert.equal(summary.clusteredPinCount, 1);
+  assert.equal(summary.unclusteredPinCount, 2);
+  assert.equal(summary.unclusteredConfirmed, true);
+  assert.equal(summary.singleClusterCorroboration, false);
+  const suggestions = JSON.parse(JSON.stringify(context.computeClusterSuggestions(pins, { analystVersion: 3 })));
+  assert.equal(suggestions.length, 1);
+  assert.equal(suggestions[0].basis, 'shared_host');
+  assert.equal(suggestions[0].pinIds.length, 2);
+  assert.equal(suggestions[0].mergesClusters, false);
+});
+
+test('cluster suggestions scope account IDs by source and support exact profile and linked accounts', () => {
+  const { context } = analystContext({
+    linkedAccountsFor: links => links.includes('linked') ? [{ site: 'Other', username: 'target' }] : [],
+  });
+  const a = { localId: 'a', name: 'Source', sourceId: 'source', profile: { accountId: 'private-id', links: ['linked', 'https://other.example/target'] } };
+  const b = { localId: 'b', name: 'Other', sourceId: 'other', username: 'target',
+    url: 'https://other.example/target', profile: { accountId: 'private-id' } };
+  let suggestions = context.computeClusterSuggestions([a, b], context.emptyAnalystState());
+  assert.equal(suggestions.some(item => item.basis === 'shared_account_id'), false);
+  assert.equal(suggestions.some(item => item.basis === 'linked_account'), true);
+  assert.equal(suggestions.some(item => item.basis === 'profile_link'), true);
+  a.profile.links = ['https://other.example/'];
+  suggestions = context.computeClusterSuggestions([a, b], context.emptyAnalystState());
+  assert.equal(suggestions.some(item => item.basis === 'profile_link'), false);
+  b.sourceId = 'source';
+  suggestions = context.computeClusterSuggestions([a, b], context.emptyAnalystState());
+  const shared = suggestions.find(item => item.basis === 'shared_account_id');
+  assert.ok(shared);
+  assert.doesNotMatch(shared.detail, /private-id/);
+});
+
+test('cluster confirmation, editing, dismissals and failed saves preserve pin verdicts', () => {
+  const { context } = analystContext({ linkedAccountsFor: () => [] });
+  context.analystState = context.emptyAnalystState();
+  context.saveAnalystState = () => true;
+  const pins = ['a', 'b', 'c'].map(localId => ({
+    localId, name: localId, status: 'found', confidence: 0.7,
+    reasonCodes: ['kept'], analystDisposition: 'confirmed', url: `https://same.example/${localId}`,
+  }));
+  context.pinnedItems = pins;
+  const verdicts = JSON.stringify(pins.map(({ status, confidence, reasonCodes }) => ({ status, confidence, reasonCodes })));
+  const first = context.createCluster('Same name');
+  const second = context.createCluster('Same name');
+  assert.notEqual(first.id, second.id);
+  assert.equal(context.assignPinCluster(pins[0], first.id), true);
+  assert.equal(context.renameCluster(first.id, 'Renamed'), true);
+  assert.equal(pins[0].analystCluster.label, 'Renamed');
+  assert.equal(context.assignPinCluster(pins[0], null), true);
+  const suggestion = context.computeClusterSuggestions(pins, context.analystState)[0];
+  assert.equal(context.dismissClusterSuggestion(suggestion, 'later'), true);
+  assert.equal(context.computeClusterSuggestions(pins, context.analystState).length, 0);
+  assert.equal(context.restoreClusterSuggestionDismissal(suggestion.key), true);
+  assert.equal(context.confirmClusterSuggestion(suggestion, first.id), true);
+  assert.equal(context.analystState.actions.filter(action => action.type === 'cluster_assign' && action.reason.startsWith('Confirmed suggestion:')).length, 3);
+  let summary = context.computeClusterSummary(pins, context.analystState.clusters);
+  assert.equal(summary.singleClusterCorroboration, true);
+  context.assignPinCluster(pins[2], second.id);
+  summary = context.computeClusterSummary(pins, context.analystState.clusters);
+  assert.equal(summary.singleClusterCorroboration, false);
+  assert.equal(JSON.stringify(pins.map(({ status, confidence, reasonCodes }) => ({ status, confidence, reasonCodes }))), verdicts);
+  const before = JSON.stringify({ state: context.analystState, pins });
+  const record = context.recordAnalystAction;
+  let assignments = 0;
+  context.recordAnalystAction = (...args) => {
+    if (args[0].type === 'cluster_assign' && ++assignments === 2) return null;
+    return record(...args);
+  };
+  assert.equal(context.confirmClusterSuggestion(suggestion, 'New cluster'), false);
+  assert.equal(JSON.stringify({ state: context.analystState, pins }), before);
+  context.recordAnalystAction = record;
+  context.saveAnalystState = () => false;
+  assert.equal(context.confirmClusterSuggestion(suggestion, 'New cluster'), false);
+  assert.equal(JSON.stringify({ state: context.analystState, pins }), before);
+});
+
+test('failed handling revert restores current conditions', () => {
+  const { context } = analystContext();
+  context.analystState = context.emptyAnalystState();
+  context.saveAnalystState = () => true;
+  const pin = { localId: 'p', name: 'Pin' };
+  context.pinnedItems = [pin];
+  assert.equal(context.setPinHandling(pin, 'share_with_conditions', 'old note', 'reason'), true);
+  assert.equal(context.setPinHandling(pin, 'share_with_conditions', 'current note', 'reason'), true);
+  const action = context.analystState.actions.at(-1);
+  context.saveAnalystState = () => false;
+  assert.equal(context.revertAnalystAction(action.id), false);
+  assert.equal(pin.analystHandlingNote, 'current note');
+});
+
+test('handling export planning and redaction remove local-only data and linked ACH records', () => {
+  const { context } = analystContext();
+  const pins = [
+    { localId: 'private-id', name: 'Private Unique', username: 'private-user',
+      sourceId: 'private-source', url: 'https://private.example/path', captureId: 'capture-private',
+      analystHandling: 'local_only', analystHandlingNote: 'unique-private-note',
+      analystCluster: { id: 'private-cluster', label: 'unique-private-cluster' } },
+    { localId: 'public-id', name: 'Public', username: 'public-user',
+      sourceId: 'public-source', url: 'https://public.example/path', analystHandling: 'shareable',
+      analystCluster: { id: 'public-cluster', label: 'Public cluster' } },
+  ];
+  const state = {
+    analystVersion: 3,
+    clusters: [
+      { id: 'private-cluster', label: 'unique-private-cluster', createdAt: '2026-12-19T00:00:00Z' },
+      { id: 'public-cluster', label: 'Public cluster', createdAt: '2026-12-19T00:00:00Z' },
+    ],
+    ach: { ratings: { 'private-id': { same_person: 'consistent' }, 'public-id': { same_person: 'inconsistent' } } },
+    actions: [
+      { id: 'private-action', at: '2026-12-19T00:00:00Z', type: 'handling',
+        targetPinId: 'private-id', targetLabel: 'Private Unique @private-user',
+        reason: 'unique-private-action-reason', field: 'handling',
+        prev: null, next: { code: 'local_only', note: 'unique-private-note' } },
+      { id: 'public-action', at: '2026-12-19T00:00:01Z', type: 'handling',
+        targetPinId: 'public-id', targetLabel: 'Public @public-user',
+        reason: 'public action', field: 'handling',
+        prev: null, next: { code: 'shareable', note: '' } },
+      { id: 'ach-private-reference', at: '2026-12-19T00:00:02Z', type: 'ach_assumption_added',
+        targetPinId: null, targetLabel: '', reason: 'basis', assumptionId: 'a1',
+        after: { id: 'a1', text: 'assumption', basisPinIds: ['private-id'], status: 'untested', note: '' } },
+    ],
+  };
+  const plan = JSON.parse(JSON.stringify(context.planHandlingExport(pins, state)));
+  assert.equal(plan.requiresCheckpoint, true);
+  assert.equal(plan.localOnlyPins.length, 1);
+  assert.equal(plan.redactionAvailable, true);
+  const redacted = context.buildRedactedExport(pins, {
+    'https://private.example/path': { url: 'https://private.example/path', captureId: 'capture-private',
+      metadata: { title: 'unique-private-capture' } },
+    'private-id': { metadata: { title: 'unique-private-local-key' } },
+    'capture-private': { metadata: { title: 'unique-private-capture-key' } },
+    'https://public.example/path': { url: 'https://public.example/path', captureId: 'capture-public' },
+  }, state);
+  const serialized = JSON.stringify(redacted);
+  for (const secret of ['Private Unique', 'private-user', 'private.example', 'capture-private',
+    'private-id', 'unique-private-note', 'unique-private-cluster', 'unique-private-action-reason',
+    'unique-private-capture', 'unique-private-local-key', 'unique-private-capture-key']) {
+    assert.equal(serialized.includes(secret), false, secret);
+  }
+  assert.equal(redacted.pins.length, 1);
+  assert.equal(Object.keys(redacted.captures).length, 1);
+  assert.equal(redacted.analyst.ach.ratings['public-id'].same_person, 'inconsistent');
+  assert.equal(redacted.analyst.clusters.length, 1);
+  assert.equal(redacted.analyst.actions.length, 2);
+  assert.deepEqual(JSON.parse(JSON.stringify(redacted.analyst.actions.find(action =>
+    action.id === 'ach-private-reference').after.basisPinIds)), []);
+  assert.equal(context.planHandlingExport([], {
+    analystVersion: 3, caseHandling: 'local_only',
+  }).redactionAvailable, false);
+  assert.equal(context.planHandlingExport([], { analystVersion: 3 }).requiresCheckpoint, false);
+});
+
+test('slice-3 recommendation and render paths remain browser-local and never auto-open', () => {
+  const pureAndRender = ['computeNextProbeRecommendations', 'computeClusterSuggestions',
+    'renderNextProbe', 'renderClusters', 'renderHandling']
+    .map(functionSlice).join('\n');
+  assert.doesNotMatch(pureAndRender, /\bfetch\s*\(|XMLHttpRequest|window\.open|rel=["']prefetch/i);
+  assert.match(pureAndRender, /target="_blank" rel="noopener noreferrer"/);
+  assert.match(pureAndRender, /safeUrl\(item\.url\)/);
+  assert.doesNotMatch(script, /analystState[^;]*score\s*:/);
 });

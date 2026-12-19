@@ -23,9 +23,16 @@ identity.
   "pins": [],
   "captures": [],
   "analyst": {
-    "analystVersion": 1,
+    "analystVersion": 3,
     "requirement": null,
-    "actions": []
+    "actions": [],
+    "ach": {},
+    "caseHandling": null,
+    "caseHandlingNote": "",
+    "clusters": [],
+    "nextProbeTasks": [],
+    "nextProbeDismissals": [],
+    "clusterSuggestionDismissals": []
   },
   "notes": "Screenshots omitted"
 }
@@ -42,7 +49,7 @@ identity.
 | `generatedAt` | ISO timestamp at which the export was generated. |
 | `pins` | Allowlisted local pin snapshots. |
 | `captures` | Allowlisted capture metadata for pins/case URLs. |
-| `analyst` | Optional additive analyst workspace object. New exports always include version 1, including an empty workspace. |
+| `analyst` | Optional additive analyst workspace object. New exports include version 3, including an empty workspace. |
 | `notes` | Informational v1 string, not the note text store. It states that screenshots are omitted. |
 
 Unknown fields are not part of v1 and are dropped during bundle construction
@@ -55,8 +62,9 @@ The optional `analyst` field is an additive extension of bundle v1; the bundle
 and envelope version numbers remain `1`. A reader from before the analyst
 extension ignores and drops this field and pin analyst fields when it imports
 and re-exports a bundle. That downgrade is lossy: analyst requirements, actions,
-grades and dispositions are not preserved by old readers. Absence of `analyst`
-is valid and means the bundle came from a pre-extension reader.
+grades, dispositions, ACH, clusters, tasks, dismissals and handling markings are
+not preserved by old readers. Absence of `analyst` is valid and means the bundle
+came from a pre-extension reader.
 
 ## Local IDs
 
@@ -100,8 +108,9 @@ or operator chooses and must be handled as untrusted data on import.
 
 ## Analyst ACH extension
 
-The optional `analyst` object is version `2` in slice 2 and adds an additive
-`ach` worksheet. It retains bundle and envelope versions `1`. ACH includes sparse
+The optional `analyst` object was version `2` in slice 2 and adds an additive
+`ach` worksheet. Slice 3 writes version `3` and retains bundle and envelope
+versions `1`. ACH includes sparse
 ratings, diagnosticity, hypothesis notes, assumptions and sensitivity entries.
 It never changes evidence or verdict fields.
 
@@ -115,9 +124,38 @@ must satisfy action, byte-size and ACH structural caps before any mutation;
 failed imports leave pins, captures, analyst state and storage unchanged.
 
 `ach_cleared.before` snapshots are remapped with the same pin-ID and entry-ID
-rules. Older slice-1 readers ignore the additive `ach` field. A slice-1 tab
-saving over slice-2 state can downgrade and drop the worksheet; this known
-risk is not silently merged across tabs.
+rules. Older readers ignore additive fields they do not know; a pre-slice-3
+read/re-export can therefore downgrade and drop later fields.
+
+## Analyst slice-3 fields
+
+The version-3 analyst object adds case handling and note, up to 100 cluster
+registry entries, up to 200 manual-check tasks, up to 200 recommendation
+dismissals, and up to 200 cluster-suggestion dismissals. Pins may include
+`analystCluster: {id,label}`, `analystHandling`, and
+`analystHandlingNote`; null or absent means unclustered/unmarked. Handling
+codes are `shareable`, `share_with_conditions`, and `local_only`; markings are
+not encryption. `local_only` is most restrictive, followed by conditions,
+shareable, and unmarked.
+
+Redacted bundle exports carry `analyst.redaction` with
+`excludedLocalOnlyCount` and `redactedAt`. The marker describes the exported
+file and is not retained in the receiving analyst state. Redaction excludes
+local-only pins, linked captures, actions targeting those pins or labels, their
+ACH pin references, empty clusters, and matching tasks/dismissals. Free-text
+title, notes, requirement, hypothesis and action reason fields are not scrubbed.
+Import of a marked bundle displays that it is incomplete. Redacted export is
+unavailable when the case itself is marked `local_only`.
+
+Imports regenerate pin IDs and remap cluster refs and cluster action snapshots.
+Cluster ID collisions with different labels are regenerated; same-label
+clusters with different IDs remain distinct. Tasks merge by ID and latest
+update, dismissals by key and latest dismissal/restore timestamp. Case handling
+merges by most-restrictive-wins and cannot be lowered by import. The 100/200
+list caps and the existing 512 KiB / 1000-action caps are checked before import
+mutation. Cross-tab analyst state uses a whole-state baseline conflict refusal;
+pin-level markings use existing persistence and are visible in another tab on
+reload, not through live synchronization.
 
 ## Import and limits
 
@@ -132,7 +170,7 @@ account state. Imported `title` and `notesText` follow the case fields; `notes`
 is informational and does not contain note text. Imported notes are appended as
 plain text without replacing existing formatting.
 
-When `analyst` is present, it must be version 1 or 2. Its action list may contain at
+When `analyst` is present, it must be version 1, 2, or 3. Its action list may contain at
 most **1000** entries; a larger list or unsupported analyst version rejects the
 bundle. During import, pin IDs are regenerated as fresh browser-local IDs.
 Action `targetPinId` references are remapped to those new IDs; references to
@@ -146,10 +184,12 @@ requirement. Existing analyst actions are never replaced by imported history.
 An imported pin is matched to an existing pin when their URLs and names match
 and their usernames match or either username is empty. Without an imported URL,
 name and username must both match. A match keeps the existing pin, including
-its grade and disposition, and remaps imported worksheet references to it.
+its grade, disposition, cluster, and most restrictive handling, and remaps
+imported worksheet references to it.
 Different non-empty usernames on the same URL remain separate pins.
 
-Pins may carry the allowlisted `analystDisposition` and `analystGrade` fields.
+Pins may carry the allowlisted `analystDisposition`, `analystGrade`,
+`analystCluster`, `analystHandling`, and `analystHandlingNote` fields.
 These are human-entered analyst assessments and are independent of verdict
 status, confidence, reason codes, evidence and provenance; import/export does
 not convert one into another. See [Analyst workspace](analyst-workspace.md) for
