@@ -1487,6 +1487,50 @@ function renderNextProbe() {
     }
 }
 
+function renderPivotLeads() {
+  const list = $('npPivotLeadsList');
+  if (!list) return;
+  const computed = computePivotLeads(pinnedItems, { currentUsername: lastScannedTarget });
+  if (!pinnedItems.length) {
+    list.innerHTML = '<p class="np-empty">Pin a found result to see pivot leads from its captured profile.</p>';
+    return;
+  }
+  if (!computed.totalLeads) {
+    list.innerHTML = '<p class="np-empty">No pivot leads in pinned profiles yet. Leads come only from captured profile links and bios.</p>';
+    return;
+  }
+  const labels = { linked_handle: 'Linked handle', external_domain: 'External domain', bio_mention: 'Mentioned in bio' };
+  list.innerHTML = `${computed.totalLeads > 20 ? `<p class="np-analyst-note">Showing 20 of ${computed.totalLeads} leads.</p>` : ''}
+    ${computed.leads.map(lead => {
+      const href = lead.url ? safeUrl(lead.url) : '#';
+      const link = href !== '#' ? `<a href="${escHtml(href)}" target="_blank" rel="noopener noreferrer">Open ${lead.kind === 'external_domain' ? 'domain' : 'profile'}</a>` : '';
+      return `<article class="np-nextprobe-card">
+        <strong>${escHtml(labels[lead.kind])}: ${escHtml(lead.handle ? `@${lead.handle}` : lead.domain)}</strong>
+        <ul>${lead.sources.map(source => {
+          const provenance = source.provenance
+            ? `${source.provenance.epistemicState} · ${source.provenance.schema} · ${source.provenance.host} · observed ${formatObservedAt(source.provenance.observedAt)}`
+            : 'provenance unavailable — unverified clue';
+          return `<li>from ${escHtml(source.pinLabel)} · ${escHtml(source.field)} · ${escHtml(provenance)}</li>`;
+        }).join('')}</ul>
+        ${lead.sourcesTruncated ? '<span>Additional sources omitted.</span>' : ''}
+        <div class="np-analyst-actions">
+          ${lead.handle ? `<button type="button" data-pivot-probe="${escHtml(lead.handle)}">Probe @${escHtml(lead.handle)}</button>` : ''}
+          ${link}
+        </div>
+      </article>`;
+    }).join('')}`;
+  list.querySelectorAll('[data-pivot-probe]').forEach(button => button.addEventListener('click', () => {
+    probePivotHandle(button.dataset.pivotProbe);
+  }));
+}
+
+function probePivotHandle(handle) {
+  if (scanActive || typeof handle !== 'string' || !/^[A-Za-z0-9._-]{1,50}$/.test(handle)) return;
+  if (!window.confirm(`Probe @${handle}? This starts a new scan and replaces current results; pins are kept.`)) return;
+  usernameInput.value = handle;
+  scanBtn.click();
+}
+
 function renderClusters() {
     const summaryEl = $('npClusterSummary');
     const listEl = $('npClusterList');
@@ -1652,6 +1696,7 @@ function updateNotepad() {
   if (typeof renderRequirement === 'function') renderRequirement();
   if (typeof renderAchWorksheet === 'function') renderAchWorksheet();
   if (typeof renderAnalystLog === 'function') renderAnalystLog();
+  if (typeof renderPivotLeads === 'function') renderPivotLeads();
   if (typeof renderNextProbe === 'function') renderNextProbe();
   if (typeof renderClusters === 'function') renderClusters();
   if (typeof renderHandling === 'function') renderHandling();
@@ -3084,6 +3129,88 @@ function computeClusterSuggestions(pins, analystStateValue) {
     else if (!existing.detail.includes(suggestion.detail)) existing.detail += `; ${suggestion.detail}`;
   }
   return [...unique.values()];
+}
+
+function computePivotLeads(pins, options = {}) {
+  const leads = new Map();
+  const sourcePins = new Map();
+  const sourceKeys = new Map();
+  const mentions = [];
+  const current = typeof options.currentUsername === 'string' ? options.currentUsername.toLowerCase() : '';
+  const add = (kind, value, source) => {
+    const key = `${kind}:${(value.handle || value.domain).toLowerCase()}`;
+    if (!leads.has(key)) {
+      leads.set(key, { key, kind, clueKind: kind === 'bio_mention' ? 'handle_lead' : 'profile_link',
+        ...value, epistemicState: 'inferred', vettingState: 'unvetted', verdictContribution: 'none', sources: [] });
+      sourcePins.set(key, new Set());
+      sourceKeys.set(key, new Set());
+    }
+    const lead = leads.get(key);
+    const identities = sourcePins.get(key);
+    identities.add(source.pinId);
+    const sources = sourceKeys.get(key);
+    const sourceKey = JSON.stringify([source.pinId, source.field]);
+    if (!sources.has(sourceKey)) {
+      sources.add(sourceKey);
+      if (lead.sources.length < 10) lead.sources.push(source);
+      else lead.sourcesTruncated = true;
+    }
+    if (kind === 'external_domain' && identities.size >= 2) lead.clueKind = 'shared_link';
+  };
+  for (const [index, pin] of (Array.isArray(pins) ? pins : []).entries()) {
+    if (!pin || pin.status !== 'found' || pin.analystDisposition === 'excluded' || pin.analystDisposition === 'rejected') continue;
+    if (Array.isArray(pin.profile?.links) && pin.profile.links.length > 5) continue;
+    const profile = normaliseProfile(pin.profile);
+    if (!profile) continue;
+    const enrichment = normaliseEnrichment(pin.enrichment, profile);
+    const source = field => {
+      const p = enrichment?.fields?.[field]?.provenance;
+      return { pinId: pin.localId || `pin-${index}`, pinLabel: stripControls(`${pin.name || 'Source'}${pin.username ? ` @${pin.username}` : ''}`),
+        field, provenance: p ? { epistemicState: p.epistemicState, schema: p.schema, host: p.source.host, observedAt: p.observedAt } : null };
+    };
+    const own = typeof pin.username === 'string' ? pin.username.toLowerCase() : '';
+    const validHandle = handle => typeof handle === 'string' && /^[A-Za-z0-9._-]{1,50}$/.test(handle)
+      && handle.toLowerCase() !== own && handle.toLowerCase() !== current;
+    const linkedHere = new Set();
+    let ownHost = '';
+    try { ownHost = new URL(pin.url).hostname.toLowerCase().replace(/^www\./, ''); } catch (_) {}
+    const considerUrl = (raw, field) => {
+      const url = httpsUrl(raw);
+      if (!url || safeUrl(url) === '#') return;
+      const matches = linkedAccountsFor([url]);
+      if (matches.length) {
+        for (const account of matches) {
+          if (!validHandle(account.username)) continue;
+          linkedHere.add(account.username.toLowerCase());
+          add('linked_handle', { handle: account.username, site: account.site, url }, source(field));
+        }
+        return;
+      }
+      const domain = new URL(url).hostname.toLowerCase().replace(/^www\./, '');
+      if (domain && domain !== ownHost) add('external_domain', { domain, url }, source(field));
+    };
+    for (const url of profile.links) considerUrl(url, 'links');
+    const bio = profile.bio || '';
+    if (/[\u0000-\u001f\u007f-\u009f\u200e\u200f\u202a-\u202e\u2066-\u2069]/u.test(bio)) continue;
+    const urls = bio.match(/https:\/\/[^\s<>"']+/gi) || [];
+    for (const url of urls.slice(0, 5)) considerUrl(url.replace(/[).,;]+$/, ''), 'bio');
+    const re = /(?:^|[\s(])@([A-Za-z0-9._-]{2,50})(?![A-Za-z0-9._-])/g;
+    for (const match of bio.matchAll(re)) {
+      const handle = match[1].replace(/[._-]+$/, '');
+      if (handle.length < 2 || /^\d+$/.test(handle) || !validHandle(handle) || linkedHere.has(handle.toLowerCase())) continue;
+      mentions.push({ handle, source: source('bio') });
+    }
+  }
+  for (const mention of mentions) {
+    const linked = leads.get(`linked_handle:${mention.handle.toLowerCase()}`);
+    if (linked) add('linked_handle', { handle: linked.handle, site: linked.site, url: linked.url }, mention.source);
+    else add('bio_mention', { handle: mention.handle }, mention.source);
+  }
+  const rank = { linked_handle: 0, external_domain: 1, bio_mention: 2 };
+  const sorted = [...leads.values()].sort((a, b) => rank[a.kind] - rank[b.kind] ||
+    sourceKeys.get(b.key).size - sourceKeys.get(a.key).size ||
+    compareCodeUnits((a.handle || a.domain).toLowerCase(), (b.handle || b.domain).toLowerCase()));
+  return { leads: sorted.slice(0, 20), totalLeads: sorted.length };
 }
 
 function planHandlingExport(pins, analystStateValue) {
