@@ -1526,7 +1526,6 @@ function renderPivotLeads() {
 
 function probePivotHandle(handle) {
   if (scanActive || typeof handle !== 'string' || !/^[A-Za-z0-9._-]{1,50}$/.test(handle)) return;
-  if (!window.confirm(`Probe @${handle}? This starts a new scan and replaces current results; pins are kept.`)) return;
   usernameInput.value = handle;
   scanBtn.click();
 }

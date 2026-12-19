@@ -19,7 +19,7 @@ function context() {
   const ctx = vm.createContext({
     URL, pinnedItems: [], lastScannedTarget: '', scanActive: false,
     usernameInput: { value: '' }, scanBtn: { clicks: 0, click() { this.clicks++; } },
-    window: { confirm: () => true }, $: id => id === 'npPivotLeadsList' ? list : null,
+    $: id => id === 'npPivotLeadsList' ? list : null,
     linkMatchers: [{ name: 'Example', regex: /^example\.test\/([A-Za-z0-9._-]{1,50})\/?$/i }],
   });
   for (const [start, end] of [
@@ -139,16 +139,13 @@ test('renders escaped, unverified leads without network actions', () => {
   assert.match(code, /safeUrl\(/);
 });
 
-test('probing requires a valid handle, confirmation and an idle scan', () => {
+test('probing requires a valid handle and an idle scan', () => {
   const { ctx } = context();
   ctx.probePivotHandle('new_handle');
   assert.equal(ctx.usernameInput.value, 'new_handle');
   assert.equal(ctx.scanBtn.clicks, 1);
   ctx.probePivotHandle('<script>');
   ctx.scanActive = true;
-  ctx.probePivotHandle('other');
-  ctx.scanActive = false;
-  ctx.window.confirm = () => false;
   ctx.probePivotHandle('other');
   assert.equal(ctx.scanBtn.clicks, 1);
   assert.equal(ctx.usernameInput.value, 'new_handle');
