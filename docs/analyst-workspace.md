@@ -1,4 +1,4 @@
-# Browser-local analyst workspace (slice 1)
+# Browser-local analyst workspace (slices 1–2)
 
 Slice 1 adds a requirement header, a typed append-only action log, and four
 independent human grading axes to the existing browser-local case. Analyst data
@@ -234,6 +234,36 @@ Markdown includes the requirement when present, lists the analyst log oldest
 to newest, and adds each set grade axis and disposition as separate pin
 annotations. All text passes through Markdown escaping. CSV and JSON scan
 exports are unchanged and are not case bundle formats.
+
+## ACH worksheet
+
+Slice 2 stores `analystState.ach` with sparse pin ratings, diagnosticity,
+hypothesis notes, assumptions and sensitivity entries. `analystVersion` is `2`;
+slice-1 entries migrate to an empty worksheet. The worksheet is working notes
+and never modifies verdict, evidence, provenance, confidence or reason codes.
+
+The six hypotheses remain in fixed canonical order. Ratings and diagnosticity
+are human-entered only. Diagnosticity is not derived from ratings or grade axes.
+The summary counts only current pins and shows inconsistent, strongly
+inconsistent, consistent, neutral/not applicable and unrated counts in canonical
+order. It has no score, ranking or leading-hypothesis language.
+
+ACH mutations use exact append-only action types and before/after payloads.
+Undo follows slice 1's stable per-field semantics: a change is revertible only
+when no later unreverted action touches the same field key. A later action on
+another field does not block undo. Requirement, disposition and grade undo
+retain their existing slice-1 semantics.
+
+Cross-tab saves use a combined requirement plus ACH baseline. A stored edit
+from another tab is refused instead of overwritten. Clearing or importing
+resets the baseline. An older slice-1 tab can still downgrade and drop ACH;
+that limitation is documented for operators.
+
+Structural limits are 200 pin rows, 1,200 rating cells, 200 diagnosticity
+entries, six hypothesis notes, 50 assumptions and 50 sensitivity entries.
+Pin IDs and entry IDs are at most 128 characters. Text is trimmed before the
+1,000/2,000-character caps. The existing 512 KiB analyst-state budget and
+1,000-action cap remain unchanged.
 
 Screenshots, response bodies, clues, clue state, clue scoring, entity links,
 server sessions and arbitrary unknown fields are not included. Slice 1 neither

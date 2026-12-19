@@ -98,6 +98,27 @@ unsafe URL-like text is withheld or shown as text.
 The JSON may contain personal information; it is stored wherever the browser
 or operator chooses and must be handled as untrusted data on import.
 
+## Analyst ACH extension
+
+The optional `analyst` object is version `2` in slice 2 and adds an additive
+`ach` worksheet. It retains bundle and envelope versions `1`. ACH includes sparse
+ratings, diagnosticity, hypothesis notes, assumptions and sensitivity entries.
+It never changes evidence or verdict fields.
+
+Imports regenerate pin IDs and remap ratings, diagnosticity, assumption basis
+pin IDs, sensitivity target IDs and ACH action payloads. Unmapped or orphan pin
+references follow slice-1 null/unlinked behavior. ACH imports merge locally:
+rating and diagnosticity conflicts keep the local value and are counted,
+hypothesis notes keep local text, assumptions/sensitivity are deduplicated and
+id collisions are regenerated with references fixed. The complete merged state
+must satisfy action, byte-size and ACH structural caps before any mutation;
+failed imports leave pins, captures, analyst state and storage unchanged.
+
+`ach_cleared.before` snapshots are remapped with the same pin-ID and entry-ID
+rules. Older slice-1 readers ignore the additive `ach` field. A slice-1 tab
+saving over slice-2 state can downgrade and drop the worksheet; this known
+risk is not silently merged across tabs.
+
 ## Import and limits
 
 An imported file is first bounded by the complete JSON size limit of
@@ -111,7 +132,7 @@ account state. Imported `title` and `notesText` follow the case fields; `notes`
 is informational and does not contain note text. Imported notes are appended as
 plain text without replacing existing formatting.
 
-When `analyst` is present, it must be version 1. Its action list may contain at
+When `analyst` is present, it must be version 1 or 2. Its action list may contain at
 most **1000** entries; a larger list or unsupported analyst version rejects the
 bundle. During import, pin IDs are regenerated as fresh browser-local IDs.
 Action `targetPinId` references are remapped to those new IDs; references to
@@ -121,6 +142,12 @@ with the current log. If the deduplicated merged log would exceed **1000**
 actions, the whole import is aborted before pins, captures or analyst state are
 changed. An imported requirement is adopted only when the current case has no
 requirement. Existing analyst actions are never replaced by imported history.
+
+An imported pin is matched to an existing pin when their URLs and names match
+and their usernames match or either username is empty. Without an imported URL,
+name and username must both match. A match keeps the existing pin, including
+its grade and disposition, and remaps imported worksheet references to it.
+Different non-empty usernames on the same URL remain separate pins.
 
 Pins may carry the allowlisted `analystDisposition` and `analystGrade` fields.
 These are human-entered analyst assessments and are independent of verdict
