@@ -98,6 +98,27 @@ unsafe URL-like text is withheld or shown as text.
 The JSON may contain personal information; it is stored wherever the browser
 or operator chooses and must be handled as untrusted data on import.
 
+## Analyst ACH extension
+
+The optional `analyst` object is version `2` in slice 2 and adds an additive
+`ach` worksheet. It retains bundle and envelope versions `1`. ACH includes sparse
+ratings, diagnosticity, hypothesis notes, assumptions and sensitivity entries.
+It never changes evidence or verdict fields.
+
+Imports regenerate pin IDs and remap ratings, diagnosticity, assumption basis
+pin IDs, sensitivity target IDs and ACH action payloads. Unmapped or orphan pin
+references follow slice-1 null/unlinked behavior. ACH imports merge locally:
+rating and diagnosticity conflicts keep the local value and are counted,
+hypothesis notes keep local text, assumptions/sensitivity are deduplicated and
+id collisions are regenerated with references fixed. The complete merged state
+must satisfy action, byte-size and ACH structural caps before any mutation;
+failed imports leave pins, captures, analyst state and storage unchanged.
+
+`ach_cleared.before` snapshots are remapped with the same pin-ID and entry-ID
+rules. Older slice-1 readers ignore the additive `ach` field. A slice-1 tab
+saving over slice-2 state can downgrade and drop the worksheet; this known
+risk is not silently merged across tabs.
+
 ## Import and limits
 
 An imported file is first bounded by the complete JSON size limit of

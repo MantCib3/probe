@@ -579,8 +579,10 @@ let pinnedItems = [];       // cards pinned to case notepad
 let captures    = {};       // { [url]: { metadata, screenshot, mimeType } }
 let currentCaseId = null;
 let caseStorageWarning = '';
-let analystState = { analystVersion: 1, requirement: null, actions: [] };
+let analystState = { analystVersion: 2, requirement: null, actions: [], ach: emptyAchState() };
 let analystBaselineRequirement = null;
+let analystBaselineAch = null;
+let analystBaselineState = null;
 let analystCorruptRaw = null;
 
 const CASE_BUNDLE_MAX_BYTES = 10 * 1024 * 1024;
@@ -589,7 +591,11 @@ const ANALYST_MAX_ACTIONS = 1000;
 const ANALYST_MAX_STORAGE_BYTES = 512 * 1024;
 const ANALYST_DISPOSITIONS = Object.freeze(['unreviewed', 'confirmed', 'rejected', 'excluded']);
 const ANALYST_ACTION_TYPES = Object.freeze(['confirm', 'reject', 'exclude', 'include', 'annotate',
-  'grade', 'requirement', 'export', 'import', 'revert']);
+  'grade', 'requirement', 'export', 'import', 'revert',
+  'ach_rating_set', 'ach_diagnosticity_set', 'ach_hypothesis_note_set',
+  'ach_assumption_added', 'ach_assumption_updated', 'ach_assumption_removed',
+  'ach_sensitivity_added', 'ach_sensitivity_updated', 'ach_sensitivity_removed',
+  'ach_cleared']);
 const ANALYST_AXES = Object.freeze({
   sourceReliability: Object.freeze(['high', 'moderate', 'low', 'cannot_judge']),
   observationCredibility: Object.freeze(['confirmed', 'probable', 'possible', 'doubtful', 'cannot_judge']),
@@ -597,6 +603,27 @@ const ANALYST_AXES = Object.freeze({
     'realistic_possibility', 'likely', 'highly_likely', 'almost_certain', 'cannot_judge']),
   analyticalConfidence: Object.freeze(['high', 'moderate', 'low', 'cannot_judge']),
 });
+const ACH_HYPOTHESES = Object.freeze([
+  Object.freeze({ id: 'same_person', label: 'Same person' }),
+  Object.freeze({ id: 'different_people', label: 'Different people' }),
+  Object.freeze({ id: 'impersonation', label: 'Impersonation' }),
+  Object.freeze({ id: 'reused_handle', label: 'Reused handle' }),
+  Object.freeze({ id: 'shared_account', label: 'Shared account' }),
+  Object.freeze({ id: 'automated_placeholder', label: 'Automated or placeholder account' }),
+]);
+const ACH_HYPOTHESIS_GLOSSES = Object.freeze([
+  Object.freeze({ label: 'Same person', gloss: 'The pinned accounts belong to one person.' }),
+  Object.freeze({ label: 'Different people', gloss: 'The pinned accounts belong to unrelated people.' }),
+  Object.freeze({ label: 'Impersonation', gloss: 'At least one account is impersonating another person.' }),
+  Object.freeze({ label: 'Reused handle', gloss: 'The handle was reused by a different person over time.' }),
+  Object.freeze({ label: 'Shared account', gloss: 'At least one account is used by more than one person.' }),
+  Object.freeze({ label: 'Automated or placeholder account', gloss: 'At least one account is automated or a placeholder.' }),
+]);
+const ACH_RATINGS = Object.freeze(['strongly_consistent', 'consistent', 'neutral', 'inconsistent',
+  'strongly_inconsistent', 'not_applicable']);
+const ACH_DIAGNOSTICITY = Object.freeze(['high', 'moderate', 'low']);
+const ACH_ASSUMPTION_STATUSES = Object.freeze(['untested', 'checking', 'supported', 'challenged']);
+const ACH_SENSITIVITY_OUTCOMES = Object.freeze(['would_change', 'would_not_change', 'unsure']);
 
 function localId(prefix = 'local') {
   try {
@@ -1338,6 +1365,7 @@ function updateNotepad() {
   const npPinCount = $('npPinCount');
   if (!npPins) return;
   if (typeof renderRequirement === 'function') renderRequirement();
+  if (typeof renderAchWorksheet === 'function') renderAchWorksheet();
   if (typeof renderAnalystLog === 'function') renderAnalystLog();
   const analystControlsEnabled = typeof ANALYST_AXES !== 'undefined'
     && typeof ANALYST_DISPOSITIONS !== 'undefined'
@@ -1479,6 +1507,162 @@ function updateNotepad() {
   });
 }
 
+function renderAchWorksheet() {
+  const container = $('npAchWorksheet');
+  const details = $('npAchSection');
+  if (!container) return;
+  const ach = sanitiseAchState(analystState.ach);
+  const hasEntries = Object.keys(ach.ratings).length || Object.keys(ach.diagnosticity).length
+    || Object.keys(ach.hypothesisNotes).length || ach.assumptions.length || ach.sensitivity.length;
+  if (details && !hasEntries) details.open = false;
+  const pinRows = pinnedItems.map((pin, index) => {
+    const id = ensurePinId(pin);
+    const label = `${pin.name || 'Source'}${pin.username ? ` @${pin.username}` : ''}`;
+    const verdict = pin.status ? ` [${pin.status}]` : '';
+    const ratingOptions = value => `<option value="">Not rated</option>${ACH_RATINGS.map(rating =>
+      `<option value="${escHtml(rating)}"${value === rating ? ' selected' : ''}>${escHtml(rating.replace(/_/g, ' ').replace(/\b\w/g, c => c.toUpperCase()))}</option>`).join('')}`;
+    const diagnosticity = ach.diagnosticity[id] || '';
+    return `<tr><td>${escHtml(label)}${escHtml(verdict)}${ACH_HYPOTHESES.map(hypothesis =>
+      `<label>${escHtml(hypothesis.label)}<select data-ach-rating="${escHtml(id)}" data-ach-hypothesis="${escHtml(hypothesis.id)}" aria-label="${escHtml(label)} — ${escHtml(hypothesis.label)}">${ratingOptions(ach.ratings[id]?.[hypothesis.id])}</select></label>`).join('')}
+      <label>Diagnosticity<select data-ach-diagnosticity="${escHtml(id)}" aria-label="${escHtml(label)} diagnosticity"><option value="">Not rated</option>${ACH_DIAGNOSTICITY.map(v =>
+        `<option value="${v}"${diagnosticity === v ? ' selected' : ''}>${escHtml(v.charAt(0).toUpperCase() + v.slice(1))}</option>`).join('')}</select></label></td></tr>`;
+  }).join('');
+  let html = '';
+  if (!pinnedItems.length) html += '<p class="np-empty">Pin evidence first, then rate it against each hypothesis here.</p>';
+  else html += `<p class="np-analyst-note">High means this evidence sits very differently with different hypotheses. Low means it fits most of them about equally.</p>
+    <details><summary>Hypothesis meanings</summary><ul>${ACH_HYPOTHESIS_GLOSSES.map(item => `<li><strong>${escHtml(item.label)}:</strong> ${escHtml(item.gloss)}</li>`).join('')}</ul></details>
+    <div class="np-analyst-log"><table><tbody>${pinRows}</tbody></table></div>
+    <h4>Ratings summary</h4><p class="np-analyst-note">Counts of your ratings over pinned evidence. This is not a score and does not rank the hypotheses.</p>
+    ${achSummaryHtml(ach)}`;
+  html += `<details><summary>Notes on each hypothesis</summary>`;
+  for (const hypothesis of ACH_HYPOTHESES) {
+    html += `<label>${escHtml(hypothesis.label)}<textarea maxlength="2000" data-ach-note="${escHtml(hypothesis.id)}">${escHtml(ach.hypothesisNotes[hypothesis.id] || '')}</textarea></label>
+      <button type="button" data-ach-note-save="${escHtml(hypothesis.id)}">Save ${escHtml(hypothesis.label)} note</button>`;
+  }
+  html += `</details><details><summary>Key assumptions</summary>
+    <p class="np-analyst-note">Things your assessment depends on that the evidence itself does not show.</p>`;
+  for (const item of ach.assumptions) {
+    html += `<div class="np-analyst-log-entry" data-assumption-entry="${escHtml(item.id)}">
+      <label>Assumption<textarea maxlength="1000" data-assumption-text="${escHtml(item.id)}">${escHtml(item.text)}</textarea></label>
+      <label>Note<input maxlength="1000" data-assumption-note="${escHtml(item.id)}" value="${escHtml(item.note)}"></label>
+      <label>Status<select data-assumption-status="${escHtml(item.id)}">${ACH_ASSUMPTION_STATUSES.map(v =>
+        `<option value="${v}"${item.status === v ? ' selected' : ''}>${escHtml(v.charAt(0).toUpperCase() + v.slice(1))}</option>`).join('')}</select></label>
+      <details><summary>Basis pins</summary>${pinnedItems.map(pin => `<label><input type="checkbox" data-assumption-basis="${escHtml(item.id)}" value="${escHtml(ensurePinId(pin))}"${item.basisPinIds.includes(ensurePinId(pin)) ? ' checked' : ''}>${escHtml(pin.name || 'Source')}</label>`).join('')}</details>
+      <button type="button" data-assumption-save="${escHtml(item.id)}">Save assumption</button>
+      <button type="button" data-assumption-remove="${escHtml(item.id)}">Remove</button></div>`;
+  }
+  html += `<form class="np-analyst-form" id="npAchAssumptionForm"><label>Assumption<input name="text" maxlength="1000" required></label>
+    <label>Note<input name="note" maxlength="1000"></label><label>Status<select name="status">${ACH_ASSUMPTION_STATUSES.map(v =>
+      `<option value="${v}">${escHtml(v.charAt(0).toUpperCase() + v.slice(1))}</option>`).join('')}</select></label>
+    <details><summary>Basis pins</summary>${pinnedItems.map(pin => `<label><input type="checkbox" name="basis" value="${escHtml(ensurePinId(pin))}">${escHtml(pin.name || 'Source')}</label>`).join('')}</details>
+    <button type="submit">Add assumption</button></form></details>`;
+  html += `<details><summary>Sensitivity</summary><p class="np-analyst-note">What would change if key evidence turned out to be wrong or was removed?</p>`;
+  for (const item of ach.sensitivity) {
+    html += `<div class="np-analyst-log-entry" data-sensitivity-entry="${escHtml(item.id)}">
+      <label>What if<textarea maxlength="1000" data-sensitivity-text="${escHtml(item.id)}">${escHtml(item.text)}</textarea></label>
+      <label>Outcome<select data-sensitivity-outcome="${escHtml(item.id)}">${ACH_SENSITIVITY_OUTCOMES.map(v =>
+        `<option value="${v}"${item.outcome === v ? ' selected' : ''}>${escHtml(v.replace(/_/g, ' '))}</option>`).join('')}</select></label>
+      <label>Target pin<select data-sensitivity-target="${escHtml(item.id)}"><option value="">None</option>${pinnedItems.map(pin =>
+        `<option value="${escHtml(ensurePinId(pin))}"${item.targetPinId === ensurePinId(pin) ? ' selected' : ''}>${escHtml(pin.name || 'Source')}</option>`).join('')}</select></label>
+      <label>Assumption<select data-sensitivity-assumption="${escHtml(item.id)}"><option value="">None</option>${ach.assumptions.map(a =>
+        `<option value="${escHtml(a.id)}"${item.assumptionId === a.id ? ' selected' : ''}>${escHtml(a.text)}</option>`).join('')}</select></label>
+      ${ACH_HYPOTHESES.map(h => `<label><input type="checkbox" data-sensitivity-affected="${escHtml(item.id)}" value="${h.id}"${item.affectedHypothesisIds.includes(h.id) ? ' checked' : ''}>${escHtml(h.label)}</label>`).join('')}
+      <label>Note<input maxlength="1000" data-sensitivity-note="${escHtml(item.id)}" value="${escHtml(item.note)}"></label>
+      <button type="button" data-sensitivity-save="${escHtml(item.id)}">Save sensitivity</button>
+      <button type="button" data-sensitivity-remove="${escHtml(item.id)}">Remove</button></div>`;
+  }
+  html += `<form class="np-analyst-form" id="npAchSensitivityForm"><label>What if<input name="text" maxlength="1000" required></label>
+    <label>Outcome<select name="outcome">${ACH_SENSITIVITY_OUTCOMES.map(v => `<option value="${v}">${escHtml(v.replace(/_/g, ' '))}</option>`).join('')}</select></label>
+    <label>Target pin<select name="target"><option value="">None</option>${pinnedItems.map(pin => `<option value="${escHtml(ensurePinId(pin))}">${escHtml(pin.name || 'Source')}</option>`).join('')}</select></label>
+    <label>Assumption<select name="assumption"><option value="">None</option>${ach.assumptions.map(a => `<option value="${escHtml(a.id)}">${escHtml(a.text)}</option>`).join('')}</select></label>
+    ${ACH_HYPOTHESES.map(h => `<label><input type="checkbox" name="affected" value="${h.id}">${escHtml(h.label)}</label>`).join('')}
+    <label>Note<input name="note" maxlength="1000"></label><button type="submit">Add sensitivity</button></form></details>`;
+  container.innerHTML = html;
+  bindAchWorksheetEvents(container);
+}
+
+function achSummaryHtml(ach) {
+  const summary = achRatingsSummary(ach, pinnedItems.map(pin => ensurePinId(pin)));
+  return `<table><thead><tr><th>Hypothesis</th><th>Consistent</th><th>Inconsistent</th><th>Strongly inconsistent</th><th>Neutral / not applicable</th><th>Unrated</th></tr></thead><tbody>${summary.map(row =>
+    `<tr><td>${escHtml(row.label)}</td><td>${row.counts.consistent}</td><td>${row.counts.inconsistent}</td><td>${row.counts.stronglyInconsistent}</td><td>${row.counts.neutralOrNotApplicable}</td><td>${row.counts.unrated}</td></tr>`).join('')}</tbody></table>`;
+}
+
+function bindAchWorksheetEvents(container) {
+  container.querySelectorAll('[data-ach-rating]').forEach(select => select.addEventListener('change', () => {
+    setAchRating(select.dataset.achRating, select.dataset.achHypothesis, select.value || null);
+    updateNotepad();
+  }));
+  container.querySelectorAll('[data-ach-diagnosticity]').forEach(select => select.addEventListener('change', () => {
+    setAchDiagnosticity(select.dataset.achDiagnosticity, select.value || null);
+    updateNotepad();
+  }));
+  container.querySelectorAll('[data-ach-note-save]').forEach(button => button.addEventListener('click', () => {
+    const textarea = container.querySelector(`[data-ach-note="${CSS.escape(button.dataset.achNoteSave)}"]`);
+    if (textarea) setAchHypothesisNote(button.dataset.achNoteSave, textarea.value);
+    updateNotepad();
+  }));
+  container.querySelectorAll('[data-assumption-status]').forEach(select => select.addEventListener('change', () => {
+    updateAchAssumption(select.dataset.assumptionStatus, { status: select.value });
+    updateNotepad();
+  }));
+  container.querySelectorAll('[data-assumption-remove]').forEach(button => button.addEventListener('click', () => {
+    removeAchAssumption(button.dataset.assumptionRemove);
+    updateNotepad();
+  }));
+  container.querySelectorAll('[data-assumption-save]').forEach(button => button.addEventListener('click', () => {
+    const id = button.dataset.assumptionSave;
+    const text = container.querySelector(`[data-assumption-text="${CSS.escape(id)}"]`);
+    const note = container.querySelector(`[data-assumption-note="${CSS.escape(id)}"]`);
+    const status = container.querySelector(`[data-assumption-status="${CSS.escape(id)}"]`);
+    const basis = Array.from(container.querySelectorAll(`[data-assumption-basis="${CSS.escape(id)}"]:checked`)).map(input => input.value);
+    updateAchAssumption(id, { text: text?.value || '', note: note?.value || '', status: status?.value || 'untested', basisPinIds: basis });
+    updateNotepad();
+  }));
+  container.querySelectorAll('[data-sensitivity-remove]').forEach(button => button.addEventListener('click', () => {
+    removeAchSensitivity(button.dataset.sensitivityRemove);
+    updateNotepad();
+  }));
+  container.querySelectorAll('[data-sensitivity-save]').forEach(button => button.addEventListener('click', () => {
+    const id = button.dataset.sensitivitySave;
+    const text = container.querySelector(`[data-sensitivity-text="${CSS.escape(id)}"]`);
+    const outcome = container.querySelector(`[data-sensitivity-outcome="${CSS.escape(id)}"]`);
+    const target = container.querySelector(`[data-sensitivity-target="${CSS.escape(id)}"]`);
+    const assumption = container.querySelector(`[data-sensitivity-assumption="${CSS.escape(id)}"]`);
+    const note = container.querySelector(`[data-sensitivity-note="${CSS.escape(id)}"]`);
+    const affected = Array.from(container.querySelectorAll(`[data-sensitivity-affected="${CSS.escape(id)}"]:checked`)).map(input => input.value);
+    updateAchSensitivity(id, {
+      text: text?.value || '', outcome: outcome?.value || 'unsure',
+      targetPinId: target?.value || null, assumptionId: assumption?.value || null,
+      affectedHypothesisIds: affected, note: note?.value || '',
+    });
+    updateNotepad();
+  }));
+  const assumptionForm = container.querySelector('#npAchAssumptionForm');
+  if (assumptionForm) assumptionForm.addEventListener('submit', event => {
+    event.preventDefault();
+    addAchAssumption({
+      text: assumptionForm.elements.text.value,
+      note: assumptionForm.elements.note.value,
+      status: assumptionForm.elements.status.value,
+      basisPinIds: Array.from(assumptionForm.querySelectorAll('[name=basis]:checked')).map(input => input.value),
+    });
+    updateNotepad();
+  });
+  const sensitivityForm = container.querySelector('#npAchSensitivityForm');
+  if (sensitivityForm) sensitivityForm.addEventListener('submit', event => {
+    event.preventDefault();
+    addAchSensitivity({
+      text: sensitivityForm.elements.text.value,
+      outcome: sensitivityForm.elements.outcome.value,
+      targetPinId: sensitivityForm.elements.target.value || null,
+      assumptionId: sensitivityForm.elements.assumption.value || null,
+      affectedHypothesisIds: Array.from(sensitivityForm.querySelectorAll('[name=affected]:checked')).map(input => input.value),
+      note: sensitivityForm.elements.note.value,
+    });
+    updateNotepad();
+  });
+}
+
 function renderRequirement() {
   const form = $('npRequirement');
   if (!form) return;
@@ -1505,9 +1689,23 @@ function renderAnalystLog() {
   }
   container.innerHTML = actions.slice(-50).reverse().map(action => {
     const eligible = canRevertAnalystAction(action.id);
+    let description = '';
+    if (action.type === 'ach_rating_set') {
+      const hypothesis = ACH_HYPOTHESES.find(h => h.id === action.hypothesisId);
+      description = `Rated pinned evidence as ${escHtml(action.after ? action.after.replace(/_/g, ' ') : 'not rated')} against ${escHtml(hypothesis?.label || 'hypothesis')}`;
+    } else if (action.type === 'ach_diagnosticity_set') description = `Set diagnosticity to ${escHtml(action.after || 'not rated')}`;
+    else if (action.type === 'ach_hypothesis_note_set') description = 'Changed a hypothesis note';
+    else if (action.type === 'ach_assumption_added') description = 'Added a key assumption';
+    else if (action.type === 'ach_assumption_updated') description = 'Updated a key assumption';
+    else if (action.type === 'ach_assumption_removed') description = 'Removed a key assumption';
+    else if (action.type === 'ach_sensitivity_added') description = 'Added a sensitivity entry';
+    else if (action.type === 'ach_sensitivity_updated') description = 'Updated a sensitivity entry';
+    else if (action.type === 'ach_sensitivity_removed') description = 'Removed a sensitivity entry';
+    else if (action.type === 'ach_cleared') description = 'Cleared the ACH worksheet';
     return `<div class="np-analyst-log-entry">
       <time datetime="${escHtml(action.at)}">${escHtml(action.at)}</time>
       <strong>${escHtml(action.type)}</strong>${action.targetLabel ? ` · ${escHtml(action.targetLabel)}` : ''}
+      ${description ? `<p>${description}</p>` : ''}
       ${action.reason ? `<p>${escHtml(action.reason)}</p>` : ''}
       ${eligible ? `<button type="button" data-revert-action="${escHtml(action.id)}">Revert</button>` : ''}
     </div>`;
@@ -1884,16 +2082,230 @@ function sanitiseAnalystRequirement(value) {
   return { decision, deadline, stopCriteria, updatedAt: isIsoTimestamp(value.updatedAt) ? value.updatedAt : null };
 }
 
+function emptyAchState() {
+  return { ratings: {}, diagnosticity: {}, hypothesisNotes: {}, assumptions: [], sensitivity: [] };
+}
+
+function sanitiseAchRating(value) {
+  return typeof value === 'string' && ACH_RATINGS.includes(value) ? value : null;
+}
+
+function sanitiseAchDiagnosticity(value) {
+  return typeof value === 'string' && ACH_DIAGNOSTICITY.includes(value) ? value : null;
+}
+
+function sanitiseAchRatings(value) {
+  const out = {};
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return out;
+  let pinCount = 0;
+  let cellCount = 0;
+  for (const [rawPinId, rawCells] of Object.entries(value)) {
+    if (['__proto__', 'constructor', 'prototype'].includes(rawPinId)) continue;
+    if (typeof rawPinId !== 'string') continue;
+    const pinId = stripControls(rawPinId, 128).trim();
+    if (!pinId || rawPinId.length > 128 || pinId.length > 128
+        || !rawCells || typeof rawCells !== 'object' || Array.isArray(rawCells)) continue;
+    const cells = {};
+    for (const hypothesis of ACH_HYPOTHESES) {
+      if (!Object.prototype.hasOwnProperty.call(rawCells, hypothesis.id)) continue;
+      const rating = sanitiseAchRating(rawCells[hypothesis.id]);
+      if (!rating || pinCount >= 200 || cellCount >= 1200) continue;
+      cells[hypothesis.id] = rating;
+      cellCount++;
+    }
+    if (Object.keys(cells).length) {
+      out[pinId] = cells;
+      pinCount++;
+    }
+  }
+  return out;
+}
+
+function sanitiseAchDiagnosticityMap(value) {
+  const out = {};
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return out;
+  let count = 0;
+  for (const [rawPinId, rawValue] of Object.entries(value)) {
+    if (count >= 200 || ['__proto__', 'constructor', 'prototype'].includes(rawPinId)) continue;
+    if (typeof rawPinId !== 'string' || rawPinId.length > 128) continue;
+    const pinId = stripControls(rawPinId, 128).trim();
+    const diagnosticity = sanitiseAchDiagnosticity(rawValue);
+    if (pinId && diagnosticity) {
+      out[pinId] = diagnosticity;
+      count++;
+    }
+  }
+  return out;
+}
+
+function sanitiseAchHypothesisNotes(value) {
+  const out = {};
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return out;
+  for (const hypothesis of ACH_HYPOTHESES) {
+    if (typeof value[hypothesis.id] !== 'string') continue;
+    const note = stripControls(value[hypothesis.id], 2000).trim().slice(0, 2000);
+    if (note) out[hypothesis.id] = note;
+  }
+  return out;
+}
+
+function sanitiseAchAssumption(value) {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
+  if (typeof value.id !== 'string' || value.id.length > 128) return null;
+  const id = stripControls(value.id, 128).trim();
+  if (!id) return null;
+  const text = typeof value.text === 'string' ? stripControls(value.text, 1000).trim().slice(0, 1000) : '';
+  if (!text.trim()) return null;
+  const seen = new Set();
+  const basisPinIds = Array.isArray(value.basisPinIds) ? value.basisPinIds
+    .map(id => typeof id === 'string' ? stripControls(id, 128).trim() : '')
+    .filter(id => id && id.length <= 128 && !seen.has(id) && seen.add(id)).slice(0, 20) : [];
+  return {
+    id,
+    text,
+    basisPinIds,
+    status: ACH_ASSUMPTION_STATUSES.includes(value.status) ? value.status : 'untested',
+    note: typeof value.note === 'string' ? stripControls(value.note, 1000).trim().slice(0, 1000) : '',
+  };
+}
+
+function sanitiseAchSensitivity(value) {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
+  if (typeof value.id !== 'string' || value.id.length > 128) return null;
+  const id = stripControls(value.id, 128).trim();
+  const text = typeof value.text === 'string' ? stripControls(value.text, 1000).trim().slice(0, 1000) : '';
+  if (!id || !text.trim()) return null;
+  const affected = new Set();
+  const affectedHypothesisIds = Array.isArray(value.affectedHypothesisIds)
+    ? value.affectedHypothesisIds.filter(id => ACH_HYPOTHESES.some(h => h.id === id)
+      && !affected.has(id) && affected.add(id)).slice(0, 6) : [];
+  return {
+    id,
+    text,
+    targetPinId: typeof value.targetPinId === 'string'
+      ? (stripControls(value.targetPinId, 128).trim() || null) : null,
+    assumptionId: typeof value.assumptionId === 'string'
+      ? (stripControls(value.assumptionId, 128).trim() || null) : null,
+    affectedHypothesisIds,
+    outcome: ACH_SENSITIVITY_OUTCOMES.includes(value.outcome) ? value.outcome : 'unsure',
+    note: typeof value.note === 'string' ? stripControls(value.note, 1000).trim().slice(0, 1000) : '',
+  };
+}
+
+function sanitiseAchState(value) {
+  const out = emptyAchState();
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return out;
+  out.ratings = sanitiseAchRatings(value.ratings);
+  out.diagnosticity = sanitiseAchDiagnosticityMap(value.diagnosticity);
+  out.hypothesisNotes = sanitiseAchHypothesisNotes(value.hypothesisNotes);
+  if (Array.isArray(value.assumptions)) {
+    const seen = new Set();
+    for (const raw of value.assumptions) {
+      const item = sanitiseAchAssumption(raw);
+      if (item && !seen.has(item.id)) {
+        seen.add(item.id);
+        out.assumptions.push(item);
+        if (out.assumptions.length >= 50) break;
+      }
+    }
+  }
+  if (Array.isArray(value.sensitivity)) {
+    const seen = new Set();
+    for (const raw of value.sensitivity) {
+      const item = sanitiseAchSensitivity(raw);
+      if (item && !seen.has(item.id)) {
+        seen.add(item.id);
+        out.sensitivity.push(item);
+        if (out.sensitivity.length >= 50) break;
+      }
+    }
+  }
+  return out;
+}
+
 function sanitiseAnalystAction(value) {
   if (!value || typeof value !== 'object' || Array.isArray(value) ||
       !ANALYST_ACTION_TYPES.includes(value.type) || !isIsoTimestamp(value.at)) return null;
-  const id = typeof value.id === 'string' ? stripControls(value.id, 200) : '';
+  const id = typeof value.id === 'string' ? stripControls(value.id, 200).trim() : '';
   if (!id) return null;
-  const field = ['disposition', 'grade', 'requirement'].includes(value.field) ? value.field : null;
+  const achTypes = ['ach_rating_set', 'ach_diagnosticity_set', 'ach_hypothesis_note_set',
+    'ach_assumption_added', 'ach_assumption_updated', 'ach_assumption_removed',
+    'ach_sensitivity_added', 'ach_sensitivity_updated', 'ach_sensitivity_removed', 'ach_cleared'];
+  if (achTypes.includes(value.type)) {
+    const action = {
+      id, at: value.at, type: value.type,
+      targetPinId: typeof value.targetPinId === 'string'
+        ? (stripControls(value.targetPinId, 128).trim() || null) : null,
+      targetLabel: typeof value.targetLabel === 'string' ? stripControls(value.targetLabel, 300).trim() : '',
+      reason: typeof value.reason === 'string' ? stripControls(value.reason, 1000).trim() : '',
+      field: null, prev: null, next: null, reverts: null,
+      hypothesisId: ACH_HYPOTHESES.some(h => h.id === value.hypothesisId) ? value.hypothesisId : null,
+      assumptionId: typeof value.assumptionId === 'string'
+        ? (stripControls(value.assumptionId, 128).trim() || null) : null,
+      sensitivityId: typeof value.sensitivityId === 'string'
+        ? (stripControls(value.sensitivityId, 128).trim() || null) : null,
+    };
+    if (value.type === 'ach_rating_set') {
+      action.before = sanitiseAchRating(value.before);
+      action.after = sanitiseAchRating(value.after);
+      if ((value.targetPinId !== null && !action.targetPinId) || !action.hypothesisId
+          || (value.before !== null && action.before === null)
+          || (value.after !== null && action.after === null)) return null;
+    } else if (value.type === 'ach_diagnosticity_set') {
+      if (value.before !== null && !ACH_DIAGNOSTICITY.includes(value.before)) return null;
+      if (value.after !== null && !ACH_DIAGNOSTICITY.includes(value.after)) return null;
+      action.before = value.before === null ? null : value.before;
+      action.after = value.after === null ? null : value.after;
+      if (value.targetPinId !== null && (!action.targetPinId || action.targetPinId.length > 128)) return null;
+    } else if (value.type === 'ach_hypothesis_note_set') {
+      action.before = typeof value.before === 'string' ? stripControls(value.before, 2000).trim() : '';
+      action.after = typeof value.after === 'string' ? stripControls(value.after, 2000).trim() : '';
+      if (!action.hypothesisId) return null;
+    } else if (value.type === 'ach_assumption_added' || value.type === 'ach_assumption_updated') {
+      action.after = sanitiseAchAssumption(value.after);
+      if (!action.after || !action.assumptionId) return null;
+      action.before = value.type === 'ach_assumption_updated' ? sanitiseAchAssumption(value.before) : null;
+      if (value.type === 'ach_assumption_updated' && (!action.before || action.before.id !== action.assumptionId)) return null;
+    } else if (value.type === 'ach_assumption_removed') {
+      action.before = sanitiseAchAssumption(value.before);
+      action.unlinkedSensitivityIds = Array.isArray(value.unlinkedSensitivityIds)
+        ? value.unlinkedSensitivityIds.filter(id => typeof id === 'string')
+          .map(id => stripControls(id, 128).trim()).filter(Boolean).slice(0, 50) : [];
+      if (!action.before || !action.assumptionId) return null;
+    } else if (value.type === 'ach_sensitivity_added' || value.type === 'ach_sensitivity_updated') {
+      action.after = sanitiseAchSensitivity(value.after);
+      if (!action.after || !action.sensitivityId) return null;
+      action.before = value.type === 'ach_sensitivity_updated' ? sanitiseAchSensitivity(value.before) : null;
+      if (value.type === 'ach_sensitivity_updated' && (!action.before || action.before.id !== action.sensitivityId)) return null;
+    } else if (value.type === 'ach_sensitivity_removed') {
+      action.before = sanitiseAchSensitivity(value.before);
+      if (!action.before || !action.sensitivityId) return null;
+    } else if (value.type === 'ach_cleared') {
+      action.beforeOmitted = value.beforeOmitted === true;
+      action.before = action.beforeOmitted ? null : sanitiseAchState(value.before);
+      if (!action.beforeOmitted && !action.before) return null;
+    }
+    return action;
+  }
+  const field = ['disposition', 'grade', 'requirement'].includes(value.field)
+    ? value.field : null;
   const cleanValue = item => {
     if (field === 'disposition') return ANALYST_DISPOSITIONS.includes(item) ? item : null;
     if (field === 'grade') return sanitiseAnalystGrade(item);
     if (field === 'requirement') return sanitiseAnalystRequirement(item);
+    if (field === 'ach_rating') return sanitiseAchRating(item);
+    if (field === 'ach_diagnosticity') return sanitiseAchDiagnosticity(item);
+    if (field === 'ach_hypothesis_note') return typeof item === 'string' ? stripControls(item, 2000) : null;
+    if (field === 'ach_assumption') {
+      if (item === null) return null;
+      return sanitiseAchAssumption(item);
+    }
+    if (field === 'ach_assumption_status') return ACH_ASSUMPTION_STATUSES.includes(item) ? item : null;
+    if (field === 'ach_sensitivity') {
+      if (item === null) return null;
+      return sanitiseAchSensitivity(item);
+    }
+    if (field === 'ach_clear') return item && typeof item === 'object' ? sanitiseAchState(item) : null;
     return null;
   };
   return {
@@ -1902,12 +2314,21 @@ function sanitiseAnalystAction(value) {
     targetLabel: typeof value.targetLabel === 'string' ? stripControls(value.targetLabel, 300) : '',
     reason: typeof value.reason === 'string' ? stripControls(value.reason, 1000) : '',
     field, prev: cleanValue(value.prev), next: cleanValue(value.next),
+    achFieldKey: typeof value.achFieldKey === 'string' ? stripControls(value.achFieldKey, 300) : null,
+    achHypothesisId: typeof value.achHypothesisId === 'string'
+      && ACH_HYPOTHESES.some(h => h.id === value.achHypothesisId) ? value.achHypothesisId : null,
     reverts: value.type === 'revert' && typeof value.reverts === 'string'
       ? stripControls(value.reverts, 200) || null : null,
   };
 }
 
 function sanitiseAnalystState(value) {
+  if (value !== null && value !== undefined) {
+    if (typeof value !== 'object' || Array.isArray(value) ||
+        (value.analystVersion !== 1 && value.analystVersion !== 2)) {
+      return { analystVersion: 2, requirement: null, actions: [], ach: emptyAchState() };
+    }
+  }
   const source = value && typeof value === 'object' && !Array.isArray(value) ? value : {};
   const seen = new Set();
   const actions = (Array.isArray(source.actions) ? source.actions : [])
@@ -1917,8 +2338,8 @@ function sanitiseAnalystState(value) {
       return true;
     });
   actions.sort((a, b) => Date.parse(a.at) - Date.parse(b.at));
-  return { analystVersion: 1, requirement: sanitiseAnalystRequirement(source.requirement),
-    actions: actions.slice(-ANALYST_MAX_ACTIONS) };
+  return { analystVersion: 2, requirement: sanitiseAnalystRequirement(source.requirement),
+    actions: actions.slice(-ANALYST_MAX_ACTIONS), ach: sanitiseAchState(source.ach) };
 }
 
 function loadAnalystState() {
@@ -1928,14 +2349,18 @@ function loadAnalystState() {
     if (raw === null) {
       analystState = sanitiseAnalystState(null);
       analystBaselineRequirement = null;
+      analystBaselineAch = emptyAchState();
+      analystBaselineState = JSON.stringify({ requirement: null, ach: emptyAchState() });
       analystCorruptRaw = null;
       return analystState;
     }
     const parsed = JSON.parse(raw);
-    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed) || parsed.analystVersion !== 1 ||
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed) || ![1, 2].includes(parsed.analystVersion) ||
         !Array.isArray(parsed.actions)) throw new Error('Invalid analyst state');
     analystState = sanitiseAnalystState(parsed);
     analystBaselineRequirement = analystState.requirement;
+    analystBaselineAch = sanitiseAchState(analystState.ach);
+    analystBaselineState = JSON.stringify({ requirement: analystState.requirement, ach: analystState.ach });
     analystCorruptRaw = null;
   } catch (_) {
     if (raw !== null) {
@@ -1959,23 +2384,29 @@ function saveAnalystState() {
       return false;
     }
     const localState = sanitiseAnalystState(analystState);
+    if (!achWithinStructuralCaps(localState.ach)) {
+      showCaseWarning('ACH worksheet is over its browser-storage limit.');
+      return false;
+    }
     const stored = localStorage.getItem(ANALYST_STORAGE_KEY);
     let remoteState = sanitiseAnalystState(null);
     if (stored !== null && stored !== analystCorruptRaw) {
       const parsed = JSON.parse(stored);
       if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)
-          || parsed.analystVersion !== 1 || !Array.isArray(parsed.actions)) {
+          || ![1, 2].includes(parsed.analystVersion) || !Array.isArray(parsed.actions)) {
         showCaseWarning('Saved analyst log could not be read. Export your case bundle before saving changes.');
         return false;
       }
       remoteState = sanitiseAnalystState(parsed);
     }
-    const sameRequirement = (a, b) => JSON.stringify(a) === JSON.stringify(b);
-    const localRequirementChanged = !sameRequirement(localState.requirement, analystBaselineRequirement);
-    const remoteRequirementChanged = !sameRequirement(remoteState.requirement, analystBaselineRequirement);
-    if (localRequirementChanged && remoteRequirementChanged
-        && !sameRequirement(localState.requirement, remoteState.requirement)) {
-      showCaseWarning('The case requirement changed in another tab. Reload the case before saving your change.');
+    const proposalBaseline = JSON.stringify({ requirement: localState.requirement, ach: localState.ach });
+    const remoteBaseline = JSON.stringify({ requirement: remoteState.requirement, ach: remoteState.ach });
+    const baseline = analystBaselineState || JSON.stringify({
+      requirement: analystBaselineRequirement,
+      ach: analystBaselineAch || emptyAchState(),
+    });
+    if (remoteBaseline !== baseline && remoteBaseline !== proposalBaseline) {
+      showCaseWarning('This case was changed in another tab. Reload to see the latest version before saving.');
       return false;
     }
     const actions = remoteState.actions.slice();
@@ -1991,9 +2422,18 @@ function saveAnalystState() {
       showCaseWarning('Analyst log is full in this browser — export your case bundle before adding more actions.');
       return false;
     }
+    const baselineObj = analystBaselineState ? JSON.parse(analystBaselineState) : {
+      requirement: analystBaselineRequirement,
+      ach: analystBaselineAch || emptyAchState(),
+    };
+    const localRequirementChanged = JSON.stringify(localState.requirement)
+      !== JSON.stringify(baselineObj.requirement);
+    const localAchChanged = JSON.stringify(localState.ach)
+      !== JSON.stringify(baselineObj.ach);
     const merged = {
-      analystVersion: 1,
+      analystVersion: 2,
       requirement: localRequirementChanged ? localState.requirement : remoteState.requirement,
+      ach: localAchChanged ? localState.ach : remoteState.ach,
       actions,
     };
     const text = JSON.stringify(merged);
@@ -2004,6 +2444,8 @@ function saveAnalystState() {
     localStorage.setItem(ANALYST_STORAGE_KEY, text);
     analystState = merged;
     analystBaselineRequirement = merged.requirement;
+    analystBaselineAch = sanitiseAchState(merged.ach);
+    analystBaselineState = JSON.stringify({ requirement: merged.requirement, ach: merged.ach });
     analystCorruptRaw = null;
     return true;
   } catch (_) {
@@ -2013,12 +2455,15 @@ function saveAnalystState() {
 }
 
 function recordAnalystAction({ type, pin = null, reason = '', field = null, prev = null, next = null,
-  reverts = null, targetPinId = null, targetLabel = '' }) {
+  reverts = null, targetPinId = null, targetLabel = '',
+  hypothesisId = null, assumptionId = null, sensitivityId = null,
+  before = null, after = null, unlinkedSensitivityIds = null, beforeOmitted = false }) {
   const label = pin ? `${pin.displayName || pin.name || ''}${pin.username ? ` @${pin.username}` : ''}`.trim() : targetLabel;
   const action = sanitiseAnalystAction({
     id: localId('action'), at: new Date().toISOString(), type,
     targetPinId: pin ? ensurePinId(pin) : targetPinId, targetLabel: label,
-    reason, field, prev, next, reverts,
+    reason, field, prev, next, reverts, hypothesisId, assumptionId, sensitivityId,
+    before, after, unlinkedSensitivityIds, beforeOmitted,
   });
   if (!action) return null;
   analystState.actions.push(action);
@@ -2083,10 +2528,501 @@ function annotatePin(pin, text) {
   return reason ? recordAnalystAction({ type: 'annotate', pin, reason }) : null;
 }
 
+function achRatingsSummary(ach, pinIds) {
+  const state = sanitiseAchState(ach);
+  const pinned = new Set((Array.isArray(pinIds) ? pinIds : []).map(id =>
+    typeof id === 'string' ? stripControls(id, 128).trim() : '').filter(Boolean));
+  return ACH_HYPOTHESES.map(hypothesis => {
+    const counts = { inconsistent: 0, stronglyInconsistent: 0, consistent: 0,
+      unrated: 0, neutralOrNotApplicable: 0 };
+    for (const pinId of pinned) {
+      const rating = state.ratings[pinId]?.[hypothesis.id] || null;
+      if (rating === 'inconsistent') counts.inconsistent++;
+      else if (rating === 'strongly_inconsistent') counts.stronglyInconsistent++;
+      else if (rating === 'consistent' || rating === 'strongly_consistent') counts.consistent++;
+      else if (rating === 'neutral' || rating === 'not_applicable') counts.neutralOrNotApplicable++;
+      else counts.unrated++;
+    }
+    return { hypothesisId: hypothesis.id, label: hypothesis.label, counts };
+  });
+}
+
+function remapAchReferences(ach, pinIdMap) {
+  const out = sanitiseAchState(ach);
+  const mapId = id => pinIdMap.get(id) || null;
+  const ratings = {};
+  for (const [pinId, cells] of Object.entries(out.ratings)) {
+    const mapped = mapId(pinId);
+    if (mapped) ratings[mapped] = cells;
+  }
+  out.ratings = ratings;
+  const diagnosticity = {};
+  for (const [pinId, value] of Object.entries(out.diagnosticity)) {
+    const mapped = mapId(pinId);
+    if (mapped) diagnosticity[mapped] = value;
+  }
+  out.diagnosticity = diagnosticity;
+  out.assumptions = out.assumptions.map(item => ({
+    ...item,
+    basisPinIds: item.basisPinIds.map(mapId).filter(Boolean),
+  }));
+  out.sensitivity = out.sensitivity.map(item => ({
+    ...item,
+    targetPinId: item.targetPinId ? mapId(item.targetPinId) : null,
+  }));
+  return out;
+}
+
+function mergeAchStates(localValue, importedValue) {
+  const local = sanitiseAchState(localValue);
+  const imported = sanitiseAchState(importedValue);
+  const conflicts = { ratings: 0, diagnosticity: 0, hypothesisNotes: 0 };
+  for (const [pinId, cells] of Object.entries(imported.ratings)) {
+    local.ratings[pinId] = local.ratings[pinId] || {};
+    for (const [hypothesisId, rating] of Object.entries(cells)) {
+      if (!Object.prototype.hasOwnProperty.call(local.ratings[pinId], hypothesisId)) {
+        local.ratings[pinId][hypothesisId] = rating;
+      } else if (local.ratings[pinId][hypothesisId] !== rating) {
+        conflicts.ratings++;
+      }
+    }
+    if (!Object.keys(local.ratings[pinId]).length) delete local.ratings[pinId];
+  }
+  for (const [pinId, value] of Object.entries(imported.diagnosticity)) {
+    if (!Object.prototype.hasOwnProperty.call(local.diagnosticity, pinId)) local.diagnosticity[pinId] = value;
+    else if (local.diagnosticity[pinId] !== value) conflicts.diagnosticity++;
+  }
+  for (const [hypothesisId, note] of Object.entries(imported.hypothesisNotes)) {
+    if (!local.hypothesisNotes[hypothesisId]) local.hypothesisNotes[hypothesisId] = note;
+    else if (local.hypothesisNotes[hypothesisId] !== note) conflicts.hypothesisNotes++;
+  }
+  const normaliseAssumption = item => JSON.stringify([item.text.trim(), item.status,
+    item.basisPinIds.join('|'), item.note.trim()]);
+  const assumptionIds = new Set(local.assumptions.map(item => item.id));
+  const assumptionDuplicates = new Set(local.assumptions.map(normaliseAssumption));
+  const assumptionIdMap = new Map();
+  for (const localItem of local.assumptions) assumptionIdMap.set(localItem.id, localItem.id);
+  for (const item of imported.assumptions) {
+    const normalised = normaliseAssumption(item);
+    const duplicate = local.assumptions.find(localItem => normaliseAssumption(localItem) === normalised);
+    if (duplicate) {
+      assumptionIdMap.set(item.id, duplicate.id);
+      continue;
+    }
+    let id = item.id;
+    if (assumptionIds.has(id)) id = stripControls(localId('assumption'), 128);
+    assumptionIdMap.set(item.id, id);
+    local.assumptions.push({ ...item, id });
+    assumptionIds.add(id);
+    assumptionDuplicates.add(normalised);
+  }
+  const sensitivityDuplicates = new Set(local.sensitivity.map(item =>
+    JSON.stringify([item.text.trim(), item.targetPinId, item.assumptionId,
+      item.affectedHypothesisIds.join('|'), item.outcome, item.note.trim()])));
+  const sensitivityIds = new Set(local.sensitivity.map(item => item.id));
+  const sensitivityIdMap = new Map();
+  for (const localItem of local.sensitivity) sensitivityIdMap.set(localItem.id, localItem.id);
+  for (const item of imported.sensitivity) {
+    const mappedAssumptionId = item.assumptionId ? (assumptionIdMap.get(item.assumptionId) || null) : null;
+    const mappedItem = { ...item, assumptionId: mappedAssumptionId };
+    const normalised = JSON.stringify([mappedItem.text.trim(), mappedItem.targetPinId, mappedItem.assumptionId,
+      item.affectedHypothesisIds.join('|'), item.outcome, item.note.trim()]);
+    if (sensitivityDuplicates.has(normalised)) {
+      const duplicate = local.sensitivity.find(localItem =>
+        JSON.stringify([localItem.text.trim(), localItem.targetPinId, localItem.assumptionId,
+          localItem.affectedHypothesisIds.join('|'), localItem.outcome, localItem.note.trim()]) === normalised);
+      if (duplicate) sensitivityIdMap.set(mappedItem.id, duplicate.id);
+      continue;
+    }
+    let id = mappedItem.id;
+    if (sensitivityIds.has(id)) id = stripControls(localId('sensitivity'), 128);
+    sensitivityIdMap.set(mappedItem.id, id);
+    local.sensitivity.push({ ...mappedItem, id });
+    sensitivityIds.add(id);
+    sensitivityDuplicates.add(normalised);
+  }
+  return {
+    ach: local,
+    conflicts,
+    assumptionIdMap,
+    sensitivityIdMap,
+  };
+}
+
+function achWithinStructuralCaps(ach) {
+  const value = ach && typeof ach === 'object' ? ach : emptyAchState();
+  let ratedPins = 0;
+  let ratingCells = 0;
+  for (const cells of Object.values(value.ratings || {})) {
+    if (cells && typeof cells === 'object' && !Array.isArray(cells)
+        && Object.keys(cells).length) {
+      ratedPins++;
+      ratingCells += Object.keys(cells).length;
+    }
+  }
+  const unionPinIds = new Set([
+    ...Object.keys(value.ratings || {}),
+    ...Object.keys(value.diagnosticity || {}),
+  ]);
+  return ratedPins <= 200 && ratingCells <= 1200
+    && unionPinIds.size <= 200
+    && Object.keys(value.hypothesisNotes || {}).length <= 6
+    && (value.assumptions || []).length <= 50
+    && (value.sensitivity || []).length <= 50;
+}
+
+function setAchRating(pinId, hypothesisId, ratingOrNull) {
+  const id = typeof pinId === 'string' && pinId.length <= 128
+    ? stripControls(pinId, 128).trim() : '';
+  if (!id || !ACH_HYPOTHESES.some(h => h.id === hypothesisId)) return false;
+  const rating = ratingOrNull === null ? null : sanitiseAchRating(ratingOrNull);
+  if (ratingOrNull !== null && !rating) return false;
+  const before = sanitiseAchRating(analystState.ach?.ratings?.[id]?.[hypothesisId]) || null;
+  if (before === rating) return false;
+  const next = sanitiseAchState(analystState.ach);
+  next.ratings = sanitiseAchRatings(next.ratings);
+  if (rating) {
+    const unionSize = new Set([...Object.keys(next.ratings || {}),
+      ...Object.keys(next.diagnosticity || {})]).size;
+    if (!Object.prototype.hasOwnProperty.call(next.ratings, id)
+        && !Object.prototype.hasOwnProperty.call(next.diagnosticity, id)
+        && unionSize >= 200) {
+      showCaseWarning('ACH worksheet has reached the 200-pin worksheet limit.');
+      return false;
+    }
+    if (next.ratings[id] && !next.ratings[id][hypothesisId]
+        && Object.values(next.ratings).reduce((sum, cells) => sum + Object.keys(cells).length, 0) >= 1200) {
+      showCaseWarning('ACH worksheet has reached the 1,200-rating limit.');
+      return false;
+    }
+    if (!next.ratings[id]) next.ratings[id] = {};
+    next.ratings[id][hypothesisId] = rating;
+  } else if (next.ratings[id]) {
+    delete next.ratings[id][hypothesisId];
+    if (!Object.keys(next.ratings[id]).length) delete next.ratings[id];
+  }
+  const old = analystState.ach;
+  analystState.ach = next;
+  if (!recordAnalystAction({ type: 'ach_rating_set', pin: null, targetPinId: id,
+    hypothesisId, before, after: rating, field: null })) {
+    analystState.ach = old;
+    return false;
+  }
+  return true;
+}
+
+function setAchDiagnosticity(pinId, valueOrNull) {
+  const id = typeof pinId === 'string' && pinId.length <= 128
+    ? stripControls(pinId, 128).trim() : '';
+  if (!id) return false;
+  const value = valueOrNull === null ? null : sanitiseAchDiagnosticity(valueOrNull);
+  if (valueOrNull !== null && !value) return false;
+  const before = sanitiseAchDiagnosticity(analystState.ach?.diagnosticity?.[id]) || null;
+  if (before === value) return false;
+  const next = sanitiseAchState(analystState.ach);
+  if (value && !Object.prototype.hasOwnProperty.call(next.diagnosticity, id)) {
+    const unionSize = new Set([...Object.keys(next.ratings || {}),
+      ...Object.keys(next.diagnosticity || {})]).size;
+    if (unionSize >= 200 && !Object.prototype.hasOwnProperty.call(next.ratings, id)) {
+      showCaseWarning('ACH worksheet has reached the 200-pin worksheet limit.');
+      return false;
+    }
+  }
+  if (value) next.diagnosticity[id] = value;
+  else delete next.diagnosticity[id];
+  const old = analystState.ach;
+  analystState.ach = next;
+  if (!recordAnalystAction({ type: 'ach_diagnosticity_set', targetPinId: id,
+    before, after: value })) {
+    analystState.ach = old;
+    return false;
+  }
+  return true;
+}
+
+function setAchHypothesisNote(hypothesisId, text) {
+  if (!ACH_HYPOTHESES.some(h => h.id === hypothesisId) || typeof text !== 'string'
+      || text.trim().length > 2000) return false;
+  const after = stripControls(text, 2000).trim();
+  const before = analystState.ach?.hypothesisNotes?.[hypothesisId] || '';
+  if (before === after) return false;
+  const next = sanitiseAchState(analystState.ach);
+  if (after) next.hypothesisNotes[hypothesisId] = after;
+  else delete next.hypothesisNotes[hypothesisId];
+  const old = analystState.ach;
+  analystState.ach = next;
+  if (!recordAnalystAction({ type: 'ach_hypothesis_note_set', hypothesisId,
+    before, after })) {
+    analystState.ach = old;
+    return false;
+  }
+  return true;
+}
+
+function addAchAssumption({ text, basisPinIds = [], status = 'untested', note = '' } = {}) {
+  if (analystState.ach.assumptions.length >= 50) {
+    showCaseWarning('ACH assumptions are full in this browser.');
+    return null;
+  }
+  if (typeof text !== 'string' || text.trim().length > 1000
+      || typeof note !== 'string' || note.trim().length > 1000
+      || !Array.isArray(basisPinIds) || basisPinIds.length > 20
+      || basisPinIds.some(id => typeof id !== 'string' || id.length > 128)
+      || !ACH_ASSUMPTION_STATUSES.includes(status)) return null;
+  const entry = sanitiseAchAssumption({
+    id: stripControls(localId('assumption'), 128),
+    text, basisPinIds, status, note,
+  });
+  if (!entry) return null;
+  const next = sanitiseAchState(analystState.ach);
+  if (next.assumptions.some(item => item.id === entry.id)) entry.id = stripControls(localId('assumption'), 128);
+  next.assumptions.push(entry);
+  const old = analystState.ach;
+  analystState.ach = next;
+  if (!recordAnalystAction({ type: 'ach_assumption_added', assumptionId: entry.id, after: entry })) {
+    analystState.ach = old;
+    return null;
+  }
+  return entry;
+}
+
+function updateAchAssumption(id, patch = {}) {
+  const entryId = typeof id === 'string' ? stripControls(id, 128).trim() : '';
+  const next = sanitiseAchState(analystState.ach);
+  const index = next.assumptions.findIndex(item => item.id === entryId);
+  if (index < 0) return false;
+  const before = next.assumptions[index];
+  const allowed = {};
+  for (const key of ['text', 'basisPinIds', 'status', 'note']) {
+    if (Object.prototype.hasOwnProperty.call(patch, key)) allowed[key] = patch[key];
+  }
+  if ((Object.prototype.hasOwnProperty.call(allowed, 'text') && (typeof allowed.text !== 'string' || allowed.text.trim().length > 1000))
+      || (Object.prototype.hasOwnProperty.call(allowed, 'note') && (typeof allowed.note !== 'string' || allowed.note.trim().length > 1000))
+      || (Object.prototype.hasOwnProperty.call(allowed, 'basisPinIds') && (!Array.isArray(allowed.basisPinIds)
+        || allowed.basisPinIds.length > 20 || allowed.basisPinIds.some(id => typeof id !== 'string' || id.length > 128)))
+      || (Object.prototype.hasOwnProperty.call(allowed, 'status') && !ACH_ASSUMPTION_STATUSES.includes(allowed.status))) return false;
+  const after = sanitiseAchAssumption({ ...before, ...allowed });
+  if (!after || JSON.stringify(before) === JSON.stringify(after)) return false;
+  next.assumptions[index] = after;
+  const old = analystState.ach;
+  analystState.ach = next;
+  if (!recordAnalystAction({ type: 'ach_assumption_updated', assumptionId: entryId,
+    before, after })) {
+    analystState.ach = old;
+    return false;
+  }
+  return true;
+}
+
+function removeAchAssumption(id) {
+  const entryId = typeof id === 'string' ? stripControls(id, 128).trim() : '';
+  const next = sanitiseAchState(analystState.ach);
+  const before = next.assumptions.find(item => item.id === entryId);
+  if (!before) return false;
+  const unlinkedSensitivityIds = [];
+  next.assumptions = next.assumptions.filter(item => item.id !== entryId);
+  for (const sensitivity of next.sensitivity) {
+    if (sensitivity.assumptionId === entryId) {
+      sensitivity.assumptionId = null;
+      unlinkedSensitivityIds.push(sensitivity.id);
+    }
+  }
+  const old = analystState.ach;
+  analystState.ach = next;
+  if (!recordAnalystAction({ type: 'ach_assumption_removed', assumptionId: entryId,
+    before, unlinkedSensitivityIds })) {
+    analystState.ach = old;
+    return false;
+  }
+  return true;
+}
+
+function addAchSensitivity({ text, targetPinId = null, assumptionId = null,
+  affectedHypothesisIds = [], outcome = 'unsure', note = '' } = {}) {
+  if (analystState.ach.sensitivity.length >= 50) {
+    showCaseWarning('ACH sensitivity entries are full in this browser.');
+    return null;
+  }
+  if (typeof text !== 'string' || text.trim().length > 1000
+      || typeof note !== 'string' || note.trim().length > 1000
+      || (targetPinId !== null && (typeof targetPinId !== 'string' || targetPinId.length > 128))
+      || (assumptionId !== null && (typeof assumptionId !== 'string' || assumptionId.length > 128))
+      || !Array.isArray(affectedHypothesisIds) || affectedHypothesisIds.length > 6
+      || affectedHypothesisIds.some(id => !ACH_HYPOTHESES.some(h => h.id === id))
+      || !ACH_SENSITIVITY_OUTCOMES.includes(outcome)) return null;
+  const entry = sanitiseAchSensitivity({
+    id: stripControls(localId('sensitivity'), 128),
+    text, targetPinId, assumptionId, affectedHypothesisIds, outcome, note,
+  });
+  if (!entry) return null;
+  const next = sanitiseAchState(analystState.ach);
+  next.sensitivity.push(entry);
+  const old = analystState.ach;
+  analystState.ach = next;
+  if (!recordAnalystAction({ type: 'ach_sensitivity_added', sensitivityId: entry.id, after: entry })) {
+    analystState.ach = old;
+    return null;
+  }
+  return entry;
+}
+
+function updateAchSensitivity(id, patch = {}) {
+  const entryId = typeof id === 'string' ? stripControls(id, 128).trim() : '';
+  const next = sanitiseAchState(analystState.ach);
+  const index = next.sensitivity.findIndex(item => item.id === entryId);
+  if (index < 0) return false;
+  const before = next.sensitivity[index];
+  const allowed = {};
+  for (const key of ['text', 'targetPinId', 'assumptionId', 'affectedHypothesisIds', 'outcome', 'note']) {
+    if (Object.prototype.hasOwnProperty.call(patch, key)) allowed[key] = patch[key];
+  }
+  if ((Object.prototype.hasOwnProperty.call(allowed, 'text') && (typeof allowed.text !== 'string' || allowed.text.trim().length > 1000))
+      || (Object.prototype.hasOwnProperty.call(allowed, 'note') && (typeof allowed.note !== 'string' || allowed.note.trim().length > 1000))
+      || (Object.prototype.hasOwnProperty.call(allowed, 'targetPinId') && allowed.targetPinId !== null
+        && (typeof allowed.targetPinId !== 'string' || allowed.targetPinId.length > 128))
+      || (Object.prototype.hasOwnProperty.call(allowed, 'assumptionId') && allowed.assumptionId !== null
+        && (typeof allowed.assumptionId !== 'string' || allowed.assumptionId.length > 128))
+      || (Object.prototype.hasOwnProperty.call(allowed, 'affectedHypothesisIds')
+        && (!Array.isArray(allowed.affectedHypothesisIds) || allowed.affectedHypothesisIds.length > 6
+          || allowed.affectedHypothesisIds.some(h => !ACH_HYPOTHESES.some(x => x.id === h))))
+      || (Object.prototype.hasOwnProperty.call(allowed, 'outcome') && !ACH_SENSITIVITY_OUTCOMES.includes(allowed.outcome))) return false;
+  const after = sanitiseAchSensitivity({ ...before, ...allowed });
+  if (!after || JSON.stringify(before) === JSON.stringify(after)) return false;
+  next.sensitivity[index] = after;
+  const old = analystState.ach;
+  analystState.ach = next;
+  if (!recordAnalystAction({ type: 'ach_sensitivity_updated', sensitivityId: entryId,
+    before, after })) {
+    analystState.ach = old;
+    return false;
+  }
+  return true;
+}
+
+function removeAchSensitivity(id) {
+  const entryId = typeof id === 'string' ? stripControls(id, 128).trim() : '';
+  const next = sanitiseAchState(analystState.ach);
+  const before = next.sensitivity.find(item => item.id === entryId);
+  if (!before) return false;
+  next.sensitivity = next.sensitivity.filter(item => item.id !== entryId);
+  const old = analystState.ach;
+  analystState.ach = next;
+  if (!recordAnalystAction({ type: 'ach_sensitivity_removed', sensitivityId: entryId, before })) {
+    analystState.ach = old;
+    return false;
+  }
+  return true;
+}
+
+function clearAchWorksheet() {
+  const before = sanitiseAchState(analystState.ach);
+  if (!Object.keys(before.ratings).length && !Object.keys(before.diagnosticity).length
+      && !Object.keys(before.hypothesisNotes).length && !before.assumptions.length
+      && !before.sensitivity.length) return false;
+  analystState.ach = emptyAchState();
+  if (analystState.actions.length >= ANALYST_MAX_ACTIONS) {
+    const saved = saveAnalystState();
+    if (!saved) {
+      analystState.ach = before;
+      showCaseWarning('ACH worksheet could not be cleared because the save was refused. Reload or export the case bundle.');
+      return false;
+    } else {
+      analystBaselineAch = emptyAchState();
+      analystBaselineState = JSON.stringify({ requirement: analystState.requirement, ach: emptyAchState() });
+      showCaseWarning('ACH worksheet cleared, but the clear could not be added to the full analyst log. Export a case bundle to keep the audit trail.');
+      return true;
+    }
+  }
+  let action = recordAnalystAction({ type: 'ach_cleared', before,
+    beforeOmitted: false });
+  if (!action) {
+    // Try the size-safe omitted-before audit entry.
+    analystState.ach = emptyAchState();
+    action = recordAnalystAction({ type: 'ach_cleared', before: null,
+      beforeOmitted: true });
+  }
+  if (!action) {
+    // Cross-tab/storage refusal must not leave unsaved worksheet changes.
+    analystState.ach = before;
+  }
+  return Boolean(action);
+}
+
+function achFieldKey(action) {
+  if (!action || !action.type) return null;
+  if (action.type === 'ach_rating_set') return `rating:${action.targetPinId || ''}:${action.hypothesisId || ''}`;
+  if (action.type === 'ach_diagnosticity_set') return `diagnosticity:${action.targetPinId || ''}`;
+  if (action.type === 'ach_hypothesis_note_set') return `hypothesis-note:${action.hypothesisId || ''}`;
+  if (action.type.startsWith('ach_assumption_')) return `assumption:${action.assumptionId || ''}`;
+  if (action.type.startsWith('ach_sensitivity_')) return `sensitivity:${action.sensitivityId || ''}`;
+  if (action.type === 'ach_cleared') return 'ach:clear';
+  return action.achFieldKey || null;
+}
+
+function achActionCurrentMatchesAfter(action) {
+  const ach = sanitiseAchState(analystState.ach);
+  if (action.type === 'ach_rating_set') {
+    return (ach.ratings[action.targetPinId]?.[action.hypothesisId] || null) === (action.after || null);
+  }
+  if (action.type === 'ach_diagnosticity_set') {
+    return (ach.diagnosticity[action.targetPinId] || null) === (action.after || null);
+  }
+  if (action.type === 'ach_hypothesis_note_set') {
+    return (ach.hypothesisNotes[action.hypothesisId] || '') === (action.after || '');
+  }
+  if (action.type === 'ach_assumption_added') {
+    return ach.assumptions.some(item => item.id === action.assumptionId
+      && JSON.stringify(item) === JSON.stringify(action.after));
+  }
+  if (action.type === 'ach_assumption_updated') {
+    return ach.assumptions.some(item => item.id === action.assumptionId
+      && JSON.stringify(item) === JSON.stringify(action.after));
+  }
+  if (action.type === 'ach_assumption_removed') {
+    if (ach.assumptions.some(item => item.id === action.assumptionId)) return false;
+    for (const sensitivityId of action.unlinkedSensitivityIds || []) {
+      const sensitivity = ach.sensitivity.find(item => item.id === sensitivityId);
+      if (!sensitivity || sensitivity.assumptionId !== null) return false;
+    }
+    return true;
+  }
+  if (action.type === 'ach_sensitivity_added') {
+    return ach.sensitivity.some(item => item.id === action.sensitivityId
+      && JSON.stringify(item) === JSON.stringify(action.after));
+  }
+  if (action.type === 'ach_sensitivity_updated') {
+    return ach.sensitivity.some(item => item.id === action.sensitivityId
+      && JSON.stringify(item) === JSON.stringify(action.after));
+  }
+  if (action.type === 'ach_sensitivity_removed') return !ach.sensitivity.some(item => item.id === action.sensitivityId);
+  if (action.type === 'ach_cleared') return JSON.stringify(ach) === JSON.stringify(emptyAchState());
+  return false;
+}
+
 function canRevertAnalystAction(actionId) {
   const actions = analystState.actions;
   const index = actions.findIndex(action => action.id === actionId);
   const entry = actions[index];
+  const achType = entry && entry.type && entry.type.startsWith('ach_');
+  if (achType) {
+    if (entry.type === 'ach_cleared' && (entry.beforeOmitted || entry.before === null)) return false;
+    const key = achFieldKey(entry);
+    if (!key) return false;
+    for (let i = index + 1; i < actions.length; i++) {
+      const later = actions[i];
+      if (later.type === 'ach_cleared' && later.reverts !== entry.id
+          && entry.type !== 'ach_cleared') return false;
+      if (entry.type === 'ach_cleared' && later.type
+          && later.type.startsWith('ach_') && !later.reverts) return false;
+      if (!later.reverts && achFieldKey(later) === key) return false;
+      if (later.reverts === actionId) return false;
+      if (entry.type === 'ach_assumption_removed'
+          && later.type && later.type.startsWith('ach_sensitivity_')
+          && (entry.unlinkedSensitivityIds || []).includes(later.sensitivityId)) return false;
+    }
+    if (!achActionCurrentMatchesAfter(entry)) return false;
+    return true;
+  }
   if (!entry || !entry.field || actions.slice(index + 1).some(action =>
     action.reverts === actionId || (action.field === entry.field &&
       (entry.field === 'requirement' || action.targetPinId === entry.targetPinId)))) return false;
@@ -2109,6 +3045,54 @@ function revertAnalystAction(actionId, reason = '') {
   if (!canRevertAnalystAction(actionId)) {
     showCaseWarning('Only the latest unreverted change to this field can be reverted.');
     return false;
+  }
+  if (entry.type && entry.type.startsWith('ach_')) {
+    const oldAch = sanitiseAchState(analystState.ach);
+    const inverse = JSON.parse(JSON.stringify(oldAch));
+    if (entry.type === 'ach_rating_set') {
+      if (entry.before === null) {
+        delete inverse.ratings[entry.targetPinId]?.[entry.hypothesisId];
+        if (inverse.ratings[entry.targetPinId] && !Object.keys(inverse.ratings[entry.targetPinId]).length) delete inverse.ratings[entry.targetPinId];
+      } else {
+        inverse.ratings[entry.targetPinId] = inverse.ratings[entry.targetPinId] || {};
+        inverse.ratings[entry.targetPinId][entry.hypothesisId] = entry.before;
+      }
+    } else if (entry.type === 'ach_diagnosticity_set') {
+      if (entry.before === null) delete inverse.diagnosticity[entry.targetPinId];
+      else inverse.diagnosticity[entry.targetPinId] = entry.before;
+    } else if (entry.type === 'ach_hypothesis_note_set') {
+      if (entry.before) inverse.hypothesisNotes[entry.hypothesisId] = entry.before;
+      else delete inverse.hypothesisNotes[entry.hypothesisId];
+    } else if (entry.type === 'ach_assumption_added') {
+      inverse.assumptions = inverse.assumptions.filter(item => item.id !== entry.assumptionId);
+    } else if (entry.type === 'ach_assumption_updated') {
+      const index = inverse.assumptions.findIndex(item => item.id === entry.assumptionId);
+      if (index >= 0) inverse.assumptions[index] = sanitiseAchAssumption(entry.before);
+    } else if (entry.type === 'ach_assumption_removed') {
+      inverse.assumptions.push(sanitiseAchAssumption(entry.before));
+      for (const sensitivityId of entry.unlinkedSensitivityIds || []) {
+        const sensitivity = inverse.sensitivity.find(item => item.id === sensitivityId);
+        if (sensitivity) sensitivity.assumptionId = entry.assumptionId;
+      }
+    } else if (entry.type === 'ach_sensitivity_added') {
+      inverse.sensitivity = inverse.sensitivity.filter(item => item.id !== entry.sensitivityId);
+    } else if (entry.type === 'ach_sensitivity_updated') {
+      const index = inverse.sensitivity.findIndex(item => item.id === entry.sensitivityId);
+      if (index >= 0) inverse.sensitivity[index] = sanitiseAchSensitivity(entry.before);
+    } else if (entry.type === 'ach_sensitivity_removed') {
+      inverse.sensitivity.push(sanitiseAchSensitivity(entry.before));
+    } else if (entry.type === 'ach_cleared') {
+      if (!entry.beforeOmitted) analystState.ach = sanitiseAchState(entry.before);
+    }
+    if (entry.type !== 'ach_cleared') analystState.ach = sanitiseAchState(inverse);
+    const action = recordAnalystAction({ type: 'revert', reason,
+      reverts: entry.id, field: null, targetPinId: entry.targetPinId || null,
+      targetLabel: entry.targetLabel || '' });
+    if (!action) {
+      analystState.ach = oldAch;
+      return false;
+    }
+    return true;
   }
   const pin = entry.field === 'requirement' ? null : pinnedItems.find(item => item.localId === entry.targetPinId);
   const property = entry.field === 'grade' ? 'analystGrade' : 'analystDisposition';
@@ -2313,7 +3297,7 @@ function validateCaseBundle(bundle) {
   if (bundle.pins.length > 2000 || bundle.captures.length > 2000) throw new Error('Case bundle contains too many entries.');
   if (Object.prototype.hasOwnProperty.call(bundle, 'analyst')) {
     if (!bundle.analyst || typeof bundle.analyst !== 'object' || Array.isArray(bundle.analyst)
-      || bundle.analyst.analystVersion !== 1) throw new Error('Unsupported analyst workspace version.');
+      || ![1, 2].includes(bundle.analyst.analystVersion)) throw new Error('Unsupported analyst workspace version.');
     if (Object.prototype.hasOwnProperty.call(bundle.analyst, 'actions')
       && (!Array.isArray(bundle.analyst.actions)
         || bundle.analyst.actions.length > (typeof ANALYST_MAX_ACTIONS === 'undefined' ? 1000 : ANALYST_MAX_ACTIONS))) {
@@ -2392,7 +3376,71 @@ function parseCaseBundle(text) {
     out.analyst = sanitiseAnalystState(bundle.analyst);
     for (const action of out.analyst.actions) {
       action.targetPinId = pinIds.get(action.targetPinId) || null;
+      if (action.type === 'ach_cleared' && action.before && typeof action.before === 'object') {
+        const clearedBefore = action.before;
+        const ratings = {};
+        for (const [oldId, cells] of Object.entries(clearedBefore.ratings || {})) {
+          const newId = pinIds.get(oldId);
+          if (newId) ratings[newId] = cells;
+        }
+        clearedBefore.ratings = ratings;
+        const diagnosticity = {};
+        for (const [oldId, value] of Object.entries(clearedBefore.diagnosticity || {})) {
+          const newId = pinIds.get(oldId);
+          if (newId) diagnosticity[newId] = value;
+        }
+        clearedBefore.diagnosticity = diagnosticity;
+        clearedBefore.assumptions = (clearedBefore.assumptions || []).map(item => ({
+          ...item,
+          basisPinIds: (item.basisPinIds || []).map(id => pinIds.get(id)).filter(Boolean),
+        }));
+        clearedBefore.sensitivity = (clearedBefore.sensitivity || []).map(item => ({
+          ...item,
+          targetPinId: item.targetPinId ? (pinIds.get(item.targetPinId) || null) : null,
+        }));
+      }
+      if (action.before && typeof action.before === 'object') {
+        if (action.type === 'ach_assumption_added' || action.type === 'ach_assumption_updated'
+            || action.type === 'ach_assumption_removed') {
+          action.before = action.before.basisPinIds
+            ? { ...action.before, basisPinIds: action.before.basisPinIds.map(id => pinIds.get(id)).filter(Boolean) }
+            : action.before;
+        }
+        if (action.type === 'ach_sensitivity_added' || action.type === 'ach_sensitivity_updated'
+            || action.type === 'ach_sensitivity_removed') {
+          action.before = { ...action.before,
+            targetPinId: action.before.targetPinId ? (pinIds.get(action.before.targetPinId) || null) : null };
+        }
+      }
+      if (action.after && typeof action.after === 'object') {
+        if (action.after.basisPinIds) action.after.basisPinIds =
+          action.after.basisPinIds.map(id => pinIds.get(id)).filter(Boolean);
+        if (Object.prototype.hasOwnProperty.call(action.after, 'targetPinId')) {
+          action.after.targetPinId = action.after.targetPinId ? (pinIds.get(action.after.targetPinId) || null) : null;
+        }
+      }
     }
+    const ach = out.analyst.ach;
+    const remappedRatings = {};
+    for (const [oldId, cells] of Object.entries(ach.ratings)) {
+      const newId = pinIds.get(oldId);
+      if (newId) remappedRatings[newId] = cells;
+    }
+    ach.ratings = remappedRatings;
+    const remappedDiagnosticity = {};
+    for (const [oldId, value] of Object.entries(ach.diagnosticity)) {
+      const newId = pinIds.get(oldId);
+      if (newId) remappedDiagnosticity[newId] = value;
+    }
+    ach.diagnosticity = remappedDiagnosticity;
+    ach.assumptions = ach.assumptions.map(item => ({
+      ...item,
+      basisPinIds: item.basisPinIds.map(id => pinIds.get(id)).filter(Boolean),
+    }));
+    ach.sensitivity = ach.sensitivity.map(item => ({
+      ...item,
+      targetPinId: item.targetPinId ? (pinIds.get(item.targetPinId) || null) : null,
+    }));
   }
   return out;
 }
@@ -2459,14 +3507,157 @@ async function importCaseBundle(file) {
     pin.imported = true;
     return pin;
   });
+  const pinIdMap = new Map();
   for (const pin of importedPins) {
-    if (!pinnedItems.some(existing => existing.localId === pin.localId)) pinnedItems.push(pin);
+    const existing = pinnedItems.find(item =>
+      (pin.url && item.url === pin.url) ||
+      (!pin.url && pin.name === item.name && pin.username === item.username));
+    if (existing) pinIdMap.set(pin.localId, existing.localId);
+    else pinIdMap.set(pin.localId, pin.localId);
+  }
+  let mergedAnalyst = null;
+  let achConflictCounts = { ratings: 0, diagnosticity: 0, hypothesisNotes: 0 };
+  if (typeof analystState !== 'undefined' && bundle.analyst) {
+    const remappedImportedAch = remapAchReferences(bundle.analyst.ach, pinIdMap);
+    for (const action of bundle.analyst.actions) {
+      if (action.targetPinId) action.targetPinId = pinIdMap.get(action.targetPinId) || null;
+      if (action.after && action.after.basisPinIds) action.after.basisPinIds =
+        action.after.basisPinIds.map(id => pinIdMap.get(id)).filter(Boolean);
+      if (action.before && action.before.basisPinIds) action.before.basisPinIds =
+        action.before.basisPinIds.map(id => pinIdMap.get(id)).filter(Boolean);
+      if (action.after && Object.prototype.hasOwnProperty.call(action.after, 'targetPinId')) {
+        action.after.targetPinId = action.after.targetPinId ? (pinIdMap.get(action.after.targetPinId) || null) : null;
+      }
+      if (action.before && Object.prototype.hasOwnProperty.call(action.before, 'targetPinId')) {
+        action.before.targetPinId = action.before.targetPinId ? (pinIdMap.get(action.before.targetPinId) || null) : null;
+      }
+      if (action.type === 'ach_cleared' && action.before && typeof action.before === 'object') {
+        const before = action.before;
+        const ratings = {};
+        for (const [pinId, cells] of Object.entries(before.ratings || {})) {
+          const mapped = pinIdMap.get(pinId);
+          if (mapped) ratings[mapped] = cells;
+        }
+        before.ratings = ratings;
+        const diagnosticity = {};
+        for (const [pinId, value] of Object.entries(before.diagnosticity || {})) {
+          const mapped = pinIdMap.get(pinId);
+          if (mapped) diagnosticity[mapped] = value;
+        }
+        before.diagnosticity = diagnosticity;
+        before.assumptions = (before.assumptions || []).map(item => ({
+          ...item,
+          basisPinIds: (item.basisPinIds || []).map(id => pinIdMap.get(id) || null).filter(Boolean),
+        }));
+        before.sensitivity = (before.sensitivity || []).map(item => ({
+          ...item,
+          targetPinId: item.targetPinId ? (pinIdMap.get(item.targetPinId) || null) : null,
+        }));
+      }
+    }
+    const mergedActions = analystState.actions.concat(newActions).sort((a, b) => Date.parse(a.at) - Date.parse(b.at));
+    if (mergedActions.length > ANALYST_MAX_ACTIONS) {
+      showCaseWarning('Import would exceed the analyst log limit — export your current case bundle first.');
+      return false;
+    }
+    const achMerge = mergeAchStates(analystState.ach, remappedImportedAch);
+    achConflictCounts = achMerge.conflicts;
+    if (!achWithinStructuralCaps(achMerge.ach)) {
+      showCaseWarning('Import would exceed the ACH worksheet limits.');
+      return false;
+    }
+    for (const action of bundle.analyst.actions) {
+      if (action.assumptionId) action.assumptionId = achMerge.assumptionIdMap.get(action.assumptionId) || action.assumptionId;
+      if (action.sensitivityId) action.sensitivityId = achMerge.sensitivityIdMap.get(action.sensitivityId) || action.sensitivityId;
+      if (action.before && action.before.id) {
+        if (action.type.startsWith('ach_assumption_')) action.before.id =
+          achMerge.assumptionIdMap.get(action.before.id) || action.before.id;
+        if (action.type.startsWith('ach_sensitivity_')) action.before.id =
+          achMerge.sensitivityIdMap.get(action.before.id) || action.before.id;
+      }
+      if (action.after && action.after.id) {
+        if (action.type.startsWith('ach_assumption_')) action.after.id =
+          achMerge.assumptionIdMap.get(action.after.id) || action.after.id;
+        if (action.type.startsWith('ach_sensitivity_')) action.after.id =
+          achMerge.sensitivityIdMap.get(action.after.id) || action.after.id;
+      }
+      if (action.before && action.before.assumptionId) {
+        action.before.assumptionId = achMerge.assumptionIdMap.get(action.before.assumptionId)
+          || action.before.assumptionId;
+      }
+      if (action.after && action.after.assumptionId) {
+        action.after.assumptionId = achMerge.assumptionIdMap.get(action.after.assumptionId)
+          || action.after.assumptionId;
+      }
+      if (Array.isArray(action.unlinkedSensitivityIds)) {
+        action.unlinkedSensitivityIds = action.unlinkedSensitivityIds
+          .map(id => achMerge.sensitivityIdMap.get(id) || id);
+      }
+      if (action.type === 'ach_cleared' && action.before && typeof action.before === 'object') {
+        const before = action.before;
+        const ratings = {};
+        for (const [pinId, cells] of Object.entries(before.ratings || {})) {
+          const mapped = pinIdMap.get(pinId);
+          if (mapped) ratings[mapped] = cells;
+        }
+        before.ratings = ratings;
+        const diagnosticity = {};
+        for (const [pinId, value] of Object.entries(before.diagnosticity || {})) {
+          const mapped = pinIdMap.get(pinId);
+          if (mapped) diagnosticity[mapped] = value;
+        }
+        before.diagnosticity = diagnosticity;
+        before.assumptions = (before.assumptions || []).map(item => {
+          const id = achMerge.assumptionIdMap.get(item.id) || item.id;
+          return {
+            ...item,
+            id,
+            basisPinIds: (item.basisPinIds || []).map(id => pinIdMap.get(id) || null).filter(Boolean),
+          };
+        });
+        before.sensitivity = (before.sensitivity || []).map(item => {
+          const id = achMerge.sensitivityIdMap.get(item.id) || item.id;
+          return {
+            ...item,
+            id,
+            targetPinId: item.targetPinId ? (pinIdMap.get(item.targetPinId) || null) : null,
+            assumptionId: item.assumptionId ? (achMerge.assumptionIdMap.get(item.assumptionId) || item.assumptionId) : null,
+          };
+        });
+      }
+    }
+    mergedAnalyst = {
+      analystVersion: 2,
+      requirement: analystState.requirement || bundle.analyst.requirement,
+      actions: mergedActions,
+      ach: achMerge.ach,
+    };
+    const mergedText = JSON.stringify(mergedAnalyst);
+    if (new Blob([mergedText]).size > ANALYST_MAX_STORAGE_BYTES) {
+      showCaseWarning('Import would exceed the analyst workspace browser-storage limit.');
+      return false;
+    }
   }
   let analystStorageFailed = false;
-  if (typeof analystState !== 'undefined' && bundle.analyst) {
-    if (!analystState.requirement) analystState.requirement = bundle.analyst.requirement;
-    analystState.actions = analystState.actions.concat(newActions).sort((a, b) => Date.parse(a.at) - Date.parse(b.at));
+  if (typeof analystState !== 'undefined' && mergedAnalyst) {
+    const previousAnalyst = analystState;
+    analystState = mergedAnalyst;
     analystStorageFailed = !saveAnalystState();
+    if (analystStorageFailed) {
+      analystState = previousAnalyst;
+      return false;
+    }
+    analystBaselineRequirement = analystState.requirement;
+    analystBaselineAch = sanitiseAchState(analystState.ach);
+    analystBaselineState = JSON.stringify({ requirement: analystState.requirement, ach: analystState.ach });
+  }
+  for (const pin of importedPins) {
+    const aliasId = pinIdMap.get(pin.localId);
+    if (!aliasId) continue;
+    if (!pinnedItems.some(existing => existing.localId === aliasId)) {
+      pin.localId = aliasId;
+      pinnedItems.push(pin);
+    }
   }
   for (const capture of bundle.captures) {
     const key = capture.url || (capture.captureId ? capture.captureId : null);
@@ -2521,6 +3712,10 @@ async function importCaseBundle(file) {
     }
   }
   updateNotepad();
+  const conflictTotal = achConflictCounts.ratings + achConflictCounts.diagnosticity + achConflictCounts.hypothesisNotes;
+  if (conflictTotal) {
+    showCaseWarning(`Imported. ${conflictTotal} worksheet ratings, diagnosticity entries or hypothesis notes differed from yours and were not overwritten.`);
+  }
   if (typeof recordAnalystAction === 'function') {
     try { recordAnalystAction({ type: 'import', reason: `${importedPins.length} pins, ${newActions.length} actions merged` }); }
     catch (_) { showCaseWarning('Import succeeded, but the analyst action could not be saved.'); }
@@ -2560,6 +3755,68 @@ function exportMarkdown() {
     if (requirement.deadline) lines.push(`- Deadline: ${markdownText(requirement.deadline)}`);
     if (requirement.stopCriteria) lines.push(`- Stop criteria: ${markdownText(requirement.stopCriteria)}`);
     lines.push('');
+  }
+  if (analyst?.ach) {
+    const ach = sanitiseAchState(analyst.ach);
+    const hasAch = Object.keys(ach.ratings).length || Object.keys(ach.diagnosticity).length
+      || Object.keys(ach.hypothesisNotes).length || ach.assumptions.length || ach.sensitivity.length;
+    if (hasAch) {
+      lines.push('## Analysis of competing hypotheses', '');
+      lines.push('This worksheet contains analyst-entered working notes, not a verdict. It has no score and does not rank hypotheses.', '');
+      if (pinnedItems.length) {
+        const header = ['Pinned evidence', ...ACH_HYPOTHESES.map(h => h.label), 'Diagnosticity'];
+        lines.push(`| ${header.join(' | ').replace(/\|/g, '\\|')} |`);
+        lines.push(`| ${header.map(() => '---').join(' | ') } |`);
+        for (const pin of pinnedItems) {
+          const id = ensurePinId(pin);
+          const label = `${pin.name || 'Source'}${pin.username ? ` @${pin.username}` : ''}`;
+          const row = [label, ...ACH_HYPOTHESES.map(h =>
+            ach.ratings[id]?.[h.id] ? ach.ratings[id][h.id].replace(/_/g, ' ').replace(/\b\w/g, c => c.toUpperCase()) : '—'),
+            ach.diagnosticity[id] ? ach.diagnosticity[id] : '—'];
+          lines.push(`| ${row.map(value => markdownText(String(value).replace(/\n/g, ' '))).join(' | ')} |`);
+        }
+        lines.push('', '### Ratings summary', '');
+        lines.push('Counts of your ratings over pinned evidence. This is not a score and does not rank the hypotheses.', '');
+        lines.push('| Hypothesis | Consistent | Inconsistent | Strongly inconsistent | Neutral / not applicable | Unrated |');
+        lines.push('| --- | ---: | ---: | ---: | ---: | ---: |');
+        const pinIds = pinnedItems.map(pin => ensurePinId(pin));
+        for (const row of achRatingsSummary(ach, pinIds)) {
+          lines.push(`| ${markdownText(row.label)} | ${row.counts.consistent} | ${row.counts.inconsistent} | ${row.counts.stronglyInconsistent} | ${row.counts.neutralOrNotApplicable} | ${row.counts.unrated} |`);
+        }
+        lines.push('');
+      }
+      const noteEntries = ACH_HYPOTHESES.filter(h => ach.hypothesisNotes[h.id]);
+      if (noteEntries.length) {
+        lines.push('### Hypothesis notes', '');
+        for (const h of noteEntries) lines.push(`- ${markdownText(h.label)}: ${markdownText(ach.hypothesisNotes[h.id])}`);
+        lines.push('');
+      }
+      if (ach.assumptions.length) {
+        lines.push('### Key assumptions', '');
+        for (const item of ach.assumptions) {
+          const basisLabels = item.basisPinIds.map(id => {
+            const pin = pinnedItems.find(p => ensurePinId(p) === id);
+            return pin ? `${pin.name || 'Source'}${pin.username ? ` @${pin.username}` : ''}` : id;
+          });
+          lines.push(`- ${markdownText(item.text)} — ${markdownText(item.status)}${basisLabels.length ? ` — Basis pins: ${basisLabels.map(markdownText).join(', ')}` : ' — Basis pins: none'}${item.note ? ` — ${markdownText(item.note)}` : ''}`);
+        }
+        lines.push('');
+      }
+      if (ach.sensitivity.length) {
+        lines.push('### Sensitivity', '');
+        for (const item of ach.sensitivity) {
+          const targetPin = item.targetPinId ? pinnedItems.find(p => ensurePinId(p) === item.targetPinId) : null;
+          const targetLabel = targetPin ? `${targetPin.name || 'Source'}${targetPin.username ? ` @${targetPin.username}` : ''}` : (item.targetPinId || 'none');
+          const assumption = item.assumptionId ? ach.assumptions.find(a => a.id === item.assumptionId) : null;
+          const affectedLabels = item.affectedHypothesisIds.map(id =>
+            ACH_HYPOTHESES.find(h => h.id === id)?.label || id);
+          lines.push(`- ${markdownText(item.text)} — Outcome: ${markdownText(item.outcome.replace(/_/g, ' '))} — Target pin: ${markdownText(targetLabel)} — Assumption: ${markdownText(assumption?.text || 'none')} — Affected hypotheses: ${affectedLabels.map(markdownText).join(', ') || 'none'}${item.note ? ` — ${markdownText(item.note)}` : ''}`);
+        }
+        lines.push('');
+      }
+    } else {
+      lines.push('## Analysis of competing hypotheses', '', 'No ACH worksheet entries.', '');
+    }
   }
   if (pinnedItems.length) {
     lines.push('## Pinned Sources', '');
@@ -2859,6 +4116,12 @@ function initSidePanel() {
     annotatePin(null, text);
     updateNotepad();
   });
+  const achClear = $('npAchClear');
+  if (achClear) achClear.addEventListener('click', () => {
+    if (!window.confirm('Clear the ACH worksheet?')) return;
+    clearAchWorksheet();
+    updateNotepad();
+  });
 
   // ── Restore edge/position from localStorage ─────────────────────────
   const savedEdge = localStorage.getItem('np_edge') || 'right';
@@ -3045,6 +4308,10 @@ function initSidePanel() {
       analystState = sanitiseAnalystState(null);
       analystBaselineRequirement = null;
       analystCorruptRaw = null;
+      analystBaselineAch = emptyAchState();
+      analystBaselineState = JSON.stringify({ requirement: null, ach: emptyAchState() });
+      analystBaselineAch = emptyAchState();
+      analystBaselineState = JSON.stringify({ requirement: null, ach: emptyAchState() });
       if (requirementForm) delete requirementForm.dataset.requirementSnapshot;
     } catch (_) {
       showCaseWarning('Analyst work could not be cleared from browser storage.');

@@ -449,6 +449,14 @@
           <button id="npReqSave" type="submit">Save requirement</button>
         </form>
       </section>
+      <section class="np-analyst-section" aria-label="ACH worksheet">
+        <details id="npAchSection">
+          <summary>Analysis of competing hypotheses</summary>
+          <p class="np-analyst-note">Rate how each pinned item sits with each hypothesis. Your ratings are working notes, not a verdict.</p>
+          <div id="npAchWorksheet"></div>
+          <button type="button" class="np-capture-dl" id="npAchClear">Clear worksheet</button>
+        </details>
+      </section>
       <section class="np-analyst-section" id="npAnalystLogSection" aria-labelledby="npAnalystLogHeading">
         <h3 class="np-pins-label" id="npAnalystLogHeading">Analyst log <span id="npActionCount">0</span></h3>
         <div class="np-analyst-log" id="npActionLog"></div>
@@ -469,6 +477,6 @@
     </div>
   </div>
 
-  <script src="script.min.js?v=34" defer></script>
+  <script src="script.min.js?v=35" defer></script>
 </body>
 </html>

@@ -47,6 +47,8 @@ function analystContext(extra = {}) {
     URL, Blob, setTimeout() {}, console,
     analystState: { analystVersion: 1, requirement: null, actions: [] },
     analystBaselineRequirement: null,
+    analystBaselineAch: null,
+    analystBaselineState: null,
     analystCorruptRaw: null,
     pinnedItems: [],
     captures: {},
@@ -117,9 +119,10 @@ test('analyst constants and state use the closed slice 1 contract', () => {
     requirement: { decision: '# retain', deadline: '2026-12-31', stopCriteria: 'stop\nnow' },
     actions: [],
   }))), {
-    analystVersion: 1,
+    analystVersion: 2,
     requirement: { decision: '# retain', deadline: '2026-12-31', stopCriteria: 'stop\nnow', updatedAt: null },
     actions: [],
+    ach: { ratings: {}, diagnosticity: {}, hypothesisNotes: {}, assumptions: [], sensitivity: [] },
   });
 });
 
@@ -152,7 +155,7 @@ test('analyst sanitizers reject unknown fields, dispositions and grades', () => 
 
 test('analyst state actions, grades, requirements and annotations preserve verdicts', () => {
   const pin = { localId: 'pin-1', name: 'Example', status: 'found', analystDisposition: 'unreviewed', analystGrade: null };
-  const { context } = analystContext({ pinnedItems: [pin] });
+  const { context, storage } = analystContext({ pinnedItems: [pin] });
   context.setPinDisposition(pin, 'confirmed', 'matches');
   context.setPinGradeAxis(pin, 'sourceReliability', 'high');
   context.saveRequirement({ decision: 'identify the account', deadline: '2026-12-31', stopCriteria: 'two independent sources' });
@@ -168,7 +171,7 @@ test('analyst state actions, grades, requirements and annotations preserve verdi
 
 test('analyst revert reverses state and action changes without changing verdict', () => {
   const pin = { localId: 'pin-1', status: 'not_found', analystDisposition: 'unreviewed', analystGrade: null };
-  const { context } = analystContext({ pinnedItems: [pin] });
+  const { context, storage } = analystContext({ pinnedItems: [pin] });
   context.setPinDisposition(pin, 'rejected', 'false result');
   const action = context.analystState.actions[0];
   const result = context.revertAnalystAction(action.id, 'corrected review');
@@ -215,7 +218,7 @@ test('analyst state has storage and action bounds and can round-trip', () => {
     })))} }`, context);
   assert.equal(context.saveAnalystState(), true);
   assert.equal(context.loadAnalystState().actions.length, maxActions);
-  assert.equal(context.loadAnalystState().analystVersion, 1);
+  assert.equal(context.loadAnalystState().analystVersion, 2);
 });
 
 test('analyst bundle roundtrip preserves workspace and remaps imported pin IDs', () => {
@@ -250,7 +253,7 @@ test('analyst bundle roundtrip preserves workspace and remaps imported pin IDs',
   });
   context.setPinDisposition(pin, 'confirmed', 'identity confirmed');
   const bundle = context.buildCaseBundle();
-  assert.equal(bundle.analyst.analystVersion, 1);
+  assert.equal(bundle.analyst.analystVersion, 2);
   assert.equal(bundle.analyst.requirement.decision, 'Identify account');
   assert.equal(bundle.pins[0].analystDisposition, 'confirmed');
   assert.equal(bundle.pins[0].analystGrade.sourceReliability, 'high');
@@ -267,7 +270,7 @@ test('analyst bundle roundtrip preserves workspace and remaps imported pin IDs',
   const oldBundle = JSON.parse(JSON.stringify(bundle));
   delete oldBundle.analyst;
   const legacy = context.parseCaseBundle(JSON.stringify(oldBundle));
-  assert.equal(legacy.analyst.analystVersion, 1);
+  assert.equal(legacy.analyst.analystVersion, 2);
   assert.equal(legacy.analyst.requirement, null);
   assert.deepEqual(Array.from(legacy.analyst.actions), []);
 });
@@ -280,7 +283,7 @@ test('sanitizers cap, deduplicate, stably sort and neutralize hostile analyst in
     unknown: 'discard',
   });
   const result = context.sanitiseAnalystState({
-    analystVersion: 99,
+    analystVersion: 2,
     requirement: {
       decision: '<script>'.padEnd(1000, 'd'),
       stopCriteria: 'stop\u202Enow',
@@ -482,7 +485,8 @@ test('bundle validation rejects unsupported and oversized analyst state; orphan 
   vm.runInContext(['validateCaseBundle', 'parseCaseBundle'].map(functionSlice).join('\n'), context);
   const base = { bundleVersion: 1, schemaVersion: 1, evidenceSchemaVersion: 2,
     generatedAt: '2026-12-18T00:00:00Z', pins: [], captures: [] };
-  assert.throws(() => context.validateCaseBundle({ ...base, analyst: { analystVersion: 2 } }),
+  assert.doesNotThrow(() => context.validateCaseBundle({ ...base, analyst: { analystVersion: 2 } }));
+  assert.throws(() => context.validateCaseBundle({ ...base, analyst: { analystVersion: 99 } }),
     /Unsupported analyst workspace version/);
   assert.throws(() => context.validateCaseBundle({ ...base, analyst: { analystVersion: 1, actions: Array(1001).fill({}) } }),
     /Analyst action log/);
@@ -495,6 +499,18 @@ test('bundle validation rejects unsupported and oversized analyst state; orphan 
     analyst: { analystVersion: 1, requirement: null, actions: [orphan], unknown: true },
   }));
   assert.equal(parsed.analyst.actions[0].targetPinId, null);
+  const orphanRatingAction = {
+    id: 'orphan-rating', at: '2026-12-18T00:00:00Z', type: 'ach_rating_set',
+    targetPinId: null, targetLabel: 'Expired source', reason: '',
+    hypothesisId: 'same_person', before: null, after: 'inconsistent',
+  };
+  assert.equal(context.sanitiseAnalystAction(orphanRatingAction).targetPinId, null);
+  const reload = context.sanitiseAnalystState({
+    analystVersion: 2, requirement: null,
+    actions: [orphanRatingAction], ach: { ratings: {}, diagnosticity: {}, hypothesisNotes: {},
+      assumptions: [], sensitivity: [] },
+  });
+  assert.equal(reload.actions[0].targetPinId, null);
   assert.equal(parsed.analyst.actions[0].targetLabel, 'Expired source @alice');
   assert.equal(Object.hasOwn(parsed.analyst, 'unknown'), false);
 });
@@ -608,6 +624,257 @@ test('analyst controls, clear behavior and offline analyst functions stay browse
     'buildCaseBundle', 'parseCaseBundle', 'importCaseBundle', 'exportCaseBundle',
   ].map(functionSlice).join('\n');
   assert.doesNotMatch(analystFunctions, /\bfetch\s*\(|XMLHttpRequest/);
+});
+
+test('ACH sanitizers enforce exact IDs, trimming and valid-after-invalid filtering', () => {
+  const { context } = analystContext();
+  const ratings = context.sanitiseAchRatings({
+    ['x'.repeat(129)]: { same_person: 'consistent' },
+    ['x'.repeat(128)]: { same_person: 'consistent', unknown: 'inconsistent' },
+    constructor: { same_person: 'consistent' },
+  });
+  assert.equal(Object.hasOwn(ratings, 'x'.repeat(129)), false);
+  assert.equal(ratings['x'.repeat(128)].same_person, 'consistent');
+  assert.equal(Object.hasOwn(ratings, 'constructor'), false);
+  const assumptions = Array(3).fill({ id: '', text: 'invalid' })
+    .concat(Array(60).fill(null).map((_, i) => ({
+      id: `a-${i}`, text: `  valid ${i}  `, basisPinIds: ['  pin  ', 'pin'],
+      status: 'unknown', note: `  note ${i}  `,
+    })));
+  const ach = context.sanitiseAchState({ assumptions, sensitivity: [], ratings: {}, diagnosticity: {}, hypothesisNotes: {} });
+  assert.equal(ach.assumptions.length, 50);
+  assert.equal(ach.assumptions[0].text, 'valid 0');
+  assert.deepEqual(ach.assumptions[0].basisPinIds, ['pin']);
+  assert.equal(ach.assumptions[0].status, 'untested');
+  assert.equal(context.sanitiseAchAssumption({ id: 'x'.repeat(129), text: 'no' }), null);
+  assert.equal(context.sanitiseAchSensitivity({ id: 'x'.repeat(129), text: 'no' }), null);
+});
+
+test('ACH exact action payloads, summary, clear-at-cap and no verdict mutation', () => {
+  const pin = { localId: 'pin-1', name: 'Source', status: 'unknown', confidence: 0.2,
+    reasonCodes: ['a'], evidence: { statusCode: 200 }, provenance: { method: 'manual' },
+    analystDisposition: 'unreviewed', analystGrade: null };
+  const snapshot = JSON.stringify(pin);
+  const { context, storage } = analystContext({ pinnedItems: [pin] });
+  assert.equal(context.setAchRating('pin-1', 'same_person', 'inconsistent'), true);
+  assert.equal(context.setAchDiagnosticity('pin-1', 'high'), true);
+  assert.equal(context.setAchHypothesisNote('same_person', '  Check | this\nline  '), true);
+  const actions = context.analystState.actions;
+  assert.deepEqual(Array.from(actions.slice(0, 3).map(action => action.type)),
+    ['ach_rating_set', 'ach_diagnosticity_set', 'ach_hypothesis_note_set']);
+  assert.equal(actions[0].before, null);
+  assert.equal(actions[0].after, 'inconsistent');
+  assert.equal(context.analystState.ach.hypothesisNotes.same_person, 'Check | this\nline');
+  assert.equal(JSON.stringify(pin), snapshot);
+  assert.equal(context.sanitiseAnalystAction({
+    id: 'bad-diag', at: '2026-12-18T00:00:00Z', type: 'ach_diagnosticity_set',
+    targetPinId: 'pin-1', before: null, after: 'unknown',
+  }), null);
+  const summary = context.achRatingsSummary(context.analystState.ach, ['pin-1']);
+  const samePerson = summary.find(row => row.hypothesisId === 'same_person');
+  assert.equal(samePerson.counts.inconsistent, 1);
+  assert.equal(samePerson.counts.stronglyInconsistent, 0);
+  assert.equal(samePerson.counts.neutralOrNotApplicable, 0);
+  assert.equal(samePerson.counts.unrated, 0);
+  assert.equal(context.revertAnalystAction(actions[2].id, ''), true);
+  context.analystState.actions = Array.from({ length: 1000 }, (_, i) => context.sanitiseAnalystAction({
+    id: `old-${i}`, at: `2026-12-18T00:${String(i % 60).padStart(2, '0')}:00Z`,
+    type: 'annotate', targetPinId: null, targetLabel: '', reason: '', field: null,
+    prev: null, next: null, reverts: null,
+  })).filter(Boolean);
+  context.analystBaselineState = JSON.stringify({
+    requirement: context.analystState.requirement,
+    ach: context.analystState.ach,
+  });
+  const key = vm.runInContext('ANALYST_STORAGE_KEY', context);
+  storage.set(key, JSON.stringify({
+    analystVersion: 2,
+    requirement: context.analystState.requirement,
+    actions: context.analystState.actions,
+    ach: context.analystState.ach,
+  }));
+  assert.equal(context.clearAchWorksheet(), true);
+  assert.equal(context.analystState.actions.length, 1000);
+  assert.deepEqual(context.analystState.ach, context.emptyAchState());
+});
+
+test('atomic ACH merge abort leaves local state byte-identical over the assumption cap', () => {
+  const { context } = analystContext();
+  context.analystState.ach = context.emptyAchState();
+  for (let i = 0; i < 50; i++) {
+    context.analystState.ach.assumptions.push({
+      id: `local-${i}`, text: `Local ${i}`, basisPinIds: [],
+      status: 'untested', note: '',
+    });
+  }
+  const before = JSON.stringify(context.analystState);
+  const imported = context.emptyAchState();
+  imported.assumptions = [{ id: 'imported-over-limit', text: 'Imported',
+    basisPinIds: [], status: 'untested', note: '' }];
+  const merged = context.mergeAchStates(context.analystState.ach, imported);
+  assert.equal(context.achWithinStructuralCaps(merged.ach), false);
+  assert.equal(JSON.stringify(context.analystState), before);
+});
+
+test('ACH union pin cap is 200 and overlong mutation inputs are refused', () => {
+  const { context } = analystContext();
+  context.analystState.ach = context.emptyAchState();
+  const ach = context.emptyAchState();
+  for (let i = 0; i < 100; i++) ach.ratings[`rating-${i}`] = { same_person: 'consistent' };
+  for (let i = 0; i < 100; i++) ach.diagnosticity[`diagnosticity-${i}`] = 'high';
+  assert.equal(context.achWithinStructuralCaps(ach), true);
+  ach.diagnosticity['diagnosticity-100'] = 'low';
+  assert.equal(context.achWithinStructuralCaps(ach), false);
+  assert.equal(context.setAchHypothesisNote('same_person', 'x'.repeat(2001)), false);
+  assert.equal(context.addAchAssumption({ text: 'x'.repeat(1001), basisPinIds: [] }), null);
+  assert.equal(context.addAchSensitivity({
+    text: 'x'.repeat(1001), targetPinId: null, assumptionId: null,
+    affectedHypothesisIds: [], outcome: 'unsure', note: '',
+  }), null);
+  assert.equal(context.setAchRating('x'.repeat(129), 'same_person', 'consistent'), false);
+});
+
+test('full-log clear refuses stale-tab overwrite and clear blocks earlier ACH undo', () => {
+  const { context, storage } = analystContext();
+  context.analystState = context.sanitiseAnalystState({
+    analystVersion: 2,
+    requirement: null,
+    actions: Array.from({ length: 1000 }, (_, i) => ({
+      id: `action-${i}`, at: `2026-12-18T00:${String(i % 60).padStart(2, '0')}:00Z`,
+      type: 'annotate', targetPinId: null, targetLabel: '', reason: '', field: null,
+      prev: null, next: null, reverts: null,
+    })),
+    ach: context.emptyAchState(),
+  });
+  context.analystBaselineState = JSON.stringify({ requirement: null, ach: context.emptyAchState() });
+  storage.set(vm.runInContext('ANALYST_STORAGE_KEY', context), JSON.stringify({
+    analystVersion: 2,
+    requirement: null,
+    actions: [],
+    ach: { ratings: { 'remote-pin': { same_person: 'consistent' } },
+      diagnosticity: {}, hypothesisNotes: {}, assumptions: [], sensitivity: [] },
+  }));
+  context.analystState.ach = { ratings: { 'local-pin': { same_person: 'inconsistent' } },
+    diagnosticity: {}, hypothesisNotes: {}, assumptions: [], sensitivity: [] };
+  assert.equal(context.clearAchWorksheet(), false);
+  assert.equal(context.analystState.ach.ratings['local-pin'].same_person, 'inconsistent');
+
+  const rating = context.sanitiseAnalystAction({
+    id: 'rating-1', at: '2026-12-18T00:00:00Z', type: 'ach_rating_set',
+    targetPinId: 'pin-1', targetLabel: 'Source', reason: '', hypothesisId: 'same_person',
+    before: null, after: 'inconsistent',
+  });
+  const clear = context.sanitiseAnalystAction({
+    id: 'clear-1', at: '2026-12-18T00:00:01Z', type: 'ach_cleared',
+    before: { ratings: { 'pin-1': { same_person: 'inconsistent' } },
+      diagnosticity: {}, hypothesisNotes: {}, assumptions: [], sensitivity: [] },
+  });
+  context.analystState.actions = [rating, clear];
+  context.analystState.ach = context.emptyAchState();
+  assert.equal(context.canRevertAnalystAction('rating-1'), false);
+  assert.equal(context.canRevertAnalystAction('clear-1'), true);
+});
+
+test('ACH first import and re-import preserve linked pin entries idempotently', async () => {
+  const bundle = {
+    bundleVersion: 1, schemaVersion: 1, evidenceSchemaVersion: 2,
+    caseId: 'case', title: 'Case', notesText: '', generatedAt: '2026-12-18T00:00:00Z',
+    pins: [{ localId: 'old-pin', name: 'Source', url: 'https://example.test/source', status: 'found',
+      evidence: null, provenance: null }],
+    captures: [],
+    analyst: { analystVersion: 2, requirement: null, actions: [
+      { id: 'rating-action', at: '2026-12-18T00:00:00Z', type: 'ach_rating_set',
+        targetPinId: 'old-pin', targetLabel: 'Source', reason: '', hypothesisId: 'same_person',
+        before: null, after: 'inconsistent' },
+      { id: 'clear-action', at: '2026-12-18T00:00:01Z', type: 'ach_cleared',
+        targetPinId: null, targetLabel: '', reason: '', before: {
+          ratings: { 'old-pin': { same_person: 'inconsistent' } },
+          diagnosticity: { 'old-pin': 'high' },
+          hypothesisNotes: { same_person: 'Before clear' },
+          assumptions: [{ id: 'assumption-1', text: 'UTC', basisPinIds: ['old-pin'], status: 'untested', note: '' }],
+          sensitivity: [{ id: 'sensitivity-1', text: 'Wrong pin', targetPinId: 'old-pin',
+            assumptionId: 'assumption-1', affectedHypothesisIds: ['same_person'], outcome: 'would_change', note: '' }],
+        }, beforeOmitted: false },
+       { id: 'remove-action', at: '2026-12-18T00:00:02Z', type: 'ach_assumption_removed',
+         targetPinId: null, targetLabel: '', reason: '', assumptionId: 'assumption-1',
+         before: { id: 'assumption-1', text: 'UTC', basisPinIds: ['old-pin'], status: 'untested', note: '' },
+         unlinkedSensitivityIds: ['sensitivity-1'] },
+    ], ach: {
+      ratings: { 'old-pin': { same_person: 'inconsistent' } },
+      diagnosticity: { 'old-pin': 'high' },
+      hypothesisNotes: { same_person: 'First import' },
+      assumptions: [{ id: 'assumption-1', text: 'UTC', basisPinIds: ['old-pin'], status: 'untested', note: '' }],
+      sensitivity: [{ id: 'sensitivity-1', text: 'Wrong pin', targetPinId: 'old-pin',
+        assumptionId: 'assumption-1', affectedHypothesisIds: ['same_person'], outcome: 'would_change', note: '' }],
+    } },
+  };
+  const nodes = {
+    npTitle: { value: '' },
+    npEditor: { textContent: '', innerText: '', append() {} },
+  };
+  const { context } = analystContext({
+    pinnedItems: [], captures: {},
+    $: id => nodes[id] || null,
+  });
+  context.window = { confirm: () => true };
+  context.document = {
+    createElement() { return {}; },
+    createTextNode(value) { return { textContent: value }; },
+  };
+  context.pinStore = { async putPin() { return true; }, async putCapture() { return true; } };
+  context.saveCaseNotes = () => true;
+  context.updateNotepad = () => {};
+  context.showCaseWarning = message => { context.lastWarning = message; };
+  vm.runInContext([
+    'stripControls', 'safeUrl', 'safeCaseUrl', 'safeImageMime', 'caseExportFilename',
+    'exportEvidence', 'exportProfile', 'exportProvenance', 'exportResult',
+    'exportMetadata', 'isIsoTimestamp', 'exportCapture', 'ensureCurrentCaseId',
+  ].map(functionSlice).join('\n'), context);
+  vm.runInContext([
+    'validateCaseBundle', 'parseCaseBundle', 'remapAchReferences',
+    'mergeAchStates', 'achWithinStructuralCaps', 'importCaseBundle',
+  ].map(functionSlice).join('\n'), context);
+  const firstText = JSON.stringify(bundle);
+  assert.equal(await context.importCaseBundle({
+    size: firstText.length,
+    async text() { return firstText; },
+  }), true);
+  const newPinId = context.pinnedItems[0].localId;
+  assert.equal(context.analystState.ach.ratings[newPinId].same_person, 'inconsistent');
+  assert.equal(context.analystState.ach.diagnosticity[newPinId], 'high');
+  assert.equal(context.analystState.ach.assumptions[0].basisPinIds[0], newPinId);
+  assert.equal(context.analystState.ach.sensitivity[0].targetPinId, newPinId);
+  const ratingAction = context.analystState.actions.find(action => action.id === 'rating-action');
+  const clearAction = context.analystState.actions.find(action => action.id === 'clear-action');
+  assert.equal(ratingAction.targetPinId, newPinId);
+  assert.equal(clearAction.before.ratings[newPinId].same_person, 'inconsistent');
+  assert.equal(clearAction.before.assumptions[0].basisPinIds[0], newPinId);
+  assert.equal(clearAction.before.sensitivity[0].targetPinId, newPinId);
+  const countAfterFirst = context.analystState.ach.assumptions.length;
+  const secondText = JSON.stringify(bundle);
+  assert.equal(await context.importCaseBundle({
+    size: secondText.length,
+    async text() { return secondText; },
+  }), true);
+  assert.equal(context.analystState.ach.assumptions.length, countAfterFirst);
+  assert.equal(context.analystState.ach.ratings[newPinId].same_person, 'inconsistent');
+  const removeAction = context.analystState.actions.find(action => action.id === 'remove-action');
+  assert.deepEqual(Array.from(removeAction.unlinkedSensitivityIds), ['sensitivity-1']);
+  context.analystState.ach.assumptions = [];
+  context.analystState.ach.sensitivity.forEach(item => { item.assumptionId = null; });
+  assert.equal(context.canRevertAnalystAction('remove-action'), true);
+  assert.equal(context.revertAnalystAction('remove-action', 'restore import links'), true);
+  assert.equal(context.analystState.ach.assumptions[0].id, 'assumption-1');
+  assert.equal(context.analystState.ach.sensitivity[0].assumptionId, 'assumption-1');
+});
+
+test('ACH Markdown escapes notes and never reports rankings or scores', () => {
+  assert.ok(script.includes('replace(/\\\\/g'));
+  assert.match(script, /## Analysis of competing hypotheses/);
+  assert.match(script, /This worksheet contains analyst-entered working notes/);
+  const achStart = script.indexOf('## Analysis of competing hypotheses');
+  const achEnd = script.indexOf('if (pinnedItems.length)', achStart);
+  assert.doesNotMatch(script.slice(achStart, achEnd), /leading|most likely|%/i);
 });
 
 test('clear-saved removes analyst state and backup without deleting case title or notes', async () => {
