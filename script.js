@@ -1509,16 +1509,12 @@ function updateNotepad() {
 
 function renderAchWorksheet() {
   const container = $('npAchWorksheet');
-  const details = $('npAchSection');
   if (!container) return;
   const ach = sanitiseAchState(analystState.ach);
-  const hasEntries = Object.keys(ach.ratings).length || Object.keys(ach.diagnosticity).length
-    || Object.keys(ach.hypothesisNotes).length || ach.assumptions.length || ach.sensitivity.length;
-  if (details && !hasEntries) details.open = false;
   const pinRows = pinnedItems.map((pin, index) => {
     const id = ensurePinId(pin);
     const label = `${pin.name || 'Source'}${pin.username ? ` @${pin.username}` : ''}`;
-    const verdict = pin.status ? ` [${pin.status}]` : '';
+    const verdict = ` [${STATUS_LABEL[pin.status] || String(pin.status || 'unknown').toUpperCase()}]`;
     const ratingOptions = value => `<option value="">Not rated</option>${ACH_RATINGS.map(rating =>
       `<option value="${escHtml(rating)}"${value === rating ? ' selected' : ''}>${escHtml(rating.replace(/_/g, ' ').replace(/\b\w/g, c => c.toUpperCase()))}</option>`).join('')}`;
     const diagnosticity = ach.diagnosticity[id] || '';
@@ -2293,19 +2289,6 @@ function sanitiseAnalystAction(value) {
     if (field === 'disposition') return ANALYST_DISPOSITIONS.includes(item) ? item : null;
     if (field === 'grade') return sanitiseAnalystGrade(item);
     if (field === 'requirement') return sanitiseAnalystRequirement(item);
-    if (field === 'ach_rating') return sanitiseAchRating(item);
-    if (field === 'ach_diagnosticity') return sanitiseAchDiagnosticity(item);
-    if (field === 'ach_hypothesis_note') return typeof item === 'string' ? stripControls(item, 2000) : null;
-    if (field === 'ach_assumption') {
-      if (item === null) return null;
-      return sanitiseAchAssumption(item);
-    }
-    if (field === 'ach_assumption_status') return ACH_ASSUMPTION_STATUSES.includes(item) ? item : null;
-    if (field === 'ach_sensitivity') {
-      if (item === null) return null;
-      return sanitiseAchSensitivity(item);
-    }
-    if (field === 'ach_clear') return item && typeof item === 'object' ? sanitiseAchState(item) : null;
     return null;
   };
   return {
@@ -2703,7 +2686,7 @@ function setAchRating(pinId, hypothesisId, ratingOrNull) {
   }
   const old = analystState.ach;
   analystState.ach = next;
-  if (!recordAnalystAction({ type: 'ach_rating_set', pin: null, targetPinId: id,
+  if (!recordAnalystAction({ type: 'ach_rating_set', pin: pinnedItems.find(item => item.localId === id) || null, targetPinId: id,
     hypothesisId, before, after: rating, field: null })) {
     analystState.ach = old;
     return false;
@@ -2732,7 +2715,7 @@ function setAchDiagnosticity(pinId, valueOrNull) {
   else delete next.diagnosticity[id];
   const old = analystState.ach;
   analystState.ach = next;
-  if (!recordAnalystAction({ type: 'ach_diagnosticity_set', targetPinId: id,
+  if (!recordAnalystAction({ type: 'ach_diagnosticity_set', pin: pinnedItems.find(item => item.localId === id) || null, targetPinId: id,
     before, after: value })) {
     analystState.ach = old;
     return false;
@@ -3510,7 +3493,8 @@ async function importCaseBundle(file) {
   const pinIdMap = new Map();
   for (const pin of importedPins) {
     const existing = pinnedItems.find(item =>
-      (pin.url && item.url === pin.url) ||
+      (pin.url && item.url === pin.url && pin.name === item.name
+        && (!pin.username || !item.username || pin.username === item.username)) ||
       (!pin.url && pin.name === item.name && pin.username === item.username));
     if (existing) pinIdMap.set(pin.localId, existing.localId);
     else pinIdMap.set(pin.localId, pin.localId);
@@ -3796,7 +3780,7 @@ function exportMarkdown() {
         for (const item of ach.assumptions) {
           const basisLabels = item.basisPinIds.map(id => {
             const pin = pinnedItems.find(p => ensurePinId(p) === id);
-            return pin ? `${pin.name || 'Source'}${pin.username ? ` @${pin.username}` : ''}` : id;
+            return pin ? `${pin.name || 'Source'}${pin.username ? ` @${pin.username}` : ''}` : 'unpinned evidence';
           });
           lines.push(`- ${markdownText(item.text)} — ${markdownText(item.status)}${basisLabels.length ? ` — Basis pins: ${basisLabels.map(markdownText).join(', ')}` : ' — Basis pins: none'}${item.note ? ` — ${markdownText(item.note)}` : ''}`);
         }
@@ -3806,7 +3790,7 @@ function exportMarkdown() {
         lines.push('### Sensitivity', '');
         for (const item of ach.sensitivity) {
           const targetPin = item.targetPinId ? pinnedItems.find(p => ensurePinId(p) === item.targetPinId) : null;
-          const targetLabel = targetPin ? `${targetPin.name || 'Source'}${targetPin.username ? ` @${targetPin.username}` : ''}` : (item.targetPinId || 'none');
+          const targetLabel = targetPin ? `${targetPin.name || 'Source'}${targetPin.username ? ` @${targetPin.username}` : ''}` : (item.targetPinId ? 'unpinned evidence' : 'none');
           const assumption = item.assumptionId ? ach.assumptions.find(a => a.id === item.assumptionId) : null;
           const affectedLabels = item.affectedHypothesisIds.map(id =>
             ACH_HYPOTHESES.find(h => h.id === id)?.label || id);
@@ -4308,8 +4292,6 @@ function initSidePanel() {
       analystState = sanitiseAnalystState(null);
       analystBaselineRequirement = null;
       analystCorruptRaw = null;
-      analystBaselineAch = emptyAchState();
-      analystBaselineState = JSON.stringify({ requirement: null, ach: emptyAchState() });
       analystBaselineAch = emptyAchState();
       analystBaselineState = JSON.stringify({ requirement: null, ach: emptyAchState() });
       if (requirementForm) delete requirementForm.dataset.requirementSnapshot;

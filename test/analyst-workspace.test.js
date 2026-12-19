@@ -565,12 +565,16 @@ test('Markdown exports requirement, separate grade axes and escaped hostile log 
   const anchor = { click() {} };
   const context = analystContext({
     analystState: {
-      analystVersion: 1,
+      analystVersion: 2,
       requirement: { decision: 'Assess safely', deadline: null, stopCriteria: 'stop', updatedAt: '2026-12-18T00:00:00Z' },
       actions: [{
         id: 'a', at: '2026-12-18T00:00:00Z', type: 'annotate', targetPinId: null,
         targetLabel: hostile, reason: hostile, field: null, prev: null, next: null, reverts: null,
       }],
+      ach: { ratings: {}, diagnosticity: {}, hypothesisNotes: {},
+        assumptions: [{ id: 'a', text: 'Assumption', basisPinIds: ['missing-basis-id'], status: 'untested', note: '' }],
+        sensitivity: [{ id: 's', text: 'What if', targetPinId: 'missing-target-id', assumptionId: null,
+          affectedHypothesisIds: [], outcome: 'unsure', note: '' }] },
     },
     pinnedItems: [{
       name: 'Source', url: null, status: 'unknown', analystDisposition: 'excluded',
@@ -603,6 +607,9 @@ test('Markdown exports requirement, separate grade axes and escaped hostile log 
   assert.doesNotMatch(exportedMarkdown, /<script>/i);
   assert.doesNotMatch(exportedMarkdown, /^# forged$/m);
   assert.doesNotMatch(exportedMarkdown, /\[link\]\(javascript:/);
+  assert.match(exportedMarkdown, /Basis pins: unpinned evidence/);
+  assert.match(exportedMarkdown, /Target pin: unpinned evidence/);
+  assert.doesNotMatch(exportedMarkdown, /missing\\?-basis\\?-id|missing\\?-target\\?-id/);
 });
 
 test('analyst controls, clear behavior and offline analyst functions stay browser-local', () => {
@@ -651,7 +658,7 @@ test('ACH sanitizers enforce exact IDs, trimming and valid-after-invalid filteri
 });
 
 test('ACH exact action payloads, summary, clear-at-cap and no verdict mutation', () => {
-  const pin = { localId: 'pin-1', name: 'Source', status: 'unknown', confidence: 0.2,
+  const pin = { localId: 'pin-1', name: 'Source', username: 'alice', status: 'unknown', confidence: 0.2,
     reasonCodes: ['a'], evidence: { statusCode: 200 }, provenance: { method: 'manual' },
     analystDisposition: 'unreviewed', analystGrade: null };
   const snapshot = JSON.stringify(pin);
@@ -664,6 +671,8 @@ test('ACH exact action payloads, summary, clear-at-cap and no verdict mutation',
     ['ach_rating_set', 'ach_diagnosticity_set', 'ach_hypothesis_note_set']);
   assert.equal(actions[0].before, null);
   assert.equal(actions[0].after, 'inconsistent');
+  assert.equal(actions[0].targetLabel, 'Source @alice');
+  assert.equal(actions[1].targetLabel, 'Source @alice');
   assert.equal(context.analystState.ach.hypothesisNotes.same_person, 'Check | this\nline');
   assert.equal(JSON.stringify(pin), snapshot);
   assert.equal(context.sanitiseAnalystAction({
@@ -696,6 +705,88 @@ test('ACH exact action payloads, summary, clear-at-cap and no verdict mutation',
   assert.equal(context.clearAchWorksheet(), true);
   assert.equal(context.analystState.actions.length, 1000);
   assert.deepEqual(context.analystState.ach, context.emptyAchState());
+});
+
+test('ACH migration preserves v1 requirement and actions', () => {
+  const { context } = analystContext();
+  const v1 = { analystVersion: 1,
+    requirement: { decision: 'Assess', deadline: null, stopCriteria: '', updatedAt: null },
+    actions: [{ id: 'a', at: '2026-12-18T00:00:00Z', type: 'annotate', reason: 'note' }] };
+  const migrated = context.sanitiseAnalystState(v1);
+  assert.equal(migrated.analystVersion, 2);
+  assert.deepEqual(migrated.requirement, context.sanitiseAnalystRequirement(v1.requirement));
+  assert.deepEqual(migrated.actions[0], context.sanitiseAnalystAction(v1.actions[0]));
+  assert.deepEqual(migrated.ach, context.emptyAchState());
+});
+
+test('cross-tab ACH edits refuse a stale save without overwriting either state', () => {
+  const { context, storage } = analystContext();
+  context.loadAnalystState();
+  const key = vm.runInContext('ANALYST_STORAGE_KEY', context);
+  const remote = context.sanitiseAnalystState(null);
+  remote.ach.ratings.remote = { same_person: 'consistent' };
+  const remoteText = JSON.stringify(remote);
+  storage.set(key, remoteText);
+  context.analystState.ach.ratings.local = { same_person: 'inconsistent' };
+  const localText = JSON.stringify(context.analystState);
+  assert.equal(context.saveAnalystState(), false);
+  assert.equal(storage.get(key), remoteText);
+  assert.equal(JSON.stringify(context.analystState), localText);
+});
+
+test('clear uses an unrevertible omitted snapshot when the full snapshot cannot be saved', () => {
+  const { context } = analystContext();
+  context.loadAnalystState();
+  assert.equal(context.setAchHypothesisNote('same_person', 'Working note'), true);
+  const save = context.saveAnalystState;
+  context.saveAnalystState = () => {
+    const last = context.analystState.actions.at(-1);
+    return last?.type === 'ach_cleared' && !last.beforeOmitted ? false : save();
+  };
+  assert.equal(context.clearAchWorksheet(), true);
+  assert.deepEqual(context.analystState.ach, context.emptyAchState());
+  const action = context.analystState.actions.at(-1);
+  assert.equal(action.before, null);
+  assert.equal(action.beforeOmitted, true);
+  assert.equal(context.canRevertAnalystAction(action.id), false);
+});
+
+test('worksheet preserves open state and displays verdict labels', () => {
+  const section = { open: true };
+  const container = { innerHTML: '' };
+  const { context } = analystContext({
+    pinnedItems: [{ localId: 'pin', name: 'Source', status: 'not_found' },
+      { localId: 'other', name: 'Other', status: 'custom' }],
+    $: id => id === 'npAchWorksheet' ? container : section,
+    STATUS_LABEL: { not_found: 'NOT FOUND' },
+    escHtml: value => String(value),
+    achSummaryHtml: () => '',
+    bindAchWorksheetEvents() {},
+  });
+  vm.runInContext(functionSlice('renderAchWorksheet'), context);
+  context.renderAchWorksheet();
+  assert.equal(section.open, true);
+  assert.match(container.innerHTML, /Source \[NOT FOUND\]/);
+  assert.match(container.innerHTML, /Other \[CUSTOM\]/);
+});
+
+test('bundle import only deduplicates matching evidence identities', async () => {
+  const existing = { localId: 'local', name: 'Source', username: 'alice',
+    url: 'https://example.test/profile', analystDisposition: 'confirmed', analystGrade: { sourceReliability: 'high' } };
+  const imported = [
+    { localId: 'same', name: 'Source', username: 'alice', url: existing.url },
+    { localId: 'different-user', name: 'Source', username: 'bob', url: existing.url },
+    { localId: 'different-source', name: 'Other', username: 'alice', url: existing.url },
+    { localId: 'empty-user', name: 'Source', username: '', url: existing.url },
+  ];
+  const context = importContext({ pins: imported, captures: [],
+    analyst: { analystVersion: 2, requirement: null, actions: [], ach: null } });
+  context.pinnedItems.push(existing);
+  assert.equal(await context.importCaseBundle({ size: 2, async text() { return '{}'; } }), true);
+  assert.deepEqual(Array.from(context.pinnedItems.map(pin => pin.localId)), ['local', 'different-user', 'different-source']);
+  assert.equal(context.pinnedItems[0], existing);
+  assert.equal(existing.analystDisposition, 'confirmed');
+  assert.equal(existing.analystGrade.sourceReliability, 'high');
 });
 
 test('atomic ACH merge abort leaves local state byte-identical over the assumption cap', () => {
