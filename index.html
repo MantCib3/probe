@@ -457,6 +457,42 @@
           <button type="button" class="np-capture-dl" id="npAchClear">Clear worksheet</button>
         </details>
       </section>
+      <section class="np-analyst-section">
+        <details id="npNextProbe">
+          <summary>Next probe</summary>
+          <p class="np-analyst-note">Suggested next manual checks, ordered by how much a result could change the picture. PROBE does not fetch or open these sources; opening a source is a visit from your browser and may be visible to that source. Order is a heuristic, not a probability that an account exists.</p>
+          <div id="npNextProbeList"></div>
+          <div id="npNextProbeTasks"></div>
+          <details><summary>Dismissed recommendations</summary><div id="npNextProbeDismissals"></div></details>
+        </details>
+      </section>
+      <section class="np-analyst-section">
+        <details id="npClusters">
+          <summary>Independence clusters</summary>
+          <p class="np-analyst-note">Clusters record which pins may share an origin, so corroboration is not counted twice. A cluster does not assert the same person or account. Mark a pin independent by giving it its own cluster.</p>
+          <div id="npClusterSummary"></div>
+          <div id="npClusterList"></div>
+          <div id="npClusterSuggestions"></div>
+          <details><summary>Dismissed suggestions</summary><div id="npClusterSuggestionDismissals"></div></details>
+        </details>
+      </section>
+      <section class="np-analyst-section">
+        <details id="npHandling">
+          <summary>Handling</summary>
+          <p class="np-analyst-note">Markings are handling instructions for exports from this browser. They do not encrypt or protect data. Unmarked does not mean cleared to share.</p>
+          <label>Case handling
+            <select id="npCaseHandling">
+              <option value="">Unmarked</option>
+              <option value="shareable">Shareable</option>
+              <option value="share_with_conditions">Share with conditions</option>
+              <option value="local_only">Local only</option>
+            </select>
+          </label>
+          <label id="npCaseHandlingNoteLabel">Conditions<input id="npCaseHandlingNote" maxlength="500"></label>
+          <div id="npHandlingSummary"></div>
+          <div id="npExportCheckpoint" class="np-export-checkpoint" aria-live="polite"></div>
+        </details>
+      </section>
       <section class="np-analyst-section" id="npAnalystLogSection" aria-labelledby="npAnalystLogHeading">
         <h3 class="np-pins-label" id="npAnalystLogHeading">Analyst log <span id="npActionCount">0</span></h3>
         <div class="np-analyst-log" id="npActionLog"></div>
