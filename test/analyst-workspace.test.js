@@ -1257,7 +1257,7 @@ test('redacted Markdown includes safe handling, clusters and recommendation reas
   assert.match(output, /&lt;script&gt;origin&lt;\/script&gt;/);
   assert.match(output, /&lt;script&gt;candidate&lt;\/script&gt;/);
   assert.match(output, /Automatic check could not decide/);
-  assert.doesNotMatch(output, /Secret pin|<script>/);
+  assert.doesNotMatch(output, /Secret pin|<script>/i);
   assert.doesNotMatch(output, /\b(?:score|total|rank|probability)\s*:/i);
 });
 
