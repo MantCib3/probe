@@ -587,6 +587,8 @@ let lastScannedTarget = ''; // current dork panel target
 let activeDorkEngine  = 'google'; // active tab in dork panel
 let activePivotMode = 'email';
 let dorkResults = [];
+const dorkResultsCache = new Map();
+let dorkSearchGeneration = 0;
 let activeStatusFilter = null; // null = no filter, else a status string
 
 /* ── Turnstile state ─────────────────────────────────────────────────── */
@@ -1429,7 +1431,7 @@ function renderPivotSources() {
  * clickable blue title, green breadcrumb URL, gray snippet text, and an
  * optional lazy-loaded thumbnail pulled from the target page's og:image.
  * Every engine (google/bing/ddg/yandex) renders with this exact layout. */
-function renderDorkResults(searched) {
+function renderDorkResults(searched, loadPreviews = true) {
   if (!dorkResultsList || !dorkStatus) return;
   if (!dorkResults.length) {
     dorkStatus.textContent = searched ? 'No indexed references found for this engine.' : 'Awaiting scan…';
@@ -1464,7 +1466,7 @@ function renderDorkResults(searched) {
     `;
   }).join('');
 
-  loadDorkThumbnails();
+  if (loadPreviews) loadDorkThumbnails();
 }
 
 // Lazily fetch an og:image/twitter:image preview for each rendered result.
@@ -1498,21 +1500,30 @@ async function loadDorkThumbnails() {
 
 async function runDorkSearch() {
   if (!lastScannedTarget) return;
-  dorkStatus.textContent = `Searching ${activeDorkEngine}…`;
+  const target = lastScannedTarget;
+  const engine = activeDorkEngine;
+  const generation = ++dorkSearchGeneration;
+  dorkStatus.textContent = `Searching ${engine}…`;
   try {
-    const response = await fetch(`/api/dork-search?target=${encodeURIComponent(lastScannedTarget)}&engine=${encodeURIComponent(activeDorkEngine)}`, {
+    const response = await fetch(`/api/dork-search?target=${encodeURIComponent(target)}&engine=${encodeURIComponent(engine)}`, {
       signal: AbortSignal.timeout(15000),
     });
     const payload = await response.json();
     if (!response.ok || !payload.ok) throw new Error(payload.error || 'Dork lookup failed');
-    dorkResults = (Array.isArray(payload.results) ? payload.results : []).slice(0, 8).map((item, idx) => ({
+    if (lastScannedTarget !== target || dorkSearchGeneration !== generation) return;
+    const results = (Array.isArray(payload.results) ? payload.results : []).slice(0, 8).map((item, idx) => ({
       title: item.title || `Result ${idx + 1}`,
       url: item.url,
       snippet: item.snippet || '',
-      engine: item.engine || activeDorkEngine,
+      engine: item.engine || engine,
     }));
-    renderDorkResults(true);
+    dorkResultsCache.set(`${target}\n${engine}`, results);
+    if (activeDorkEngine === engine) {
+      dorkResults = results;
+      renderDorkResults(true);
+    }
   } catch (err) {
+    if (lastScannedTarget !== target || dorkSearchGeneration !== generation || activeDorkEngine !== engine) return;
     dorkResults = [];
     dorkStatus.textContent = (err && err.name === 'TimeoutError') ? 'Dork lookup timed out.' : 'Dork lookup failed.';
     renderDorkResults(true);
@@ -2192,6 +2203,8 @@ function startScan(username, cfToken) {
 
   resetScanState();
   renderQuickChecks([]);
+  dorkSearchGeneration++;
+  dorkResultsCache.clear();
   dorkResults = [];
   renderDorkResults();
 
@@ -2630,7 +2643,11 @@ function initEvents() {
       if (!tab || tab.disabled) return;
       activeDorkEngine = tab.dataset.engine || 'google';
       dorkTabs.querySelectorAll('.dork-tab').forEach(btn => btn.classList.toggle('active', btn === tab));
-      if (lastScannedTarget) runDorkSearch();
+      const cacheKey = `${lastScannedTarget}\n${activeDorkEngine}`;
+      if (dorkResultsCache.has(cacheKey)) {
+        dorkResults = dorkResultsCache.get(cacheKey);
+        renderDorkResults(true, false);
+      } else if (lastScannedTarget) runDorkSearch();
     });
   }
 
