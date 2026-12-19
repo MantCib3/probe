@@ -132,7 +132,7 @@ test('public pages share one stylesheet version and paid markup is prepaid-only'
     return matches[0][1];
   });
   assert.equal(new Set(versions).size, 1, 'all public pages should use one styles.min.css version');
-  assert.equal(versions[0], '29');
+  assert.equal(versions[0], '30');
 
   const html = read('index.html');
   const paidPanel = html.slice(html.indexOf('<details id="paid"'), html.indexOf('<div id="turnstileContainerPaid">'));

@@ -824,11 +824,15 @@ async function restorePins() {
       if (typeof ensurePinId === 'function') ensurePinId(pin);
       else if (!pin.localId) pin.localId = `pin-${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
       pin.key = pin.localId;
-      pin.analystCluster = sanitiseAnalystClusterRef(pin.analystCluster);
-      pin.analystHandling = sanitiseAnalystHandling(pin.analystHandling);
-      pin.analystHandlingNote = pin.analystHandling === 'share_with_conditions'
-        && typeof pin.analystHandlingNote === 'string'
-        ? stripControls(pin.analystHandlingNote, 500).trim().slice(0, 500) : '';
+      if (typeof sanitiseAnalystClusterRef === 'function') {
+        pin.analystCluster = sanitiseAnalystClusterRef(pin.analystCluster);
+      }
+      if (typeof sanitiseAnalystHandling === 'function') {
+        pin.analystHandling = sanitiseAnalystHandling(pin.analystHandling);
+        pin.analystHandlingNote = pin.analystHandling === 'share_with_conditions'
+          && typeof pin.analystHandlingNote === 'string'
+          ? stripControls(pin.analystHandlingNote, 500).trim().slice(0, 500) : '';
+      }
       if (!pinnedItems.some(existing => existing.localId === pin.localId)) pinnedItems.push(pin);
       await pinStore.migrateLegacyPin(pin);
     }
@@ -1316,6 +1320,7 @@ function updateDorkPanel(target) {
     dorkStatus.textContent = 'Run a scan to choose a username.';
   }
   renderPivotSources();
+  if (typeof renderNextProbe === 'function') renderNextProbe();
 }
 
 function togglePin(r, btn) {
@@ -1440,9 +1445,18 @@ function renderNextProbe() {
         Number(Boolean(a.doneAt)) - Number(Boolean(b.doneAt)) || compareCodeUnits(a.username, b.username));
       const openTasks = tasks.filter(task => !task.doneAt);
       const doneTasks = tasks.filter(task => task.doneAt);
+      const taskGroups = items => {
+        const groups = new Map();
+        for (const task of items) {
+          if (!groups.has(task.username)) groups.set(task.username, []);
+          groups.get(task.username).push(task);
+        }
+        return [...groups].map(([taskUsername, groupedTasks]) =>
+          `<div><h5>${escHtml(taskUsername)}</h5><ul>${groupedTasks.map(taskHtml).join('')}</ul></div>`).join('');
+      };
       const taskHtml = task => {
         const href = task.url ? safeUrl(task.url) : '#';
-        return `<li><strong>${escHtml(task.username)} · ${escHtml(task.label)}</strong>
+        return `<li><strong>${escHtml(task.label)}</strong>
           <span>${escHtml(task.category)} · ${escHtml(task.status)}</span>
           <span>${escHtml(task.reason)}</span>
           <div class="np-analyst-actions">
@@ -1451,8 +1465,8 @@ function renderNextProbe() {
           </div></li>`;
       };
       tasksEl.innerHTML = `<h4>Manual-check tasks</h4>
-        ${openTasks.length ? `<ul>${openTasks.map(taskHtml).join('')}</ul>` : '<p class="np-empty">No open tasks.</p>'}
-        <details><summary>Completed tasks (${doneTasks.length})</summary><ul>${doneTasks.map(taskHtml).join('')}</ul></details>`;
+        ${openTasks.length ? taskGroups(openTasks) : '<p class="np-empty">No open tasks.</p>'}
+        <details><summary>Completed tasks (${doneTasks.length})</summary>${taskGroups(doneTasks)}</details>`;
       tasksEl.querySelectorAll('[data-task-done]').forEach(button => button.addEventListener('click', () => {
         const task = tasks.find(item => item.id === button.dataset.taskDone);
         if (task) setNextProbeTaskDone(task.id, !task.doneAt);
@@ -1544,7 +1558,7 @@ function renderClusters() {
     if (dismissedEl) {
       const dismissed = analystState.clusterSuggestionDismissals.filter(item => item.restoredAt === null);
       dismissedEl.innerHTML = dismissed.length ? `<ul>${dismissed.map(item =>
-        `<li>${escHtml(item.basis)} — ${escHtml(item.key)}
+        `<li>${escHtml(item.basis.replace(/_/g, ' '))} suggestion
           <button type="button" data-cluster-suggestion-restore="${escHtml(item.key)}">Restore</button></li>`).join('')}</ul>`
         : '<p class="np-empty">No dismissed suggestions.</p>';
       dismissedEl.querySelectorAll('[data-cluster-suggestion-restore]').forEach(button => button.addEventListener('click', () => {
@@ -1555,7 +1569,8 @@ function renderClusters() {
 }
 
 function renderHandling() {
-    const state = typeof analystState !== 'undefined' ? analystState : emptyAnalystState();
+    if (typeof analystState === 'undefined') return;
+    const state = analystState;
     const select = $('npCaseHandling');
     const note = $('npCaseHandlingNote');
     const summaryEl = $('npHandlingSummary');
@@ -1563,11 +1578,14 @@ function renderHandling() {
     if (select && document.activeElement !== select) select.value = state.caseHandling || '';
     if (note && document.activeElement !== note) note.value = state.caseHandlingNote || '';
     const plan = planHandlingExport(pinnedItems, state);
-    if (summaryEl) summaryEl.innerHTML = `<p>Handling: ${plan.localOnlyPins.length} local-only · ${plan.conditionsPins.length} with conditions · ${plan.unmarkedCount} unmarked.</p>
+    if (summaryEl) summaryEl.innerHTML = `<p>Handling: ${plan.localOnlyPins.length} local-only · ${plan.conditionsPins.length} with conditions · ${plan.shareableCount} shareable · ${plan.unmarkedCount} unmarked.</p>
       <p class="np-analyst-note">Unmarked does not mean cleared to share. CSV and scan JSON exports are not handling-checked.</p>`;
-    if (checkpoint && plan.requiresCheckpoint && !checkpoint.innerHTML) {
+    if (checkpoint && plan.requiresCheckpoint) {
       checkpoint.innerHTML = `<div role="group" aria-label="Export handling checkpoint">
-        <p>This export includes items marked local only. A full export contains them, marked. A redacted export excludes local-only pins, their captures, and log entries about them. Free-text notes, requirement text, and hypothesis text are not scrubbed and may mention excluded items — review them before sharing. Markings are handling instructions, not encryption.</p>
+        <p>${plan.localOnlyPins.length
+          ? 'This export includes items marked local only. A full export contains them, marked.'
+          : 'No local-only pins are currently marked; review any conditions and the unmarked count before export.'}
+          A redacted export excludes local-only pins, their captures, and log entries about them. Free-text notes, requirement text, and hypothesis text are not scrubbed and may mention excluded items — review them before sharing. Markings are handling instructions, not encryption.</p>
         <ul>${state.caseHandling ? `<li>Case handling: ${escHtml(state.caseHandling)}</li>` : ''}
           ${plan.localOnlyPins.map(pin => `<li>Local only: ${escHtml(pin.label)}</li>`).join('')}
           ${plan.conditionsPins.map(pin => `<li>${escHtml(pin.label)} — conditions: ${escHtml(pin.note)}</li>`).join('')}
@@ -1592,14 +1610,15 @@ function renderHandling() {
       select.addEventListener('change', () => {
         let code = select.value || null;
         let conditions = note?.value || '';
+        const currentHandling = analystState.caseHandling;
         if (code === 'share_with_conditions') {
           conditions = window.prompt('Conditions for sharing (required):', conditions) || '';
-          if (!conditions.trim()) { select.value = state.caseHandling || ''; return; }
+          if (!conditions.trim()) { select.value = currentHandling || ''; return; }
         }
         const reason = window.prompt('Reason for changing case handling (required for restrictive markings or downgrades):') || '';
         if ((code === 'local_only' || code === 'share_with_conditions'
-            || (state.caseHandling && (!code || handlingRank(code) < handlingRank(state.caseHandling)))) && !reason.trim()) {
-          select.value = state.caseHandling || '';
+            || (currentHandling && (!code || handlingRank(code) < handlingRank(currentHandling)))) && !reason.trim()) {
+          select.value = currentHandling || '';
           return;
         }
         setCaseHandling(code, conditions, reason);
@@ -1625,9 +1644,9 @@ function updateNotepad() {
   if (typeof renderRequirement === 'function') renderRequirement();
   if (typeof renderAchWorksheet === 'function') renderAchWorksheet();
   if (typeof renderAnalystLog === 'function') renderAnalystLog();
-  renderNextProbe();
-  renderClusters();
-  renderHandling();
+  if (typeof renderNextProbe === 'function') renderNextProbe();
+  if (typeof renderClusters === 'function') renderClusters();
+  if (typeof renderHandling === 'function') renderHandling();
   const analystControlsEnabled = typeof ANALYST_AXES !== 'undefined'
     && typeof ANALYST_DISPOSITIONS !== 'undefined'
     && typeof sanitiseAnalystGrade === 'function';
@@ -1661,17 +1680,25 @@ function updateNotepad() {
     const grade = analystControlsEnabled ? sanitiseAnalystGrade(p.analystGrade) : null;
     const clusterRef = analystControlsEnabled ? sanitiseAnalystClusterRef(p.analystCluster) : null;
     const pinHandling = analystControlsEnabled ? sanitiseAnalystHandling(p.analystHandling) : null;
-    const effectiveHandling = analystState.caseHandling === 'local_only' ? 'local_only'
-      : handlingRank(pinHandling) >= handlingRank(analystState.caseHandling) ? pinHandling : analystState.caseHandling;
+    const displayValue = value => {
+      const text = value.replace(/_/g, ' ');
+      return text.charAt(0).toUpperCase() + text.slice(1);
+    };
+    const caseHandling = typeof analystState !== 'undefined' ? analystState.caseHandling || null : null;
+    const pinHandlingRank = ({ local_only: 3, share_with_conditions: 2, shareable: 1 })[pinHandling] || 0;
+    const caseHandlingRank = ({ local_only: 3, share_with_conditions: 2, shareable: 1 })[caseHandling] || 0;
+    const effectiveHandling = caseHandling === 'local_only' ? 'local_only'
+      : pinHandlingRank > caseHandlingRank ? pinHandling : caseHandling;
+    const handlingDiffers = caseHandling !== pinHandling;
+    const handlingLabel = effectiveHandling
+      ? handlingDiffers
+        ? `${displayValue(effectiveHandling)} (${effectiveHandling === caseHandling ? 'case-level' : 'pin-level'}); ${effectiveHandling === caseHandling ? 'pin' : 'case'} ${effectiveHandling === caseHandling ? (pinHandling ? displayValue(pinHandling) : 'unmarked') : (caseHandling ? displayValue(caseHandling) : 'unmarked')}`
+        : displayValue(effectiveHandling) : '';
     const disposition = analystControlsEnabled && ANALYST_DISPOSITIONS.includes(p.analystDisposition)
       ? p.analystDisposition : 'unreviewed';
     const axisLabels = {
       sourceReliability: 'Source reliability', observationCredibility: 'Observation credibility',
       samePersonProbability: 'Same-person probability', analyticalConfidence: 'Analytical confidence',
-    };
-    const displayValue = value => {
-      const text = value.replace(/_/g, ' ');
-      return text.charAt(0).toUpperCase() + text.slice(1);
     };
     const summary = grade ? Object.keys(ANALYST_AXES).filter(axis => grade[axis])
       .map(axis => `${axisLabels[axis]}: ${displayValue(grade[axis])}`) : [];
@@ -1685,7 +1712,7 @@ function updateNotepad() {
       ${evidenceParts.length ? `<div class="np-pin-meta">${evidenceParts.map(escHtml).join(' · ')}</div>` : ''}
       ${disposition !== 'unreviewed' ? `<div class="np-analyst-note">Analyst disposition: ${escHtml(displayValue(disposition))}</div>` : ''}
       ${clusterRef ? `<span class="np-cluster-badge">${escHtml(clusterRef.label)}</span>` : ''}
-      ${effectiveHandling ? `<span class="np-handling-badge${effectiveHandling === 'local_only' ? ' is-local-only' : ''}">${escHtml(displayValue(effectiveHandling))}</span>` : ''}
+      ${effectiveHandling ? `<span class="np-handling-badge${effectiveHandling === 'local_only' ? ' is-local-only' : ''}">${escHtml(handlingLabel)}</span>` : ''}
       ${summary.length ? `<div class="np-analyst-note">${summary.map(escHtml).join('<br>')}</div>` : ''}
       ${analystControlsEnabled ? `<div class="np-analyst-grade">
         ${Object.entries(ANALYST_AXES).map(([axis, values]) => `<label>${escHtml(axisLabels[axis])}
@@ -1698,7 +1725,11 @@ function updateNotepad() {
         <label>Independence cluster
           <select data-pin-cluster="${i}">
             <option value="">No cluster</option>
-            ${analystState.clusters.map(cluster => `<option value="${escHtml(cluster.id)}"${clusterRef?.id === cluster.id ? ' selected' : ''}>${escHtml(cluster.label)} (${pinnedItems.filter(item => item.analystCluster?.id === cluster.id).length} pins)</option>`).join('')}
+            ${analystState.clusters.map(cluster => {
+              const duplicateLabel = analystState.clusters.filter(item => item.label === cluster.label).length > 1;
+              const count = pinnedItems.filter(item => item.analystCluster?.id === cluster.id).length;
+              return `<option value="${escHtml(cluster.id)}"${clusterRef?.id === cluster.id ? ' selected' : ''}>${escHtml(cluster.label)} (${count} pins)${duplicateLabel ? ` · ${escHtml(cluster.id.slice(-6))}` : ''}</option>`;
+            }).join('')}
             <option value="__new__">New cluster…</option>
           </select></label>
         <label>Handling marking
@@ -1745,42 +1776,47 @@ function updateNotepad() {
       if (pin) setPinGradeAxis(pin, select.dataset.gradeAxis, select.value || null);
       updateNotepad();
     });
-    npPins.querySelectorAll('[data-pin-cluster]').forEach(select => {
-      select.addEventListener('change', () => {
-        const pin = pinnedItems[Number(select.dataset.pinCluster)];
-        if (!pin) return;
-        let clusterId = select.value || null;
-        if (clusterId === '__new__') {
-          const label = window.prompt('New independence cluster label:');
-          if (label === null || !label.trim()) { updateNotepad(); return; }
-          const cluster = createCluster(label);
-          if (!cluster) { updateNotepad(); return; }
-          clusterId = cluster.id;
-        }
-        assignPinCluster(pin, clusterId);
-        updateNotepad();
-      });
-    });
-    npPins.querySelectorAll('[data-pin-handling]').forEach(select => {
-      select.addEventListener('change', () => {
-        const pin = pinnedItems[Number(select.dataset.pinHandling)];
-        if (!pin) return;
-        const code = select.value || null;
-        let note = pin.analystHandlingNote || '';
-        if (code === 'share_with_conditions') {
-          note = window.prompt('Conditions for sharing (required):', note) || '';
-          if (!note.trim()) { updateNotepad(); return; }
-        }
-        const reason = window.prompt('Reason for changing pin handling (required for restrictive markings or downgrades):') || '';
-        const previous = pin.analystHandling || null;
-        if ((code === 'local_only' || code === 'share_with_conditions'
-            || (previous && (!code || handlingRank(code) < handlingRank(previous)))) && !reason.trim()) {
+  });
+  npPins.querySelectorAll('[data-pin-cluster]').forEach(select => {
+    select.addEventListener('change', () => {
+      const pin = pinnedItems[Number(select.dataset.pinCluster)];
+      if (!pin) return;
+      let clusterId = select.value || null;
+      if (clusterId === '__new__') {
+        if (analystState.actions.length + 2 > ANALYST_MAX_ACTIONS) {
+          showCaseWarning('Analyst action limit reached in this browser — export your case bundle before adding more.');
           updateNotepad();
           return;
         }
-        setPinHandling(pin, code, note, reason);
+        const label = window.prompt('New independence cluster label:');
+        if (label === null || !label.trim()) { updateNotepad(); return; }
+        const cluster = createCluster(label);
+        if (!cluster) { updateNotepad(); return; }
+        clusterId = cluster.id;
+      }
+      assignPinCluster(pin, clusterId);
+      updateNotepad();
+    });
+  });
+  npPins.querySelectorAll('[data-pin-handling]').forEach(select => {
+    select.addEventListener('change', () => {
+      const pin = pinnedItems[Number(select.dataset.pinHandling)];
+      if (!pin) return;
+      const code = select.value || null;
+      let note = pin.analystHandlingNote || '';
+      if (code === 'share_with_conditions') {
+        note = window.prompt('Conditions for sharing (required):', note) || '';
+        if (!note.trim()) { updateNotepad(); return; }
+      }
+      const reason = window.prompt('Reason for changing pin handling (required for restrictive markings or downgrades):') || '';
+      const previous = pin.analystHandling || null;
+      if ((code === 'local_only' || code === 'share_with_conditions'
+          || (previous && (!code || handlingRank(code) < handlingRank(previous)))) && !reason.trim()) {
         updateNotepad();
-      });
+        return;
+      }
+      setPinHandling(pin, code, note, reason);
+      updateNotepad();
     });
   });
   npPins.querySelectorAll('[data-disposition]').forEach(btn => {
@@ -2535,6 +2571,13 @@ function sanitiseAchState(value) {
 }
 
 const ANALYST_HANDLING = Object.freeze(['shareable', 'share_with_conditions', 'local_only']);
+const ANALYST_SOURCE_STATUSES = Object.freeze([
+  'found', 'not_found', 'deleted', 'unknown', 'blocked', 'error',
+  'timeout', 'skipped', 'auth_required', 'link',
+]);
+const CLUSTER_SUGGESTION_BASES = Object.freeze([
+  'shared_host', 'shared_account_id', 'linked_account', 'profile_link',
+]);
 const ANALYST_CLUSTER_LIMIT = 100;
 const NEXT_PROBE_TASK_LIMIT = 200;
 const NEXT_PROBE_DISMISSAL_LIMIT = 200;
@@ -2560,7 +2603,8 @@ function sanitiseAnalystClusterRef(value) {
       || typeof value.id !== 'string' || typeof value.label !== 'string') return null;
   const id = stripControls(value.id, 200).trim();
   const label = stripControls(value.label, 120).trim();
-  return id && label ? { id, label } : null;
+  return id && label && !['__proto__', 'constructor', 'prototype'].includes(id)
+    ? { id, label } : null;
 }
 
 function sanitiseClusterRegistry(value) {
@@ -2574,7 +2618,7 @@ function sanitiseClusterRegistry(value) {
         || !isIsoTimestamp(raw.createdAt)) continue;
     const id = stripControls(raw.id, 200).trim();
     const label = stripControls(raw.label, 120).trim();
-    if (!id || !label || seen.has(id)) continue;
+    if (!id || !label || ['__proto__', 'constructor', 'prototype'].includes(id) || seen.has(id)) continue;
     seen.add(id);
     out.push({ id, label, createdAt: raw.createdAt,
       note: typeof raw.note === 'string' ? stripControls(raw.note, 500).trim().slice(0, 500) : '' });
@@ -2613,11 +2657,13 @@ function sanitiseNextProbeTasks(value) {
     const username = normaliseProbeUsername(raw.username);
     const key = nextProbeKey(username, sourceKey);
     if (!id || !sourceKey || !username || (raw.key && raw.key !== key)) continue;
+    const status = typeof raw.status === 'string' ? stripControls(raw.status, 50).trim() : '';
+    if (!ANALYST_SOURCE_STATUSES.includes(status)) continue;
     const item = {
       id, key, sourceKey, username,
       label: typeof raw.label === 'string' ? stripControls(raw.label, 300).trim() : '',
       category: typeof raw.category === 'string' ? stripControls(raw.category, 100).trim() : '',
-      status: typeof raw.status === 'string' ? stripControls(raw.status, 50).trim() : '',
+      status,
       url: typeof raw.url === 'string' && safeUrl(raw.url) !== '#' ? safeUrl(raw.url) : '',
       reason: typeof raw.reason === 'string' ? stripControls(raw.reason, 1000).trim() : '',
       createdAt: isIsoTimestamp(raw.createdAt) ? raw.createdAt : null,
@@ -2654,9 +2700,9 @@ function sanitiseNextProbeDismissals(value) {
 function sanitiseClusterSuggestionDismissals(value) {
   return sanitiseDatedKeyRecords(value, CLUSTER_SUGGESTION_DISMISSAL_LIMIT, 'dismissedAt',
     raw => {
-      if (typeof raw.key !== 'string' || !raw.key || typeof raw.basis !== 'string') return null;
+      if (typeof raw.key !== 'string' || !raw.key || !CLUSTER_SUGGESTION_BASES.includes(raw.basis)) return null;
       return {
-        key: stripControls(raw.key, 1000).trim(),
+        key: stripControls(raw.key, 500000).trim(),
         basis: stripControls(raw.basis, 50).trim(),
         dismissedAt: raw.dismissedAt,
         restoredAt: raw.restoredAt == null ? null : (isIsoTimestamp(raw.restoredAt) ? raw.restoredAt : null),
@@ -2756,7 +2802,7 @@ function sanitiseAnalystAction(value) {
     if (field === 'next_probe') {
       if (!item || typeof item !== 'object' || typeof item.key !== 'string'
           || !['tasked', 'dismissed', 'restored', 'done', 'open', null].includes(item.state)) return null;
-      return { key: stripControls(item.key, 400).trim(), state: item.state };
+      return { key: stripControls(item.key, 500000).trim(), state: item.state };
     }
     return null;
   };
@@ -2853,6 +2899,9 @@ function computeNextProbeRecommendations(input = {}) {
         }
       } else {
         existing.resultStatus = item.status;
+        if (existing.manualResult && existing.status !== item.status) {
+          existing.extraReason = `Also listed with status ${item.status}.`;
+        }
       }
       return;
     }
@@ -2981,14 +3030,16 @@ function computeClusterSuggestions(pins, analystStateValue) {
     } catch (_) {}
     const accountId = pin.profile?.accountId;
     if (typeof accountId === 'string' && accountId.trim()) {
-      const origin = `${pin.sourceId || pin.name || ''}|${accountId}`;
-      if (!byAccount.has(origin)) byAccount.set(origin, []);
-      byAccount.get(origin).push(pin);
+      if (!byAccount.has(accountId)) byAccount.set(accountId, []);
+      byAccount.get(accountId).push(pin);
     }
   }
   for (const [host, members] of byHost) addGroup('shared_host', `Same host: ${host}`, members);
   for (const members of byAccount.values()) {
-    if (members.length > 1) addGroup('shared_account_id', `Same account ID on ${members[0].name || members[0].sourceId}`, members);
+    if (members.length > 1) {
+      const sourceNames = [...new Set(members.map(pin => pin.name || pin.sourceId || 'source'))];
+      addGroup('shared_account_id', `Same account ID on ${sourceNames.join(', ')}`, members);
+    }
   }
   const label = pin => `${pin.name || 'Source'}${pin.username ? ` @${pin.username}` : ''}`;
   for (const pin of list) {
@@ -3029,29 +3080,35 @@ function planHandlingExport(pins, analystStateValue) {
   const localOnlyPins = [];
   const conditionsPins = [];
   let unmarkedCount = 0;
+  let shareableCount = 0;
   for (const pin of Array.isArray(pins) ? pins : []) {
-    const code = state.caseHandling === 'local_only' ? 'local_only'
-      : (handlingRank(pin.analystHandling) > handlingRank(state.caseHandling)
-        ? pin.analystHandling : state.caseHandling);
+    const code = effectiveHandlingCode(pin, state);
     const ref = { localId: pin.localId || null,
       label: `${pin.name || 'Source'}${pin.username ? ` @${pin.username}` : ''}` };
     if (code === 'local_only') localOnlyPins.push(ref);
     else if (code === 'share_with_conditions') {
       conditionsPins.push({ ...ref, note: pin.analystHandling === code
         ? (pin.analystHandlingNote || '') : (state.caseHandlingNote || '') });
-    } else if (!code) unmarkedCount++;
+    } else if (code === 'shareable') shareableCount++;
+    else if (!code) unmarkedCount++;
   }
-  const requiresCheckpoint = localOnlyPins.length > 0
+  const requiresCheckpoint = state.caseHandling === 'local_only' || localOnlyPins.length > 0
     || state.caseHandling === 'share_with_conditions'
     || conditionsPins.length > 0;
   return {
-    caseHandling: state.caseHandling, localOnlyPins, conditionsPins, unmarkedCount,
+    caseHandling: state.caseHandling, localOnlyPins, conditionsPins, shareableCount, unmarkedCount,
     requiresCheckpoint, redactionAvailable: state.caseHandling !== 'local_only',
   };
 }
 
 function handlingRank(code) {
   return ({ local_only: 3, share_with_conditions: 2, shareable: 1 })[code] || 0;
+}
+
+function effectiveHandlingCode(pin, state) {
+  if (state.caseHandling === 'local_only') return 'local_only';
+  return handlingRank(pin.analystHandling) > handlingRank(state.caseHandling)
+    ? pin.analystHandling || null : state.caseHandling || null;
 }
 
 function buildRedactedExport(pins, captureMap, analystStateValue) {
@@ -3071,6 +3128,8 @@ function buildRedactedExport(pins, captureMap, analystStateValue) {
     !excludedUrls.has(key) && !excludedUrls.has(capture?.url)
     && !excludedCaptureIds.has(capture?.captureId)));
   const clusterIds = new Set(retainedPins.map(pin => pin.analystCluster?.id).filter(Boolean));
+  const removedClusterLabels = new Set(state.clusters.filter(cluster => !clusterIds.has(cluster.id))
+    .map(cluster => cluster.label));
   const analyst = sanitiseAnalystState(state);
   analyst.clusters = analyst.clusters.filter(cluster => clusterIds.has(cluster.id));
   for (const pinId of excludedIds) {
@@ -3090,13 +3149,15 @@ function buildRedactedExport(pins, captureMap, analystStateValue) {
   analyst.actions = analyst.actions.filter(action => {
     if (action.targetPinId && excludedIds.has(action.targetPinId)) return false;
     if (action.targetLabel && excludedLabels.has(action.targetLabel)) return false;
+    if (['cluster_create', 'cluster_rename'].includes(action.type)
+        && removedClusterLabels.has(action.targetLabel)) return false;
     if (action.field === 'cluster') {
       const ids = [action.prev?.id, action.next?.id].filter(Boolean);
       if (ids.some(id => !clusterIds.has(id))) return false;
     }
     if (action.field === 'next_probe'
-        && [...excludedSourceKeys].some(sourceKey => action.prev?.key?.endsWith(`|${sourceKey}`)
-          || action.next?.key?.endsWith(`|${sourceKey}`))) return false;
+        && [...excludedSourceKeys].some(sourceKey => [action.prev?.key, action.next?.key]
+          .some(key => typeof key === 'string' && key.split('|').slice(1).join('|').split(',').includes(sourceKey)))) return false;
     if (action.type === 'ach_cleared' && action.before && typeof action.before === 'object') {
       for (const pinId of excludedIds) {
         delete action.before.ratings?.[pinId];
@@ -3108,6 +3169,14 @@ function buildRedactedExport(pins, captureMap, analystStateValue) {
       action.before.sensitivity = (action.before.sensitivity || []).map(item => ({
         ...item, targetPinId: excludedIds.has(item.targetPinId) ? null : item.targetPinId,
       }));
+    }
+    for (const snapshot of [action.before, action.after]) {
+      if (!snapshot || typeof snapshot !== 'object') continue;
+      if (Array.isArray(snapshot.basisPinIds)) {
+        snapshot.basisPinIds = snapshot.basisPinIds.filter(id => !excludedIds.has(id));
+      }
+      if (Object.prototype.hasOwnProperty.call(snapshot, 'targetPinId')
+          && excludedIds.has(snapshot.targetPinId)) snapshot.targetPinId = null;
     }
     return true;
   });
@@ -3150,6 +3219,8 @@ function loadAnalystState() {
     }
     analystState = sanitiseAnalystState(null);
     analystBaselineRequirement = null;
+    analystBaselineAch = emptyAchState();
+    analystBaselineState = analystStateBaseline(analystState);
     analystCorruptRaw = raw;
     showCaseWarning('Saved analyst log could not be read and was preserved as a backup. Export your case bundle.');
   }
@@ -3196,7 +3267,7 @@ function saveAnalystState() {
       ach: analystBaselineAch || emptyAchState(),
     });
     if (remoteBaseline !== baseline && remoteBaseline !== proposalBaseline) {
-      showCaseWarning('This case was changed in another tab. Reload to see the latest version before saving.');
+      showCaseWarning('This case was changed in another tab, including analyst markings. Reload to see the latest version before saving.');
       return false;
     }
     const actions = remoteState.actions.slice();
@@ -3814,7 +3885,24 @@ function canRevertAnalystAction(actionId) {
       ? { code: analystState.caseHandling, note: analystState.caseHandlingNote } : null))
       === JSON.stringify(sanitiseHandlingPair(entry.next));
   }
-  if (entry.field === 'next_probe') return true;
+  if (entry.field === 'next_probe') {
+    const key = entry.next?.key || entry.prev?.key;
+    if (entry.type.startsWith('cluster_suggestion_')) {
+      const record = analystState.clusterSuggestionDismissals.find(item => item.key === key);
+      return entry.next?.state === 'dismissed' ? Boolean(record && record.restoredAt === null)
+        : entry.next?.state === 'restored' ? Boolean(record && record.restoredAt !== null)
+          : !record;
+    }
+    if (['next_probe_dismiss', 'next_probe_restore'].includes(entry.type)) {
+      const record = analystState.nextProbeDismissals.find(item => item.key === key);
+      return entry.next?.state === 'dismissed' ? Boolean(record && record.restoredAt === null)
+        : Boolean(record && record.restoredAt !== null);
+    }
+    const task = analystState.nextProbeTasks.filter(item => item.key === key)
+      .sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt))[0];
+    if (entry.next?.state === null) return !task;
+    return Boolean(task && (entry.next?.state === 'done' ? task.doneAt : !task.doneAt));
+  }
   const pin = pinnedItems.find(item => item.localId === entry.targetPinId);
   if (!pin) return true;
   const current = entry.field === 'grade' ? sanitiseAnalystGrade(pin.analystGrade)
@@ -3896,7 +3984,16 @@ function revertAnalystAction(actionId, reason = '') {
     const key = entry.next?.key || entry.prev?.key;
     const previousState = entry.next?.state || null;
     let restored = false;
-    if (previousState === 'tasked' || previousState === 'done') {
+    if (entry.type.startsWith('cluster_suggestion_')) {
+      const dismissal = analystState.clusterSuggestionDismissals.find(item => item.key === key);
+      if (!dismissal) return false;
+      const old = dismissal.restoredAt;
+      dismissal.restoredAt = entry.prev?.state === 'dismissed' ? null : new Date().toISOString();
+      restored = recordAnalystAction({ type: 'revert', targetLabel: entry.targetLabel,
+        reason, field: 'next_probe', prev: { key, state: previousState },
+        next: entry.prev, reverts: entry.id });
+      if (!restored) dismissal.restoredAt = old;
+    } else if (previousState === 'tasked' || previousState === 'done') {
       const task = analystState.nextProbeTasks.filter(item => item.key === key)
         .sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt))[0];
       if (task) {
@@ -3977,11 +4074,12 @@ function taskNextProbe(candidate, reason = '') {
     || ($('usernameInput') || {}).value || '');
   const sourceKey = analystSourceKey(candidate);
   if (!candidate || !username || !sourceKey || !['unknown', 'blocked'].includes(candidate.status)) return false;
+  const key = nextProbeKey(username, sourceKey);
+  if (analystState.nextProbeTasks.some(task => task.key === key && !task.doneAt)) return false;
   if (analystState.nextProbeTasks.length >= NEXT_PROBE_TASK_LIMIT) {
     showCaseWarning('Manual-check task limit reached in this browser — export your case bundle before adding more.');
     return false;
   }
-  const key = nextProbeKey(username, sourceKey);
   const now = new Date().toISOString();
   const item = {
     id: localId('task'), key, sourceKey, username,
@@ -4046,15 +4144,16 @@ function restoreNextProbeDismissal(key) {
 function setNextProbeTaskDone(taskId, done) {
   const task = analystState.nextProbeTasks.find(item => item.id === taskId);
   if (!task || typeof done !== 'boolean') return false;
-  const previousDoneAt = task.doneAt;
-  if (Boolean(previousDoneAt) === done) return false;
+  const previous = { doneAt: task.doneAt, updatedAt: task.updatedAt };
+  if (Boolean(previous.doneAt) === done) return false;
   task.doneAt = done ? new Date().toISOString() : null;
   task.updatedAt = new Date().toISOString();
   if (!recordAnalystAction({ type: done ? 'next_probe_task_done' : 'next_probe_task_reopen',
     targetLabel: task.label, field: 'next_probe',
     prev: { key: task.key, state: done ? 'tasked' : 'done' },
     next: { key: task.key, state: done ? 'done' : 'tasked' } })) {
-    task.doneAt = previousDoneAt;
+    task.doneAt = previous.doneAt;
+    task.updatedAt = previous.updatedAt;
     return false;
   }
   return true;
@@ -4119,14 +4218,23 @@ function assignPinCluster(pin, clusterIdOrNull, reason = '') {
 function confirmClusterSuggestion(suggestion, clusterIdOrNewLabel) {
   if (!suggestion || !Array.isArray(suggestion.pinIds)) return false;
   let cluster = analystState.clusters.find(item => item.id === clusterIdOrNewLabel);
-  if (!cluster) cluster = createCluster(clusterIdOrNewLabel);
+  const createNew = !cluster;
+  const pins = suggestion.pinIds.map(pinId => pinnedItems.find(item => item.localId === pinId)).filter(Boolean);
+  const changedPins = pins.filter(pin => pin.analystCluster?.id !== (cluster?.id || null));
+  if (!changedPins.length) return false;
+  if (analystState.actions.length + changedPins.length + Number(createNew) > ANALYST_MAX_ACTIONS) {
+    showCaseWarning('Analyst action limit reached in this browser — export your case bundle before confirming this suggestion.');
+    return false;
+  }
+  if (createNew && analystState.clusters.length >= ANALYST_CLUSTER_LIMIT) {
+    showCaseWarning('Cluster limit reached in this browser — export your case bundle before adding more.');
+    return false;
+  }
+  if (createNew) cluster = createCluster(clusterIdOrNewLabel);
   if (!cluster) return false;
   const reason = `Confirmed suggestion: ${suggestion.detail}`;
   let changed = false;
-  for (const pinId of suggestion.pinIds) {
-    const pin = pinnedItems.find(item => item.localId === pinId);
-    if (pin) changed = assignPinCluster(pin, cluster.id, reason) || changed;
-  }
+  for (const pin of changedPins) changed = assignPinCluster(pin, cluster.id, reason) || changed;
   return changed;
 }
 
@@ -4139,7 +4247,7 @@ function dismissClusterSuggestion(suggestion, reason = '') {
     return false;
   }
   const old = previous ? { ...previous } : null;
-  const item = previous || { key: stripControls(suggestion.key, 1000).trim(), basis: suggestion.basis,
+  const item = previous || { key: stripControls(suggestion.key, 500000).trim(), basis: suggestion.basis,
     dismissedAt: new Date().toISOString(), restoredAt: null };
   Object.assign(item, { dismissedAt: new Date().toISOString(), restoredAt: null });
   if (!previous) analystState.clusterSuggestionDismissals.push(item);
@@ -4355,7 +4463,11 @@ function exportMetadata(metadata) {
 function buildCaseBundle(mode = 'full') {
   const screenshotOmissionNotice = 'Screenshots are omitted from case bundles.';
   if (!['full', 'redacted'].includes(mode)) throw new Error('Unsupported export mode.');
-  const exportPlan = planHandlingExport(pinnedItems, analystState);
+  const hasAnalystState = typeof analystState !== 'undefined'
+    && typeof sanitiseAnalystState === 'function';
+  const exportPlan = hasAnalystState && typeof planHandlingExport === 'function'
+    ? planHandlingExport(pinnedItems, analystState)
+    : { unmarkedCount: pinnedItems.length, redactionAvailable: false };
   if (mode === 'redacted' && !exportPlan.redactionAvailable) {
     throw new Error('Redacted export is unavailable when the whole case is marked local only.');
   }
@@ -4379,7 +4491,14 @@ function buildCaseBundle(mode = 'full') {
   const captureSource = redacted ? redacted.captures : captures;
   const captureEntries = Object.keys(captureSource).slice(0, 2000)
     .map(url => exportCapture(captureSource[url], url)).filter(Boolean);
-  const exportAnalyst = redacted ? redacted.analyst : sanitiseAnalystState(analystState);
+  const exportAnalyst = redacted ? redacted.analyst
+    : hasAnalystState ? sanitiseAnalystState(analystState) : null;
+  if (mode === 'redacted' && exportAnalyst) {
+    exportAnalyst.redaction = {
+      excludedLocalOnlyCount: redacted.excludedCount,
+      redactedAt: new Date().toISOString(),
+    };
+  }
   const bundle = {
     bundleVersion: 1,
     schemaVersion: 1,
@@ -4391,10 +4510,11 @@ function buildCaseBundle(mode = 'full') {
     pins,
     captures: captureEntries,
     notes: screenshotOmissionNotice,
-    handlingNotice: `Unmarked pins: ${exportPlan.unmarkedCount}. Unmarked is not clearance to share. Markings are handling instructions, not encryption.`,
   };
-  if (mode === 'redacted') bundle.redaction = { excludedLocalOnlyPinCount: redacted.excludedCount };
-  bundle.analyst = exportAnalyst;
+  if (hasAnalystState) {
+    bundle.handlingNotice = `Unmarked pins: ${exportPlan.unmarkedCount}. Unmarked is not clearance to share. Markings are handling instructions, not encryption.`;
+  }
+  if (exportAnalyst) bundle.analyst = exportAnalyst;
   return bundle;
 }
 
@@ -4429,16 +4549,18 @@ function validateCaseBundle(bundle) {
       throw new Error('Analyst case handling is invalid.');
     }
   }
-  if (Object.prototype.hasOwnProperty.call(bundle, 'redaction')
-      && (!bundle.redaction || typeof bundle.redaction !== 'object'
-        || !Number.isInteger(bundle.redaction.excludedLocalOnlyPinCount)
-        || bundle.redaction.excludedLocalOnlyPinCount < 0
-        || bundle.redaction.excludedLocalOnlyPinCount > 2000)) {
-    throw new Error('Case bundle redaction marker is invalid.');
-  }
   const validIso = value => typeof value === 'string'
     && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,3})?(?:Z|[+-]\d{2}:?\d{2})$/.test(value)
     && Number.isFinite(new Date(value).getTime());
+  const redaction = bundle.analyst?.redaction;
+  if (redaction !== undefined
+      && (!redaction || typeof redaction !== 'object' || Array.isArray(redaction)
+        || !Number.isInteger(redaction.excludedLocalOnlyCount)
+        || redaction.excludedLocalOnlyCount < 0
+        || redaction.excludedLocalOnlyCount > 2000
+        || !validIso(redaction.redactedAt))) {
+    throw new Error('Case bundle redaction marker is invalid.');
+  }
   if (typeof bundle.generatedAt === 'string' && !validIso(bundle.generatedAt)) throw new Error('Case bundle timestamp is invalid.');
   for (const pin of bundle.pins) {
     if (pin.pinnedAt != null && (typeof pin.pinnedAt !== 'number' || !Number.isFinite(pin.pinnedAt))) throw new Error('Pin timestamp is invalid.');
@@ -4481,8 +4603,9 @@ function parseCaseBundle(text) {
     caseId: typeof bundle.caseId === 'string' ? stripControls(bundle.caseId, 200) : null,
     title: typeof bundle.title === 'string' ? stripControls(bundle.title, 200) : '',
     notesText,
-    redaction: bundle.redaction ? {
-      excludedLocalOnlyPinCount: bundle.redaction.excludedLocalOnlyPinCount,
+    redaction: bundle.analyst?.redaction ? {
+      excludedLocalOnlyCount: bundle.analyst.redaction.excludedLocalOnlyCount,
+      redactedAt: stripControls(bundle.analyst.redaction.redactedAt, 100),
     } : null,
     generatedAt: typeof bundle.generatedAt === 'string' ? stripControls(bundle.generatedAt, 100) : new Date().toISOString(),
     pins: bundle.pins.map(pin => {
@@ -4582,10 +4705,13 @@ function parseCaseBundle(text) {
 
 function exportCaseBundle(mode = null) {
   try {
-    const plan = planHandlingExport(pinnedItems, analystState);
+    const plan = typeof analystState !== 'undefined' && typeof planHandlingExport === 'function'
+      ? planHandlingExport(pinnedItems, analystState)
+      : { requiresCheckpoint: false, redactionAvailable: false, localOnlyPins: [] };
     if (!mode && plan.requiresCheckpoint) {
-      renderHandling();
       const checkpoint = $('npExportCheckpoint');
+      if (checkpoint) checkpoint.dataset.exportKind = 'bundle';
+      renderHandling();
       if (checkpoint) checkpoint.scrollIntoView?.({ block: 'nearest' });
       return null;
     }
@@ -4603,7 +4729,11 @@ function exportCaseBundle(mode = null) {
       const detail = mode === 'redacted'
         ? `bundle export (redacted, ${localOnlyCount} local-only items excluded)`
         : `bundle export (full, ${localOnlyCount} local-only items included)`;
-      try { recordAnalystAction({ type: 'export', reason: detail }); }
+      try {
+        if (!recordAnalystAction({ type: 'export', reason: detail })) {
+          showCaseWarning('Export succeeded, but the analyst action could not be saved.');
+        }
+      }
       catch (_) { showCaseWarning('Export succeeded, but the analyst action could not be saved.'); }
     }
     const checkpoint = $('npExportCheckpoint');
@@ -4726,7 +4856,7 @@ async function importCaseBundle(file) {
     }
   }
   const redactionNotice = bundle.redaction
-    ? ` This bundle was redacted and excludes ${bundle.redaction.excludedLocalOnlyPinCount} local-only pin(s).` : '';
+    ? ` This bundle was redacted and excludes ${bundle.redaction.excludedLocalOnlyCount} local-only item(s).` : '';
   if (!window.confirm(`Merge this case bundle into the current case? Existing pins and captures are kept. Screenshots are not included. Analyst grades, clusters, markings, tasks, dismissals and action log merge into the current case. Case handling can only become more restrictive.${redactionNotice}`)) return false;
   const importedPins = bundle.pins.map(pin => {
     if (typeof ensurePinId === 'function') ensurePinId(pin);
@@ -4768,7 +4898,7 @@ async function importCaseBundle(file) {
     const remappedImportedAch = remapAchReferences(bundle.analyst.ach, pinIdMap);
     for (const action of bundle.analyst.actions) {
       if (action.targetPinId) action.targetPinId = pinIdMap.get(action.targetPinId) || null;
-      if (slice3Import) {
+      if (slice3Import && action.field === 'cluster') {
         for (const value of [action.prev, action.next]) {
           if (value?.id && slice3Import.clusterIdMap.has(value.id)) {
             value.id = slice3Import.clusterIdMap.get(value.id);
@@ -4987,9 +5117,13 @@ async function importCaseBundle(file) {
     if (slice3Import?.handlingRaised) mergeNotes.push(`Case handling raised to ${slice3Import.caseHandling} by imported bundle.`);
     if (slice3Import?.handlingNoteTruncated) mergeNotes.push('Merged conditions note was truncated to 500 characters.');
     if (pinMerges.length) mergeNotes.push(`${pinMerges.length} aliased pin(s) kept the most restrictive handling and existing cluster when set.`);
-    if (bundle.redaction) mergeNotes.push(`Imported redacted bundle; ${bundle.redaction.excludedLocalOnlyPinCount} local-only pin(s) were excluded.`);
-    try { recordAnalystAction({ type: 'import',
-      reason: `${importedPins.length} pins, ${newActions.length} actions merged${mergeNotes.length ? `; ${mergeNotes.join(' ')}` : ''}` }); }
+    if (bundle.redaction) mergeNotes.push(`Imported redacted bundle; ${bundle.redaction.excludedLocalOnlyCount} local-only item(s) were excluded.`);
+    try {
+      if (!recordAnalystAction({ type: 'import',
+        reason: `${importedPins.length} pins, ${newActions.length} actions merged${mergeNotes.length ? `; ${mergeNotes.join(' ')}` : ''}` })) {
+        showCaseWarning('Import succeeded, but the analyst action could not be saved.');
+      }
+    }
     catch (_) { showCaseWarning('Import succeeded, but the analyst action could not be saved.'); }
   }
   return true;
@@ -5010,7 +5144,12 @@ function markdownText(value) {
 }
 
 function exportMarkdown(mode = null) {
-  const plan = planHandlingExport(pinnedItems, analystState);
+  const hasAnalystState = typeof analystState !== 'undefined'
+    && typeof sanitiseAnalystState === 'function';
+  const plan = hasAnalystState && typeof planHandlingExport === 'function'
+    ? planHandlingExport(pinnedItems, analystState)
+    : { requiresCheckpoint: false, redactionAvailable: false, localOnlyPins: [],
+      conditionsPins: [], unmarkedCount: (pinnedItems || []).length };
   const checkpoint = $('npExportCheckpoint');
   if (!mode && plan.requiresCheckpoint) {
     if (checkpoint) checkpoint.dataset.exportKind = 'markdown';
@@ -5019,10 +5158,12 @@ function exportMarkdown(mode = null) {
   }
   mode = mode || 'full';
   if (mode === 'redacted' && !plan.redactionAvailable) return null;
-  const redacted = mode === 'redacted' ? buildRedactedExport(pinnedItems, captures, analystState) : null;
+  const redacted = mode === 'redacted' && hasAnalystState && typeof buildRedactedExport === 'function'
+    ? buildRedactedExport(pinnedItems, captures, analystState) : null;
   const exportPins = redacted ? redacted.pins : pinnedItems;
   const exportCaptures = redacted ? redacted.captures : captures;
-  const exportAnalyst = redacted ? redacted.analyst : sanitiseAnalystState(analystState);
+  const exportAnalyst = redacted ? redacted.analyst
+    : hasAnalystState ? sanitiseAnalystState(analystState) : null;
   const title   = ($('npTitle') || {}).value || '';
   const content = ($('npEditor') || {}).innerText || '';
   const lines   = [];
@@ -5031,9 +5172,16 @@ function exportMarkdown(mode = null) {
     lines.push(...stripControls(content, 100000).split('\n').map(line => markdownText(line)));
     lines.push('');
   }
-  const analyst = exportAnalyst;
+  const analyst = exportAnalyst || { requirement: null, ach: null, actions: [], clusters: [],
+    nextProbeTasks: [], nextProbeDismissals: [], caseHandling: null, caseHandlingNote: '' };
+  const handlingCounts = { local_only: 0, share_with_conditions: 0, shareable: 0, unmarked: 0 };
+  for (const pin of exportPins) {
+    const handling = typeof effectiveHandlingCode === 'function'
+      ? effectiveHandlingCode(pin, analyst) : pin.analystHandling || null;
+    handlingCounts[handling || 'unmarked']++;
+  }
   lines.push('## Handling', '',
-    `Case handling: ${markdownText(analyst.caseHandling || 'unmarked')}. Unmarked pins: ${plan.unmarkedCount}; unmarked is not clearance to share.`,
+    `Case handling: ${markdownText(analyst.caseHandling || 'unmarked')}. Pin markings: ${handlingCounts.local_only} local only, ${handlingCounts.share_with_conditions} with conditions, ${handlingCounts.shareable} shareable, ${handlingCounts.unmarked} unmarked; unmarked is not clearance to share.`,
     'Markings are handling instructions, not encryption.',
     `Export: ${mode === 'redacted' ? `redacted; ${redacted.excludedCount} local-only pin(s) excluded` : 'full copy'}.`, '');
   if (analyst.caseHandlingNote) lines.push(`Case conditions: ${markdownText(analyst.caseHandlingNote)}`, '');
@@ -5189,26 +5337,34 @@ function exportMarkdown(mode = null) {
     lines.push('');
   }
   for (const pin of exportPins) {
-    if (pin.analystHandling) lines.push(`- ${markdownText(pin.name)} handling: ${markdownText(pin.analystHandling)}${pin.analystHandlingNote ? ` — ${markdownText(pin.analystHandlingNote)}` : ''}`);
+    const handling = typeof effectiveHandlingCode === 'function'
+      ? effectiveHandlingCode(pin, analyst) : pin.analystHandling || null;
+    if (handling) {
+      const note = pin.analystHandling === handling ? pin.analystHandlingNote : analyst.caseHandlingNote;
+      lines.push(`- ${markdownText(pin.name)} handling: ${markdownText(handling)}${note ? ` — ${markdownText(note)}` : ''}`);
+    }
   }
-  const clusterSummary = computeClusterSummary(exportPins, analyst.clusters);
-  lines.push('## Independence clusters', '',
-    `${clusterSummary.clusteredPinCount} pins in ${clusterSummary.distinctClusterCount} independence clusters (${clusterSummary.unclusteredPinCount} unclustered).`,
-    'Clusters are possible shared-origin groupings and do not assert the same person or account.', '');
-  for (const cluster of clusterSummary.clusters) {
-    if (cluster.pinCount) lines.push(`- ${markdownText(cluster.label)}: ${cluster.pinCount} pin(s)`);
+  if (typeof computeClusterSummary === 'function') {
+    const clusterSummary = computeClusterSummary(exportPins, analyst.clusters);
+    lines.push('## Independence clusters', '',
+      `${clusterSummary.clusteredPinCount} pins in ${clusterSummary.distinctClusterCount} independence clusters (${clusterSummary.unclusteredPinCount} unclustered).`,
+      'Clusters are possible shared-origin groupings and do not assert the same person or account.', '');
+    for (const cluster of clusterSummary.clusters) {
+      if (cluster.pinCount) lines.push(`- ${markdownText(cluster.label)}: ${cluster.pinCount} pin(s)`);
+    }
+    if (clusterSummary.singleClusterCorroboration) {
+      lines.push('All confirmed pins sit in a single independence cluster; apparent corroboration may rest on one origin.');
+    }
+    if (clusterSummary.unclusteredConfirmed) lines.push('Some confirmed pins are unclustered; corroboration counts are incomplete.');
+    lines.push('');
   }
-  if (clusterSummary.singleClusterCorroboration) {
-    lines.push('All confirmed pins sit in a single independence cluster; apparent corroboration may rest on one origin.');
-  }
-  if (clusterSummary.unclusteredConfirmed) lines.push('Some confirmed pins are unclustered; corroboration counts are incomplete.');
-  lines.push('');
-  const recommendations = computeNextProbeRecommendations({
+  const recommendations = typeof computeNextProbeRecommendations === 'function'
+    ? computeNextProbeRecommendations({
     results: typeof results !== 'undefined' ? results : [],
     manualResults: typeof manualResults !== 'undefined' ? manualResults : [],
     pins: exportPins, analystState: analyst,
     username: (typeof lastScannedTarget !== 'undefined' && lastScannedTarget) || '',
-  }).recommendations;
+    }).recommendations : [];
   const excludedSourceKeys = new Set((redacted
     ? pinnedItems.filter(pin => pin.analystHandling === 'local_only').map(analystSourceKey) : []));
   const safeRecommendations = recommendations.filter(item => !excludedSourceKeys.has(item.sourceKey));
@@ -5218,6 +5374,15 @@ function exportMarkdown(mode = null) {
     lines.push(`- ${markdownText(item.name)} (${markdownText(item.status)}): ${item.reasons.map(markdownText).join('; ')}`);
   }
   if (!safeRecommendations.length) lines.push('No current recommendations.', '');
+  const openTasks = analyst.nextProbeTasks.filter(task => !task.doneAt);
+  if (hasAnalystState) {
+    lines.push('## Manual-check tasks', '');
+    for (const task of openTasks) {
+      lines.push(`- ${markdownText(task.username)} · ${markdownText(task.label)} (${markdownText(task.status)}): ${markdownText(task.reason)}`);
+    }
+    if (!openTasks.length) lines.push('No open tasks.', '');
+    lines.push(`Dismissed recommendations: ${analyst.nextProbeDismissals.filter(item => item.restoredAt === null).length}.`, '');
+  }
   if (analyst?.actions.length) {
     lines.push('## Analyst log', '');
     for (const action of analyst.actions) {
@@ -5237,7 +5402,9 @@ function exportMarkdown(mode = null) {
     const reason = mode === 'redacted'
       ? `markdown export (redacted, ${count} local-only items excluded)`
       : `markdown export (full, ${count} local-only items included)`;
-    recordAnalystAction({ type: 'export', reason });
+    if (!recordAnalystAction({ type: 'export', reason })) {
+      showCaseWarning('Export succeeded, but the analyst action could not be saved.');
+    }
   }
 }
 
@@ -6863,6 +7030,7 @@ function initEvents() {
   });
   usernameInput.addEventListener('input', (e) => {
     queueQuickCheck(e.target.value.trim());
+    if (typeof renderNextProbe === 'function') renderNextProbe();
   });
 
   if (dorkTabs) {

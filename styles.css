@@ -2845,6 +2845,45 @@ a.site-url::after { content: ' ↗'; font-size: 0.7rem; opacity: 0.6; }
 .np-analyst-log-entry { border-bottom: 1px solid #eee; padding: 0.35rem 0; overflow-wrap: anywhere; }
 .np-analyst-log-entry time { color: #777; }
 .np-analyst-log-entry p { margin: 0.2rem 0; white-space: pre-wrap; }
+.np-analyst-section details > summary { cursor: pointer; font-weight: 700; }
+.np-nextprobe-card, .np-cluster-card, .np-export-checkpoint {
+  min-width: 0;
+  margin: 0.45rem 0;
+  padding: 0.55rem;
+  border: 1px solid #e4e4df;
+  border-radius: 5px;
+  background: #fff;
+  overflow-wrap: anywhere;
+}
+.np-nextprobe-card > span, .np-cluster-card > span,
+#npNextProbeTasks li > span { display: block; color: #666; font-size: 0.68rem; }
+.np-nextprobe-card ul, .np-cluster-card ul, .np-export-checkpoint ul {
+  padding-left: 1.1rem;
+  font-size: 0.7rem;
+}
+.np-cluster-badge, .np-handling-badge {
+  display: inline-block;
+  max-width: 100%;
+  margin: 0.2rem 0.2rem 0.2rem 0;
+  padding: 0.1rem 0.35rem;
+  border: 1px solid #d6d6d0;
+  border-radius: 999px;
+  font-size: 0.63rem;
+  overflow-wrap: anywhere;
+}
+.np-handling-badge.is-local-only, .np-analyst-warning {
+  color: #7f1d1d;
+  background: #fef2f2;
+  border-color: #fecaca;
+}
+.np-analyst-warning { padding: 0.45rem; border: 1px solid; border-radius: 4px; font-size: 0.7rem; }
+.np-analyst-markings { margin: 0.35rem 0; }
+.np-analyst-markings select, #npCaseHandling, #npCaseHandlingNote {
+  max-width: 100%;
+  min-width: 0;
+}
+.np-export-checkpoint { border-color: #d97706; background: #fffbeb; }
+.np-empty { overflow-wrap: anywhere; }
 
 .np-section-label {
   font-size: 0.68rem;

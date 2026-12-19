@@ -1033,11 +1033,112 @@ test('slice-3 sanitizers migrate v1/v2, allowlist state, and cap handling and cl
   assert.deepEqual(JSON.parse(JSON.stringify(context.sanitiseHandlingPair({
     code: 'shareable', note: 'discard this',
   }))), { code: 'shareable', note: '' });
-  assert.equal(context.sanitiseAnalystClusterRef({ id: '__proto__', label: 'Bad' }).id, '__proto__');
+  assert.equal(context.sanitiseAnalystClusterRef({ id: '__proto__', label: 'Bad' }), null);
   assert.equal(context.sanitiseAnalystClusterRef({ id: 'safe', label: '' }), null);
   assert.equal(context.sanitiseAnalystState({
     analystVersion: 1, requirement: null, actions: [],
   }).clusters.length, 0);
+});
+
+test('slice-3 task and dismissal actions are username-scoped and latest-only revertible', () => {
+  const { context } = analystContext();
+  context.analystState = context.emptyAnalystState();
+  context.lastScannedTarget = 'Target';
+  context.$ = () => ({ value: 'Target' });
+  context.saveAnalystState = () => true;
+  context.showCaseWarning = message => { context.lastWarning = message; };
+  context.saveAnalystState = () => true;
+  context.showCaseWarning = message => { context.lastWarning = message; };
+  const candidate = { name: 'Manual source', sourceId: 'manual-source',
+    category: 'social', status: 'unknown', url: 'https://manual.example/' };
+  assert.equal(context.taskNextProbe(candidate), true);
+  assert.equal(context.pinnedItems.length, 0);
+  assert.equal(context.analystState.nextProbeTasks.length, 1);
+  assert.equal(context.analystState.actions[0].type, 'next_probe_task');
+  const task = context.analystState.nextProbeTasks[0];
+  const getCandidates = state => context.computeNextProbeRecommendations({
+    results: [candidate], username: 'Target', pins: [], analystState: state,
+  });
+  assert.equal(getCandidates(context.analystState).totalCandidates, 0);
+  assert.equal(context.setNextProbeTaskDone(task.id, true), true);
+  assert.equal(getCandidates(context.analystState).totalCandidates, 1);
+  assert.equal(context.setNextProbeTaskDone(task.id, false), true);
+  assert.equal(context.canRevertAnalystAction(context.analystState.actions[0].id), false);
+
+  context.analystState.nextProbeTasks = [];
+  assert.equal(context.dismissNextProbe(candidate, ''), false);
+  assert.equal(context.analystState.actions.length, 3);
+  assert.equal(context.dismissNextProbe(candidate, 'not useful now'), true);
+  const dismissal = context.analystState.nextProbeDismissals[0];
+  assert.equal(getCandidates(context.analystState).totalCandidates, 0);
+  assert.equal(context.restoreNextProbeDismissal(dismissal.key), true);
+  assert.equal(getCandidates(context.analystState).totalCandidates, 1);
+  const restoreAction = context.analystState.actions.at(-1);
+  assert.equal(context.canRevertAnalystAction(restoreAction.id), true);
+  assert.ok(context.revertAnalystAction(restoreAction.id));
+  assert.equal(getCandidates(context.analystState).totalCandidates, 0);
+  assert.equal(context.canRevertAnalystAction(restoreAction.id), false);
+});
+
+test('slice-3 cluster imports remap colliding IDs and refuse list-cap overflow', () => {
+  const { context } = analystContext();
+  const existing = {
+    analystVersion: 3, clusters: [{ id: 'cluster-a', label: 'Local',
+      createdAt: '2026-12-19T00:00:00Z' }],
+  };
+  const imported = {
+    analystVersion: 3, clusters: [
+      { id: 'cluster-a', label: 'Imported', createdAt: '2026-12-19T00:01:00Z' },
+      { id: 'cluster-b', label: 'Local', createdAt: '2026-12-19T00:02:00Z' },
+    ],
+  };
+  const merged = context.prepareSlice3Import(existing, imported);
+  assert.notEqual(merged.clusterIdMap.get('cluster-a'), 'cluster-a');
+  assert.equal(merged.clusterIdMap.get('cluster-b'), 'cluster-b');
+  assert.equal(merged.clusters.length, 3);
+  assert.throws(() => context.prepareSlice3Import({
+    analystVersion: 3, clusters: Array.from({ length: 100 }, (_, index) => ({
+      id: `c${index}`, label: `Cluster ${index}`, createdAt: '2026-12-19T00:00:00Z',
+    })),
+  }, { analystVersion: 3, clusters: [{
+    id: 'new', label: 'Over cap', createdAt: '2026-12-19T00:00:00Z',
+  }] }), /list limit/);
+});
+
+test('slice-3 whole-state baseline refuses stale handling writes without overwriting stored markings', () => {
+  const { context, storage } = analystContext();
+  const baseline = context.emptyAnalystState();
+  const key = vm.runInContext('ANALYST_STORAGE_KEY', context);
+  context.showCaseWarning = message => { context.lastWarning = message; };
+  context.analystState = baseline;
+  context.analystBaselineState = context.analystStateBaseline(baseline);
+  storage.set(key, JSON.stringify({
+    ...baseline, caseHandling: 'local_only', caseHandlingNote: '',
+  }));
+  context.analystState = { ...baseline, caseHandling: 'shareable' };
+  assert.equal(context.saveAnalystState(), false);
+  assert.equal(JSON.parse(storage.get(key)).caseHandling, 'local_only');
+  assert.match(context.lastWarning, /changed in another tab.*markings/i);
+});
+
+test('slice-3 handling distinguishes unmarked, enforces checkpoints, and keeps case markings restrictive', () => {
+  const { context } = analystContext();
+  context.analystState = context.emptyAnalystState();
+  context.saveAnalystState = () => true;
+  context.saveAnalystState = () => true;
+  const pin = { localId: 'pin', name: 'Source', status: 'unknown' };
+  context.pinnedItems = [pin];
+  assert.equal(context.setPinHandling(pin, 'share_with_conditions', 'review first', ''), false);
+  assert.equal(pin.analystHandling, undefined);
+  assert.equal(context.setPinHandling(pin, 'share_with_conditions', 'review first', 'case reason'), true);
+  assert.equal(context.analystState.caseHandling, null);
+  assert.equal(context.effectiveHandlingCode(pin, context.analystState), 'share_with_conditions');
+  assert.equal(context.planHandlingExport([pin], context.analystState).requiresCheckpoint, true);
+  assert.equal(context.setCaseHandling('local_only', '', 'keep private'), true);
+  const plan = context.planHandlingExport([pin], context.analystState);
+  assert.equal(context.effectiveHandlingCode(pin, context.analystState), 'local_only');
+  assert.equal(plan.redactionAvailable, false);
+  assert.equal(context.planHandlingExport([{ name: 'Unmarked' }], context.emptyAnalystState()).unmarkedCount, 1);
 });
 
 test('next-probe candidates are status-aware, deduplicated and ranked without exposing points', () => {
@@ -1073,6 +1174,8 @@ test('next-probe candidates are status-aware, deduplicated and ranked without ex
   ]);
   assert.match(result.recommendations.find(item => item.sourceKey === 'social-next').reasons[1], /already has confirmed pin/);
   assert.match(result.recommendations.find(item => item.sourceKey === 'manual-id').reasons[0], /unknown/);
+  assert.ok(result.recommendations.find(item => item.sourceKey === 'manual-id').reasons
+    .includes('Also listed with status blocked.'));
   assert.match(result.recommendations.find(item => item.sourceKey === 'forum-next').reasons[0], /blocked/);
   assert.equal(result.recommendations.every(item => !Object.hasOwn(item, 'points')
     && !Object.hasOwn(item, 'score')), true);
@@ -1146,6 +1249,9 @@ test('handling export planning and redaction remove local-only data and linked A
         targetPinId: 'public-id', targetLabel: 'Public @public-user',
         reason: 'public action', field: 'handling',
         prev: null, next: { code: 'shareable', note: '' } },
+      { id: 'ach-private-reference', at: '2026-12-19T00:00:02Z', type: 'ach_assumption_added',
+        targetPinId: null, targetLabel: '', reason: 'basis', assumptionId: 'a1',
+        after: { id: 'a1', text: 'assumption', basisPinIds: ['private-id'], status: 'untested', note: '' } },
     ],
   };
   const plan = JSON.parse(JSON.stringify(context.planHandlingExport(pins, state)));
@@ -1159,16 +1265,28 @@ test('handling export planning and redaction remove local-only data and linked A
   }, state);
   const serialized = JSON.stringify(redacted);
   for (const secret of ['Private Unique', 'private-user', 'private.example', 'capture-private',
-    'unique-private-note', 'unique-private-cluster', 'unique-private-action-reason', 'unique-private-capture']) {
+    'private-id', 'unique-private-note', 'unique-private-cluster', 'unique-private-action-reason', 'unique-private-capture']) {
     assert.equal(serialized.includes(secret), false, secret);
   }
   assert.equal(redacted.pins.length, 1);
   assert.equal(Object.keys(redacted.captures).length, 1);
   assert.equal(redacted.analyst.ach.ratings['public-id'].same_person, 'inconsistent');
   assert.equal(redacted.analyst.clusters.length, 1);
-  assert.equal(redacted.analyst.actions.length, 1);
+  assert.equal(redacted.analyst.actions.length, 2);
+  assert.deepEqual(JSON.parse(JSON.stringify(redacted.analyst.actions.find(action =>
+    action.id === 'ach-private-reference').after.basisPinIds)), []);
   assert.equal(context.planHandlingExport([], {
     analystVersion: 3, caseHandling: 'local_only',
   }).redactionAvailable, false);
   assert.equal(context.planHandlingExport([], { analystVersion: 3 }).requiresCheckpoint, false);
+});
+
+test('slice-3 recommendation and render paths remain browser-local and never auto-open', () => {
+  const pureAndRender = ['computeNextProbeRecommendations', 'computeClusterSuggestions',
+    'renderNextProbe', 'renderClusters', 'renderHandling']
+    .map(functionSlice).join('\n');
+  assert.doesNotMatch(pureAndRender, /\bfetch\s*\(|XMLHttpRequest|window\.open|rel=["']prefetch/i);
+  assert.match(pureAndRender, /target="_blank" rel="noopener noreferrer"/);
+  assert.match(pureAndRender, /safeUrl\(item\.url\)/);
+  assert.doesNotMatch(script, /analystState[^;]*score\s*:/);
 });
