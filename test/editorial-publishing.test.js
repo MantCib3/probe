@@ -77,6 +77,49 @@ test('cards have 1200 by 630 PNG dimensions and roadmap cache metadata is update
   assert.ok(source.includes('font-size:${STYLE.headline}px;line-height:.86;letter-spacing:-3px;font-weight:700'));
 });
 
+test('every published article has complete social card metadata matching its image', () => {
+  const files = fs.readdirSync(path.join(root, 'blog')).filter(file => file.endsWith('.html') && file !== 'index.html');
+  for (const file of files) {
+    const $ = cheerio.load(read(`blog/${file}`));
+    for (const property of ['og:title', 'og:description', 'og:image']) {
+      assert.ok($(`meta[property="${property}"]`).attr('content'), `${file}: ${property}`);
+    }
+    assert.equal($('meta[name="twitter:card"]').attr('content'), 'summary_large_image', file);
+    const image = $('meta[property="og:image"]').attr('content');
+    assert.equal($('meta[property="og:image:secure_url"]').attr('content'), image, file);
+    assert.equal($('meta[property="og:image:type"]').attr('content'), 'image/png', file);
+    const url = new URL(image);
+    assert.equal(url.origin, 'https://usernameprobe.com', file);
+    const png = fs.readFileSync(path.join(root, url.pathname));
+    assert.equal(png.subarray(0, 8).toString('hex'), '89504e470d0a1a0a', file);
+    assert.equal($('meta[property="og:image:width"]').attr('content'), String(png.readUInt32BE(16)), file);
+    assert.equal($('meta[property="og:image:height"]').attr('content'), String(png.readUInt32BE(20)), file);
+  }
+});
+
+test('accuracy table is keyboard-scrollable and has responsive editorial styles', () => {
+  const $ = cheerio.load(read('blog/accuracy-methodology.html'));
+  const wrapper = $('.article-copy .article-table-wrap');
+  assert.equal(wrapper.length, 1);
+  assert.equal(wrapper.attr('tabindex'), '0');
+  assert.ok(wrapper.attr('aria-label'));
+  assert.equal(wrapper.children('table').length, 1);
+  assert.equal(wrapper.find('thead th').length, 6);
+  assert.equal(wrapper.find('thead th[scope="col"]').length, 6);
+  const css = read('editorial.css');
+  assert.match(css, /\.article-table-wrap\s*\{[^}]*overflow-x:\s*auto/s);
+  assert.match(css, /\.article-table-wrap table\s*\{[^}]*min-width:\s*720px/s);
+  assert.match(css, /\.article-copy code\s*\{[^}]*overflow-wrap:\s*anywhere/s);
+});
+
+test('editorial pages use the current shared stylesheet version', () => {
+  const files = ['accuracy.html', 'roadmap.html', ...fs.readdirSync(path.join(root, 'blog')).filter(file => file.endsWith('.html')).map(file => `blog/${file}`)];
+  for (const file of files) {
+    const $ = cheerio.load(read(file));
+    assert.equal($('link[href^="/editorial.min.css"]').attr('href'), '/editorial.min.css?v=5', file);
+  }
+});
+
 test('methodology preserves diagnostic limitations and correct arithmetic', () => {
   const article = cheerio.load(read('blog/accuracy-methodology.html'))('.article-copy').text();
   for (const value of ['772', '265', '620', '152', '129', '643', '99', '30', '98.71%', '80.31%']) assert.ok(article.includes(value), value);

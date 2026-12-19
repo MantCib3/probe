@@ -120,6 +120,11 @@
 .article-copy ul { padding-left: 1.25rem; }
 .article-copy li { margin-bottom: 0.55rem; }
 .article-copy a { color: #111; text-decoration-thickness: 1px; text-underline-offset: 3px; }
+.article-copy code { overflow-wrap: anywhere; }
+.article-table-wrap { overflow-x: auto; -webkit-overflow-scrolling: touch; }
+.article-table-wrap table { width: 100%; min-width: 720px; border-collapse: collapse; font-size: 0.9rem; line-height: 1.5; }
+.article-table-wrap th, .article-table-wrap td { padding: 0.75rem; border: 1px solid #bbb; vertical-align: top; text-align: left; }
+.article-table-wrap th { background: #eaeae6; }
 .article-metric {
   display: grid;
   grid-template-columns: repeat(3, 1fr);

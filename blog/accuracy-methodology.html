@@ -8,7 +8,7 @@
   <link rel="canonical" href="https://usernameprobe.com/blog/accuracy-methodology">
   <link rel="icon" href="/favicon.svg" type="image/svg+xml">
   <meta property="og:type" content="article"><meta property="og:title" content="Accuracy methodology"><meta property="og:description" content="How to read PROBE's historical accuracy measurements, their denominators and limitations."><meta property="og:url" content="https://usernameprobe.com/blog/accuracy-methodology">
-  <meta property="og:image" content="https://usernameprobe.com/social/probe-blog.png?v=8"><meta property="og:image:alt" content="The PROBE Log">
+  <meta property="og:image" content="https://usernameprobe.com/social/probe-blog.png?v=8"><meta property="og:image:secure_url" content="https://usernameprobe.com/social/probe-blog.png?v=8"><meta property="og:image:type" content="image/png"><meta property="og:image:width" content="1200"><meta property="og:image:height" content="630"><meta property="og:image:alt" content="The PROBE Log">
   <meta property="article:published_time" content="2026-12-18"><meta name="twitter:card" content="summary_large_image"><meta name="twitter:title" content="Accuracy methodology"><meta name="twitter:description" content="How to read PROBE's historical accuracy measurements, their denominators and limitations."><meta name="twitter:image" content="https://usernameprobe.com/social/probe-blog.png?v=8"><meta name="twitter:image:alt" content="The PROBE Log">
   <script type="application/ld+json">
   {
@@ -25,7 +25,7 @@
   }
   </script>
   <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=Outfit:wght@400;500;600;700&family=Bebas+Neue&display=swap">
-  <link rel="stylesheet" href="/styles.min.css?v=29"><link rel="stylesheet" href="/editorial.min.css?v=4">
+  <link rel="stylesheet" href="/styles.min.css?v=29"><link rel="stylesheet" href="/editorial.min.css?v=5">
 </head>
 <body class="editorial-body">
   <nav class="navbar editorial-nav"><div class="nav-container"><a href="/" class="nav-logo">PROBE</a><a class="editorial-nav-back" href="/blog/">All posts</a></div></nav>
@@ -36,14 +36,16 @@
         <p>This page brings together the methods and limitations of three earlier accuracy posts. A clear decision is a found or not-found result; accuracy measures correct clear decisions, while coverage measures clear decisions among all checks. Unknown and blocked results are counted separately, not as correct or incorrect decisions.</p>
         <h2>Published snapshots</h2>
         <p>Dates identify the original posts, not necessarily the date every test was run. The 7 October row identifies a saved campaign; no new campaign was run for that post.</p>
+        <div class="article-table-wrap" tabindex="0" role="region" aria-label="Published accuracy snapshots">
         <table>
-          <thead><tr><th>Date and original post</th><th>Sources and cases</th><th>Selection</th><th>Correct, incorrect and undecided</th><th>Limitations</th><th>Changes</th></tr></thead>
+          <thead><tr><th scope="col">Date and original post</th><th scope="col">Sources and cases</th><th scope="col">Selection</th><th scope="col">Correct, incorrect and undecided</th><th scope="col">Limitations</th><th scope="col">Changes</th></tr></thead>
           <tbody>
             <tr><td>19 September 2026, <cite>Measuring Username Search Accuracy Honestly</cite></td><td>324 automatic sources; 947 controls; 49 manual-only sources excluded.</td><td>299 known accounts and 648 unusual usernames expected not to exist.</td><td>182 correct finds, 472 correct misses, 0 false matches, 32 missed accounts and 261 unclear or blocked. Accuracy 95.34% of 686 clear decisions; coverage 72.44% of 947 controls.</td><td>Unclear results are not errors; no observed false matches among 648 missing controls does not mean none are possible. Accounts can be deleted or renamed.</td><td>URLs and site-specific checks were corrected after eight false matches. Of 20 apparent misses reviewed, 12 were detection problems, four accounts were deleted or renamed, and four needed human checking.</td></tr>
             <tr><td>28 September 2026, <cite>Improving Accuracy Without Guessing</cite></td><td>324 automatic sources; 947 controls; 49 manual-only sources excluded. Browser evidence covered 373 active sources.</td><td>299 expected-existing and 648 expected-missing usernames; source rules required paired positive and negative evidence.</td><td>719 clear decisions of 947 controls; accuracy 96.38% of 719 decisions, coverage 75.92% of 947 controls. Zero false matches among 648 missing controls. Correct, incorrect and undecided counts were not stated in the original.</td><td>A later audit found eight positive controls promoted from archive history rather than confirmed live. These results are not independently verified current-account precision or an assessment of today's classifier. The held-out figures' denominators were not stated in the original.</td><td>Short lowercase alphanumeric controls replaced invalidly formatted names; generic username reflections led to abstention. Automatic archive promotion was subsequently removed.</td></tr>
             <tr><td>7 October 2026, <cite>Reading an Accuracy Snapshot</cite>; saved run <code>campaign-2026-10-07T00-33-50-364Z</code></td><td>265 automatic sources; 772 checks.</td><td>Checks used campaign labels; 129 rows were calibration-eligible, including 99 calibration and 30 test rows. The other 643 were diagnostic.</td><td>186 true positives and 426 true negatives, 0 false positives, 8 false negatives and 152 abstentions. Accuracy 98.71% of 620 clear decisions; coverage 80.31% of 772 checks.</td><td>Checks on the same source are not independent. The full campaign is not a definitive held-out estimate; labels can age and zero observed false positives does not mean zero possible. The original does not specify how positive and negative cases were selected.</td><td>No new campaign was run for the post; it interpreted the saved report.</td></tr>
           </tbody>
         </table>
+        </div>
         <h2>Interpreting results</h2>
         <p>These campaigns are diagnostic snapshots, not a guarantee for future searches. Source behaviour and control labels change. A later focused retry describes the cases retried, not a replacement for a complete campaign. The measurements do not establish superiority over another tool or measure the correctness of profile details. A shared username is a lead, not proof of identity.</p>
         <p>For more on reviewing labels, see <a href="/blog/checking-the-checks">Checking the Checks</a>. Source maintenance is described in <a href="/blog/maintaining-a-source-catalog">Maintaining a Source Catalog</a>.</p>
