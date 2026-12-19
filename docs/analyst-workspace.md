@@ -163,7 +163,7 @@ State is reconstructed through the single sanitisation path:
 - `sanitiseAnalystGrade(value)` returns a valid grade or `null`.
 - `sanitiseAnalystRequirement(value)` returns a valid requirement or `null`.
 - `sanitiseAnalystAction(value)` returns a valid action or `null`.
--   `sanitiseAnalystState(value)` returns the allowlisted v3 workspace while
+- `sanitiseAnalystState(value)` returns the allowlisted v3 workspace while
   preserving all requirement, action, and ACH data from earlier slices.
 
 `ANALYST_AXES`, `ANALYST_ACTION_TYPES` and `ANALYST_DISPOSITIONS` are the
@@ -335,11 +335,13 @@ assigns cluster labels without merging pins. Empty clusters may be renamed but
 are not deleted in this slice.
 
 Suggestion bases use only existing pin data: exact lowercase URL hostname,
-shared non-empty `profile.accountId` without displaying the ID, a verified
+shared non-empty `profile.accountId` on the same source without displaying the ID, a verified
 linked-account reference, or a profile link whose host and username path match
 the other pin. A profile link that only points to a common host is insufficient.
 Suggestions spanning existing clusters are flagged and require the analyst to
 choose a destination. Suggestions are never stored; only dismissals persist.
+Confirmation records each assignment but saves the analyst changes together; a
+refused save leaves the cluster registry and pin assignments unchanged.
 
 Handling is `shareable`, `share_with_conditions`, or `local_only`; null means
 unmarked and is not clearance to share. Restrictiveness is local-only, then
@@ -352,6 +354,8 @@ an excluded-item count and timestamp. Requirement text, notes, hypothesis and
 other free text are not scrubbed and may mention excluded items; review before
 sharing. A case marked local-only cannot be redacted. CSV and scan JSON exports
 are not handling-checked case exports.
+Capture exclusion checks URL, pin ID and capture ID keys as well as capture
+metadata. The checkpoint appears only when an export is attempted.
 
 Recommendation task/dismissal, cluster, and handling actions are append-only;
 reverts restore the latest state for a field. Cluster create/rename actions are

@@ -1403,7 +1403,7 @@ function renderNextProbe() {
           const candidateLabel = `${item.name}${username ? ` @${normaliseProbeUsername(username)}` : ''}`;
           return `<article class="np-nextprobe-card">
             <strong>${index + 1}. ${escHtml(item.name)}</strong>
-            <span>${escHtml(item.category)} · ${escHtml(item.status)}</span>
+            <span>${escHtml(item.category)} · ${escHtml(item.status.charAt(0).toUpperCase() + item.status.slice(1))}</span>
             <ul>${item.reasons.map(reason => `<li>${escHtml(reason)}</li>`).join('')}</ul>
             <div class="np-analyst-actions">
               <button type="button" data-next-task="${escHtml(item.sourceKey)}">Task for manual check</button>
@@ -1458,6 +1458,7 @@ function renderNextProbe() {
         const href = task.url ? safeUrl(task.url) : '#';
         return `<li><strong>${escHtml(task.label)}</strong>
           <span>${escHtml(task.category)} · ${escHtml(task.status)}</span>
+          <time datetime="${escHtml(task.createdAt)}">Created: ${escHtml(task.createdAt)}</time>
           <span>${escHtml(task.reason)}</span>
           <div class="np-analyst-actions">
             <button type="button" data-task-done="${escHtml(task.id)}">${task.doneAt ? 'Reopen' : 'Mark done'}</button>
@@ -1580,7 +1581,7 @@ function renderHandling() {
     const plan = planHandlingExport(pinnedItems, state);
     if (summaryEl) summaryEl.innerHTML = `<p>Handling: ${plan.localOnlyPins.length} local-only · ${plan.conditionsPins.length} with conditions · ${plan.shareableCount} shareable · ${plan.unmarkedCount} unmarked.</p>
       <p class="np-analyst-note">Unmarked does not mean cleared to share. CSV and scan JSON exports are not handling-checked.</p>`;
-    if (checkpoint && plan.requiresCheckpoint) {
+    if (checkpoint && checkpoint.dataset.exportKind && plan.requiresCheckpoint) {
       checkpoint.innerHTML = `<div role="group" aria-label="Export handling checkpoint">
         <p>${plan.localOnlyPins.length
           ? 'This export includes items marked local only. A full export contains them, marked.'
@@ -1595,12 +1596,19 @@ function renderHandling() {
           ${plan.redactionAvailable ? '<button type="button" data-checkpoint-mode="redacted">Export redacted copy</button>' : ''}
           <button type="button" data-checkpoint-mode="full">Export full copy anyway</button>
         </div></div>`;
-    } else if (checkpoint && !plan.requiresCheckpoint) checkpoint.innerHTML = '';
+    } else if (checkpoint) {
+      if (!plan.requiresCheckpoint) delete checkpoint.dataset.exportKind;
+      checkpoint.innerHTML = '';
+    }
     if (checkpoint) {
-      checkpoint.querySelector('[data-checkpoint-cancel]')?.addEventListener('click', () => { checkpoint.innerHTML = ''; });
+      checkpoint.querySelector('[data-checkpoint-cancel]')?.addEventListener('click', () => {
+        delete checkpoint.dataset.exportKind;
+        checkpoint.innerHTML = '';
+      });
       checkpoint.querySelectorAll('[data-checkpoint-mode]').forEach(button => button.addEventListener('click', () => {
         const mode = button.dataset.checkpointMode;
-        const kind = checkpoint.dataset.exportKind || 'bundle';
+        const kind = checkpoint.dataset.exportKind;
+        delete checkpoint.dataset.exportKind;
         checkpoint.innerHTML = '';
         if (kind === 'markdown') exportMarkdown(mode); else exportCaseBundle(mode);
       }));
@@ -3029,9 +3037,12 @@ function computeClusterSuggestions(pins, analystStateValue) {
       }
     } catch (_) {}
     const accountId = pin.profile?.accountId;
-    if (typeof accountId === 'string' && accountId.trim()) {
-      if (!byAccount.has(accountId)) byAccount.set(accountId, []);
-      byAccount.get(accountId).push(pin);
+    const source = (typeof pin.sourceId === 'string' && pin.sourceId.trim())
+      || (typeof pin.name === 'string' && pin.name.trim()) || '';
+    if (source && typeof accountId === 'string' && accountId.trim()) {
+      const key = JSON.stringify([source.toLowerCase(), accountId.trim()]);
+      if (!byAccount.has(key)) byAccount.set(key, []);
+      byAccount.get(key).push(pin);
     }
   }
   for (const [host, members] of byHost) addGroup('shared_host', `Same host: ${host}`, members);
@@ -3125,7 +3136,7 @@ function buildRedactedExport(pins, captureMap, analystStateValue) {
   const retainedPins = allPins.filter(pin => !excluded.includes(pin));
   const retainedIds = new Set(retainedPins.map(pin => pin.localId));
   const retainedCaptures = Object.fromEntries(Object.entries(captureMap || {}).filter(([key, capture]) =>
-    !excludedUrls.has(key) && !excludedUrls.has(capture?.url)
+    !excludedUrls.has(key) && !excludedIds.has(key) && !excludedCaptureIds.has(key) && !excludedUrls.has(capture?.url)
     && !excludedCaptureIds.has(capture?.captureId)));
   const clusterIds = new Set(retainedPins.map(pin => pin.analystCluster?.id).filter(Boolean));
   const removedClusterLabels = new Set(state.clusters.filter(cluster => !clusterIds.has(cluster.id))
@@ -3308,7 +3319,7 @@ function saveAnalystState() {
 function recordAnalystAction({ type, pin = null, reason = '', field = null, prev = null, next = null,
   reverts = null, targetPinId = null, targetLabel = '',
   hypothesisId = null, assumptionId = null, sensitivityId = null,
-  before = null, after = null, unlinkedSensitivityIds = null, beforeOmitted = false }) {
+  before = null, after = null, unlinkedSensitivityIds = null, beforeOmitted = false }, save = true) {
   const label = pin ? `${pin.displayName || pin.name || ''}${pin.username ? ` @${pin.username}` : ''}`.trim() : targetLabel;
   const action = sanitiseAnalystAction({
     id: localId('action'), at: new Date().toISOString(), type,
@@ -3318,11 +3329,11 @@ function recordAnalystAction({ type, pin = null, reason = '', field = null, prev
   });
   if (!action) return null;
   analystState.actions.push(action);
-  if (!saveAnalystState()) {
+  if (save && !saveAnalystState()) {
     analystState.actions.pop();
     return null;
   }
-  if (typeof renderAnalystLog === 'function') renderAnalystLog();
+  if (save && typeof renderAnalystLog === 'function') renderAnalystLog();
   return action;
 }
 
@@ -4061,7 +4072,7 @@ function revertAnalystAction(actionId, reason = '') {
     if (entry.field === 'requirement') analystState.requirement = current;
     else if (pin) {
       if (oldValue === undefined) delete pin[property]; else pin[property] = oldValue;
-      if (entry.field === 'handling') pin.analystHandlingNote = entry.prev?.note || '';
+      if (entry.field === 'handling') pin.analystHandlingNote = current?.note || '';
     }
     return false;
   }
@@ -4230,12 +4241,43 @@ function confirmClusterSuggestion(suggestion, clusterIdOrNewLabel) {
     showCaseWarning('Cluster limit reached in this browser — export your case bundle before adding more.');
     return false;
   }
-  if (createNew) cluster = createCluster(clusterIdOrNewLabel);
-  if (!cluster) return false;
+  const oldActions = analystState.actions.slice();
+  const oldClusters = analystState.clusters.slice();
+  const oldRefs = changedPins.map(pin => [pin, pin.analystCluster]);
+  const rollback = () => {
+    analystState.actions = oldActions;
+    analystState.clusters = oldClusters;
+    for (const [pin, ref] of oldRefs) {
+      if (ref === undefined) delete pin.analystCluster; else pin.analystCluster = ref;
+    }
+  };
+  if (createNew) {
+    const label = stripControls(clusterIdOrNewLabel, 120).trim();
+    if (!label) return false;
+    cluster = { id: localId('cluster'), label, createdAt: new Date().toISOString(), note: '' };
+    analystState.clusters.push(cluster);
+    if (!recordAnalystAction({ type: 'cluster_create', targetLabel: label, field: null }, false)) {
+      rollback();
+      return false;
+    }
+  }
   const reason = `Confirmed suggestion: ${suggestion.detail}`;
-  let changed = false;
-  for (const pin of changedPins) changed = assignPinCluster(pin, cluster.id, reason) || changed;
-  return changed;
+  for (const pin of changedPins) {
+    const previous = sanitiseAnalystClusterRef(pin.analystCluster);
+    const next = { id: cluster.id, label: cluster.label };
+    pin.analystCluster = next;
+    if (!recordAnalystAction({ type: 'cluster_assign', pin, reason, field: 'cluster', prev: previous, next }, false)) {
+      rollback();
+      return false;
+    }
+  }
+  if (!saveAnalystState()) {
+    rollback();
+    return false;
+  }
+  for (const pin of changedPins) pinStore.putPin(pin);
+  if (typeof renderAnalystLog === 'function') renderAnalystLog();
+  return true;
 }
 
 function dismissClusterSuggestion(suggestion, reason = '') {
@@ -4511,9 +4553,6 @@ function buildCaseBundle(mode = 'full') {
     captures: captureEntries,
     notes: screenshotOmissionNotice,
   };
-  if (hasAnalystState) {
-    bundle.handlingNotice = `Unmarked pins: ${exportPlan.unmarkedCount}. Unmarked is not clearance to share. Markings are handling instructions, not encryption.`;
-  }
   if (exportAnalyst) bundle.analyst = exportAnalyst;
   return bundle;
 }
@@ -4745,7 +4784,7 @@ function exportCaseBundle(mode = null) {
   }
 }
 
-function mergeDatedRecordLists(existing, incoming, keyName, limit) {
+function mergeDatedRecordLists(existing, incoming, keyName) {
   const records = new Map((existing || []).map(item => [item[keyName], item]));
   const timestamp = item => Math.max(Date.parse(item.dismissedAt || '') || 0,
     Date.parse(item.restoredAt || '') || 0);
@@ -4753,7 +4792,7 @@ function mergeDatedRecordLists(existing, incoming, keyName, limit) {
     const old = records.get(item[keyName]);
     if (!old || timestamp(item) > timestamp(old)) records.set(item[keyName], item);
   }
-  return [...records.values()].slice(0, limit);
+  return [...records.values()];
 }
 
 function mergeHandlingPairs(existing, incoming) {
@@ -4804,9 +4843,9 @@ function prepareSlice3Import(existingValue, importedValue) {
     clusters,
     nextProbeTasks: [...tasks.values()],
     nextProbeDismissals: mergeDatedRecordLists(existing.nextProbeDismissals,
-      incoming.nextProbeDismissals, 'key', NEXT_PROBE_DISMISSAL_LIMIT),
+      incoming.nextProbeDismissals, 'key'),
     clusterSuggestionDismissals: mergeDatedRecordLists(existing.clusterSuggestionDismissals,
-      incoming.clusterSuggestionDismissals, 'key', CLUSTER_SUGGESTION_DISMISSAL_LIMIT),
+      incoming.clusterSuggestionDismissals, 'key'),
     caseHandling: caseHandling.code,
     caseHandlingNote: caseHandling.note,
     handlingRaised: caseHandling.raised,
