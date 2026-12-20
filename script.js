@@ -581,7 +581,7 @@ let currentCaseId = null;
 let caseStorageWarning = '';
 let analystState = { analystVersion: 3, requirement: null, actions: [], ach: emptyAchState(),
   caseHandling: null, caseHandlingNote: '', clusters: [], nextProbeTasks: [],
-  nextProbeDismissals: [], clusterSuggestionDismissals: [] };
+  nextProbeDismissals: [], clusterSuggestionDismissals: [], pivotLeadReviews: [] };
 let analystBaselineRequirement = null;
 let analystBaselineAch = null;
 let analystBaselineState = null;
@@ -598,6 +598,7 @@ const ANALYST_ACTION_TYPES = Object.freeze(['confirm', 'reject', 'exclude', 'inc
   'cluster_create', 'cluster_rename', 'handling', 'case_handling',
   'cluster_suggestion_dismiss', 'cluster_suggestion_restore',
   'next_probe_task_done', 'next_probe_task_reopen',
+  'pivot_lead_vetted', 'pivot_lead_rejected', 'pivot_lead_review_cleared',
   'ach_rating_set', 'ach_diagnosticity_set', 'ach_hypothesis_note_set',
   'ach_assumption_added', 'ach_assumption_updated', 'ach_assumption_removed',
   'ach_sensitivity_added', 'ach_sensitivity_updated', 'ach_sensitivity_removed',
@@ -1492,22 +1493,27 @@ function renderNextProbe() {
 function renderPivotLeads() {
   const list = $('npPivotLeadsList');
   if (!list) return;
-  const computed = computePivotLeads(pinnedItems, { currentUsername: lastScannedTarget });
+  const computed = computePivotLeads(pinnedItems, { currentUsername: lastScannedTarget,
+    reviews: typeof analystState !== 'undefined' ? analystState.pivotLeadReviews : [] });
   if (!pinnedItems.length) {
     list.innerHTML = '<p class="np-empty">Pin a found result to see pivot leads from its captured profile.</p>';
     return;
   }
-  if (!computed.totalLeads) {
+  if (!computed.totalLeads && !computed.totalRejected) {
     list.innerHTML = '<p class="np-empty">No pivot leads in pinned profiles yet. Leads come only from captured profile links and bios.</p>';
     return;
   }
   const labels = { linked_handle: 'Linked handle', external_domain: 'External domain', bio_mention: 'Mentioned in bio' };
-  list.innerHTML = `${computed.totalLeads > 20 ? `<p class="np-analyst-note">Showing 20 of ${computed.totalLeads} leads.</p>` : ''}
+  list.innerHTML = `<p class="np-analyst-note">Vetted means you judged a lead worth probing, not that identity, existence, or same-person status is verified. Rarity is a spelling-pattern heuristic, not measured frequency.</p>
+    ${computed.totalLeads > 20 ? `<p class="np-analyst-note">Showing 20 of ${computed.totalLeads} leads.</p>` : ''}
     ${computed.leads.map(lead => {
       const href = lead.url ? safeUrl(lead.url) : '#';
       const link = href !== '#' ? `<a href="${escHtml(href)}" target="_blank" rel="noopener noreferrer">Open ${lead.kind === 'external_domain' ? 'domain' : 'profile'}</a>` : '';
       return `<article class="np-nextprobe-card">
         <strong>${escHtml(labels[lead.kind])}: ${escHtml(lead.handle ? `@${lead.handle}` : lead.domain)}</strong>
+        <p>${lead.vettingState === 'vetted' ? 'Vetted by you' : 'Unreviewed'}</p>
+        ${lead.rarity ? `<p>${escHtml(({ distinctive: 'Distinctive', ordinary: 'Ordinary', common_looking: 'Common-looking' })[lead.rarity.category])} spelling — ${escHtml(lead.rarity.reasons.join(', '))}. Spelling heuristic only, not measured frequency.</p>` : ''}
+        ${lead.reviewReason ? `<p>Review reason: ${escHtml(lead.reviewReason)}</p>` : ''}
         <ul>${lead.sources.map(source => {
           const provenance = source.provenance
             ? `${source.provenance.epistemicState} · ${source.provenance.schema} · ${source.provenance.host} · observed ${formatObservedAt(source.provenance.observedAt)}`
@@ -1516,13 +1522,32 @@ function renderPivotLeads() {
         }).join('')}</ul>
         ${lead.sourcesTruncated ? '<span>Additional sources omitted.</span>' : ''}
         <div class="np-analyst-actions">
+          <button type="button" data-pivot-review="${escHtml(lead.key)}" data-pivot-state="vetted">Mark vetted</button>
+          <button type="button" data-pivot-review="${escHtml(lead.key)}" data-pivot-state="rejected">Reject</button>
+          ${lead.vettingState !== 'unreviewed' ? `<button type="button" data-pivot-review="${escHtml(lead.key)}" data-pivot-state="clear">Clear review</button>` : ''}
           ${lead.handle ? `<button type="button" data-pivot-probe="${escHtml(lead.handle)}">Probe @${escHtml(lead.handle)}</button>` : ''}
           ${link}
         </div>
       </article>`;
-    }).join('')}`;
+    }).join('')}
+    ${computed.totalRejected ? `<details><summary>Rejected leads (${computed.totalRejected})</summary>
+      ${computed.rejectedLeads.map(lead => `<article class="np-nextprobe-card">
+        <strong>${escHtml(labels[lead.kind])}: ${escHtml(lead.handle ? `@${lead.handle}` : lead.domain)}</strong>
+        <p>Rejected${lead.reviewReason ? `: ${escHtml(lead.reviewReason)}` : ''}</p>
+        ${lead.rarity ? `<p>${escHtml(({ distinctive: 'Distinctive', ordinary: 'Ordinary', common_looking: 'Common-looking' })[lead.rarity.category])} spelling — ${escHtml(lead.rarity.reasons.join(', '))}. Spelling heuristic only, not measured frequency.</p>` : ''}
+        <ul>${lead.sources.map(source => `<li>from ${escHtml(source.pinLabel)} · ${escHtml(source.field)}</li>`).join('')}</ul>
+        <button type="button" data-pivot-review="${escHtml(lead.key)}" data-pivot-state="clear">Restore</button>
+      </article>`).join('')}</details>` : ''}`;
   list.querySelectorAll('[data-pivot-probe]').forEach(button => button.addEventListener('click', () => {
     probePivotHandle(button.dataset.pivotProbe);
+  }));
+  list.querySelectorAll('[data-pivot-review]').forEach(button => button.addEventListener('click', () => {
+    const lead = [...computed.leads, ...computed.rejectedLeads].find(item => item.key === button.dataset.pivotReview);
+    if (!lead) return;
+    const state = button.dataset.pivotState === 'clear' ? null : button.dataset.pivotState;
+    const reason = state === 'rejected' ? window.prompt('Reason for rejecting this lead (required):') : '';
+    if (reason === null) return;
+    if (setPivotLeadReview(lead, state, reason)) renderPivotLeads();
   }));
 }
 
@@ -1686,6 +1711,7 @@ function hasAnalystStateEntries() {
     return Boolean(analystState.requirement || analystState.actions?.length || analystState.caseHandling
       || analystState.clusters?.length || analystState.nextProbeTasks?.length
       || analystState.nextProbeDismissals?.length || analystState.clusterSuggestionDismissals?.length
+      || analystState.pivotLeadReviews?.length
       || Object.keys(ach.ratings || {}).length || Object.keys(ach.diagnosticity || {}).length
       || Object.keys(ach.hypothesisNotes || {}).length || ach.assumptions?.length || ach.sensitivity?.length);
 }
@@ -2636,6 +2662,32 @@ const ANALYST_CLUSTER_LIMIT = 100;
 const NEXT_PROBE_TASK_LIMIT = 200;
 const NEXT_PROBE_DISMISSAL_LIMIT = 200;
 const CLUSTER_SUGGESTION_DISMISSAL_LIMIT = 200;
+const PIVOT_LEAD_REVIEW_LIMIT = 200;
+
+function sanitisePivotLeadReviews(value) {
+  const records = new Map();
+  for (const item of Array.isArray(value) ? value : []) {
+    if (!item || typeof item !== 'object' || Array.isArray(item)
+        || typeof item.key !== 'string' || item.key.length > 500
+        || !['linked_handle', 'bio_mention', 'external_domain'].includes(item.kind)
+        || !item.key.startsWith(`${item.kind}:`) || !['vetted', 'rejected'].includes(item.state)
+        || !isIsoTimestamp(item.reviewedAt)) continue;
+    const valuePart = item.key.slice(item.kind.length + 1);
+    if (!(item.kind === 'external_domain' ? /^[a-z0-9.-]{1,253}$/ : /^[a-z0-9._-]{1,50}$/).test(valuePart)) continue;
+    const label = typeof item.label === 'string' ? stripControls(item.label, 300).trim() : '';
+    const reason = typeof item.reason === 'string' ? stripControls(item.reason, 1000).trim() : '';
+    const expectedLabel = item.kind === 'external_domain' ? valuePart : `@${valuePart}`;
+    if (label.toLowerCase() !== expectedLabel || (item.state === 'rejected' && !reason)) continue;
+    const record = { key: item.key, kind: item.kind, label, state: item.state, reason,
+      sourcePinIds: Array.isArray(item.sourcePinIds)
+        ? item.sourcePinIds.filter(id => typeof id === 'string')
+          .map(id => stripControls(id, 200).trim()).filter(Boolean).slice(0, 10) : [],
+      reviewedAt: item.reviewedAt };
+    const old = records.get(record.key);
+    if (!old || Date.parse(record.reviewedAt) > Date.parse(old.reviewedAt)) records.set(record.key, record);
+  }
+  return [...records.values()].slice(0, PIVOT_LEAD_REVIEW_LIMIT);
+}
 
 function sanitiseAnalystHandling(value) {
   return ANALYST_HANDLING.includes(value) ? value : null;
@@ -2845,7 +2897,7 @@ function sanitiseAnalystAction(value) {
     return action;
   }
   const field = ['disposition', 'grade', 'requirement', 'cluster', 'handling',
-    'case_handling', 'next_probe'].includes(value.field)
+    'case_handling', 'next_probe', 'pivot_lead'].includes(value.field)
     ? value.field : null;
   const cleanValue = item => {
     if (field === 'disposition') return ANALYST_DISPOSITIONS.includes(item) ? item : null;
@@ -2858,9 +2910,14 @@ function sanitiseAnalystAction(value) {
           || !['tasked', 'dismissed', 'restored', 'done', 'open', null].includes(item.state)) return null;
       return { key: stripControls(item.key, 500000).trim(), state: item.state };
     }
+    if (field === 'pivot_lead') {
+      if (!item || typeof item !== 'object' || typeof item.key !== 'string'
+          || !['vetted', 'rejected', null].includes(item.state)) return null;
+      return { key: stripControls(item.key, 500).trim(), state: item.state };
+    }
     return null;
   };
-  return {
+  const action = {
     id, at: value.at, type: value.type,
     targetPinId: typeof value.targetPinId === 'string' ? stripControls(value.targetPinId, 200) || null : null,
     targetLabel: typeof value.targetLabel === 'string' ? stripControls(value.targetLabel, 300) : '',
@@ -2872,6 +2929,11 @@ function sanitiseAnalystAction(value) {
     reverts: value.type === 'revert' && typeof value.reverts === 'string'
       ? stripControls(value.reverts, 200) || null : null,
   };
+  if (field === 'pivot_lead') {
+    action.beforeReview = sanitisePivotLeadReviews(value.beforeReview ? [value.beforeReview] : [])[0] || null;
+    action.afterReview = sanitisePivotLeadReviews(value.afterReview ? [value.afterReview] : [])[0] || null;
+  }
+  return action;
 }
 
 function sanitiseAnalystState(value) {
@@ -2900,13 +2962,14 @@ function sanitiseAnalystState(value) {
     nextProbeTasks: sanitiseNextProbeTasks(source.nextProbeTasks),
     nextProbeDismissals: sanitiseNextProbeDismissals(source.nextProbeDismissals),
     clusterSuggestionDismissals: sanitiseClusterSuggestionDismissals(source.clusterSuggestionDismissals),
+    pivotLeadReviews: sanitisePivotLeadReviews(source.pivotLeadReviews),
   };
 }
 
 function emptyAnalystState() {
   return { analystVersion: 3, requirement: null, actions: [], ach: emptyAchState(),
     caseHandling: null, caseHandlingNote: '', clusters: [], nextProbeTasks: [],
-    nextProbeDismissals: [], clusterSuggestionDismissals: [] };
+    nextProbeDismissals: [], clusterSuggestionDismissals: [], pivotLeadReviews: [] };
 }
 
 function compareCodeUnits(a, b) {
@@ -3132,6 +3195,36 @@ function computeClusterSuggestions(pins, analystStateValue) {
   return [...unique.values()];
 }
 
+function assessHandleRarity(handle) {
+  if (typeof handle !== 'string' || !/^[A-Za-z0-9._-]{1,50}$/.test(handle)) {
+    return { category: 'ordinary', reasons: [] };
+  }
+  const text = handle.toLowerCase();
+  const letters = text.replace(/[^a-z]/g, '');
+  const hasDigit = /\d/.test(text);
+  const hasSeparator = /[._-]/.test(text);
+  const lettersOnly = /^[a-z]+$/.test(text);
+  const vowelRatio = letters.length ? (letters.match(/[aeiou]/g) || []).length / letters.length : 0;
+  const suffix = /^([a-z]+)\d{1,4}$/.exec(text);
+  const repeated = /(.)\1{2}/.test(text);
+  const reasons = [];
+  if (text.length >= 12) reasons.push(`${text.length} characters`);
+  if (text.length >= 9 && (hasDigit || hasSeparator)) reasons.push(`${text.length} characters with ${hasDigit ? 'digits' : 'separators'}`);
+  if (hasDigit && hasSeparator) reasons.push('mixes digits and separators');
+  if (letters.length && vowelRatio <= 0.2 && text.length >= 7) reasons.push('unusual letter pattern');
+  if (reasons.length) return { category: 'distinctive', reasons };
+  if (text.length <= 6 && lettersOnly) reasons.push('short, letters only');
+  if (suffix && suffix[1].length <= 8) reasons.push('common name-plus-digits pattern');
+  if (text.length <= 8 && lettersOnly && vowelRatio >= 0.3 && vowelRatio <= 0.6) reasons.push('letters only with a balanced vowel pattern');
+  if (reasons.length) return { category: 'common_looking', reasons };
+  reasons.push(`${text.length} characters`);
+  if (hasDigit) reasons.push('contains digits');
+  if (hasSeparator) reasons.push('contains separators');
+  if (lettersOnly) reasons.push('letters only');
+  if (repeated) reasons.push('repeated character');
+  return { category: 'ordinary', reasons };
+}
+
 function computePivotLeads(pins, options = {}) {
   const leads = new Map();
   const sourcePins = new Map();
@@ -3142,7 +3235,8 @@ function computePivotLeads(pins, options = {}) {
     const key = `${kind}:${(value.handle || value.domain).toLowerCase()}`;
     if (!leads.has(key)) {
       leads.set(key, { key, kind, clueKind: kind === 'bio_mention' ? 'handle_lead' : 'profile_link',
-        ...value, epistemicState: 'inferred', vettingState: 'unvetted', verdictContribution: 'none', sources: [] });
+        ...value, epistemicState: 'inferred', vettingState: 'unreviewed', reviewReason: '',
+        rarity: value.handle ? assessHandleRarity(value.handle) : null, verdictContribution: 'none', sources: [] });
       sourcePins.set(key, new Set());
       sourceKeys.set(key, new Set());
     }
@@ -3160,6 +3254,7 @@ function computePivotLeads(pins, options = {}) {
   };
   for (const [index, pin] of (Array.isArray(pins) ? pins : []).entries()) {
     if (!pin || pin.status !== 'found' || pin.analystDisposition === 'excluded' || pin.analystDisposition === 'rejected') continue;
+    if (!pin.profile) continue;
     if (Array.isArray(pin.profile?.links) && pin.profile.links.length > 5) continue;
     const profile = normaliseProfile(pin.profile);
     if (!profile) continue;
@@ -3207,11 +3302,27 @@ function computePivotLeads(pins, options = {}) {
     if (linked) add('linked_handle', { handle: linked.handle, site: linked.site, url: linked.url }, mention.source);
     else add('bio_mention', { handle: mention.handle }, mention.source);
   }
+  const reviews = new Map((Array.isArray(options.reviews) ? options.reviews : []).map(item => [item.key, item]));
+  for (const lead of leads.values()) {
+    const review = reviews.get(lead.key);
+    if (review && ['vetted', 'rejected'].includes(review.state)) {
+      lead.vettingState = review.state;
+      lead.reviewReason = review.reason || '';
+    }
+  }
   const rank = { linked_handle: 0, external_domain: 1, bio_mention: 2 };
-  const sorted = [...leads.values()].sort((a, b) => rank[a.kind] - rank[b.kind] ||
+  const rarityRank = { distinctive: 0, ordinary: 1, common_looking: 2 };
+  const sorted = [...leads.values()].sort((a, b) =>
+    (a.vettingState === 'vetted' ? 0 : 1) - (b.vettingState === 'vetted' ? 0 : 1)
+    || rank[a.kind] - rank[b.kind] ||
     sourceKeys.get(b.key).size - sourceKeys.get(a.key).size ||
+    (rarityRank[a.rarity?.category] ?? 1) - (rarityRank[b.rarity?.category] ?? 1) ||
     compareCodeUnits((a.handle || a.domain).toLowerCase(), (b.handle || b.domain).toLowerCase()));
-  return { leads: sorted.slice(0, 20), totalLeads: sorted.length };
+  const active = sorted.filter(lead => lead.vettingState !== 'rejected');
+  const rejected = sorted.filter(lead => lead.vettingState === 'rejected');
+  const limit = options.forRedaction ? Infinity : 20;
+  return { leads: active.slice(0, limit), totalLeads: active.length,
+    rejectedLeads: rejected.slice(0, limit), totalRejected: rejected.length };
 }
 
 function planHandlingExport(pins, analystStateValue) {
@@ -3256,8 +3367,8 @@ function buildRedactedExport(pins, captureMap, analystStateValue) {
   const excluded = allPins.filter(pin => state.caseHandling === 'local_only'
     || pin.analystHandling === 'local_only');
   const excludedIds = new Set(excluded.map(pin => pin.localId).filter(Boolean));
-  const excludedLabels = new Set(excluded.map(pin =>
-    `${pin.name || ''}${pin.username ? ` @${pin.username}` : ''}`.trim()));
+  const excludedLabels = new Set(excluded.flatMap(pin => [pin.name, pin.displayName].filter(Boolean).map(name =>
+    `${name}${pin.username ? ` @${pin.username}` : ''}`.trim())));
   const excludedUrls = new Set(excluded.map(pin => pin.url).filter(Boolean));
   const excludedCaptureIds = new Set(excluded.map(pin => pin.captureId).filter(Boolean));
   const excludedSourceKeys = new Set(excluded.map(analystSourceKey).filter(Boolean));
@@ -3270,6 +3381,19 @@ function buildRedactedExport(pins, captureMap, analystStateValue) {
   const removedClusterLabels = new Set(state.clusters.filter(cluster => !clusterIds.has(cluster.id))
     .map(cluster => cluster.label));
   const analyst = sanitiseAnalystState(state);
+  const excludedLeads = computePivotLeads(excluded, { forRedaction: true }).leads;
+  const droppedReviewKeys = new Set(excludedLeads.flatMap(lead => lead.handle
+    ? [`linked_handle:${lead.handle.toLowerCase()}`, `bio_mention:${lead.handle.toLowerCase()}`] : [lead.key]));
+  const touchesExcluded = review => review && review.sourcePinIds.some(id => excludedIds.has(id));
+  for (const review of analyst.pivotLeadReviews) {
+    if (touchesExcluded(review)) droppedReviewKeys.add(review.key);
+  }
+  for (const action of analyst.actions) {
+    for (const review of [action.beforeReview, action.afterReview]) {
+      if (touchesExcluded(review)) droppedReviewKeys.add(review.key);
+    }
+  }
+  analyst.pivotLeadReviews = analyst.pivotLeadReviews.filter(review => !droppedReviewKeys.has(review.key));
   analyst.clusters = analyst.clusters.filter(cluster => clusterIds.has(cluster.id));
   for (const pinId of excludedIds) {
     delete analyst.ach.ratings[pinId];
@@ -3288,6 +3412,8 @@ function buildRedactedExport(pins, captureMap, analystStateValue) {
   analyst.actions = analyst.actions.filter(action => {
     if (action.targetPinId && excludedIds.has(action.targetPinId)) return false;
     if (action.targetLabel && excludedLabels.has(action.targetLabel)) return false;
+    if (action.field === 'pivot_lead' && [action.prev?.key, action.next?.key]
+      .some(key => droppedReviewKeys.has(key))) return false;
     if (['cluster_create', 'cluster_rename'].includes(action.type)
         && removedClusterLabels.has(action.targetLabel)) return false;
     if (action.field === 'cluster') {
@@ -3374,6 +3500,7 @@ function analystStateBaseline(state) {
     clusters: clean.clusters, nextProbeTasks: clean.nextProbeTasks,
     nextProbeDismissals: clean.nextProbeDismissals,
     clusterSuggestionDismissals: clean.clusterSuggestionDismissals,
+    pivotLeadReviews: clean.pivotLeadReviews,
   });
 }
 
@@ -3447,13 +3574,14 @@ function saveAnalystState() {
 function recordAnalystAction({ type, pin = null, reason = '', field = null, prev = null, next = null,
   reverts = null, targetPinId = null, targetLabel = '',
   hypothesisId = null, assumptionId = null, sensitivityId = null,
-  before = null, after = null, unlinkedSensitivityIds = null, beforeOmitted = false }, save = true) {
+  before = null, after = null, unlinkedSensitivityIds = null, beforeOmitted = false,
+  beforeReview = null, afterReview = null }, save = true) {
   const label = pin ? `${pin.displayName || pin.name || ''}${pin.username ? ` @${pin.username}` : ''}`.trim() : targetLabel;
   const action = sanitiseAnalystAction({
     id: localId('action'), at: new Date().toISOString(), type,
     targetPinId: pin ? ensurePinId(pin) : targetPinId, targetLabel: label,
     reason, field, prev, next, reverts, hypothesisId, assumptionId, sensitivityId,
-    before, after, unlinkedSensitivityIds, beforeOmitted,
+    before, after, unlinkedSensitivityIds, beforeOmitted, beforeReview, afterReview,
   });
   if (!action) return null;
   analystState.actions.push(action);
@@ -4024,6 +4152,11 @@ function canRevertAnalystAction(actionId) {
       ? { code: analystState.caseHandling, note: analystState.caseHandlingNote } : null))
       === JSON.stringify(sanitiseHandlingPair(entry.next));
   }
+  if (entry.field === 'pivot_lead') {
+    const key = entry.next?.key || entry.prev?.key;
+    const record = analystState.pivotLeadReviews.find(item => item.key === key);
+    return (record?.state || null) === (entry.next?.state || null);
+  }
   if (entry.field === 'next_probe') {
     const key = entry.next?.key || entry.prev?.key;
     if (entry.type.startsWith('cluster_suggestion_')) {
@@ -4058,7 +4191,7 @@ function canRevertAnalystAction(actionId) {
 function analystActionFieldKey(action) {
   if (!action?.field) return '';
   const target = action.field === 'requirement' || action.field === 'case_handling'
-    ? 'case' : action.field === 'next_probe'
+    ? 'case' : ['next_probe', 'pivot_lead'].includes(action.field)
       ? (action.prev?.key || action.next?.key || '') : (action.targetPinId || '');
   return `${action.field}|${target}`;
 }
@@ -4115,6 +4248,23 @@ function revertAnalystAction(actionId, reason = '') {
       targetLabel: entry.targetLabel || '' });
     if (!action) {
       analystState.ach = oldAch;
+      return false;
+    }
+    return true;
+  }
+  if (entry.field === 'pivot_lead') {
+    const key = entry.next?.key || entry.prev?.key;
+    const old = analystState.pivotLeadReviews.slice();
+    const current = old.find(item => item.key === key) || null;
+    const previous = entry.beforeReview;
+    if (entry.prev?.state && (!previous || previous.key !== key || previous.state !== entry.prev.state)) return false;
+    analystState.pivotLeadReviews = old.filter(item => item.key !== key);
+    if (previous) analystState.pivotLeadReviews.push(previous);
+    if (!recordAnalystAction({ type: 'revert', targetLabel: entry.targetLabel, reason,
+      field: 'pivot_lead', prev: { key, state: current?.state || null },
+      next: { key, state: previous?.state || null }, beforeReview: current,
+      afterReview: previous, reverts: entry.id })) {
+      analystState.pivotLeadReviews = old;
       return false;
     }
     return true;
@@ -4232,6 +4382,39 @@ function taskNextProbe(candidate, reason = '') {
   if (!recordAnalystAction({ type: 'next_probe_task', targetLabel: item.label,
     reason: item.reason, field: 'next_probe', prev: { key, state: null }, next: { key, state: 'tasked' } })) {
     analystState.nextProbeTasks.pop();
+    return false;
+  }
+  return true;
+}
+
+function setPivotLeadReview(lead, state, reason = '') {
+  if (!lead || !['vetted', 'rejected', null].includes(state)) return false;
+  const key = lead.key;
+  const identity = sanitisePivotLeadReviews([{
+    key, kind: lead.kind, label: lead.handle ? `@${lead.handle}` : lead.domain,
+    state: 'vetted', reason: '', sourcePinIds: [], reviewedAt: new Date().toISOString(),
+  }])[0];
+  if (!identity) return false;
+  const old = analystState.pivotLeadReviews.find(item => item.key === key) || null;
+  if (!state && !old) return false;
+  const record = state ? sanitisePivotLeadReviews([{
+    key, kind: lead.kind, label: lead.handle ? `@${lead.handle}` : lead.domain,
+    state, reason, sourcePinIds: [...new Set((lead.sources || []).map(source => source.pinId))],
+    reviewedAt: new Date().toISOString(),
+  }])[0] : null;
+  if (state && !record) return false;
+  if (!old && analystState.pivotLeadReviews.length >= PIVOT_LEAD_REVIEW_LIMIT) {
+    showCaseWarning('Pivot lead review limit reached in this browser — export your case bundle before adding more.');
+    return false;
+  }
+  const previous = analystState.pivotLeadReviews.slice();
+  analystState.pivotLeadReviews = previous.filter(item => item.key !== key);
+  if (record) analystState.pivotLeadReviews.push(record);
+  if (!recordAnalystAction({ type: state ? `pivot_lead_${state}` : 'pivot_lead_review_cleared',
+    targetLabel: record?.label || old.label, reason: record?.reason || '',
+    field: 'pivot_lead', prev: { key, state: old?.state || null },
+    next: { key, state }, beforeReview: old, afterReview: record })) {
+    analystState.pivotLeadReviews = previous;
     return false;
   }
   return true;
@@ -4702,7 +4885,7 @@ function validateCaseBundle(bundle) {
     }
     const arrayLimits = {
       clusters: 100, nextProbeTasks: 200, nextProbeDismissals: 200,
-      clusterSuggestionDismissals: 200,
+      clusterSuggestionDismissals: 200, pivotLeadReviews: 200,
     };
     for (const [key, limit] of Object.entries(arrayLimits)) {
       if (Object.prototype.hasOwnProperty.call(bundle.analyst, key)
@@ -4799,8 +4982,14 @@ function parseCaseBundle(text) {
   };
   if (typeof sanitiseAnalystState === 'function') {
     out.analyst = sanitiseAnalystState(bundle.analyst);
+    for (const review of out.analyst.pivotLeadReviews) {
+      review.sourcePinIds = review.sourcePinIds.map(id => pinIds.get(id)).filter(Boolean);
+    }
     for (const action of out.analyst.actions) {
       action.targetPinId = pinIds.get(action.targetPinId) || null;
+      for (const review of [action.beforeReview, action.afterReview]) {
+        if (review) review.sourcePinIds = review.sourcePinIds.map(id => pinIds.get(id)).filter(Boolean);
+      }
       if (action.type === 'ach_cleared' && action.before && typeof action.before === 'object') {
         const clearedBefore = action.before;
         const ratings = {};
@@ -4942,6 +5131,11 @@ function mergeHandlingPairs(existing, incoming) {
 function prepareSlice3Import(existingValue, importedValue) {
   const existing = sanitiseAnalystState(existingValue);
   const incoming = sanitiseAnalystState(importedValue);
+  const reviews = new Map(existing.pivotLeadReviews.map(item => [item.key, item]));
+  for (const review of incoming.pivotLeadReviews) {
+    const old = reviews.get(review.key);
+    if (!old || Date.parse(review.reviewedAt) > Date.parse(old.reviewedAt)) reviews.set(review.key, review);
+  }
   const clusters = existing.clusters.slice();
   const clusterIdMap = new Map();
   for (const cluster of incoming.clusters) {
@@ -4969,6 +5163,7 @@ function prepareSlice3Import(existingValue, importedValue) {
     incoming.caseHandling ? { code: incoming.caseHandling, note: incoming.caseHandlingNote } : null);
   const merged = {
     clusters,
+    pivotLeadReviews: [...reviews.values()],
     nextProbeTasks: [...tasks.values()],
     nextProbeDismissals: mergeDatedRecordLists(existing.nextProbeDismissals,
       incoming.nextProbeDismissals, 'key'),
@@ -4982,6 +5177,7 @@ function prepareSlice3Import(existingValue, importedValue) {
   };
   if (merged.clusters.length > ANALYST_CLUSTER_LIMIT || merged.nextProbeTasks.length > NEXT_PROBE_TASK_LIMIT
       || merged.nextProbeDismissals.length > NEXT_PROBE_DISMISSAL_LIMIT
+      || merged.pivotLeadReviews.length > PIVOT_LEAD_REVIEW_LIMIT
       || merged.clusterSuggestionDismissals.length > CLUSTER_SUGGESTION_DISMISSAL_LIMIT) {
     throw new Error('Import would exceed an analyst workspace list limit.');
   }
@@ -5063,8 +5259,18 @@ async function importCaseBundle(file) {
   let achConflictCounts = { ratings: 0, diagnosticity: 0, hypothesisNotes: 0 };
   if (typeof analystState !== 'undefined' && bundle.analyst) {
     const remappedImportedAch = remapAchReferences(bundle.analyst.ach, pinIdMap);
+    for (const review of slice3Import.pivotLeadReviews) {
+      const incoming = (bundle.analyst.pivotLeadReviews || []).find(item => item.key === review.key);
+      const existing = (analystState.pivotLeadReviews || []).find(item => item.key === review.key);
+      if (incoming && (!existing || Date.parse(incoming.reviewedAt) > Date.parse(existing.reviewedAt))) {
+        review.sourcePinIds = incoming.sourcePinIds.map(id => pinIdMap.get(id)).filter(Boolean);
+      }
+    }
     for (const action of bundle.analyst.actions) {
       if (action.targetPinId) action.targetPinId = pinIdMap.get(action.targetPinId) || null;
+      for (const review of [action.beforeReview, action.afterReview]) {
+        if (review) review.sourcePinIds = review.sourcePinIds.map(id => pinIdMap.get(id)).filter(Boolean);
+      }
       if (slice3Import && action.field === 'cluster') {
         for (const value of [action.prev, action.next]) {
           if (value?.id && slice3Import.clusterIdMap.has(value.id)) {
@@ -5188,6 +5394,7 @@ async function importCaseBundle(file) {
       nextProbeTasks: slice3Import.nextProbeTasks,
       nextProbeDismissals: slice3Import.nextProbeDismissals,
       clusterSuggestionDismissals: slice3Import.clusterSuggestionDismissals,
+      pivotLeadReviews: slice3Import.pivotLeadReviews,
     };
     const mergedText = JSON.stringify(mergedAnalyst);
     if (new Blob([mergedText]).size > ANALYST_MAX_STORAGE_BYTES) {
@@ -5535,6 +5742,20 @@ function exportMarkdown(mode = null) {
   const excludedSourceKeys = new Set((redacted
     ? pinnedItems.filter(pin => pin.analystHandling === 'local_only').map(analystSourceKey) : []));
   const safeRecommendations = recommendations.filter(item => !excludedSourceKeys.has(item.sourceKey));
+  if (typeof computePivotLeads === 'function') {
+    const pivots = computePivotLeads(exportPins, {
+      currentUsername: typeof lastScannedTarget !== 'undefined' ? lastScannedTarget : '',
+      reviews: analyst.pivotLeadReviews,
+    });
+    lines.push('## Pivot leads', '',
+      'Vetted means worth probing, not verified identity, existence, or same-person status. Rarity is a spelling-pattern heuristic, not measured frequency.', '');
+    for (const lead of pivots.leads) {
+      const rarity = lead.rarity ? `; ${lead.rarity.category}: ${lead.rarity.reasons.join(', ')}` : '';
+      lines.push(`- ${markdownText(lead.kind)} ${markdownText(lead.handle ? `@${lead.handle}` : lead.domain)}; ${markdownText(lead.vettingState)}${markdownText(rarity)}; sources: ${lead.sources.map(source => markdownText(source.pinLabel)).join(', ')}`);
+    }
+    if (!pivots.leads.length) lines.push('No current pivot leads.');
+    lines.push('');
+  }
   lines.push('## Suggested next manual checks', '',
     'Ordering is a heuristic, not a probability. PROBE does not fetch or open recommended sources.', '');
   for (const item of safeRecommendations) {

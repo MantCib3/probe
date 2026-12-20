@@ -29,10 +29,33 @@ function context() {
     ['function httpsUrl(', '\nconst ENRICHMENT_FIELDS'],
     ['const ENRICHMENT_FIELDS', '\n// Profile links that point at another catalog source'],
     ['function linkedAccountsFor(', '\nfunction compactCount('],
-    ['function computePivotLeads(', '\nfunction planHandlingExport('],
+    ['function assessHandleRarity(', '\nfunction planHandlingExport('],
     ['function renderPivotLeads(', '\nfunction ',],
     ['function probePivotHandle(', '\nfunction ',],
   ]) vm.runInContext(between(start, end), ctx);
+  return { ctx, list };
+}
+
+function workspaceContext() {
+  const { ctx, list } = context();
+  Object.assign(ctx, {
+    Blob, CASE_BUNDLE_MAX_BYTES: 10 * 1024 * 1024,
+    analystState: null, analystBaselineState: null, analystBaselineRequirement: null,
+    analystBaselineAch: null, analystCorruptRaw: null, captures: {},
+    localStorage: { getItem: () => null, setItem() {} },
+    showCaseWarning() {}, renderAnalystLog() {},
+  });
+  for (const [start, end] of [
+    ['const ANALYST_STORAGE_KEY', '\nfunction localId('],
+    ['function localId(', '\nfunction ensureCurrentCaseId('],
+    ['function ensurePinId(', '\nfunction '],
+    ['function isIsoTimestamp(', '\nfunction safeImageMime('],
+    ['function sanitiseAnalystGrade(', '\nfunction exportEvidence('],
+    ['function mergeDatedRecordLists(', '\nasync function importCaseBundle('],
+    ['function validateCaseBundle(', '\nfunction exportCaseBundle('],
+  ]) vm.runInContext(between(start, end), ctx);
+  ctx.analystState = ctx.emptyAnalystState();
+  ctx.saveAnalystState = () => true;
   return { ctx, list };
 }
 
@@ -57,7 +80,7 @@ test('linked handles use validated field provenance and exclude scanned username
   const lead = plain(ctx.computePivotLeads([p]).leads[0]);
   assert.deepEqual(lead, { key: 'linked_handle:other', kind: 'linked_handle', clueKind: 'profile_link',
     handle: 'other', site: 'Example', url: links[0], epistemicState: 'inferred',
-    vettingState: 'unvetted', verdictContribution: 'none',
+    vettingState: 'unreviewed', reviewReason: '', rarity: { category: 'common_looking', reasons: ['short, letters only', 'letters only with a balanced vowel pattern'] }, verdictContribution: 'none',
     sources: [{ pinId: '1', pinLabel: 'Fixture @alice', field: 'links',
       provenance: { epistemicState: 'extracted', schema: 'json_ld', host: 'origin.test', observedAt: '2026-12-19T08:00:00.000Z' } }] });
   assert.equal(ctx.computePivotLeads([p], { currentUsername: 'OTHER' }).totalLeads, 0);
@@ -133,7 +156,7 @@ test('renders escaped, unverified leads without network actions', () => {
   assert.match(list.innerHTML, /&lt;img src=x&gt;/);
   assert.doesNotMatch(list.innerHTML, /<img|<script/);
   assert.match(list.innerHTML, /target="_blank" rel="noopener noreferrer"/);
-  const code = between('function computePivotLeads(', '\nfunction planHandlingExport(')
+  const code = between('function assessHandleRarity(', '\nfunction planHandlingExport(')
     + between('function renderPivotLeads(', '\nfunction probePivotHandle(');
   assert.doesNotMatch(code, /\bfetch\s*\(|XMLHttpRequest|window\.open|prefetch/i);
   assert.match(code, /safeUrl\(/);
@@ -149,4 +172,133 @@ test('probing requires a valid handle and an idle scan', () => {
   ctx.probePivotHandle('other');
   assert.equal(ctx.scanBtn.clicks, 1);
   assert.equal(ctx.usernameInput.value, 'new_handle');
+});
+
+test('rarity is deterministic, lexical and follows category precedence', () => {
+  const { ctx } = context();
+  for (const [handle, category] of [
+    ['abcdefghijkl', 'distinctive'], ['abc-def12', 'distinctive'],
+    ['rhythms', 'distinctive'], ['john123', 'common_looking'],
+    ['alice', 'common_looking'], ['abc_def', 'ordinary'],
+    [null, 'ordinary'], ['bad handle', 'ordinary'],
+  ]) {
+    const result = plain(ctx.assessHandleRarity(handle));
+    assert.equal(result.category, category);
+    assert.deepEqual(result, plain(ctx.assessHandleRarity(handle)));
+    if (typeof handle === 'string' && !handle.includes(' ')) assert.ok(result.reasons.length);
+    else assert.deepEqual(result.reasons, []);
+  }
+});
+
+test('vetting precedes kind, source count and rarity; rejected leads can be restored', () => {
+  const { ctx } = context();
+  const pins = [pin('1', { bio: '@john123 @abcdefghijkl @ordinary_x' })];
+  const reviews = [{ key: 'bio_mention:john123', state: 'vetted', reason: 'worth checking' },
+    { key: 'bio_mention:abcdefghijkl', state: 'rejected', reason: 'irrelevant' }];
+  const result = ctx.computePivotLeads(pins, { reviews });
+  assert.equal(result.leads[0].handle, 'john123');
+  assert.equal(result.leads[0].epistemicState, 'inferred');
+  assert.equal(result.leads[0].verdictContribution, 'none');
+  assert.equal(result.totalRejected, 1);
+  assert.equal(result.rejectedLeads[0].reviewReason, 'irrelevant');
+  const restored = ctx.computePivotLeads(pins, { reviews: [] });
+  assert.equal(restored.leads[0].handle, 'abcdefghijkl');
+  assert.equal(restored.totalRejected, 0);
+  const byRarity = ctx.computePivotLeads([pin('2', { bio: '@john123 @abc_def @abcdefghijkl' })]);
+  assert.deepEqual(plain(byRarity.leads.map(item => item.handle)), ['abcdefghijkl', 'abc_def', 'john123']);
+});
+
+test('review sanitizer rejects malformed records, deduplicates newest and caps state', () => {
+  const { ctx } = workspaceContext();
+  const review = { key: 'bio_mention:alice', kind: 'bio_mention', label: '@alice',
+    state: 'vetted', reason: '', sourcePinIds: ['pin'], reviewedAt: '2026-01-01T00:00:00Z' };
+  const newer = { ...review, state: 'rejected', reason: 'no\u202e thanks', reviewedAt: '2026-02-01T00:00:00Z' };
+  const clean = plain(ctx.sanitisePivotLeadReviews([review, newer, { ...review, key: 'bad' },
+    { ...review, state: 'rejected', reason: '' }, { ...review, label: '<script>' }]));
+  assert.equal(clean.length, 1);
+  assert.equal(clean[0].state, 'rejected');
+  assert.equal(clean[0].reason, 'no thanks');
+  const many = Array.from({ length: 205 }, (_, i) => ({ ...review,
+    key: `bio_mention:user${i}`, label: `@user${i}` }));
+  assert.equal(ctx.sanitisePivotLeadReviews(many).length, 200);
+  assert.deepEqual(plain(ctx.sanitiseAnalystState({ analystVersion: 3 }).pivotLeadReviews), []);
+});
+
+test('review changes, rollback and latest-only revert preserve verdict semantics', () => {
+  const { ctx } = workspaceContext();
+  const lead = ctx.computePivotLeads([pin('1', { bio: '@other' })]).leads[0];
+  assert.equal(ctx.setPivotLeadReview(lead, 'rejected', ''), false);
+  assert.equal(ctx.setPivotLeadReview(lead, 'vetted', 'check'), true);
+  const first = ctx.analystState.actions[0];
+  assert.equal(ctx.setPivotLeadReview(lead, 'rejected', 'irrelevant'), true);
+  const second = ctx.analystState.actions[1];
+  assert.equal(ctx.revertAnalystAction(first.id), false);
+  assert.equal(ctx.revertAnalystAction(second.id), true);
+  assert.equal(ctx.analystState.pivotLeadReviews[0].state, 'vetted');
+  assert.equal(ctx.setPivotLeadReview(lead, null), true);
+  assert.equal(ctx.analystState.pivotLeadReviews.length, 0);
+  ctx.saveAnalystState = () => false;
+  assert.equal(ctx.setPivotLeadReview(lead, 'vetted'), false);
+  assert.equal(ctx.analystState.pivotLeadReviews.length, 0);
+  ctx.saveAnalystState = () => true;
+  const record = { kind: 'bio_mention', state: 'vetted', reason: '', sourcePinIds: [],
+    reviewedAt: '2026-01-01T00:00:00Z' };
+  ctx.analystState.pivotLeadReviews = Array.from({ length: 200 }, (_, i) => ({
+    ...record, key: `bio_mention:user${i}`, label: `@user${i}`,
+  }));
+  assert.equal(ctx.setPivotLeadReview(lead, 'vetted'), false);
+});
+
+test('bundle remaps review pin IDs and merge refuses a review overflow', () => {
+  const { ctx } = workspaceContext();
+  ctx.exportResult = item => ({ ...item });
+  const review = { key: 'bio_mention:alice', kind: 'bio_mention', label: '@alice',
+    state: 'vetted', reason: '', sourcePinIds: ['old', 'missing'], reviewedAt: '2026-01-01T00:00:00Z' };
+  const bundle = { bundleVersion: 1, schemaVersion: 1, evidenceSchemaVersion: 2,
+    pins: [{ localId: 'old' }], captures: [], analyst: { analystVersion: 3, pivotLeadReviews: [review] } };
+  const parsed = ctx.parseCaseBundle(JSON.stringify(bundle));
+  assert.deepEqual(plain(parsed.analyst.pivotLeadReviews[0].sourcePinIds), [parsed.pins[0].localId]);
+  const make = i => ({ ...review, key: `bio_mention:user${i}`, label: `@user${i}` });
+  assert.throws(() => ctx.prepareSlice3Import({ analystVersion: 3, pivotLeadReviews: Array.from({ length: 200 }, (_, i) => make(i)) },
+    { analystVersion: 3, pivotLeadReviews: [make(201)] }), /limit/);
+  assert.throws(() => ctx.validateCaseBundle({ ...bundle, analyst: { analystVersion: 3, pivotLeadReviews: Array(201).fill(review) } }), /limit/);
+});
+
+test('redacted exports remove reviews and actions derived from local-only pins', () => {
+  const { ctx, list } = workspaceContext();
+  const privatePin = pin('private', { bio: '@hiddenfixture' }, {
+    analystHandling: 'local_only', displayName: 'Private display',
+  });
+  const lead = ctx.computePivotLeads([privatePin]).leads[0];
+  assert.equal(ctx.setPivotLeadReview(lead, 'rejected', '<script>private</script>'), true);
+  ctx.recordAnalystAction({ type: 'annotate', targetLabel: 'Private display @alice' });
+  ctx.pinnedItems = [privatePin];
+  ctx.renderPivotLeads();
+  assert.match(list.innerHTML, /&lt;script&gt;private&lt;\/script&gt;/);
+  assert.doesNotMatch(list.innerHTML, /<script>/i);
+  const redacted = ctx.buildRedactedExport([privatePin], {}, ctx.analystState);
+  assert.equal(redacted.analyst.pivotLeadReviews.length, 0);
+  assert.equal(redacted.analyst.actions.length, 0);
+  assert.doesNotMatch(JSON.stringify(redacted), /hiddenfixture/);
+  assert.equal(ctx.setPivotLeadReview(lead, null), true);
+  assert.doesNotMatch(JSON.stringify(ctx.buildRedactedExport([privatePin], {}, ctx.analystState)), /hiddenfixture/);
+});
+
+test('redacted Markdown excludes private pivot leads and actions', () => {
+  const { ctx } = workspaceContext();
+  const privatePin = pin('private', { bio: '@hiddenfixture' }, { analystHandling: 'local_only' });
+  ctx.pinnedItems = [privatePin];
+  assert.equal(ctx.setPivotLeadReview(ctx.computePivotLeads([privatePin]).leads[0], 'vetted'), true);
+  let output = '';
+  ctx.Blob = class { constructor(parts) { this.parts = parts; } };
+  ctx.URL.createObjectURL = blob => { output = blob.parts.join(''); return 'blob:fixture'; };
+  ctx.URL.revokeObjectURL = () => {};
+  ctx.document = { createElement: () => ({ click() {} }) };
+  ctx.setTimeout = () => {};
+  ctx.safeFilenameSlug = () => 'case';
+  ctx.$ = () => null;
+  vm.runInContext(between('function markdownText(', '\nfunction exportAllImages('), ctx);
+  ctx.exportMarkdown('redacted');
+  assert.match(output, /## Pivot leads/);
+  assert.doesNotMatch(output, /hiddenfixture/);
 });
