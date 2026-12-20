@@ -3434,18 +3434,6 @@ function computeContentClues(pins) {
       }
     }
   };
-  const collect = (kind, field, getValue, detailFor = value => value) => {
-    const groups = new Map();
-    for (const entry of considered) {
-      const value = getValue(entry);
-      if (!value) continue;
-      if (!groups.has(value)) groups.set(value, []);
-      groups.get(value).push(entry);
-    }
-    for (const [value, entries] of groups) {
-      if (entries.length >= 2) add(kind, value, detailFor(value), entries, field);
-    }
-  };
   const safeField = (entry, field) => {
     const value = entry.profile[field];
     return typeof value === 'string' && !unsafeText.test(value) ? contentNormText(value) : '';
