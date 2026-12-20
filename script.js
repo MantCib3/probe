@@ -1551,6 +1551,47 @@ function renderPivotLeads() {
   }));
 }
 
+function renderContentClues() {
+  const list = $('npContentCluesList');
+  if (!list) return;
+  const computed = computeContentClues(pinnedItems);
+  if (!pinnedItems.length) {
+    list.innerHTML = '<p class="np-empty">Pin found results to compare their captured profile content.</p>';
+    return;
+  }
+  if (computed.pinsConsidered < 2) {
+    list.innerHTML = '<p class="np-empty">Pin at least two found profiles to compare content.</p>';
+    return;
+  }
+  const notices = `${computed.totalClues > 50 ? '<p class="np-analyst-note">Showing 50 of ' + computed.totalClues + ' clues.</p>' : ''}
+    ${computed.pinsTruncated ? '<p class="np-analyst-note">Comparison limited to the first 100 eligible pinned profiles.</p>' : ''}`;
+  if (!computed.totalClues) {
+    list.innerHTML = `${notices}<p class="np-empty">No shared content clues across pinned profiles yet.</p>`;
+    return;
+  }
+  const labels = {
+    same_picture_reference: 'Same picture reference',
+    shared_bio_phrase: 'Shared bio phrase',
+    shared_display_name: 'Shared display name',
+    shared_location: 'Shared location',
+    shared_hashtags: 'Shared hashtag',
+    shared_bio_terms: 'Shared bio terms',
+    default_picture_reference: 'Default-looking picture reference',
+  };
+  list.innerHTML = `${notices}
+    ${computed.clues.map(clue => `<article class="np-nextprobe-card">
+      <strong>${escHtml(labels[clue.kind])}</strong>
+      <p>${escHtml(clue.detail)}</p>
+      <ul>${clue.sources.map(source => {
+        const provenance = source.provenance
+          ? `${source.provenance.epistemicState} · ${source.provenance.schema} · ${source.provenance.host} · observed ${formatObservedAt(source.provenance.observedAt)}`
+          : 'provenance unavailable — unverified clue';
+        return `<li>${escHtml(source.pinLabel)} · ${escHtml(source.field)} · ${escHtml(provenance)}</li>`;
+      }).join('')}</ul>
+      ${clue.sourcesTruncated ? '<span>Additional sources omitted.</span>' : ''}
+    </article>`).join('')}`;
+}
+
 function probePivotHandle(handle) {
   if (scanActive || typeof handle !== 'string' || !/^[A-Za-z0-9._-]{1,50}$/.test(handle)) return;
   usernameInput.value = handle;
@@ -1724,6 +1765,7 @@ function updateNotepad() {
   if (typeof renderAchWorksheet === 'function') renderAchWorksheet();
   if (typeof renderAnalystLog === 'function') renderAnalystLog();
   if (typeof renderPivotLeads === 'function') renderPivotLeads();
+  if (typeof renderContentClues === 'function') renderContentClues();
   if (typeof renderNextProbe === 'function') renderNextProbe();
   if (typeof renderClusters === 'function') renderClusters();
   if (typeof renderHandling === 'function') renderHandling();
@@ -3323,6 +3365,213 @@ function computePivotLeads(pins, options = {}) {
   const limit = options.forRedaction ? Infinity : 20;
   return { leads: active.slice(0, limit), totalLeads: active.length,
     rejectedLeads: rejected.slice(0, limit), totalRejected: rejected.length };
+}
+
+function contentNormText(value) {
+  return stripControls(String(value == null ? '' : value).normalize('NFKC').toLowerCase(), 1000)
+    .replace(/\s+/g, ' ').trim();
+}
+
+function computeContentClues(pins) {
+  const stopwords = new Set(['the', 'and', 'for', 'with', 'from', 'this', 'that', 'you', 'your', 'are',
+    'was', 'not', 'all', 'can', 'has', 'have', 'its', 'it', 'in', 'on', 'of', 'to', 'a', 'an',
+    'i', 'me', 'my', 'we', 'our', 'is', 'at', 'by', 'or', 'be', 'do', 'if', 'so', 'no', 'up']);
+  const unsafeText = /[\u0000-\u001f\u007f-\u009f\u200e\u200f\u202a-\u202e\u2066-\u2069]/u;
+  const defaultPicture = /(default|placeholder|blank|no[-_]?avatar|avatar[-_]?default|profile[-_]?default|missing|silhouette|gravatar\.com\/avatar\/0{32})/i;
+  const eligible = [];
+  for (const [index, pin] of (Array.isArray(pins) ? pins : []).entries()) {
+    if (!pin || pin.status !== 'found' || pin.analystDisposition === 'excluded'
+        || pin.analystDisposition === 'rejected' || !pin.profile) continue;
+    const profile = normaliseProfile(pin.profile);
+    if (!profile) continue;
+    eligible.push({ pin, profile, index });
+    if (eligible.length > 100) break;
+  }
+  const considered = eligible.slice(0, 100);
+  const clues = new Map();
+  const pinCounts = new Map();
+  const rank = { same_picture_reference: 0, shared_bio_phrase: 1, shared_display_name: 2,
+    shared_location: 3, shared_hashtags: 4, shared_bio_terms: 5, default_picture_reference: 6 };
+  const sourceFor = (entry, field) => {
+    const enrichment = normaliseEnrichment(entry.pin.enrichment, entry.profile);
+    const provenance = enrichment?.fields?.[field]?.provenance;
+    return {
+      pinId: entry.pin.localId || `pin-${entry.index}`,
+      pinLabel: stripControls(`${entry.pin.name || 'Source'}${entry.pin.username ? ` @${entry.pin.username}` : ''}`),
+      field,
+      provenance: provenance ? { epistemicState: provenance.epistemicState, schema: provenance.schema,
+        host: provenance.source.host, observedAt: provenance.observedAt } : null,
+    };
+  };
+  const add = (kind, normalized, detail, entries, field) => {
+    const unique = new Map();
+    for (const entry of entries) {
+      const source = sourceFor(entry, field);
+      if (!unique.has(source.pinId)) unique.set(source.pinId, source);
+    }
+    if (unique.size < 2) return;
+    const key = `${kind}:${normalized}`;
+    pinCounts.set(key, Math.max(pinCounts.get(key) || 0, unique.size));
+    if (!clues.has(key)) {
+      const sources = [...unique.values()];
+      clues.set(key, {
+        key, kind, detail: String(detail).slice(0, 200),
+        pinIds: sources.slice(0, 10).map(source => source.pinId),
+        pinLabels: sources.slice(0, 10).map(source => source.pinLabel),
+        fields: [field], sources: sources.slice(0, 10),
+        ...(sources.length > 10 ? { sourcesTruncated: true } : {}),
+        epistemicState: 'inferred', verdictContribution: 'none',
+      });
+    } else {
+      const clue = clues.get(key);
+      for (const source of unique.values()) {
+        if (clue.sources.some(existing => existing.pinId === source.pinId)) continue;
+        if (clue.sources.length < 10) {
+          clue.sources.push(source);
+          clue.pinIds.push(source.pinId);
+          clue.pinLabels.push(source.pinLabel);
+        } else clue.sourcesTruncated = true;
+      }
+    }
+  };
+  const collect = (kind, field, getValue, detailFor = value => value) => {
+    const groups = new Map();
+    for (const entry of considered) {
+      const value = getValue(entry);
+      if (!value) continue;
+      if (!groups.has(value)) groups.set(value, []);
+      groups.get(value).push(entry);
+    }
+    for (const [value, entries] of groups) {
+      if (entries.length >= 2) add(kind, value, detailFor(value), entries, field);
+    }
+  };
+  const safeField = (entry, field) => {
+    const value = entry.profile[field];
+    return typeof value === 'string' && !unsafeText.test(value) ? contentNormText(value) : '';
+  };
+  const pictureInfo = entry => {
+    const valid = httpsUrl(entry.profile.picture);
+    if (!valid) return null;
+    try {
+      const url = new URL(valid);
+      const host = url.hostname.toLowerCase().replace(/^www\./, '');
+      const path = url.pathname.toLowerCase();
+      const reference = `${host}${path}`;
+      return { reference, detail: reference.slice(0, 200), isDefault: defaultPicture.test(reference) };
+    } catch (_) { return null; }
+  };
+  const pictures = new Map();
+  for (const entry of considered) {
+    const picture = pictureInfo(entry);
+    if (!picture) continue;
+    if (!pictures.has(picture.reference)) pictures.set(picture.reference, { picture, entries: [] });
+    pictures.get(picture.reference).entries.push(entry);
+  }
+  for (const [reference, group] of pictures) {
+    if (group.entries.length < 2) continue;
+    if (group.picture.isDefault) {
+      add('default_picture_reference', reference,
+        `Looks like a default or placeholder picture reference: ${group.picture.detail}; carries little weight.`,
+        group.entries, 'picture');
+    } else add('same_picture_reference', reference, group.picture.detail, group.entries, 'picture');
+  }
+
+  const nameGroups = new Map();
+  const locationGroups = new Map();
+  for (const entry of considered) {
+    const name = safeField(entry, 'name');
+    const own = typeof entry.pin.username === 'string' && !unsafeText.test(entry.pin.username)
+      ? contentNormText(entry.pin.username) : '';
+    if (name.length >= 3 && name !== own) {
+      if (!nameGroups.has(name)) nameGroups.set(name, []);
+      nameGroups.get(name).push(entry);
+    }
+    const location = safeField(entry, 'location');
+    if (location.length >= 3) {
+      if (!locationGroups.has(location)) locationGroups.set(location, []);
+      locationGroups.get(location).push(entry);
+    }
+  }
+  for (const [value, entries] of nameGroups) {
+    if (entries.length >= 2) add('shared_display_name', value, value, entries, 'name');
+  }
+  for (const [value, entries] of locationGroups) {
+    if (entries.length >= 2) add('shared_location', value, value, entries, 'location');
+  }
+
+  const bios = new Map();
+  const hashtags = new Map();
+  for (const entry of considered) {
+    const bio = safeField(entry, 'bio');
+    if (!bio) continue;
+    const tokens = bio.match(/[a-z0-9]+/g) || [];
+    const hashtagsHere = new Set([...bio.matchAll(/#([a-z0-9_]{2,50})/g)].map(match => match[1]));
+    const handlesHere = new Set([...bio.matchAll(/@([a-z0-9._-]{2,50})/g)]
+      .flatMap(match => match[1].match(/[a-z0-9]+/g) || []));
+    const excludedTerms = new Set([...hashtagsHere].flatMap(tag => tag.match(/[a-z0-9]+/g) || []));
+    for (const token of handlesHere) excludedTerms.add(token);
+    const terms = new Set(tokens.filter(token => token.length >= 4 && !stopwords.has(token)
+      && !excludedTerms.has(token)));
+    bios.set(entry, { bio, tokens, terms });
+    for (const tag of hashtagsHere) {
+      if (!hashtags.has(tag)) hashtags.set(tag, []);
+      hashtags.get(tag).push(entry);
+    }
+  }
+  for (const [tag, entries] of hashtags) {
+    if (entries.length >= 2) add('shared_hashtags', `#${tag}`, `#${tag}`, entries, 'bio');
+  }
+
+  const phraseGroups = new Map();
+  for (const [entry, data] of bios) {
+    for (let size = 4; size <= data.tokens.length; size++) {
+      for (let start = 0; start + size <= data.tokens.length; start++) {
+        const phraseTokens = data.tokens.slice(start, start + size);
+        const phrase = phraseTokens.join(' ');
+        if (phrase.length < 15 || phraseTokens.filter(token => !stopwords.has(token)).length < 2) continue;
+        if (!phraseGroups.has(phrase)) phraseGroups.set(phrase, { tokens: phraseTokens, entries: [] });
+        if (!phraseGroups.get(phrase).entries.includes(entry)) phraseGroups.get(phrase).entries.push(entry);
+      }
+    }
+  }
+  const sharedPhrases = [...phraseGroups.entries()].filter(([, group]) => group.entries.length >= 2);
+  const emittedPhrases = sharedPhrases.filter(([phrase, group]) => !sharedPhrases.some(([longer, longerGroup]) =>
+    longer.length > phrase.length && longerGroup.entries.length >= 2
+    && longer.split(' ').some((_, index, tokens) => tokens.slice(index, index + group.tokens.length).join(' ') === phrase)));
+  const excludedByPin = new Map();
+  for (const [phrase, group] of emittedPhrases) {
+    for (const entry of group.entries) {
+      if (!excludedByPin.has(entry)) excludedByPin.set(entry, new Set());
+      for (const token of group.tokens) excludedByPin.get(entry).add(token);
+    }
+    add('shared_bio_phrase', phrase, phrase, group.entries, 'bio');
+  }
+
+  const termSets = new Map();
+  for (const [entry, data] of bios) {
+    const excluded = excludedByPin.get(entry) || new Set();
+    termSets.set(entry, new Set([...data.terms].filter(token => !excluded.has(token))));
+  }
+  const entries = [...termSets.keys()];
+  for (let first = 0; first < entries.length; first++) {
+    for (let second = first + 1; second < entries.length; second++) {
+      const left = entries[first];
+      const right = entries[second];
+      const overlap = [...termSets.get(left)].filter(token => termSets.get(right).has(token)).sort(compareCodeUnits);
+      if (overlap.length < 3) continue;
+      const pair = [left, right].sort((a, b) => compareCodeUnits(
+        a.pin.localId || `pin-${a.index}`, b.pin.localId || `pin-${b.index}`));
+      const normalized = JSON.stringify(pair.map(entry => entry.pin.localId || `pin-${entry.index}`));
+      add('shared_bio_terms', normalized, overlap.slice(0, 8).join(', '), pair, 'bio');
+    }
+  }
+
+  const sorted = [...clues.values()].sort((a, b) => rank[a.kind] - rank[b.kind]
+    || pinCounts.get(b.key) - pinCounts.get(a.key) || compareCodeUnits(a.key, b.key));
+  const totalClues = sorted.length;
+  return { clues: sorted.slice(0, 50), totalClues, pinsConsidered: considered.length,
+    pinsTruncated: eligible.length > 100 };
 }
 
 function planHandlingExport(pins, analystStateValue) {
@@ -5754,6 +6003,16 @@ function exportMarkdown(mode = null) {
       lines.push(`- ${markdownText(lead.kind)} ${markdownText(lead.handle ? `@${lead.handle}` : lead.domain)}; ${markdownText(lead.vettingState)}${markdownText(rarity)}; sources: ${lead.sources.map(source => markdownText(source.pinLabel)).join(', ')}`);
     }
     if (!pivots.leads.length) lines.push('No current pivot leads.');
+    lines.push('');
+  }
+  if (typeof computeContentClues === 'function') {
+    const clues = computeContentClues(exportPins);
+    lines.push('## Content & image clues', '',
+      'Derived in this browser from captured profile text and picture references. Same picture reference ≠ same image content ≠ same person. Images are not fetched or face-matched. A shared phrase, name, location or picture reference does not assert the same account or change any verdict.', '');
+    for (const clue of clues.clues) {
+      lines.push(`- ${markdownText(clue.kind)} ${markdownText(clue.detail)}; sources: ${clue.pinLabels.map(markdownText).join(', ')}`);
+    }
+    if (!clues.totalClues) lines.push('No shared content clues.');
     lines.push('');
   }
   lines.push('## Suggested next manual checks', '',
