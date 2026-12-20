@@ -133,6 +133,7 @@ test('analyst constants and state use the closed slice 1 contract', () => {
     nextProbeTasks: [],
     nextProbeDismissals: [],
     clusterSuggestionDismissals: [],
+    pivotLeadReviews: [],
   });
 });
 
@@ -735,7 +736,7 @@ test('ACH exact action payloads, summary, clear-at-cap and no verdict mutation',
     requirement: context.analystState.requirement,
     ach: context.analystState.ach,
     caseHandling: null, caseHandlingNote: '', clusters: [], nextProbeTasks: [],
-    nextProbeDismissals: [], clusterSuggestionDismissals: [],
+    nextProbeDismissals: [], clusterSuggestionDismissals: [], pivotLeadReviews: [],
   });
   const key = vm.runInContext('ANALYST_STORAGE_KEY', context);
   storage.set(key, JSON.stringify({
