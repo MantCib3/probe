@@ -3367,8 +3367,8 @@ function buildRedactedExport(pins, captureMap, analystStateValue) {
   const excluded = allPins.filter(pin => state.caseHandling === 'local_only'
     || pin.analystHandling === 'local_only');
   const excludedIds = new Set(excluded.map(pin => pin.localId).filter(Boolean));
-  const excludedLabels = new Set(excluded.map(pin =>
-    `${pin.name || ''}${pin.username ? ` @${pin.username}` : ''}`.trim()));
+  const excludedLabels = new Set(excluded.flatMap(pin => [pin.name, pin.displayName].filter(Boolean).map(name =>
+    `${name}${pin.username ? ` @${pin.username}` : ''}`.trim())));
   const excludedUrls = new Set(excluded.map(pin => pin.url).filter(Boolean));
   const excludedCaptureIds = new Set(excluded.map(pin => pin.captureId).filter(Boolean));
   const excludedSourceKeys = new Set(excluded.map(analystSourceKey).filter(Boolean));

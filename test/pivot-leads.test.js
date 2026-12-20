@@ -156,7 +156,7 @@ test('renders escaped, unverified leads without network actions', () => {
   assert.match(list.innerHTML, /&lt;img src=x&gt;/);
   assert.doesNotMatch(list.innerHTML, /<img|<script/);
   assert.match(list.innerHTML, /target="_blank" rel="noopener noreferrer"/);
-  const code = between('function computePivotLeads(', '\nfunction planHandlingExport(')
+  const code = between('function assessHandleRarity(', '\nfunction planHandlingExport(')
     + between('function renderPivotLeads(', '\nfunction probePivotHandle(');
   assert.doesNotMatch(code, /\bfetch\s*\(|XMLHttpRequest|window\.open|prefetch/i);
   assert.match(code, /safeUrl\(/);
@@ -204,6 +204,8 @@ test('vetting precedes kind, source count and rarity; rejected leads can be rest
   const restored = ctx.computePivotLeads(pins, { reviews: [] });
   assert.equal(restored.leads[0].handle, 'abcdefghijkl');
   assert.equal(restored.totalRejected, 0);
+  const byRarity = ctx.computePivotLeads([pin('2', { bio: '@john123 @abc_def @abcdefghijkl' })]);
+  assert.deepEqual(plain(byRarity.leads.map(item => item.handle)), ['abcdefghijkl', 'abc_def', 'john123']);
 });
 
 test('review sanitizer rejects malformed records, deduplicates newest and caps state', () => {
@@ -238,6 +240,13 @@ test('review changes, rollback and latest-only revert preserve verdict semantics
   ctx.saveAnalystState = () => false;
   assert.equal(ctx.setPivotLeadReview(lead, 'vetted'), false);
   assert.equal(ctx.analystState.pivotLeadReviews.length, 0);
+  ctx.saveAnalystState = () => true;
+  const record = { kind: 'bio_mention', state: 'vetted', reason: '', sourcePinIds: [],
+    reviewedAt: '2026-01-01T00:00:00Z' };
+  ctx.analystState.pivotLeadReviews = Array.from({ length: 200 }, (_, i) => ({
+    ...record, key: `bio_mention:user${i}`, label: `@user${i}`,
+  }));
+  assert.equal(ctx.setPivotLeadReview(lead, 'vetted'), false);
 });
 
 test('bundle remaps review pin IDs and merge refuses a review overflow', () => {
@@ -257,13 +266,16 @@ test('bundle remaps review pin IDs and merge refuses a review overflow', () => {
 
 test('redacted exports remove reviews and actions derived from local-only pins', () => {
   const { ctx, list } = workspaceContext();
-  const privatePin = pin('private', { bio: '@hiddenfixture' }, { analystHandling: 'local_only' });
+  const privatePin = pin('private', { bio: '@hiddenfixture' }, {
+    analystHandling: 'local_only', displayName: 'Private display',
+  });
   const lead = ctx.computePivotLeads([privatePin]).leads[0];
   assert.equal(ctx.setPivotLeadReview(lead, 'rejected', '<script>private</script>'), true);
+  ctx.recordAnalystAction({ type: 'annotate', targetLabel: 'Private display @alice' });
   ctx.pinnedItems = [privatePin];
   ctx.renderPivotLeads();
   assert.match(list.innerHTML, /&lt;script&gt;private&lt;\/script&gt;/);
-  assert.doesNotMatch(list.innerHTML, /<script>/);
+  assert.doesNotMatch(list.innerHTML, /<script>/i);
   const redacted = ctx.buildRedactedExport([privatePin], {}, ctx.analystState);
   assert.equal(redacted.analyst.pivotLeadReviews.length, 0);
   assert.equal(redacted.analyst.actions.length, 0);
