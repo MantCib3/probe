@@ -922,6 +922,7 @@ function mountTurnstile(surface, containerId, sitekey) {
     theme               : 'light',
     size                : surface === 'scan' ? 'normal' : 'flexible',
   });
+  if (state.widgetId == null) throw new Error('Turnstile did not return a widget ID');
   state.rendered = true;
 }
 
@@ -936,10 +937,12 @@ function acquireTurnstileToken(surface, containerId) {
   const container = document.getElementById(containerId);
   state.inFlight = (async () => {
     let polls = 0;
+    const deadline = Date.now() + 60000;
+    const loadDeadline = Date.now() + 10000;
     container?.classList.add('turnstile-active');
     container?.scrollIntoView?.({ behavior: 'smooth', block: 'center' });
     const sitekeyPromise = loadTurnstileSitekey();
-    while (polls < 100 && !window.turnstile) {
+    while (polls < 100 && Date.now() < loadDeadline && !window.turnstile) {
       await new Promise(r => setTimeout(r, 100));
       polls++;
     }
@@ -948,10 +951,12 @@ function acquireTurnstileToken(surface, containerId) {
       state.token = null;
       window.turnstile.reset(state.widgetId);
     } else {
-      mountTurnstile(surface, containerId, await sitekeyPromise);
+      const sitekey = await sitekeyPromise;
+      if (Date.now() >= deadline) return '';
+      mountTurnstile(surface, containerId, sitekey);
     }
     if (!state.rendered) return '';
-    while (polls < 600 && !state.token && !state.error) {
+    while (polls < 600 && Date.now() < deadline && !state.token && !state.error) {
       await new Promise(r => setTimeout(r, 100));
       polls++;
     }

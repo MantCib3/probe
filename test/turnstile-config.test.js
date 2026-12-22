@@ -113,6 +113,18 @@ for (const filename of ['script.js', 'script.min.js']) {
     assert.equal(fixture.active, false);
   });
 
+  test(`${filename} missing widget ID fails fast and permits retry`, async () => {
+    const fixture = tokenWaitFixture(filename);
+    const turnstile = fixture.context.window.turnstile;
+    const render = turnstile.render;
+    turnstile.render = () => undefined;
+    assert.equal(await fixture.acquire('aux'), '');
+    assert.equal(fixture.elapsed, 0);
+    turnstile.render = render;
+    fixture.onPoll = () => fixture.options.callback('retry-token');
+    assert.equal(await fixture.acquire('aux'), 'retry-token');
+  });
+
   test(`${filename} waits up to ten seconds for the library and can retry`, async () => {
     const fixture = tokenWaitFixture(filename);
     const turnstile = fixture.context.window.turnstile;
