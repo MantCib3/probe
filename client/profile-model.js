@@ -18,6 +18,7 @@ const PROFILE_PROVENANCE_ORDER = Object.freeze([
   'posts', 'verified', 'accountId', 'lastActive', 'lastPosted', 'trustLevel',
   'badgeCount', 'groups', 'pronouns', 'timezone', 'title', 'profileViews',
   'timeRead', 'isAdmin', 'isModerator', 'contactEmail', 'links',
+  'twitterUsername', 'githubUsername', 'mastodonFields',
 ]);
 
 let linkMatchers = [];
@@ -105,6 +106,18 @@ function normaliseProfileField(field, rawValue) {
     const values = [...new Set(rawValue.map(value =>
       (meta.stripControls ? stripControls(value) : value).trim().slice(0, meta.maxLength)).filter(Boolean))]
       .slice(0, meta.maxItems);
+    return values.length ? values : null;
+  }
+  if (meta.kind === 'profileFields') {
+    if (!Array.isArray(rawValue)) return null;
+    const values = rawValue.slice(0, meta.maxItems).flatMap(item => {
+      if (!item || typeof item.name !== 'string' || typeof item.value !== 'string') return [];
+      const clean = (text, max) => text.replace(/[\u0000-\u001f\u007f-\u009f]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, max);
+      const name = clean(item.name, 80);
+      const value = clean(item.value, 500);
+      const urls = Array.isArray(item.urls) ? [...new Set(item.urls.map(httpsUrl).filter(Boolean))].slice(0, 10) : [];
+      return name && value ? [{ name, value, urls, verifiedAt: validEnrichmentDate(item.verifiedAt) }] : [];
+    });
     return values.length ? values : null;
   }
   if (meta.kind === 'boolean') return typeof rawValue === 'boolean' ? rawValue : null;

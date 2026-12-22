@@ -149,6 +149,9 @@ test('widened profile fields are sanitised and round-trip with matching provenan
     groups: [' one ', 'one', 'two\u0000', ...Array.from({ length: 10 }, (_, i) => `g${i}`)],
     pronouns: ` they/them\u0000${'x'.repeat(50)}`, timezone: 'UTC', title: '=2+2',
     profileViews: 0, timeRead: 12, isAdmin: false, isModerator: true,
+    twitterUsername: 'alice_x', githubUsername: 'alice-gh',
+    mastodonFields: [{ name: 'Site\u0085   name', value: 'Alice\n site',
+      urls: ['https://alice.example/', 'http://unsafe.example/'], verifiedAt: '2024-01-02T03:04:05Z' }],
   };
   const expectedProfile = context.normaliseProfile(context.exportProfile(rawProfile));
   assert.equal(expectedProfile.trustLevel, 0);
@@ -156,6 +159,8 @@ test('widened profile fields are sanitised and round-trip with matching provenan
   assert.deepEqual(JSON.parse(JSON.stringify(expectedProfile.groups)),
     ['one', 'two', ...Array.from({ length: 8 }, (_, i) => `g${i}`)]);
   assert.equal(expectedProfile.pronouns.length, 40);
+  assert.equal(expectedProfile.mastodonFields[0].name, 'Site name');
+  assert.deepEqual(Array.from(expectedProfile.mastodonFields[0].urls), ['https://alice.example/']);
 
   const exportedFields = context.exportProfile({
     lastPosted: '2026-02-30', trustLevel: 11, badgeCount: -1,
