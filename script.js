@@ -8368,10 +8368,10 @@ document.addEventListener('DOMContentLoaded', () => {
     .catch(() => {
       // Fallback counts — update if the automatic/manual site totals change.
       document.querySelectorAll('#heroCount, #siteCount, .step-count').forEach(el => {
-        el.textContent = '374';
+        el.textContent = '373';
       });
       document.querySelectorAll('.manual-count').forEach(el => {
-        el.textContent = '50';
+        el.textContent = '51';
       });
     });
 
