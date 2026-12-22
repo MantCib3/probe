@@ -7,7 +7,10 @@ const path = require('node:path');
 const test = require('node:test');
 const vm = require('node:vm');
 
-const script = fs.readFileSync(path.join(__dirname, '..', 'client', 'util.js'), 'utf8') +
+const profileFields = fs.readFileSync(path.join(__dirname, '..', 'client', 'profile-fields.js'), 'utf8');
+const profileModel = fs.readFileSync(path.join(__dirname, '..', 'client', 'profile-model.js'), 'utf8');
+const script = fs.readFileSync(path.join(__dirname, '..', 'client', 'util.js'), 'utf8') + '\n' +
+  profileFields + '\n' + profileModel + '\n' +
   '\n' + fs.readFileSync(path.join(__dirname, '..', 'script.js'), 'utf8');
 
 function between(start, end) {
@@ -44,11 +47,13 @@ function functionSlice(name) {
 }
 
 function makeContext(extra = {}) {
-  return vm.createContext({
+  const context = vm.createContext({
     URL, Blob, setTimeout() {}, console,
     CASE_BUNDLE_MAX_DEPTH: 8, CASE_BUNDLE_MAX_NODES: 10000,
     ...extra,
   });
+  vm.runInContext(profileFields, context);
+  return context;
 }
 
 test('hostile URLs are rejected or returned as an inert Markdown link', () => {
@@ -130,14 +135,10 @@ test('widened profile fields are sanitised and round-trip with matching provenan
   const context = makeContext({
     CASE_BUNDLE_MAX_BYTES: 10 * 1024 * 1024,
     isPrivateProfileHost: () => false,
-    linkMatchers: [],
   });
   const support = [
-    functionSlice('stripControls'), functionSlice('safeUrl'), functionSlice('safeCaseUrl'),
-    functionSlice('httpsUrl'), functionSlice('normaliseProfile'),
-    between('const ENRICHMENT_FIELDS', '\nfunction safeProvenanceHost('),
-    functionSlice('safeProvenanceHost'), functionSlice('normaliseEnrichment'),
-    functionSlice('linkedAccountsFor'), functionSlice('localId'),
+    profileModel, functionSlice('stripControls'), functionSlice('safeUrl'),
+    functionSlice('safeCaseUrl'), functionSlice('httpsUrl'), functionSlice('localId'),
     ...['exportEvidence', 'exportProfile', 'exportProvenance', 'exportResult',
       'validateCaseBundle', 'parseCaseBundle'].map(functionSlice),
   ].join('\n');
@@ -217,6 +218,7 @@ test('case Markdown export treats pinned fields and URLs as untrusted text', asy
   context.URL = class extends URL {};
   context.URL.createObjectURL = value => { blob = value; return 'blob:fixture'; };
   context.URL.revokeObjectURL = () => {};
+  vm.runInContext(profileModel, context);
   vm.runInContext(functionSlice('mdText') + functionSlice('stripControls') + functionSlice('mdUrl') +
     functionSlice('safeUrl') + functionSlice('safeFilenameSlug') +
     between('function markdownText(', '\nfunction exportMarkdown(') +

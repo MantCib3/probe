@@ -2,15 +2,22 @@ const fs = require('fs/promises');
 const path = require('path');
 const { minify } = require('terser');
 const CleanCSS = require('clean-css');
+const { FIELD_REGISTRY } = require('./lib/enrichment');
 
 const root = __dirname;
 const ASSETS = [
-  { inputs: ['client/util.js', 'script.js'], output: 'script.min.js', type: 'js' },
+  { inputs: ['client/util.js', 'client/profile-fields.js', 'client/profile-model.js', 'script.js'], output: 'script.min.js', type: 'js' },
   { input: 'roadmap.js', output: 'roadmap.min.js', type: 'js' },
   { input: 'recover.js', output: 'recover.min.js', type: 'js' },
   { input: 'styles.css', output: 'styles.min.css', type: 'css' },
   { input: 'editorial.css', output: 'editorial.min.css', type: 'css' },
 ];
+
+function profileFieldsSource(registry = FIELD_REGISTRY) {
+  return `// Generated from lib/enrichment.js FIELD_REGISTRY; run npm run build:assets to refresh.\n` +
+    `const PROFILE_FIELDS = Object.freeze(${JSON.stringify(registry, null, 2)});\n` +
+    `const PROFILE_FIELD_NAMES = Object.freeze(Object.keys(PROFILE_FIELDS));\n`;
+}
 
 async function minifyJavaScript(source, input) {
   const result = await minify(source, {
@@ -36,6 +43,7 @@ async function buildAsset({ input, inputs, type }, directory = root) {
 }
 
 async function build() {
+  await fs.writeFile(path.join(root, 'client/profile-fields.js'), profileFieldsSource());
   await Promise.all(ASSETS.map(async asset => {
     const minified = await buildAsset(asset);
     const { output } = asset;
@@ -43,7 +51,7 @@ async function build() {
   }));
 }
 
-module.exports = { ASSETS, minifyJavaScript, minifyCss, buildAsset, build };
+module.exports = { ASSETS, profileFieldsSource, minifyJavaScript, minifyCss, buildAsset, build };
 
 if (require.main === module) {
   build().catch(error => {

@@ -354,7 +354,9 @@ test('JSON-LD provenance describes the schema of the winning field', t => {
 });
 
 test('frontend provenance, export, CSV, and hostile Markdown source protections are present', () => {
-  const script = fs.readFileSync(path.join(__dirname, '..', 'script.js'), 'utf8');
+  const script = [
+    'client/util.js', 'client/profile-fields.js', 'client/profile-model.js', 'script.js',
+  ].map(file => fs.readFileSync(path.join(__dirname, '..', file), 'utf8')).join('\n');
   const minified = fs.readFileSync(path.join(__dirname, '..', 'script.min.js'), 'utf8');
   for (const source of [script, minified]) {
     assert.match(source, /profile-provenance/);
@@ -368,7 +370,8 @@ test('frontend provenance, export, CSV, and hostile Markdown source protections 
   }
   assert.match(script, /function csvCell\(value\)/);
   assert.ok(script.includes('[=+\\-@]'));
-  assert.match(script, /profile && p\.status === 'found'\s*\? normaliseEnrichment/);
+  assert.match(script, /p\.status === 'found' && p\.profile \? profileView\(p\) : null/);
+  assert.match(script, /function profileView\(resultOrPin\)/);
   assert.ok(script.includes("replace(/:/g, '&#58;')"));
   const markdownHelper = script.slice(script.indexOf('function markdownText'), script.indexOf('function exportMarkdown'));
   assert.ok(markdownHelper.includes(".replace(/&/g, '&amp;')"));
