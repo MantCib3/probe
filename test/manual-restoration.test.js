@@ -23,7 +23,7 @@ for (const name of ['Tellonym', 'HackerOne', '247CTF']) {
 }
 
 test('known unreliable sources stay manual rather than misclassify challenges or reflected names', () => {
-  for (const name of ['Spotify', 'Anime-Planet', 'Playstation Network', 'TF2 Backpack Examiner']) {
+  for (const name of ['Spotify', 'Anime-Planet', 'Playstation Network', 'TF2 Backpack Examiner', 'Wikimapia']) {
     assert.equal(sites.find(item => item.name === name).undetectable, true, name);
   }
 });
