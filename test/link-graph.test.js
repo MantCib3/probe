@@ -5,7 +5,7 @@ const { EventEmitter } = require('node:events');
 const { Readable } = require('node:stream');
 const https = require('node:https');
 const test = require('node:test');
-const { fetchLink, extractLinks, resolveLinks, safeUrl } = require('../lib/link-graph');
+const { fetchLink, extractLinks, resolveLinks, safeUrl, sameProfile } = require('../lib/link-graph');
 const { setLookupOverride } = require('../lib/net-guard');
 process.env.NODE_ENV = 'test';
 process.env.TURNSTILE_HOSTNAMES = 'fixture.example';
@@ -65,6 +65,19 @@ test('refuses non-default HTTPS ports in URLs, links and redirects', async t => 
   await assert.rejects(fetchLink('https://target.example/redirect', 'https://source.example/alice'));
   await assert.rejects(resolveLinks([{ url: 'https://target.example:8443/user', sourceUrl: 'https://source.example/alice' }]));
   assert.deepEqual(requests, ['https://target.example/redirect']);
+});
+
+test('verification requires the same HTTPS authority, path and query', () => {
+  const source = 'https://example.com/alice?account=1';
+  const withUserInfo = new URL(source);
+  withUserInfo.username = 'fixture';
+  assert.equal(sameProfile(source, 'https://example.com:443/alice/?account=1'), true);
+  for (const other of ['https://www.example.com/alice?account=1', 'http://example.com/alice?account=1',
+    withUserInfo.href, 'https://example.com:8443/alice?account=1',
+    'https://example.com/bob?account=1', 'https://example.com/alice?account=2']) {
+    assert.equal(sameProfile(source, other), false);
+    assert.equal(sameProfile(other, source), false);
+  }
 });
 
 test('private redirects, private DNS and loops are refused', async t => {
