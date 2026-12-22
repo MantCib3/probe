@@ -24,6 +24,24 @@ test('no hint for a source means no profile', t => {
   assert.equal(metadata.extractProfile(SITE, 'alice', ogPage('<meta property="og:title" content="Alice Smith">'), 'text/html', SITE.url), null);
 });
 
+test('Discourse class requires a matching identity and extracts only explicit safe fields', t => {
+  withHints(t, {});
+  const site = { ...SITE, apiUrl: 'https://example.com/u/{}.json' };
+  const body = JSON.stringify({ user: { username: 'alice', name: 'Alice Smith',
+    bio_excerpt: 'Writer', last_posted_at: '2021-02-03T00:00:00Z', trust_level: 2,
+    badge_count: 0, groups: [{ name: 'members' }, 'members', 'artists'],
+    pronouns: 'she/her', timezone: 'Europe/London', admin: true, moderator: true,
+    title: 'Administrator', email: 'alice@example.com' } });
+  const result = metadata.extractProfileWithProvenance(site, 'alice', body, 'application/json', 'https://example.com/u/alice.json');
+  assert.deepEqual(result.profile, { name: 'Alice Smith', bio: 'Writer', lastPosted: '2021-02-03',
+    trustLevel: 2, badgeCount: 0, groups: ['members', 'artists'], pronouns: 'she/her', timezone: 'Europe/London' });
+  for (const meta of Object.values(result.fields)) {
+    assert.deepEqual(meta, { schema: 'account_json', epistemicState: 'observed', endpoint: 'discourse:/u/{}.json' });
+  }
+  assert.equal(metadata.extractProfile(site, 'bob', body, 'application/json', site.url), null);
+  assert.equal(metadata.extractProfile(SITE, 'alice', body, 'application/json', SITE.url), null);
+});
+
 test('template, brand suffix, placeholders and entities are cleaned', t => {
   withHints(t, {
     Example: {

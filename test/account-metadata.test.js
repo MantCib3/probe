@@ -50,7 +50,7 @@ test('Hacker News requires the exact case-sensitive root id and reads only its a
   assert.deepEqual(extract('Hacker News', 'alice', {
     id: 'alice', about: 'Maker <a href="https://alice.example/">website</a> <a href="javascript:alert(1)">bad</a>',
     created: 1609459200, recommendations: { id: 'alice', about: '<a href="https://wrong.example/">wrong</a>' },
-  }), { bio: 'Maker website bad', links: ['https://alice.example/'], joined: '2021-01-01' });
+  }), { bio: 'Maker website bad', links: ['https://alice.example/'], joined: '2021-01-01', accountId: 'alice' });
   assert.equal(extract('Hacker News', 'Alice', { id: 'alice', about: 'Wrong case' }), null);
   assert.equal(extract('Hacker News', 'alice', { id: 'bob', about: 'Other user', child: { id: 'alice', about: 'Nested' } }), null);
 });

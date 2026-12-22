@@ -3297,7 +3297,7 @@ function computePivotLeads(pins, options = {}) {
   for (const [index, pin] of (Array.isArray(pins) ? pins : []).entries()) {
     if (!pin || pin.status !== 'found' || pin.analystDisposition === 'excluded' || pin.analystDisposition === 'rejected') continue;
     if (!pin.profile) continue;
-    if (Array.isArray(pin.profile?.links) && pin.profile.links.length > 5) continue;
+    if (Array.isArray(pin.profile?.links) && pin.profile.links.length > 12) continue;
     const profile = normaliseProfile(pin.profile);
     if (!profile) continue;
     const enrichment = normaliseEnrichment(pin.enrichment, profile);
@@ -3331,7 +3331,7 @@ function computePivotLeads(pins, options = {}) {
     const bio = profile.bio || '';
     if (/[\u0000-\u001f\u007f-\u009f\u200e\u200f\u202a-\u202e\u2066-\u2069]/u.test(bio)) continue;
     const urls = bio.match(/https:\/\/[^\s<>"']+/gi) || [];
-    for (const url of urls.slice(0, 5)) considerUrl(url.replace(/[).,;]+$/, ''), 'bio');
+    for (const url of urls.slice(0, 12)) considerUrl(url.replace(/[).,;]+$/, ''), 'bio');
     const re = /(?:^|[\s(])@([A-Za-z0-9._-]{2,50})(?![A-Za-z0-9._-])/g;
     for (const match of bio.matchAll(re)) {
       const handle = match[1].replace(/[._-]+$/, '');
@@ -6633,7 +6633,7 @@ function normaliseProfile(raw) {
     name     : text(raw.name, 80),
     bio      : text(raw.bio, 280),
     location : text(raw.location, 80),
-    links    : Array.isArray(raw.links) ? raw.links.map(httpsUrl).filter(Boolean).slice(0, 5) : [],
+    links    : Array.isArray(raw.links) ? [...new Set(raw.links.map(httpsUrl).filter(Boolean))].slice(0, 12) : [],
     joined   : day(raw.joined),
     followers: count(raw.followers),
     following: count(raw.following),
@@ -6642,17 +6642,27 @@ function normaliseProfile(raw) {
     accountId: typeof raw.accountId === 'string' && /^[A-Za-z0-9_:.-]{1,64}$/.test(raw.accountId) ? raw.accountId : null,
     lastActive: day(raw.lastActive),
     contactEmail: typeof raw.contactEmail === 'string' && /^[^\s@<>"]{1,64}@[^\s@<>"]{1,190}$/.test(raw.contactEmail) ? raw.contactEmail : null,
+    lastPosted: day(raw.lastPosted) && validEnrichmentDate(`${raw.lastPosted}T00:00:00Z`) ? raw.lastPosted : null,
+    trustLevel: Number.isSafeInteger(raw.trustLevel) && raw.trustLevel >= 0 && raw.trustLevel <= 10 ? raw.trustLevel : null,
+    badgeCount: Number.isSafeInteger(raw.badgeCount) && raw.badgeCount >= 0 ? raw.badgeCount : null,
+    groups: Array.isArray(raw.groups) && raw.groups.every(v => typeof v === 'string')
+      ? [...new Set(raw.groups.map(v => stripControls(v).trim().slice(0, 40)).filter(Boolean))].slice(0, 10) : null,
+    pronouns: text(typeof raw.pronouns === 'string' ? stripControls(raw.pronouns) : null, 40),
+    timezone: text(typeof raw.timezone === 'string' ? stripControls(raw.timezone) : null, 64),
   };
+  if (profile.groups && !profile.groups.length) profile.groups = null;
   profile.linkedAccounts = linkedAccountsFor(profile.links);
   const hasAny = profile.picture || profile.name || profile.bio || profile.location || profile.links.length || profile.joined ||
     profile.followers !== null || profile.following !== null || profile.posts !== null || profile.verified || profile.accountId ||
-    profile.lastActive || profile.contactEmail;
+    profile.lastActive || profile.contactEmail || profile.lastPosted || profile.trustLevel !== null ||
+    profile.badgeCount !== null || profile.groups || profile.pronouns || profile.timezone;
   return hasAny ? profile : null;
 }
 
 const ENRICHMENT_FIELDS = new Set([
   'picture', 'name', 'bio', 'location', 'links', 'joined', 'followers', 'following',
   'posts', 'verified', 'accountId', 'lastActive', 'contactEmail',
+  'lastPosted', 'trustLevel', 'badgeCount', 'groups', 'pronouns', 'timezone',
 ]);
 const ENRICHMENT_SCHEMAS = new Set([
   'open_graph', 'twitter_card', 'meta', 'html_title', 'json_ld', 'microdata',
@@ -6765,6 +6775,7 @@ function normaliseEnrichment(raw, profile) {
         },
         observedAt,
         fetchedAt: observedAt,
+        ...(['account_json', 'discourse:/u/{}.json'].includes(provenance.endpoint) ? { endpoint: provenance.endpoint } : {}),
       },
     };
   }
@@ -6802,7 +6813,7 @@ function linkedAccountsFor(links) {
     const hit = linkMatchers.find(matcher => matcher.regex.test(bare));
     if (hit) found.push({ site: hit.name, username: bare.match(hit.regex)[1], url: link });
   }
-  return found.slice(0, 5);
+  return found.slice(0, 12);
 }
 
 function compactCount(n) {
@@ -6816,7 +6827,8 @@ function profileProvenanceHtml(profile, enrichment, isCurrentCapture = false) {
     ['picture', 'Picture'], ['name', 'Name'], ['bio', 'Bio'], ['location', 'Location'],
     ['joined', 'Joined'], ['followers', 'Followers'], ['following', 'Following'],
     ['posts', 'Posts'], ['verified', 'Verified'], ['accountId', 'Account ID'],
-    ['lastActive', 'Last active'],
+    ['lastActive', 'Last active'], ['lastPosted', 'Last posted'], ['trustLevel', 'Trust level'],
+    ['badgeCount', 'Badges'], ['groups', 'Groups'], ['pronouns', 'Pronouns'], ['timezone', 'Time zone'],
     ['contactEmail', 'Public email'], ['links', 'Links'],
   ];
   const lines = [];

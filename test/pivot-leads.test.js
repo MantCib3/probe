@@ -125,7 +125,7 @@ test('ignores ineligible pins and fields and rejects hostile profile data', () =
     pin('5', profile, { analystDisposition: 'rejected' }),
     pin('6', { contactEmail: 'someone@example.test', name: '@somebody', location: '@elsewhere', picture: 'https://other.test/a' }),
     pin('7', { bio: '@bad\u202ehandle', links: ['https://localhost/a', 'javascript:alert(1)'] }),
-    pin('8', { links: Array(6).fill('https://example.test/other') })];
+    pin('8', { links: Array(13).fill('https://example.test/other') })];
   assert.equal(ctx.computePivotLeads(pins).totalLeads, 0);
 });
 
