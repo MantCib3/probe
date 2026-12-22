@@ -1491,7 +1491,7 @@ async function resolvePivotLinks() {
   for (const pin of pinnedItems) {
     if (pin.status !== 'found' || ['excluded', 'rejected'].includes(pin.analystDisposition)) continue;
     const sourceUrl = httpsUrl(pin.url);
-    const profile = normaliseProfile(pin.profile);
+    const profile = profileView(pin)?.profile;
     if (!sourceUrl || !profile) continue;
     const bioUrls = (profile.bio || '').match(/https:\/\/[^\s<>"']+/gi) || [];
     for (const raw of [...profile.links, ...bioUrls.map(url => url.replace(/[).,;]+$/, ''))]) {
@@ -1530,7 +1530,7 @@ async function compareAvatars() {
   const groups = [];
   for (const pin of pinnedItems) {
     if (pin.status !== 'found' || ['excluded', 'rejected'].includes(pin.analystDisposition)) continue;
-    const pictureUrl = httpsUrl(normaliseProfile(pin.profile)?.picture);
+    const pictureUrl = httpsUrl(profileView(pin)?.profile?.picture);
     const sourceUrl = httpsUrl(pin.url);
     if (!pictureUrl || !sourceUrl) continue;
     const key = JSON.stringify([pictureUrl, sourceUrl]);
@@ -1573,7 +1573,7 @@ async function compareAvatars() {
         if (!pinnedItems.includes(pin) || httpsUrl(pin.url) !== inputs[index].sourceUrl
             || pin.status !== 'found' || ['excluded', 'rejected'].includes(pin.analystDisposition)
             || pin.username !== inputs[index].handle || pin.sourceId !== inputs[index].sourceId
-            || httpsUrl(normaliseProfile(pin.profile)?.picture) !== inputs[index].pictureUrl) continue;
+            || httpsUrl(profileView(pin)?.profile?.picture) !== inputs[index].pictureUrl) continue;
         if (hashes[index]) {
           pin.avatarHash = { hash: hashes[index], pictureReference: reference, observedAt: result.observedAt,
             width: result.width, height: result.height, format: result.format };
@@ -1772,8 +1772,9 @@ function updateNotepad() {
     return;
   }
   npPins.innerHTML = pinnedItems.map((p, i) => {
-    const profile = p.status === 'found' && p.profile ? normaliseProfile(p.profile) : null;
-    const enrichment = profile && p.status === 'found' ? normaliseEnrichment(p.enrichment, profile) : null;
+    const view = p.status === 'found' && p.profile ? profileView(p) : null;
+    const profile = view?.profile || null;
+    const enrichment = view?.enrichment || null;
     const href = p.url ? escHtml(safeUrl(p.url)) : '#';
     const linkHtml = (href !== '#' && p.url)
       ? `<a href="${href}" target="_blank" rel="noopener noreferrer">${escHtml(p.name)}</a>`
@@ -3169,6 +3170,7 @@ function computeClusterSuggestions(pins, analystStateValue) {
   };
   const byHost = new Map();
   const byAccount = new Map();
+  const profileViews = new Map(list.map(pin => [pin, profileView(pin)]));
   for (const pin of list) {
     try {
       const host = new URL(pin.url).hostname.toLowerCase();
@@ -3177,7 +3179,7 @@ function computeClusterSuggestions(pins, analystStateValue) {
         byHost.get(host).push(pin);
       }
     } catch (_) {}
-    const accountId = pin.profile?.accountId;
+    const accountId = profileViews.get(pin)?.profile?.accountId;
     const source = (typeof pin.sourceId === 'string' && pin.sourceId.trim())
       || (typeof pin.name === 'string' && pin.name.trim()) || '';
     if (source && typeof accountId === 'string' && accountId.trim()) {
@@ -3195,13 +3197,14 @@ function computeClusterSuggestions(pins, analystStateValue) {
   }
   const label = pin => `${pin.name || 'Source'}${pin.username ? ` @${pin.username}` : ''}`;
   for (const pin of list) {
-    const links = linkedAccountsFor(pin.profile?.links || []);
+    const profile = profileViews.get(pin)?.profile;
+    const links = linkedAccountsFor(profile?.links || []);
     for (const account of links) {
       const other = list.find(candidate => candidate !== pin
         && candidate.name === account.site && candidate.username === account.username);
       if (other) addGroup('linked_account', `${label(pin)} lists ${label(other)} as a linked account`, [pin, other]);
     }
-    for (const link of pin.profile?.links || []) {
+    for (const link of profile?.links || []) {
       let linked;
       try { linked = new URL(link); } catch (_) { continue; }
       const linkedUsername = linked.pathname.split('/').filter(Boolean).pop() || '';
@@ -3291,9 +3294,10 @@ function computePivotLeads(pins, options = {}) {
     if (!pin || pin.status !== 'found' || pin.analystDisposition === 'excluded' || pin.analystDisposition === 'rejected') continue;
     if (!pin.profile) continue;
     if (Array.isArray(pin.profile?.links) && pin.profile.links.length > 12) continue;
-    const profile = normaliseProfile(pin.profile);
+    const view = profileView(pin);
+    const profile = view?.profile;
     if (!profile) continue;
-    const enrichment = normaliseEnrichment(pin.enrichment, profile);
+    const enrichment = view.enrichment;
     const source = field => {
       const p = enrichment?.fields?.[field]?.provenance;
       return { pinId: pin.localId || `pin-${index}`, pinLabel: stripControls(`${pin.name || 'Source'}${pin.username ? ` @${pin.username}` : ''}`),
@@ -3438,9 +3442,10 @@ function computeContentClues(pins) {
   for (const [index, pin] of (Array.isArray(pins) ? pins : []).entries()) {
     if (!pin || pin.status !== 'found' || pin.analystDisposition === 'excluded'
         || pin.analystDisposition === 'rejected' || !pin.profile) continue;
-    const profile = normaliseProfile(pin.profile);
+    const view = profileView(pin);
+    const profile = view?.profile;
     if (!profile) continue;
-    eligible.push({ pin, profile, index });
+    eligible.push({ pin, profile, index, enrichment: view.enrichment });
     if (eligible.length > 100) break;
   }
   const considered = eligible.slice(0, 100);
@@ -3449,7 +3454,7 @@ function computeContentClues(pins) {
   const rank = { image_hash_match: -1, same_picture_reference: 0, shared_bio_phrase: 1, shared_display_name: 2,
     shared_location: 3, shared_hashtags: 4, shared_bio_terms: 5, default_picture_reference: 6 };
   const sourceFor = (entry, field) => {
-    const enrichment = normaliseEnrichment(entry.pin.enrichment, entry.profile);
+    const enrichment = entry.enrichment;
     const provenance = enrichment?.fields?.[field]?.provenance;
     return {
       pinId: entry.pin.localId || `pin-${entry.index}`,
@@ -5010,43 +5015,41 @@ function exportEvidence(evidence) {
 function exportProfile(profile) {
   if (!profile || typeof profile !== 'object' || Array.isArray(profile)) return null;
   const out = {};
-  for (const key of ['name', 'bio', 'location', 'joined', 'followers', 'following', 'posts',
-    'verified', 'accountId', 'lastActive', 'contactEmail']) {
-    if (!Object.prototype.hasOwnProperty.call(profile, key)) continue;
+  for (const key of PROFILE_FIELD_NAMES) {
+    const meta = PROFILE_FIELDS[key];
+    const present = Object.prototype.hasOwnProperty.call(profile, key);
     const value = profile[key];
-    if (typeof value === 'string') out[key] = stripControls(value, key === 'bio' ? 10000 : 1000);
-    else if (typeof value === 'number' || typeof value === 'boolean') out[key] = value;
-  }
-  if (Object.prototype.hasOwnProperty.call(profile, 'lastPosted') &&
-      typeof profile.lastPosted === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(profile.lastPosted) &&
-      typeof validEnrichmentDate === 'function' &&
-      validEnrichmentDate(`${profile.lastPosted}T00:00:00Z`)) {
-    out.lastPosted = profile.lastPosted;
-  }
-  for (const key of ['trustLevel', 'badgeCount', 'profileViews', 'timeRead']) {
-    const value = profile[key];
-    if (!Object.prototype.hasOwnProperty.call(profile, key) || !Number.isSafeInteger(value) || value < 0 ||
-        (key === 'trustLevel' && value > 10)) continue;
-    out[key] = value;
-  }
-  if (Object.prototype.hasOwnProperty.call(profile, 'groups') &&
-      Array.isArray(profile.groups) && profile.groups.every(value => typeof value === 'string')) {
-    out.groups = [...new Set(profile.groups.map(value => stripControls(value).trim().slice(0, 40)).filter(Boolean))].slice(0, 10);
-  }
-  for (const [key, max] of [['pronouns', 40], ['timezone', 64], ['title', 80]]) {
-    if (Object.prototype.hasOwnProperty.call(profile, key) && typeof profile[key] === 'string') {
-      out[key] = stripControls(profile[key]).trim().slice(0, max);
+    if (meta.kind === 'url') {
+      out[key] = typeof value === 'string' && safeCaseUrl(value) !== '#' ? safeCaseUrl(value) : null;
+    } else if (meta.kind === 'urls') {
+      out[key] = Array.isArray(value)
+        ? value.filter(item => typeof item === 'string').map(item => safeCaseUrl(item)).filter(item => item !== '#').slice(0, 100)
+        : [];
+    } else if (!present) {
+      continue;
+    } else if (meta.kind === 'calendarDate') {
+      if (typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value) &&
+          typeof validEnrichmentDate === 'function' &&
+          validEnrichmentDate(`${value}T00:00:00Z`)) out[key] = value;
+    } else if (meta.kind === 'count' && meta.integer) {
+      if (Number.isSafeInteger(value) && value >= meta.min &&
+          (meta.max === undefined || value <= meta.max)) out[key] = value;
+    } else if (meta.kind === 'textList') {
+      if (Array.isArray(value) && value.every(item => typeof item === 'string')) {
+        out[key] = [...new Set(value.map(item =>
+          (meta.stripControls ? stripControls(item) : item).trim().slice(0, meta.maxLength)).filter(Boolean))]
+          .slice(0, meta.maxItems);
+      }
+    } else if (meta.kind === 'text' && meta.stripControls) {
+      if (typeof value === 'string') out[key] = stripControls(value).trim().slice(0, meta.maxLength);
+    } else if (meta.kind === 'boolean') {
+      if (typeof value === 'boolean') out[key] = value;
+    } else if (typeof value === 'string') {
+      out[key] = stripControls(value, key === 'bio' ? 10000 : 1000);
+    } else if (typeof value === 'number' || typeof value === 'boolean') {
+      out[key] = value;
     }
   }
-  for (const key of ['isAdmin', 'isModerator']) {
-    if (Object.prototype.hasOwnProperty.call(profile, key) && typeof profile[key] === 'boolean') {
-      out[key] = profile[key];
-    }
-  }
-  out.picture = typeof profile.picture === 'string' ? (safeCaseUrl(profile.picture) === '#' ? null : safeCaseUrl(profile.picture)) : null;
-  out.links = Array.isArray(profile.links)
-    ? profile.links.filter(v => typeof v === 'string').map(v => safeCaseUrl(v)).filter(v => v !== '#').slice(0, 100)
-    : [];
   out.linkedAccounts = Array.isArray(profile.linkedAccounts)
     ? profile.linkedAccounts.filter(v => v && typeof v === 'object').slice(0, 100).map(v => ({
         site: typeof v.site === 'string' ? stripControls(v.site, 200) : '',
@@ -5102,18 +5105,20 @@ function exportResult(result) {
   }
   out.url = typeof result.url === 'string' && safeCaseUrl(result.url) !== '#' ? stripControls(result.url, 2000) : null;
   out.profile = exportProfile(result.profile);
+  const view = typeof profileView === 'function'
+    ? profileView({ profile: out.profile, enrichment: result.enrichment }) : null;
+  const profile = view?.profile || result.profile;
   out.evidence = exportEvidence(result.evidence);
   out.provenance = exportProvenance(result.provenance);
   if (result.avatarHash && (!result.avatarHash.status || result.avatarHash.status === 'ok')
       && /^[0-9a-f]{16}$/.test(result.avatarHash.hash)
       && isIsoTimestamp(result.avatarHash.observedAt)
       && (!result.avatarHash.pictureReference || (typeof contentPictureReference === 'function'
-        && result.avatarHash.pictureReference === contentPictureReference(result.profile?.picture)))) {
+        && result.avatarHash.pictureReference === contentPictureReference(profile?.picture)))) {
     out.avatarHash = { hash: result.avatarHash.hash, observedAt: result.avatarHash.observedAt };
   }
-  if (out.profile && typeof normaliseProfile === 'function' && typeof normaliseEnrichment === 'function') {
-    const profile = normaliseProfile(out.profile);
-    out.enrichment = profile ? normaliseEnrichment(result.enrichment, profile) : null;
+  if (out.profile && view && typeof normaliseEnrichment === 'function') {
+    out.enrichment = view.enrichment;
   }
   if (typeof ANALYST_DISPOSITIONS !== 'undefined'
     && ANALYST_DISPOSITIONS.includes(result.analystDisposition)
@@ -6012,8 +6017,9 @@ function exportMarkdown(mode = null) {
           if (grade[axis]) lines.push(`  - ${label}: ${markdownText(grade[axis])}`);
         }
       }
-      const profile = p.status === 'found' && p.profile ? normaliseProfile(p.profile) : null;
-      const enrichment = profile && p.status === 'found' ? normaliseEnrichment(p.enrichment, profile) : null;
+      const view = p.status === 'found' && p.profile ? profileView(p) : null;
+      const profile = view?.profile || null;
+      const enrichment = view?.enrichment || null;
       if (profile) {
         for (const [key, label] of [
           ['name', 'Name'], ['bio', 'Bio'], ['location', 'Location'], ['joined', 'Joined'],
@@ -6761,260 +6767,10 @@ function isPrivateProfileIpv6(address) {
   return false;
 }
 
-function normaliseProfile(raw) {
-  if (!raw || typeof raw !== 'object') return null;
-  const text = (v, max) => (typeof v === 'string' && v.trim() ? v.trim().slice(0, max) : null);
-  const count = v => (Number.isFinite(v) && v >= 0 ? Math.round(v) : null);
-  const day = v => (typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v) ? v : null);
-  const profile = {
-    picture  : httpsUrl(raw.picture),
-    name     : text(raw.name, 80),
-    bio      : text(raw.bio, 280),
-    location : text(raw.location, 80),
-    links    : Array.isArray(raw.links) ? [...new Set(raw.links.map(httpsUrl).filter(Boolean))].slice(0, 12) : [],
-    joined   : day(raw.joined),
-    followers: count(raw.followers),
-    following: count(raw.following),
-    posts    : count(raw.posts),
-    verified : raw.verified === true,
-    accountId: typeof raw.accountId === 'string' && /^[A-Za-z0-9_:.-]{1,64}$/.test(raw.accountId) ? raw.accountId : null,
-    lastActive: day(raw.lastActive),
-    contactEmail: typeof raw.contactEmail === 'string' && /^[^\s@<>"]{1,64}@[^\s@<>"]{1,190}$/.test(raw.contactEmail) ? raw.contactEmail : null,
-    lastPosted: day(raw.lastPosted) && validEnrichmentDate(`${raw.lastPosted}T00:00:00Z`) ? raw.lastPosted : null,
-    trustLevel: Number.isSafeInteger(raw.trustLevel) && raw.trustLevel >= 0 && raw.trustLevel <= 10 ? raw.trustLevel : null,
-    badgeCount: Number.isSafeInteger(raw.badgeCount) && raw.badgeCount >= 0 ? raw.badgeCount : null,
-    groups: Array.isArray(raw.groups) && raw.groups.every(v => typeof v === 'string')
-      ? [...new Set(raw.groups.map(v => stripControls(v).trim().slice(0, 40)).filter(Boolean))].slice(0, 10) : null,
-    pronouns: text(typeof raw.pronouns === 'string' ? stripControls(raw.pronouns) : null, 40),
-    timezone: text(typeof raw.timezone === 'string' ? stripControls(raw.timezone) : null, 64),
-    title: text(typeof raw.title === 'string' ? stripControls(raw.title) : null, 80),
-    profileViews: Number.isSafeInteger(raw.profileViews) && raw.profileViews >= 0 ? raw.profileViews : null,
-    timeRead: Number.isSafeInteger(raw.timeRead) && raw.timeRead >= 0 ? raw.timeRead : null,
-    isAdmin: typeof raw.isAdmin === 'boolean' ? raw.isAdmin : null,
-    isModerator: typeof raw.isModerator === 'boolean' ? raw.isModerator : null,
-  };
-  if (profile.groups && !profile.groups.length) profile.groups = null;
-  profile.linkedAccounts = linkedAccountsFor(profile.links);
-  const hasAny = profile.picture || profile.name || profile.bio || profile.location || profile.links.length || profile.joined ||
-    profile.followers !== null || profile.following !== null || profile.posts !== null || profile.verified || profile.accountId ||
-    profile.lastActive || profile.contactEmail || profile.lastPosted || profile.trustLevel !== null ||
-    profile.badgeCount !== null || profile.groups || profile.pronouns || profile.timezone || profile.title ||
-    profile.profileViews !== null || profile.timeRead !== null || profile.isAdmin !== null || profile.isModerator !== null;
-  return hasAny ? profile : null;
-}
-
-const ENRICHMENT_FIELDS = new Set([
-  'picture', 'name', 'bio', 'location', 'links', 'joined', 'followers', 'following',
-  'posts', 'verified', 'accountId', 'lastActive', 'contactEmail',
-  'lastPosted', 'trustLevel', 'badgeCount', 'groups', 'pronouns', 'timezone',
-  'title', 'profileViews', 'timeRead', 'isAdmin', 'isModerator',
-]);
-const ENRICHMENT_SCHEMAS = new Set([
-  'open_graph', 'twitter_card', 'meta', 'html_title', 'json_ld', 'microdata',
-  'embedded_json', 'json_api', 'account_json', 'page_dom', 'link_rel',
-]);
-// Captured-page fields are only ever captured (observed in the body) or
-// extracted (parsed from page metadata). 'inferred' is reserved for
-// client-derived clues such as linked accounts and is never accepted from
-// an enrichment envelope, so an imported bundle cannot relabel a field.
-const ENRICHMENT_SCHEMA_STATES = {
-  open_graph: 'extracted', twitter_card: 'extracted', meta: 'extracted',
-  html_title: 'extracted', json_ld: 'extracted', link_rel: 'extracted',
-  microdata: 'observed', embedded_json: 'observed', json_api: 'observed',
-  account_json: 'observed', page_dom: 'observed',
-};
-
-function enrichmentStateLabel(state) {
-  return state === 'observed' ? 'captured' : state;
-}
-
-function provenanceSourceLabel(source) {
-  if (!source) return '';
-  const name = typeof source.name === 'string' ? source.name.trim() : '';
-  const host = typeof source.host === 'string' ? source.host : '';
-  return name && host && name.toLowerCase() !== host ? `${name} (${host})` : (name || host);
-}
-
-function formatObservedAt(value) {
-  const iso = validEnrichmentDate(value);
-  return iso ? `${iso.slice(0, 10)} ${iso.slice(11, 16)} UTC` : '';
-}
-
-function normalizedFieldValue(field, value) {
-  if (!ENRICHMENT_FIELDS.has(field)) return null;
-  const profile = normaliseProfile({ [field]: value });
-  return profile ? profile[field] : null;
-}
-
-function validEnrichmentDate(value) {
-  if (typeof value !== 'string') return null;
-  const match = value.match(/^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})(?:\.(\d{1,3}))?(Z|[+-]\d{2}:\d{2})$/);
-  if (!match) return null;
-  const [, year, month, day, hour, minute, second, , zone] = match;
-  const y = Number(year), m = Number(month), d = Number(day);
-  const h = Number(hour), min = Number(minute), sec = Number(second);
-  const calendar = new Date(Date.UTC(y, m - 1, d));
-  if (calendar.getUTCFullYear() !== y || calendar.getUTCMonth() !== m - 1 ||
-      calendar.getUTCDate() !== d || h > 23 || min > 59 || sec > 59) return null;
-  if (zone !== 'Z') {
-    const [, offsetHour, offsetMinute] = zone.match(/^[+-](\d{2}):(\d{2})$/) || [];
-    if (offsetHour === undefined || Number(offsetHour) > 14 || Number(offsetMinute) > 59 ||
-        (Number(offsetHour) === 14 && Number(offsetMinute) !== 0)) return null;
-  }
-  const timestamp = Date.parse(value);
-  return Number.isFinite(timestamp) ? new Date(timestamp).toISOString() : null;
-}
-
-function safeProvenanceHost(value) {
-  if (typeof value !== 'string' || !value.trim() || value.length > 253) return null;
-  const candidate = value.trim().toLowerCase();
-  try {
-    const parsed = new URL(`https://${candidate}`);
-    if (parsed.username || parsed.password || parsed.pathname !== '/' ||
-        parsed.search || parsed.hash || parsed.host !== candidate ||
-        isPrivateProfileHost(parsed.hostname)) return null;
-    return parsed.hostname;
-  } catch (_) { return null; }
-}
-
-function normaliseEnrichment(raw, profile) {
-  if (!profile || !raw || typeof raw !== 'object' || Array.isArray(raw) ||
-      raw.schemaVersion !== 1 || raw.kind !== 'profile_enrichment' ||
-      raw.verdictContribution !== 'none' ||
-      !validEnrichmentDate(raw.observedAt || raw.fetchedAt) ||
-      !raw.source || typeof raw.source !== 'object' || Array.isArray(raw.source) ||
-      !raw.fields || typeof raw.fields !== 'object' || Array.isArray(raw.fields)) return null;
-
-  const source = raw.source;
-  const sourceId = typeof source.sourceId === 'string' ? source.sourceId.slice(0, 128) : null;
-  const sourceName = typeof source.name === 'string' ? source.name.slice(0, 120) : null;
-  const sourceHost = safeProvenanceHost(source.host);
-  const fields = {};
-  for (const [field, entry] of Object.entries(raw.fields)) {
-    if (!ENRICHMENT_FIELDS.has(field) || !entry || typeof entry !== 'object' || Array.isArray(entry) ||
-        !entry.provenance || typeof entry.provenance !== 'object' || Array.isArray(entry.provenance)) continue;
-    const provenance = entry.provenance;
-    if (!ENRICHMENT_SCHEMAS.has(provenance.schema) ||
-        ENRICHMENT_SCHEMA_STATES[provenance.schema] !== provenance.epistemicState) continue;
-    const provenanceSource = provenance.source;
-    if (!provenanceSource || typeof provenanceSource !== 'object' || Array.isArray(provenanceSource)) continue;
-    const host = safeProvenanceHost(provenanceSource.host);
-    const observedAt = validEnrichmentDate(provenance.observedAt || provenance.fetchedAt);
-    // Provenance without a source host or an observation time is not
-    // provenance: drop the field so the UI reports it as unavailable
-    // rather than presenting an undated clue as captured evidence.
-    if (!host || !observedAt) continue;
-
-    const value = normalizedFieldValue(field, entry.value);
-    if (value === null || value === undefined || value === '' ||
-        JSON.stringify(value) !== JSON.stringify(profile[field])) continue;
-    fields[field] = {
-      value,
-      provenance: {
-        epistemicState: provenance.epistemicState,
-        schema: provenance.schema,
-        source: {
-          sourceId: typeof provenanceSource.sourceId === 'string' ? provenanceSource.sourceId.slice(0, 128) : null,
-          name: typeof provenanceSource.name === 'string' ? provenanceSource.name.slice(0, 120) : null,
-          host,
-        },
-        observedAt,
-        fetchedAt: observedAt,
-        ...(['account_json', 'discourse:/u/{}.json'].includes(provenance.endpoint) ? { endpoint: provenance.endpoint } : {}),
-      },
-    };
-  }
-  const profileUrl = httpsUrl(source.profileUrl);
-  const fetchedUrl = httpsUrl(source.fetchedUrl);
-  return {
-    schemaVersion: 1,
-    kind: 'profile_enrichment',
-    verdictContribution: 'none',
-    observedAt: validEnrichmentDate(raw.observedAt || raw.fetchedAt),
-    fetchedAt: validEnrichmentDate(raw.observedAt || raw.fetchedAt),
-    source: { sourceId, name: sourceName, host: sourceHost, profileUrl, fetchedUrl },
-    fields,
-  };
-}
-
-// Profile links that point at another catalog source become pivots: the
-// linked username on that platform, derived from the source's URL template.
-let linkMatchers = [];
-function buildLinkMatchers(sites) {
-  linkMatchers = (Array.isArray(sites) ? sites : []).filter(site => site && !site.defunct && typeof site.url === 'string' && site.url.includes('{}'))
-    .map(site => {
-      try {
-        const template = site.url.replace(/^https?:\/\/(www\.)?/i, '').replace(/\/+$/, '');
-        if (template.indexOf('{}') < 3 && !/^\{\}\./.test(template)) return null;
-        const pattern = template.split('{}').map(part => part.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('([A-Za-z0-9._-]{1,50})');
-        return { name: site.name, regex: new RegExp(`^${pattern}/?$`, 'i') };
-      } catch (_) { return null; }
-    }).filter(Boolean);
-}
-function linkedAccountsFor(links) {
-  const found = [];
-  for (const link of links || []) {
-    const bare = link.replace(/^https?:\/\/(www\.)?/i, '').replace(/[?#].*$/, '').replace(/\/+$/, '');
-    const hit = linkMatchers.find(matcher => matcher.regex.test(bare));
-    if (hit) found.push({ site: hit.name, username: bare.match(hit.regex)[1], url: link });
-  }
-  return found.slice(0, 12);
-}
-
 function compactCount(n) {
   if (n >= 1e6) return `${(n / 1e6).toFixed(n >= 1e7 ? 0 : 1).replace(/\.0$/, '')}M`;
   if (n >= 1e3) return `${(n / 1e3).toFixed(n >= 1e4 ? 0 : 1).replace(/\.0$/, '')}K`;
   return String(n);
-}
-
-function profileProvenanceHtml(profile, enrichment, isCurrentCapture = false) {
-  const fieldLabels = [
-    ['picture', 'Picture'], ['name', 'Name'], ['bio', 'Bio'], ['location', 'Location'],
-    ['joined', 'Joined'], ['followers', 'Followers'], ['following', 'Following'],
-    ['posts', 'Posts'], ['verified', 'Verified'], ['accountId', 'Account ID'],
-    ['lastActive', 'Last active'], ['lastPosted', 'Last posted'], ['trustLevel', 'Trust level'],
-    ['badgeCount', 'Badge count'], ['groups', 'Groups'], ['pronouns', 'Pronouns'], ['timezone', 'Timezone'],
-    ['title', 'Title'], ['profileViews', 'Profile views'], ['timeRead', 'Time read'],
-    ['isAdmin', 'Admin'], ['isModerator', 'Moderator'],
-    ['contactEmail', 'Public email'], ['links', 'Links'],
-  ];
-  const lines = [];
-  let missingProvenance = false;
-  for (const [field, label] of fieldLabels) {
-    const value = profile[field];
-    const displayed = field === 'picture' ? Boolean(value)
-      : field === 'links' ? Array.isArray(value) && value.length > 0
-        : field === 'verified' ? value === true
-          : value !== null && value !== undefined && value !== '';
-    const entry = enrichment?.fields?.[field];
-    if (!displayed) continue;
-    if (!entry || JSON.stringify(entry.value) !== JSON.stringify(value)) {
-      missingProvenance = true;
-      continue;
-    }
-    const { epistemicState, schema, source, observedAt, fetchedAt } = entry.provenance;
-    const parts = [enrichmentStateLabel(epistemicState), schema, provenanceSourceLabel(source)];
-    const observed = formatObservedAt(observedAt || fetchedAt);
-    if (observed) parts.push(`observed ${observed}`);
-    lines.push(`<li>${escHtml(label)} — ${parts.filter(Boolean).map(escHtml).join(' · ')}</li>`);
-  }
-  if (profile.linkedAccounts.length && enrichment?.fields?.links) {
-    const linksProvenance = enrichment.fields.links.provenance;
-    const parts = ['inferred', 'derived from profile link',
-      provenanceSourceLabel(linksProvenance.source)];
-    const observed = formatObservedAt(linksProvenance.observedAt || linksProvenance.fetchedAt);
-    if (observed) parts.push(`observed ${observed}`);
-    lines.push(`<li>Linked accounts — ${parts.filter(Boolean).map(escHtml).join(' · ')}</li>`);
-  }
-  if (profile.linkedAccounts.length && !enrichment?.fields?.links) missingProvenance = true;
-  if (missingProvenance) {
-    lines.push(isCurrentCapture
-      ? '<li>Provenance unavailable — one or more displayed fields lack matching captured-field provenance; treat as an unverified clue.</li>'
-      : '<li>Provenance unavailable — pinned before provenance tracking; treat as an unverified clue.</li>');
-  }
-  return lines.length
-    ? `<details class="profile-provenance"><summary>Field provenance · clues only, not identity proof</summary><ul>${lines.join('')}</ul></details>`
-    : '';
 }
 
 function profileBlockHtml(profile, enrichment = null, isCurrentCapture = false) {
@@ -7106,8 +6862,9 @@ function makeCard(r, animDelay = 0) {
     ? `<span class="site-url auth-req-note">🔒 open manually to check</span>`
     : `<span class="site-url">${urlDisplay}</span>`;
 
-  const profile = r.status === 'found' ? normaliseProfile(r.profile) : null;
-  const enrichment = profile ? normaliseEnrichment(r.enrichment, profile) : null;
+  const view = r.status === 'found' ? profileView(r) : null;
+  const profile = view?.profile || null;
+  const enrichment = view?.enrichment || null;
   const displayNameHtml = !profile && r.displayName
     ? `<div class="display-name">${escHtml(r.displayName)}</div>`
     : '';
@@ -7459,7 +7216,8 @@ function startScan(username, cfToken) {
 
     if (msg.type === 'result') {
       const category = msg.category || 'misc';
-      const profile = msg.status === 'found' ? normaliseProfile(msg.profile) : null;
+      const view = msg.status === 'found' ? profileView(msg) : null;
+      const profile = view?.profile || null;
       const result = {
         name        : msg.name,
         category,
@@ -7476,7 +7234,7 @@ function startScan(username, cfToken) {
         provenance  : msg.provenance || null,
         displayName : msg.displayName || null,
         profile,
-        enrichment  : profile ? normaliseEnrichment(msg.enrichment, profile) : null,
+        enrichment  : view?.enrichment || null,
         resolvedBy  : msg.resolvedBy || null,
         engineMode  : msg.engineMode || null,
         verificationLabel: msg.verificationLabel || null,
@@ -7677,11 +7435,12 @@ function csvCell(value) {
 function buildCsvRows(subset) {
   const header = 'Name,Category,Status,Confidence,Reasons,URL,Profile name,Bio,Picture,Location,Joined,Followers,Links,Format rule,Method,Following,Posts,Verified,Account ID,Last active,Public email,Linked accounts,Evidence hash,Classifier version,Catalogue hash,Checked at,Enrichment fetched,Field provenance,Last posted,Trust level,Badge count,Groups,Pronouns,Timezone,Title,Profile views,Time read,Admin,Moderator';
   const rows = subset.map(r => {
-    const profile = r.status === 'found' ? normaliseProfile(r.profile) : null;
+    const view = r.status === 'found' ? profileView(r) : null;
+    const profile = view?.profile || null;
     const p = profile || {};
     const e = r.evidence || {};
     const provenance = r.provenance || {};
-    const enrichment = profile ? normaliseEnrichment(r.enrichment, profile) : null;
+    const enrichment = view?.enrichment || null;
     const fetchedAt = enrichment && validEnrichmentDate(enrichment.observedAt || enrichment.fetchedAt);
     const fieldProvenance = enrichment
       ? Object.entries(enrichment.fields).map(([field, entry]) =>

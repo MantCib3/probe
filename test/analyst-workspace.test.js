@@ -6,7 +6,10 @@ const path = require('node:path');
 const test = require('node:test');
 const vm = require('node:vm');
 
-const script = fs.readFileSync(path.join(__dirname, '..', 'client', 'util.js'), 'utf8') +
+const profileFields = fs.readFileSync(path.join(__dirname, '..', 'client', 'profile-fields.js'), 'utf8');
+const profileModel = fs.readFileSync(path.join(__dirname, '..', 'client', 'profile-model.js'), 'utf8');
+const script = fs.readFileSync(path.join(__dirname, '..', 'client', 'util.js'), 'utf8') + '\n' +
+  profileFields + '\n' + profileModel + '\n' +
   '\n' + fs.readFileSync(path.join(__dirname, '..', 'script.js'), 'utf8');
 
 function between(start, end) {
@@ -64,8 +67,11 @@ function analystContext(extra = {}) {
     $: () => null,
     pinStore: { putPin() {}, deletePin() {} },
     renderAnalystLog() {},
+    profileView: resultOrPin => resultOrPin?.profile
+      ? { profile: resultOrPin.profile, enrichment: null } : null,
     ...extra,
   });
+  vm.runInContext(profileFields, context);
   const slices = [
     'stripControls',
     'safeUrl',

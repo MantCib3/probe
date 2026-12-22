@@ -31,10 +31,10 @@ test('stale guard rejects a tampered minified asset', async () => {
 
 test('script bundle loads helpers before the application', async () => {
   const asset = ASSETS.find(({ output }) => output === 'script.min.js');
-  assert.deepEqual(asset.inputs, ['client/util.js', 'script.js']);
-  const util = await fs.readFile(path.join(root, asset.inputs[0]), 'utf8');
+  assert.deepEqual(asset.inputs, ['client/util.js', 'client/profile-fields.js', 'client/profile-model.js', 'script.js']);
+  const util = await Promise.all(asset.inputs.slice(0, 3).map(file => fs.readFile(path.join(root, file), 'utf8')));
   const context = vm.createContext({ URL });
-  vm.runInContext(util + '\nglobalThis.result = [encodePlainText("<test>"), mdUrl("https://example.test/"), validateUsername("alice")];', context);
+  vm.runInContext(util.join('\n;\n') + '\nglobalThis.result = [encodePlainText("<test>"), mdUrl("https://example.test/"), validateUsername("alice")];', context);
   assert.deepEqual(Array.from(context.result), ['&lt;test&gt;', 'https://example.test/', null]);
 });
 

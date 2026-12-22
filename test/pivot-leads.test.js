@@ -6,7 +6,10 @@ const path = require('node:path');
 const test = require('node:test');
 const vm = require('node:vm');
 
-const script = fs.readFileSync(path.join(__dirname, '..', 'client', 'util.js'), 'utf8') +
+const profileFields = fs.readFileSync(path.join(__dirname, '..', 'client', 'profile-fields.js'), 'utf8');
+const profileModel = fs.readFileSync(path.join(__dirname, '..', 'client', 'profile-model.js'), 'utf8');
+const script = fs.readFileSync(path.join(__dirname, '..', 'client', 'util.js'), 'utf8') + '\n' +
+  profileFields + '\n' + profileModel + '\n' +
   '\n' + fs.readFileSync(path.join(__dirname, '..', 'script.js'), 'utf8');
 function between(start, end) {
   const first = script.indexOf(start);
@@ -21,15 +24,15 @@ function context() {
     URL, pinnedItems: [], lastScannedTarget: '', scanActive: false,
     usernameInput: { value: '' }, scanBtn: { clicks: 0, click() { this.clicks++; } },
     $: id => id === 'npPivotLeadsList' ? list : null,
-    linkMatchers: [{ name: 'Example', regex: /^example\.test\/([A-Za-z0-9._-]{1,50})\/?$/i }],
   });
+  vm.runInContext(profileFields + '\n' + profileModel, ctx);
+  ctx.buildLinkMatchers([{ name: 'Example', url: 'https://example.test/{}' }]);
   for (const [start, end] of [
     ['function escHtml(', '\nfunction sanitizeRichHtml('],
     ['function stripControls(', '\nfunction encodePlainText('],
     ['function compareCodeUnits(', '\nfunction computeNextProbeRecommendations('],
-    ['function httpsUrl(', '\nconst ENRICHMENT_FIELDS'],
-    ['const ENRICHMENT_FIELDS', '\n// Profile links that point at another catalog source'],
-    ['function linkedAccountsFor(', '\nfunction compactCount('],
+    ['function httpsUrl(', '\nfunction isPrivateProfileHost('],
+    ['function isPrivateProfileHost(', '\nfunction compactCount('],
     ['function assessHandleRarity(', '\nfunction planHandlingExport('],
     ['function renderPivotLeads(', '\nfunction ',],
     ['function probePivotHandle(', '\nfunction ',],

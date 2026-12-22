@@ -14,16 +14,11 @@
 
 const fs = require('fs');
 const path = require('path');
-const { SCHEMA_EPISTEMIC_STATE } = require('./lib/enrichment');
+const { FIELDS, COUNT_FIELDS, SCHEMA_EPISTEMIC_STATE } = require('./lib/enrichment');
 
 let cheerio = null;
 const loadCheerio = () => (cheerio = cheerio || require('cheerio'));
 
-const FIELDS = ['picture', 'name', 'bio', 'location', 'links', 'joined', 'followers',
-  'following', 'posts', 'verified', 'accountId', 'lastActive', 'contactEmail',
-  'lastPosted', 'trustLevel', 'badgeCount', 'groups', 'pronouns', 'timezone',
-  'title', 'profileViews', 'timeRead', 'isAdmin', 'isModerator'];
-const COUNT_FIELDS = new Set(['followers', 'following', 'posts', 'trustLevel', 'badgeCount', 'profileViews', 'timeRead']);
 const DATE_FIELDS = new Set(['joined', 'lastActive', 'lastPosted']);
 const HEAD_SCHEMAS = new Set(['open_graph', 'twitter_card', 'meta', 'html_title']);
 const MAX_EXTENDED_BYTES = 524288;
