@@ -463,15 +463,17 @@
           <p class="np-analyst-note">Clues derived in this browser from captured profile fields. A lead does not assert the same person or account and does not change any verdict. Probing a handle starts a new scan and replaces current results; pins are kept.</p>
           <p class="np-analyst-note">Resolve links fetches up to 12 public pages linked from pinned profiles. Nothing is fetched until you click.</p>
           <button type="button" id="npResolveLinks">Resolve links</button>
-          <div id="turnstileContainerAux"></div>
           <p id="npResolveLinksStatus" aria-live="polite"></p>
           <div id="npPivotLeadsList"></div>
         </details>
       </section>
+      <div id="turnstileContainerAux"></div>
       <section class="np-analyst-section">
         <details id="npContentClues" open>
           <summary>Content &amp; image clues</summary>
-          <p class="np-analyst-note">Derived in this browser from captured profile text and picture references. Same picture reference ≠ same image content ≠ same person. Images are not fetched or face-matched. A shared phrase, name, location or picture reference does not assert the same account or change any verdict.</p>
+          <p class="np-analyst-note">Derived from captured profile text and picture references. Same picture reference ≠ same image content ≠ same person. Avatar images are fetched only when you click Compare avatar images, for up to 12 unique picture and profile URL pairs; visual similarity is not face recognition. Clues do not assert the same account or change any verdict.</p>
+          <button type="button" id="npCompareAvatars">Compare avatar images</button>
+          <p id="npCompareAvatarsStatus" aria-live="polite"></p>
           <div id="npContentCluesList"></div>
         </details>
       </section>
@@ -531,6 +533,6 @@
     </div>
   </div>
 
-  <script src="script.min.js?v=40" defer></script>
+  <script src="script.min.js?v=41" defer></script>
 </body>
 </html>

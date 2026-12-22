@@ -229,9 +229,105 @@ test('rendering escapes hostile clues and offers no network or action elements',
   assert.match(exportSource, /Same picture reference ≠ same image content ≠ same person/);
 });
 
-test('HTML includes the clue section, safety note, and cache-busted v40 script', () => {
+test('HTML includes the opt-in comparison and cache-busted script', () => {
   assert.match(html, /<details id="npContentClues" open>/);
   assert.match(html, /Same picture reference ≠ same image content ≠ same person/);
-  assert.match(html, /Images are not fetched or face-matched/);
-  assert.match(html, /script\.min\.js\?v=40/);
+  assert.match(html, /images are fetched only when you click Compare avatar images/);
+  assert.match(html, /not face recognition/);
+  assert.match(html, /id="npCompareAvatarsStatus" aria-live="polite"/);
+  assert.match(html, /script\.min\.js\?v=41/);
+});
+
+function hashPin(id, hash, extra = {}) {
+  const picture = `https://cdn${id}.example.test/avatar.png`;
+  return pin(id, { picture }, { sourceId: `source${id}`, avatarHash: {
+    hash, pictureReference: `cdn${id}.example.test/avatar.png`, observedAt: '2026-12-22T00:00:00Z',
+  }, ...extra });
+}
+
+test('image hash clusters are transitive, non-verdict and report maximum pairwise distance', () => {
+  const result = clues([
+    hashPin('1', '0000000000000000'), hashPin('2', '00000000000003ff'),
+    hashPin('3', '00000000000fffff'), hashPin('4', 'ffffffffffffffff'),
+  ], 'image_hash_match');
+  assert.equal(result.length, 1);
+  assert.deepEqual(result[0].pinIds, ['1', '2', '3']);
+  assert.match(result[0].detail, /distance 20, threshold 10/);
+  assert.match(result[0].detail, /not the same person, not face recognition/);
+  assert.equal(result[0].epistemicState, 'inferred');
+  assert.equal(result[0].verdictContribution, 'none');
+});
+
+test('image hashes require current references and ignore suppressed or malformed hashes', () => {
+  const valid = hashPin('1', '0123456789abcdef');
+  for (const other of [
+    hashPin('2', '0123456789abcdef', { avatarHash: { hash: '0123456789abcdef', pictureReference: 'old.test/avatar.png' } }),
+    hashPin('2', '0123456789abcdef', { avatarHash: { hash: '0123456789abcdef', pictureReference: 'cdn2.example.test/avatar.png', status: 'default_suppressed' } }),
+    hashPin('2', '0123456789abcdef', { avatarHash: { hash: '0123456789abcdef', pictureReference: 'cdn2.example.test/avatar.png', status: 'low_information' } }),
+    hashPin('2', 'not-a-hash'),
+  ]) assert.deepEqual(clues([valid, other], 'image_hash_match'), []);
+});
+
+test('five distinct close sources carry common-image caution and clusters cap sources', () => {
+  const pins = Array.from({ length: 11 }, (_, i) => hashPin(String(i), '0123456789abcdef'));
+  const result = clues(pins, 'image_hash_match')[0];
+  assert.match(result.detail, /common\/default image; treat with extra caution/);
+  assert.equal(result.sources.length, 10);
+  assert.equal(result.sourcesTruncated, true);
+  for (const item of pins) item.sourceId = 'same-source';
+  assert.doesNotMatch(clues(pins, 'image_hash_match')[0].detail, /extra caution/);
+});
+
+test('compare is opt-in, deduplicates and caps requests, persists results and reports outcomes', async () => {
+  const { ctx } = context();
+  const button = { disabled: false }, status = { textContent: '' };
+  ctx.$ = id => ({ npCompareAvatars: button, npCompareAvatarsStatus: status })[id] || null;
+  ctx.pinnedItems = Array.from({ length: 14 }, (_, i) => ({
+    ...hashPin(String(i), 'ffffffffffffffff'), url: `https://source${i}.test/user`, username: `user${i}`,
+  }));
+  const duplicate = { ...ctx.pinnedItems[0], localId: 'duplicate' };
+  ctx.pinnedItems.splice(1, 0, duplicate);
+  const saved = [];
+  let request;
+  ctx.pinStore = { putPin: async pin => saved.push(pin.localId) };
+  ctx.acquireTurnstileToken = async (surface, container) => {
+    assert.equal(surface, 'aux'); assert.equal(container, 'turnstileContainerAux'); return 'token';
+  };
+  ctx.isIsoTimestamp = value => value === '2026-12-22T00:00:00Z';
+  ctx.fetch = async (url, options) => {
+    assert.equal(url, '/api/avatar-hash'); request = JSON.parse(options.body);
+    return { ok: true, data: { results: request.items.map((_, i) => i < 2
+      ? { status: 'ok', hash: '0000000000000000', observedAt: '2026-12-22T00:00:00Z', width: 48, height: 48, format: 'png' }
+      : { status: ['default_suppressed', 'low_information', 'unsupported_format', 'unavailable'][i % 4] }) } };
+  };
+  ctx.readApiResponse = async response => response.data;
+  vm.runInContext(between('async function compareAvatars(', '\nfunction renderClusters('), ctx);
+  assert.equal(request, undefined);
+  await ctx.compareAvatars();
+  assert.equal(request.cfToken, 'token');
+  assert.equal(request.items.length, 12);
+  assert.equal(saved.length, 13);
+  assert.equal(duplicate.avatarHash.hash, '0000000000000000');
+  assert.equal(ctx.pinnedItems[3].avatarHash, undefined);
+  assert.match(status.textContent, /Compared 2; matched 2; default-suppressed 2; low-information 2; unsupported 3; unavailable 3/);
+  assert.equal(button.disabled, false);
+});
+
+test('comparison ignores results when the picture or eligibility changes in flight', async () => {
+  const { ctx } = context();
+  const button = {}, status = {};
+  ctx.$ = id => ({ npCompareAvatars: button, npCompareAvatarsStatus: status })[id] || null;
+  ctx.pinnedItems = [{ ...hashPin('1', 'ffffffffffffffff'), url: 'https://source.test/user' }];
+  ctx.pinStore = { putPin: () => assert.fail('stale pin must not be persisted') };
+  ctx.acquireTurnstileToken = async () => 'token';
+  ctx.isIsoTimestamp = () => true;
+  ctx.fetch = async () => {
+    ctx.pinnedItems[0].profile.picture = 'https://new.test/avatar.png';
+    return { ok: true };
+  };
+  ctx.readApiResponse = async () => ({ results: [{ status: 'ok', hash: '0000000000000000', observedAt: '2026-12-22T00:00:00Z' }] });
+  vm.runInContext(between('async function compareAvatars(', '\nfunction renderClusters('), ctx);
+  await ctx.compareAvatars();
+  assert.equal(ctx.pinnedItems[0].avatarHash.hash, 'ffffffffffffffff');
+  assert.deepEqual(clues(ctx.pinnedItems, 'image_hash_match'), []);
 });

@@ -1574,6 +1574,7 @@ function renderContentClues() {
     return;
   }
   const labels = {
+    image_hash_match: 'Same or near-same avatar image',
     same_picture_reference: 'Same picture reference',
     shared_bio_phrase: 'Shared bio phrase',
     shared_display_name: 'Shared display name',
@@ -1638,6 +1639,72 @@ async function resolvePivotLinks() {
     renderPivotLeads();
   } catch (error) {
     status.textContent = error.message || 'Unable to resolve links.';
+  } finally { button.disabled = false; }
+}
+
+async function compareAvatars() {
+  const button = $('npCompareAvatars');
+  const status = $('npCompareAvatarsStatus');
+  if (!button || !status || button.disabled) return;
+  const inputs = [];
+  const groups = [];
+  for (const pin of pinnedItems) {
+    if (pin.status !== 'found' || ['excluded', 'rejected'].includes(pin.analystDisposition)) continue;
+    const pictureUrl = httpsUrl(normaliseProfile(pin.profile)?.picture);
+    const sourceUrl = httpsUrl(pin.url);
+    if (!pictureUrl || !sourceUrl) continue;
+    const key = JSON.stringify([pictureUrl, sourceUrl]);
+    let index = groups.findIndex(group => group.key === key);
+    if (index < 0) {
+      if (inputs.length >= 12) continue;
+      index = inputs.length;
+      inputs.push({ pictureUrl, sourceUrl, handle: pin.username, sourceId: pin.sourceId });
+      groups.push({ key, pins: [] });
+    }
+    groups[index].pins.push(pin);
+  }
+  if (!inputs.length) { status.textContent = 'No eligible public avatar images to compare.'; return; }
+  button.disabled = true;
+  status.textContent = 'Complete the security check to compare avatar images.';
+  try {
+    const cfToken = await acquireTurnstileToken('aux', 'turnstileContainerAux');
+    if (!cfToken) throw new Error('Security check failed.');
+    status.textContent = 'Comparing avatar images…';
+    const response = await fetch('/api/avatar-hash', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ items: inputs, cfToken }) });
+    const data = await readApiResponse(response);
+    if (!response.ok || !Array.isArray(data.results) || data.results.length !== inputs.length) {
+      throw new Error(data.error || 'Unable to compare avatar images.');
+    }
+    const counts = { compared: 0, matched: 0, defaultSuppressed: 0, lowInformation: 0, unsupported: 0, unavailable: 0 };
+    const hashes = data.results.map(result => result && result.status === 'ok'
+      && /^[0-9a-f]{16}$/.test(result.hash) && isIsoTimestamp(result.observedAt) ? result.hash : null);
+    for (let index = 0; index < inputs.length; index++) {
+      const result = data.results[index] || {};
+      if (hashes[index]) {
+        counts.compared++;
+        if (hashes.some((hash, other) => other !== index && hash && avatarHashDistance(hashes[index], hash) <= 10)) counts.matched++;
+      } else if (result.status === 'default_suppressed') counts.defaultSuppressed++;
+      else if (result.status === 'low_information') counts.lowInformation++;
+      else if (result.status === 'unsupported_format') counts.unsupported++;
+      else counts.unavailable++;
+      const reference = contentPictureReference(inputs[index].pictureUrl);
+      for (const pin of groups[index].pins) {
+        if (!pinnedItems.includes(pin) || httpsUrl(pin.url) !== inputs[index].sourceUrl
+            || pin.status !== 'found' || ['excluded', 'rejected'].includes(pin.analystDisposition)
+            || pin.username !== inputs[index].handle || pin.sourceId !== inputs[index].sourceId
+            || httpsUrl(normaliseProfile(pin.profile)?.picture) !== inputs[index].pictureUrl) continue;
+        if (hashes[index]) {
+          pin.avatarHash = { hash: hashes[index], pictureReference: reference, observedAt: result.observedAt,
+            width: result.width, height: result.height, format: result.format };
+        } else delete pin.avatarHash;
+        await pinStore.putPin(pin);
+      }
+    }
+    status.textContent = `Compared ${counts.compared}; matched ${counts.matched}; default-suppressed ${counts.defaultSuppressed}; low-information ${counts.lowInformation}; unsupported ${counts.unsupported}; unavailable ${counts.unavailable}.`;
+    renderContentClues();
+  } catch (error) {
+    status.textContent = error.message || 'Unable to compare avatar images.';
   } finally { button.disabled = false; }
 }
 
@@ -3437,6 +3504,24 @@ function contentNormText(value) {
     .replace(/\s+/g, ' ').trim();
 }
 
+function contentPictureReference(value) {
+  const valid = httpsUrl(value);
+  if (!valid) return null;
+  try {
+    const url = new URL(valid);
+    return `${url.hostname.toLowerCase().replace(/^www\./, '')}${url.pathname.toLowerCase()}`;
+  } catch (_) { return null; }
+}
+
+function avatarHashDistance(a, b) {
+  let distance = 0;
+  for (let i = 0; i < 16; i++) {
+    let bits = parseInt(a[i], 16) ^ parseInt(b[i], 16);
+    while (bits) { distance++; bits &= bits - 1; }
+  }
+  return distance;
+}
+
 function computeContentClues(pins) {
   const stopwords = new Set(['the', 'and', 'for', 'with', 'from', 'this', 'that', 'you', 'your', 'are',
     'was', 'not', 'all', 'can', 'has', 'have', 'its', 'it', 'in', 'on', 'of', 'to', 'a', 'an',
@@ -3455,7 +3540,7 @@ function computeContentClues(pins) {
   const considered = eligible.slice(0, 100);
   const clues = new Map();
   const pinCounts = new Map();
-  const rank = { same_picture_reference: 0, shared_bio_phrase: 1, shared_display_name: 2,
+  const rank = { image_hash_match: -1, same_picture_reference: 0, shared_bio_phrase: 1, shared_display_name: 2,
     shared_location: 3, shared_hashtags: 4, shared_bio_terms: 5, default_picture_reference: 6 };
   const sourceFor = (entry, field) => {
     const enrichment = normaliseEnrichment(entry.pin.enrichment, entry.profile);
@@ -3480,7 +3565,7 @@ function computeContentClues(pins) {
     if (!clues.has(key)) {
       const sources = [...unique.values()];
       clues.set(key, {
-        key, kind, detail: String(detail).slice(0, 200),
+        key, kind, detail: String(detail).slice(0, kind === 'image_hash_match' ? 300 : 200),
         pinIds: sources.slice(0, 10).map(source => source.pinId),
         pinLabels: sources.slice(0, 10).map(source => source.pinLabel),
         fields: [field], sources: sources.slice(0, 10),
@@ -3504,16 +3589,51 @@ function computeContentClues(pins) {
     return typeof value === 'string' && !unsafeText.test(value) ? contentNormText(value) : '';
   };
   const pictureInfo = entry => {
-    const valid = httpsUrl(entry.profile.picture);
-    if (!valid) return null;
-    try {
-      const url = new URL(valid);
-      const host = url.hostname.toLowerCase().replace(/^www\./, '');
-      const path = url.pathname.toLowerCase();
-      const reference = `${host}${path}`;
-      return { reference, detail: reference.slice(0, 200), isDefault: defaultPicture.test(reference) };
-    } catch (_) { return null; }
+    const reference = contentPictureReference(entry.profile.picture);
+    return reference ? { reference, detail: reference.slice(0, 200), isDefault: defaultPicture.test(reference) } : null;
   };
+  const hashed = considered.filter(entry => {
+    const avatar = entry.pin.avatarHash;
+    const reference = contentPictureReference(entry.profile.picture);
+    return reference && avatar && (!avatar.status || avatar.status === 'ok')
+      && /^[0-9a-f]{16}$/.test(avatar.hash) && avatar.pictureReference === reference;
+  });
+  const visited = new Set();
+  for (const first of hashed) {
+    if (visited.has(first)) continue;
+    const cluster = [first];
+    visited.add(first);
+    for (let i = 0; i < cluster.length; i++) {
+      for (const candidate of hashed) {
+        if (!visited.has(candidate) && avatarHashDistance(cluster[i].pin.avatarHash.hash, candidate.pin.avatarHash.hash) <= 10) {
+          visited.add(candidate);
+          cluster.push(candidate);
+        }
+      }
+    }
+    if (cluster.length < 2) continue;
+    let maxDistance = 0;
+    for (let i = 0; i < cluster.length; i++) for (let j = i + 1; j < cluster.length; j++) {
+      maxDistance = Math.max(maxDistance, avatarHashDistance(cluster[i].pin.avatarHash.hash, cluster[j].pin.avatarHash.hash));
+    }
+    const commonImage = (selected, candidates) => {
+      if (selected.length >= 5) return true;
+      if (selected.length + candidates.length < 5) return false;
+      for (let i = 0; i < candidates.length; i++) {
+        const entry = candidates[i];
+        const source = entry.pin.sourceId || entry.pin.name || entry.pin.url || entry.pin.localId;
+        if (selected.some(other => (other.pin.sourceId || other.pin.name || other.pin.url || other.pin.localId) === source)) continue;
+        if (commonImage([...selected, entry], candidates.slice(i + 1).filter(other =>
+          avatarHashDistance(entry.pin.avatarHash.hash, other.pin.avatarHash.hash) <= 4))) return true;
+      }
+      return false;
+    };
+    const caution = commonImage([], cluster)
+      ? ' This image appears on many profiles and may be a common/default image; treat with extra caution.' : '';
+    const detail = `Same or near-same avatar image (hash distance ${maxDistance}, threshold 10). Visual similarity only — not the same person, not face recognition.${caution}`;
+    add('image_hash_match', JSON.stringify(cluster.map(entry => entry.pin.localId || `pin-${entry.index}`).sort(compareCodeUnits)),
+      detail, cluster, 'picture');
+  }
   const pictures = new Map();
   for (const entry of considered) {
     const picture = pictureInfo(entry);
@@ -5052,6 +5172,13 @@ function exportResult(result) {
   out.profile = exportProfile(result.profile);
   out.evidence = exportEvidence(result.evidence);
   out.provenance = exportProvenance(result.provenance);
+  if (result.avatarHash && (!result.avatarHash.status || result.avatarHash.status === 'ok')
+      && /^[0-9a-f]{16}$/.test(result.avatarHash.hash)
+      && isIsoTimestamp(result.avatarHash.observedAt)
+      && (!result.avatarHash.pictureReference || (typeof contentPictureReference === 'function'
+        && result.avatarHash.pictureReference === contentPictureReference(result.profile?.picture)))) {
+    out.avatarHash = { hash: result.avatarHash.hash, observedAt: result.avatarHash.observedAt };
+  }
   if (out.profile && typeof normaliseProfile === 'function' && typeof normaliseEnrichment === 'function') {
     const profile = normaliseProfile(out.profile);
     out.enrichment = profile ? normaliseEnrichment(result.enrichment, profile) : null;
@@ -6061,7 +6188,7 @@ function exportMarkdown(mode = null) {
   if (typeof computeContentClues === 'function') {
     const clues = computeContentClues(exportPins);
     lines.push('## Content & image clues', '',
-      'Derived in this browser from captured profile text and picture references. Same picture reference ≠ same image content ≠ same person. Images are not fetched or face-matched. A shared phrase, name, location or picture reference does not assert the same account or change any verdict.', '');
+      'Derived from captured profile text and picture references. Same picture reference ≠ same image content ≠ same person. Avatar images are fetched only when you click Compare avatar images; visual similarity is not face recognition. Clues do not assert the same account or change any verdict.', '');
     for (const clue of clues.clues) {
       lines.push(`- ${markdownText(clue.kind)} ${markdownText(clue.detail)}; sources: ${clue.pinLabels.map(markdownText).join(', ')}`);
     }
@@ -8141,6 +8268,7 @@ document.addEventListener('DOMContentLoaded', () => {
   initFadeIn();
   initContactForm();
   $('npResolveLinks')?.addEventListener('click', resolvePivotLinks);
+  $('npCompareAvatars')?.addEventListener('click', compareAvatars);
   renderPivotSources();
 
   // Fetch the sitekey ahead of time so it's ready the moment the widget
