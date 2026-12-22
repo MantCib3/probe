@@ -14,7 +14,7 @@
 
 const fs = require('fs');
 const path = require('path');
-const { FIELDS, COUNT_FIELDS, SCHEMA_EPISTEMIC_STATE } = require('./lib/enrichment');
+const { FIELDS, COUNT_FIELDS, SCHEMA_EPISTEMIC_STATE, validHttpsUrl, validIso } = require('./lib/enrichment');
 
 let cheerio = null;
 const loadCheerio = () => (cheerio = cheerio || require('cheerio'));
@@ -379,6 +379,7 @@ function normaliseCount(raw) {
 }
 
 function finalise(field, raw, rule, ctx) {
+  if (field === 'mastodonFields') return raw;
   if (field === 'groups') {
     if (!Array.isArray(raw) || raw.some(item => typeof item !== 'string')) return null;
     const groups = [...new Set(raw.map(item => stripTags(item.replace(/[\u0000-\u001f\u007f-\u009f]/g, '')).slice(0, 40)).filter(Boolean))].slice(0, 10);
@@ -430,6 +431,8 @@ function finalise(field, raw, rule, ctx) {
     case 'title': return truncate(value, 80);
     case 'pronouns': return truncate(value, 40);
     case 'timezone': return truncate(value, 64);
+    case 'twitterUsername':
+    case 'githubUsername': return /^[A-Za-z0-9_-]{1,50}$/.test(value) ? value : null;
     case 'verified': return String(raw) === 'true' ? true : null;
     case 'accountId': return /^[A-Za-z0-9_:.-]{1,64}$/.test(value) ? value : null;
     case 'contactEmail': return EMAIL.test(value) ? value.toLowerCase() : null;
@@ -454,7 +457,26 @@ function extractProfile(site, username, body, contentType, pageUrl) {
  * shapes stay unchanged; provenance records only the winning hint rule. */
 function extractProfileWithProvenance(site, username, body, contentType, pageUrl) {
   const hint = hintFor(site);
-  const extracted = extractWith(hint, site, username, body, contentType, pageUrl, true);
+  let extracted = extractWith(hint, site, username, body, contentType, pageUrl, true);
+  // A reviewed API response may already be the captured body; reuse its
+  // identity-bound mapping without initiating a follow-up request.
+  if (body && hint?.followUp?.accountObject && /^[\s]*[\[{]/.test(body)) {
+    const extra = extractWith(hint.followUp, site, username, body, contentType, pageUrl, true);
+    if (extra) {
+      extracted = extracted || { profile: {}, fields: {} };
+      const hadBio = extracted.profile.bio !== undefined;
+      for (const field of FIELDS) {
+        if (extracted.profile[field] === undefined && extra.profile[field] !== undefined) {
+          extracted.profile[field] = extra.profile[field];
+          extracted.fields[field] = extra.fields[field];
+        }
+      }
+      if (!hadBio && extracted.profile.bio && extracted.profile.bio === extracted.profile.name) {
+        delete extracted.profile.bio;
+        delete extracted.fields.bio;
+      }
+    }
+  }
   const discourse = isDiscourse(site);
   if (!body || (!discourse && !hint?.accountObject)) return extracted;
   let account;
@@ -540,18 +562,26 @@ function followUpPlan(site, username, profile) {
  * response. A response that never mentions the username (a login wall or a
  * generic landing page) contributes nothing. */
 function mergeFollowUp(site, username, profile, body, contentType, pageUrl) {
+  return mergeFollowUpWithProvenance(site, username, profile, body, contentType, pageUrl)?.profile || profile;
+}
+
+function mergeFollowUpWithProvenance(site, username, profile, body, contentType, pageUrl) {
   const hint = hintFor(site);
-  if (!hint || !hint.followUp || !body || !body.toLowerCase().includes(username.toLowerCase())) return profile;
-  const extra = extractWith(hint.followUp, site, username, body, contentType, pageUrl);
-  if (!extra) return profile;
+  if (!hint || !hint.followUp || !body || !body.toLowerCase().includes(username.toLowerCase())) return null;
+  const extra = extractWith(hint.followUp, site, username, body, contentType, pageUrl, true);
+  if (!extra) return null;
   const merged = { ...(profile || {}) };
+  const fields = {};
   for (const field of FIELDS) {
-    if (merged[field] === undefined && extra[field] !== undefined) merged[field] = extra[field];
+    if (merged[field] === undefined && extra.profile[field] !== undefined) {
+      merged[field] = extra.profile[field];
+      fields[field] = extra.fields[field];
+    }
   }
-  if (merged.bio && merged.name && merged.bio === merged.name) delete merged.bio;
+  if (merged.bio && merged.name && merged.bio === merged.name) { delete merged.bio; delete fields.bio; }
   const ordered = {};
   FIELDS.forEach(field => { if (merged[field] !== undefined) ordered[field] = merged[field]; });
-  return Object.keys(ordered).length ? ordered : null;
+  return Object.keys(ordered).length ? { profile: ordered, fields } : null;
 }
 
 function extractWith(hint, site, username, body, contentType, pageUrl, withProvenance = false) {
@@ -622,6 +652,8 @@ function validateAccountObjectRule(rule) {
       Object.entries(rule.fields).some(([field, spec]) => !fieldSpecOk(field, spec)) ||
       !flagMapOk(rule.requireTrue) ||
       (rule.skipWhenTrue !== undefined && !safeKeyPath(rule.skipWhenTrue)) ||
+      (rule.linksValueObjects !== undefined && typeof rule.linksValueObjects !== 'boolean') ||
+      (rule.splitLinksWhitespace !== undefined && typeof rule.splitLinksWhitespace !== 'boolean') ||
       (rule.linksFromHtml !== undefined && !safeAccountKey(rule.linksFromHtml))) {
     throw new TypeError('Invalid reviewed account-object metadata rule.');
   }
@@ -655,11 +687,35 @@ function extractAccountObject(body, username, rule) {
   for (const [field, spec] of Object.entries(rule.fields)) {
     const flag = rule.requireTrue && rule.requireTrue[field];
     if (flag && readKeyPath(selected, flag) !== true) continue;
-    const raw = Array.isArray(spec) ? spec.map(keyPath => readKeyPath(selected, keyPath)).filter(Boolean) : readKeyPath(selected, spec);
+    let raw = Array.isArray(spec) ? spec.map(keyPath => readKeyPath(selected, keyPath)).filter(Boolean) : readKeyPath(selected, spec);
     if (raw === undefined) continue;
-    let value = scalarFor(field, raw);
+    if (field === 'links' && rule.linksValueObjects && Array.isArray(raw)) {
+      raw = raw.flat().map(item => item && typeof item === 'object' && typeof item.value === 'string'
+        ? item.value : item);
+    }
+    let value;
+    if (field === 'mastodonFields' && Array.isArray(raw)) {
+      value = raw.slice(0, 10).flatMap(item => {
+        if (!item || typeof item.name !== 'string' || typeof item.value !== 'string') return [];
+        const fieldText = text => stripTags(text.replace(/[\u0080-\u009f]/g, ' '));
+        const name = fieldText(decodeEntities(item.name)).slice(0, 80);
+        const $ = loadCheerio().load(item.value);
+        const text = fieldText($.text()).slice(0, 500);
+        const urls = [...new Set($('a[href]').map((_, el) => validHttpsUrl($(el).attr('href'))).get().filter(Boolean))].slice(0, 10);
+        const verifiedAt = validIso(item.verified_at);
+        return name && text ? [{ name, value: text, urls, verifiedAt }] : [];
+      });
+      if (!value.length) value = null;
+    } else if (field === 'links' && rule.splitLinksWhitespace && typeof raw === 'string') {
+      value = scalarFor(field, raw.split(/\s+/));
+    } else {
+      value = scalarFor(field, raw);
+    }
     if (field === 'links' && value) {
-      value = value.split(' | ').filter(link => /^https?:\/\//i.test(link)).join(' | ') || null;
+      const links = value.split(' | ');
+      value = (rule.splitLinksWhitespace || rule.linksValueObjects
+        ? links.map(validHttpsUrl).filter(Boolean)
+        : links.filter(link => /^https?:\/\//i.test(link))).join(' | ') || null;
     }
     if (value) fields[field] = { value };
   }
@@ -845,6 +901,7 @@ module.exports = {
   hintFor,
   mapObject,
   mergeFollowUp,
+  mergeFollowUpWithProvenance,
   readPlan,
   setHints,
   validateAccountObjectRule,

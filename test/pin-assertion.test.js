@@ -94,6 +94,29 @@ const result = {
   detectionMethod: 'http', displayName: 'Alice', resolvedBy: 'browser', verificationLabel: 'not verified',
 };
 
+test('captured handles and field-level verification appear honestly in UI and Markdown', async () => {
+  const { context } = pinContext();
+  const rawProfile = {
+    twitterUsername: 'alice_x',
+    mastodonFields: [{ name: 'Site', value: '<Alice>', urls: ['https://one.example/', 'https://two.example/'],
+      verifiedAt: '2024-01-02T03:04:05.000Z' }],
+  };
+  const normalized = context.normaliseProfile(rawProfile);
+  const html = context.profileBlockHtml(normalized);
+  assert.match(html, /Twitter username: @alice_x/);
+  assert.match(html, /&lt;Alice&gt;/);
+  assert.match(html, /source-reported field verification/);
+  assert.doesNotMatch(html, /link verified at|class="profile-verified"/);
+  context.pinnedItems.push({ name: 'Mastodon', status: 'found', url: 'https://example.test/alice', profile: rawProfile });
+  let blob;
+  context.URL = class extends URL {};
+  context.URL.createObjectURL = value => { blob = value; return 'blob:fixture'; };
+  vm.runInContext('exportMarkdown()', context);
+  const markdown = await blob.text();
+  assert.match(markdown, /source-reported field verification/);
+  assert.doesNotMatch(markdown, /link verified at/);
+});
+
 test('result construction copies sourceId and provenance and defaults missing values to null', () => {
   const construction = between('      const category = msg.category', '\n      results.push(result);');
   const context = vm.createContext({ msg: { name: 'Fixture', sourceId: 'example', provenance: result.provenance } });
@@ -292,10 +315,11 @@ test('CSV retains evidence and field provenance alongside format rules', () => {
   const csv = vm.runInContext('buildCsvRows([result])', context);
   const [header, row] = csv.split('\r\n');
   const widenedColumns = ['Last posted', 'Trust level', 'Badge count', 'Groups', 'Pronouns',
-    'Timezone', 'Title', 'Profile views', 'Time read', 'Admin', 'Moderator'];
+    'Timezone', 'Title', 'Profile views', 'Time read', 'Admin', 'Moderator',
+    'Twitter username', 'GitHub username', 'Mastodon profile fields'];
   assert.deepEqual(header.split(',').slice(-widenedColumns.length), widenedColumns);
   assert.equal(header.split(',').length, row.split(',').length);
-  assert.ok(row.endsWith('"2026-01-02","0","2","\'=group|community","they/them","UTC","\'=2+2","0","7","no","yes"'));
+  assert.ok(row.endsWith('"2026-01-02","0","2","\'=group|community","they/them","UTC","\'=2+2","0","7","no","yes","","",""'));
   assert.match(header, /Format rule,Method/);
   assert.match(header, /Evidence hash,Classifier version,Catalogue hash,Checked at,Enrichment fetched,Field provenance/);
   assert.match(row, /"matched format"/);

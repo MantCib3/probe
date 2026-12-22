@@ -5040,6 +5040,8 @@ function exportProfile(profile) {
           (meta.stripControls ? stripControls(item) : item).trim().slice(0, meta.maxLength)).filter(Boolean))]
           .slice(0, meta.maxItems);
       }
+    } else if (meta.kind === 'profileFields') {
+      out[key] = normaliseProfileField(key, value);
     } else if (meta.kind === 'text' && meta.stripControls) {
       if (typeof value === 'string') out[key] = stripControls(value).trim().slice(0, meta.maxLength);
     } else if (meta.kind === 'boolean') {
@@ -6028,6 +6030,7 @@ function exportMarkdown(mode = null) {
           ['trustLevel', 'Trust level'], ['badgeCount', 'Badge count'], ['groups', 'Groups'],
           ['pronouns', 'Pronouns'], ['timezone', 'Timezone'], ['title', 'Title'],
           ['profileViews', 'Profile views'], ['timeRead', 'Time read'], ['contactEmail', 'Contact email'],
+          ['twitterUsername', 'Twitter username'], ['githubUsername', 'GitHub username'],
         ]) {
           const value = Array.isArray(profile[key]) ? profile[key].join(', ') : profile[key];
           if (value !== null && value !== undefined && value !== '') {
@@ -6038,6 +6041,9 @@ function exportMarkdown(mode = null) {
         if (profile.isAdmin !== null) lines.push(`  - Admin: ${profile.isAdmin ? 'yes' : 'no'}`);
         if (profile.isModerator !== null) lines.push(`  - Moderator: ${profile.isModerator ? 'yes' : 'no'}`);
         for (const link of profile.links || []) lines.push(`  - Link: ${mdUrl(link)}`);
+        for (const item of profile.mastodonFields || []) {
+          lines.push(`  - Mastodon field ${markdownText(item.name)}: ${markdownText(item.value)}${item.urls.length ? `; field URLs: ${item.urls.map(mdUrl).join(', ')}` : ''}${item.verifiedAt ? `; source-reported field verification at ${markdownText(item.verifiedAt)} (not identity verification)` : ''}`);
+        }
         for (const account of profile.linkedAccounts || []) {
           lines.push(`  - Linked account: ${markdownText(account.site)} @${markdownText(account.username)} (${mdUrl(account.url)})`);
         }
@@ -6794,6 +6800,13 @@ function profileBlockHtml(profile, enrichment = null, isCurrentCapture = false) 
   if (profile.isAdmin != null) facts.push(`<span>Administrator: ${profile.isAdmin ? 'yes' : 'no'}</span>`);
   if (profile.isModerator != null) facts.push(`<span>Moderator: ${profile.isModerator ? 'yes' : 'no'}</span>`);
   if (profile.contactEmail) facts.push(`<span title="Shown publicly on the profile">${escHtml(profile.contactEmail)}</span>`);
+  if (profile.twitterUsername) facts.push(`<span>Twitter username: @${escHtml(profile.twitterUsername)}</span>`);
+  if (profile.githubUsername) facts.push(`<span>GitHub username: @${escHtml(profile.githubUsername)}</span>`);
+  for (const item of profile.mastodonFields || []) {
+    const urls = item.urls.map(url => safeUrl(url)).filter(url => url !== '#')
+      .map(url => `<a href="${escHtml(url)}" target="_blank" rel="noopener noreferrer nofollow">${escHtml(url)}</a>`).join(', ');
+    facts.push(`<span>${escHtml(item.name)}: ${escHtml(item.value)}${urls ? ` (field URLs: ${urls})` : ''}${item.verifiedAt ? ` (source-reported field verification at ${escHtml(item.verifiedAt)}; not identity verification)` : ''}</span>`);
+  }
   const linkedAccounts = Array.isArray(profile.linkedAccounts) ? profile.linkedAccounts : [];
   const links = Array.isArray(profile.links) ? profile.links : [];
   const linked = new Set(linkedAccounts.map(account => safeUrl(account.url)).filter(url => url !== '#'));
@@ -7433,7 +7446,7 @@ function csvCell(value) {
 }
 
 function buildCsvRows(subset) {
-  const header = 'Name,Category,Status,Confidence,Reasons,URL,Profile name,Bio,Picture,Location,Joined,Followers,Links,Format rule,Method,Following,Posts,Verified,Account ID,Last active,Public email,Linked accounts,Evidence hash,Classifier version,Catalogue hash,Checked at,Enrichment fetched,Field provenance,Last posted,Trust level,Badge count,Groups,Pronouns,Timezone,Title,Profile views,Time read,Admin,Moderator';
+  const header = 'Name,Category,Status,Confidence,Reasons,URL,Profile name,Bio,Picture,Location,Joined,Followers,Links,Format rule,Method,Following,Posts,Verified,Account ID,Last active,Public email,Linked accounts,Evidence hash,Classifier version,Catalogue hash,Checked at,Enrichment fetched,Field provenance,Last posted,Trust level,Badge count,Groups,Pronouns,Timezone,Title,Profile views,Time read,Admin,Moderator,Twitter username,GitHub username,Mastodon profile fields';
   const rows = subset.map(r => {
     const view = r.status === 'found' ? profileView(r) : null;
     const profile = view?.profile || null;
@@ -7460,7 +7473,8 @@ function buildCsvRows(subset) {
      fetchedAt || '', fieldProvenance, p.lastPosted || '', p.trustLevel ?? '', p.badgeCount ?? '',
      Array.isArray(p.groups) ? p.groups.join('|') : '', p.pronouns || '', p.timezone || '', p.title || '',
      p.profileViews ?? '', p.timeRead ?? '', p.isAdmin === true ? 'yes' : p.isAdmin === false ? 'no' : '',
-     p.isModerator === true ? 'yes' : p.isModerator === false ? 'no' : '']
+     p.isModerator === true ? 'yes' : p.isModerator === false ? 'no' : '', p.twitterUsername || '', p.githubUsername || '',
+     p.mastodonFields ? JSON.stringify(p.mastodonFields) : '']
       .map(csvCell)
       .join(',');
   });

@@ -128,6 +128,23 @@ const PROFILE_FIELDS = Object.freeze({
   "isModerator": {
     "label": "Moderator",
     "kind": "boolean"
+  },
+  "twitterUsername": {
+    "label": "Twitter username",
+    "kind": "text",
+    "maxLength": 50,
+    "stripControls": true
+  },
+  "githubUsername": {
+    "label": "GitHub username",
+    "kind": "text",
+    "maxLength": 50,
+    "stripControls": true
+  },
+  "mastodonFields": {
+    "label": "Mastodon profile fields",
+    "kind": "profileFields",
+    "maxItems": 10
   }
 });
 const PROFILE_FIELD_NAMES = Object.freeze(Object.keys(PROFILE_FIELDS));

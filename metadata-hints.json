@@ -1782,7 +1782,9 @@
               "website_url"
             ],
             "joined": "joined_at",
-            "accountId": "id"
+            "accountId": "id",
+            "twitterUsername": "twitter_username",
+            "githubUsername": "github_username"
           }
         },
         "fields": {
@@ -1817,6 +1819,16 @@
             }
           ],
           "links": [
+            {
+              "schema": "account_json"
+            }
+          ],
+          "twitterUsername": [
+            {
+              "schema": "account_json"
+            }
+          ],
+          "githubUsername": [
             {
               "schema": "account_json"
             }
@@ -2831,7 +2843,8 @@
           "following": "following",
           "posts": "public_repos",
           "accountId": "id",
-          "contactEmail": "email"
+          "contactEmail": "email",
+          "twitterUsername": "twitter_username"
         }
       },
       "fields": {
@@ -2886,6 +2899,11 @@
           }
         ],
         "contactEmail": [
+          {
+            "schema": "account_json"
+          }
+        ],
+        "twitterUsername": [
           {
             "schema": "account_json"
           }
@@ -3022,11 +3040,51 @@
           "identityKey": "preferredUsername",
           "caseSensitive": false,
           "fields": {
-            "contactEmail": "emails.0.value"
-          }
+            "contactEmail": "emails.0.value",
+            "picture": "thumbnailUrl",
+            "name": "displayName",
+            "bio": "aboutMe",
+            "location": "currentLocation",
+            "links": [
+              "urls",
+              "accounts"
+            ],
+            "accountId": "id"
+          },
+          "linksValueObjects": true
         },
         "fields": {
           "contactEmail": [
+            {
+              "schema": "account_json"
+            }
+          ],
+          "picture": [
+            {
+              "schema": "account_json"
+            }
+          ],
+          "name": [
+            {
+              "schema": "account_json"
+            }
+          ],
+          "bio": [
+            {
+              "schema": "account_json"
+            }
+          ],
+          "location": [
+            {
+              "schema": "account_json"
+            }
+          ],
+          "links": [
+            {
+              "schema": "account_json"
+            }
+          ],
+          "accountId": [
             {
               "schema": "account_json"
             }
@@ -4491,9 +4549,11 @@
           "joined": "createdAt",
           "verified": "verified",
           "accountId": "id",
-          "lastActive": "seenAt"
+          "lastActive": "seenAt",
+          "links": "profile.links"
         },
-        "skipWhenTrue": "disabled"
+        "skipWhenTrue": "disabled",
+        "splitLinksWhitespace": true
       },
       "fields": {
         "name": [
@@ -4527,6 +4587,11 @@
           }
         ],
         "lastActive": [
+          {
+            "schema": "account_json"
+          }
+        ],
+        "links": [
           {
             "schema": "account_json"
           }
@@ -8651,7 +8716,8 @@
             "posts": "statuses_count",
             "joined": "created_at",
             "lastActive": "last_status_at",
-            "accountId": "id"
+            "accountId": "id",
+            "mastodonFields": "fields"
           }
         },
         "fields": {
@@ -8686,6 +8752,11 @@
             }
           ],
           "accountId": [
+            {
+              "schema": "account_json"
+            }
+          ],
+          "mastodonFields": [
             {
               "schema": "account_json"
             }

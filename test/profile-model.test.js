@@ -76,11 +76,36 @@ test('registry-driven normalization retains profile shape and legacy value rules
     timeRead: null,
     isAdmin: false,
     isModerator: null,
+    twitterUsername: null,
+    githubUsername: null,
+    mastodonFields: null,
     linkedAccounts: [],
   });
+
   assert.equal(context.normaliseProfile({ verified: false }), null);
   assert.equal(context.normaliseProfile({ isAdmin: false }).isAdmin, false);
   assert.equal(context.normaliseProfile({ name: 'Only a name', accountId: 'invalid id' }).accountId, null);
+});
+
+test('captured handles and Mastodon field verification survive normalization and provenance', () => {
+    const context = modelContext();
+    const fields = [{ name: 'Site', value: 'Alice', urls: ['https://alice.example/'], verifiedAt: '2024-01-02T03:04:05.000Z' }];
+    const observedAt = '2026-12-22T13:00:00Z';
+    const provenance = { epistemicState: 'observed', schema: 'account_json',
+      source: { host: 'mastodon.social' }, observedAt };
+    const view = context.profileView({
+      profile: { twitterUsername: 'alice', mastodonFields: fields },
+      enrichment: { schemaVersion: 1, kind: 'profile_enrichment', verdictContribution: 'none', observedAt,
+        source: { host: 'mastodon.social' }, fields: {
+          mastodonFields: { value: fields, provenance },
+          twitterUsername: { value: 'alice', provenance },
+        } },
+    });
+    assert.equal(view.profile.mastodonFields[0].verifiedAt, fields[0].verifiedAt);
+    assert.ok(view.enrichment.fields.mastodonFields);
+    assert.match(context.profileProvenanceHtml(view.profile, view.enrichment), /Mastodon profile fields — captured/);
+    assert.equal(view.profile.verified, false);
+    assert.equal(view.profile.links.length, 0);
 });
 
 test('profileView normalizes containers without imposing a status policy', () => {

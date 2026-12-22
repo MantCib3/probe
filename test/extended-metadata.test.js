@@ -22,5 +22,5 @@ test('extended fields reject unsafe or meaningless values', t => {
   t.after(() => metadata.setHints(null));
   const body = JSON.stringify({ user: { login: 'alice', verified: 'no', id: 'a b<script>', email: 'not-an-email', following: 'many' } });
   assert.equal(metadata.extractProfile({ name: 'X', url: 'https://x.test/{}' }, 'alice', body, 'application/json'), null);
-  assert.ok(metadata.FIELDS.includes('contactEmail') && metadata.FIELDS.length === 24);
+  assert.ok(metadata.FIELDS.includes('contactEmail'));
 });

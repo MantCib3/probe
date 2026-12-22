@@ -173,6 +173,11 @@ to captured page data, `extracted` to parsed data, and `inferred` to derived
 data. Enrichment records per-field provenance separately. Neither enters
 `evidenceHash` or `verdictProjection`.
 
+Captured social usernames are displayed as handles, not invented profile URLs.
+Mastodon profile fields retain their text, HTTPS URLs and the source-reported
+field verification timestamp together; the timestamp does not verify a
+particular URL or the person's identity. These remain clues only.
+
 Entity-resolution links between results/accounts are human assertions, not
 classifier or clue auto-merges. Each assertion must record `assertedBy: 'human'`,
 a timestamp and a rationale. Entity links are non-verdict data: adding or
