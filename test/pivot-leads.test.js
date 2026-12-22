@@ -129,6 +129,18 @@ test('ignores ineligible pins and fields and rejects hostile profile data', () =
   assert.equal(ctx.computePivotLeads(pins).totalLeads, 0);
 });
 
+test('accepts twelve links and validates new profile fields', () => {
+  const { ctx } = context();
+  const links = Array.from({ length: 12 }, (_, i) => `https://example.test/user${i}`);
+  assert.equal(ctx.computePivotLeads([pin('1', { links })]).totalLeads, 12);
+  const profile = plain(ctx.normaliseProfile({ trustLevel: 0, badgeCount: 0, groups: ['one', 'one', 'two\u0000'],
+    pronouns: 'they/them', timezone: 'UTC', lastPosted: '2020-02-29' }));
+  assert.deepEqual(profile.groups, ['one', 'two']);
+  assert.equal(profile.trustLevel, 0);
+  assert.equal(profile.badgeCount, 0);
+  assert.equal(ctx.normaliseProfile({ trustLevel: 11, badgeCount: -1, groups: ['ok', 1], lastPosted: '2021-02-29' }), null);
+});
+
 test('caps leads and sources deterministically without hiding truncation', () => {
   const { ctx } = context();
   const pins = Array.from({ length: 25 }, (_, i) => pin(String(i), { bio: `@handle${String(i).padStart(2, '0')}` }));

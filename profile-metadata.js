@@ -69,6 +69,7 @@ const normKey = key => String(key).toLowerCase().replace(/[^a-z0-9]/g, '');
 function scalarFor(field, value) {
   if (value === null || value === undefined) return null;
   if (field === 'groups' && !Array.isArray(value)) return null;
+  if ((field === 'pronouns' || field === 'timezone') && typeof value !== 'string') return null;
   if (field === 'verified') return value === true || value === 'true' || value === 1 ? 'true' : null;
   if (typeof value === 'string' || typeof value === 'number') {
     const text = clean(value);
@@ -465,11 +466,11 @@ function extractProfileWithProvenance(site, username, body, contentType, pageUrl
   const ctx = { site, username, hint: hint || {}, pageUrl: pageUrl || site.url.replace(/\{\}/g, encodeURIComponent(username)) };
   const result = extracted || { profile: {}, fields: {} };
   const endpoint = discourse ? 'discourse:/u/{}.json' : 'account_json';
-  const mapped = mapObject(account);
+  const mapped = mapObject(Object.fromEntries(Object.entries(account)
+    .filter(([key]) => !['title', 'status'].includes(normKey(key)))));
   // admin, moderator and title are intentionally not interpreted as account state.
   for (const [field, entry] of Object.entries(mapped)) {
-    if (field === 'contactEmail' || ['title', 'status'].includes(normKey(entry.key)) ||
-        Object.hasOwn(result.profile, field)) continue;
+    if (field === 'contactEmail' || Object.hasOwn(result.profile, field)) continue;
     const flag = hint?.accountObject?.requireTrue?.[field];
     if (flag && readKeyPath(account, flag) !== true) continue;
     let raw = entry.value;
