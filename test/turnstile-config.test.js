@@ -7,11 +7,11 @@ const test = require('node:test');
 const vm = require('node:vm');
 
 function tokenWaitFixture(filename) {
-  const fixture = { elapsed: 0, renders: 0, resets: 0, errors: [], active: false };
+  const fixture = { elapsed: 0, renders: 0, resets: 0, errors: [], active: false, scrolls: 0 };
   const container = { classList: {
     add: () => { fixture.active = true; },
     remove: () => { fixture.active = false; },
-  } };
+  }, scrollIntoView: () => { fixture.scrolls++; } };
   const context = vm.createContext({
     URL,
     setTimeout: (callback, milliseconds) => {
@@ -37,8 +37,17 @@ function tokenWaitFixture(filename) {
   vm.runInContext("turnstileSitekeyPromise = Promise.resolve('fixture-sitekey')", context);
   fixture.acquire = surface => vm.runInContext(`acquireTurnstileToken('${surface}', 'fixture')`, context);
   fixture.actions = vm.runInContext('TURNSTILE_ACTIONS', context);
+  fixture.context = context;
   return fixture;
 }
+
+test('auxiliary and paid containers reserve space only while active', () => {
+  const css = fs.readFileSync(path.join(__dirname, '..', 'styles.css'), 'utf8');
+  for (const id of ['turnstileContainerAux', 'turnstileContainerPaid']) {
+    assert.match(css, new RegExp(`#${id}[\\s\\S]*?min-height: 0;`));
+    assert.match(css, new RegExp(`#${id}\\.turnstile-active[\\s\\S]*?min-height: 65px;`));
+  }
+});
 
 for (const filename of ['script.js', 'script.min.js']) {
   test(`${filename} explicitly maps paid and aux actions`, () => {
@@ -49,15 +58,15 @@ for (const filename of ['script.js', 'script.min.js']) {
     }
   });
 
-  test(`${filename} token wait times out at exactly 120 seconds`, async () => {
+  test(`${filename} token wait times out at exactly 60 seconds`, async () => {
     const fixture = tokenWaitFixture(filename);
     assert.equal(await fixture.acquire('paid'), '');
-    assert.equal(fixture.elapsed, 120000);
+    assert.equal(fixture.elapsed, 60000);
     assert.equal(fixture.active, false);
   });
 
   test(`${filename} retains tokens arriving after 15 seconds, including the final poll`, async () => {
-    for (const arrival of [20100, 120000]) {
+    for (const arrival of [20100, 60000]) {
       const fixture = tokenWaitFixture(filename);
       fixture.onPoll = () => {
         if (fixture.elapsed === arrival) fixture.options.callback('fixture-token');
@@ -78,7 +87,7 @@ for (const filename of ['script.js', 'script.min.js']) {
     fixture.onPoll = () => fixture.options.callback('retry-token');
     assert.equal(await fixture.acquire('paid'), 'retry-token');
     assert.equal(fixture.elapsed, 200);
-    assert.equal(fixture.resets, 1);
+    assert.equal(fixture.resets, 2);
   });
 
   test(`${filename} an error during render requires no polling`, async () => {
@@ -88,6 +97,68 @@ for (const filename of ['script.js', 'script.min.js']) {
     assert.equal(fixture.elapsed, 0);
     assert.equal(fixture.errors.length, 1);
     assert.equal(fixture.active, false);
+  });
+
+  test(`${filename} aux mount failure and timeout permit retries`, async () => {
+    const fixture = tokenWaitFixture(filename);
+    fixture.onRender = () => { throw new Error('render failed'); };
+    assert.equal(await fixture.acquire('aux'), '');
+    assert.equal(fixture.active, false);
+    fixture.onRender = null;
+    assert.equal(await fixture.acquire('aux'), '');
+    assert.equal(fixture.elapsed, 60000);
+    fixture.onPoll = () => fixture.options.callback('retry-token');
+    assert.equal(await fixture.acquire('aux'), 'retry-token');
+    assert.equal(fixture.scrolls, 3);
+    assert.equal(fixture.active, false);
+  });
+
+  test(`${filename} missing widget ID fails fast and permits retry`, async () => {
+    const fixture = tokenWaitFixture(filename);
+    const turnstile = fixture.context.window.turnstile;
+    const render = turnstile.render;
+    turnstile.render = () => undefined;
+    assert.equal(await fixture.acquire('aux'), '');
+    assert.equal(fixture.elapsed, 0);
+    turnstile.render = render;
+    fixture.onPoll = () => fixture.options.callback('retry-token');
+    assert.equal(await fixture.acquire('aux'), 'retry-token');
+  });
+
+  test(`${filename} waits up to ten seconds for the library and can retry`, async () => {
+    const fixture = tokenWaitFixture(filename);
+    const turnstile = fixture.context.window.turnstile;
+    delete fixture.context.window.turnstile;
+    assert.equal(await fixture.acquire('aux'), '');
+    assert.equal(fixture.elapsed, 10000);
+    fixture.context.window.turnstile = turnstile;
+    fixture.onPoll = () => fixture.options.callback('retry-token');
+    assert.equal(await fixture.acquire('aux'), 'retry-token');
+  });
+
+  test(`${filename} resolve button recovers from mount failure and timeout`, async () => {
+    const fixture = tokenWaitFixture(filename);
+    const button = { disabled: false };
+    const status = { textContent: '' };
+    const container = fixture.context.document.getElementById();
+    fixture.context.document.getElementById = id =>
+      id === 'npResolveLinks' ? button : id === 'npResolveLinksStatus' ? status : container;
+    fixture.context.fetch = async () => ({ ok: true, json: async () => ({ results: [] }) });
+    vm.runInContext(`pinnedItems = [{ localId: '1', status: 'found', username: 'alice',
+      url: 'https://origin.test/alice', profile: { links: ['https://other.test/'] } }];
+      renderPivotLeads = () => {}; readApiResponse = response => response.json();`, fixture.context);
+    fixture.onRender = () => { throw new Error('render failed'); };
+    await vm.runInContext('resolvePivotLinks()', fixture.context);
+    assert.equal(button.disabled, false);
+    assert.match(status.textContent, /failed.*retry/i);
+    fixture.onRender = null;
+    await vm.runInContext('resolvePivotLinks()', fixture.context);
+    assert.equal(button.disabled, false);
+    assert.match(status.textContent, /timed out.*retry/i);
+    fixture.onPoll = () => fixture.options.callback('retry-token');
+    await vm.runInContext('resolvePivotLinks()', fixture.context);
+    assert.equal(button.disabled, false);
+    assert.match(status.textContent, /Resolved 0 of 1 links/);
   });
 
   test(`${filename} overlapping acquires share a wait without resetting the active challenge`, async () => {
@@ -105,6 +176,7 @@ for (const filename of ['script.js', 'script.min.js']) {
       assert.equal(fixture.resets, attempt - 1);
       assert.equal(fixture.active, false);
     }
+
   });
 
   test(`${filename} expiration clears a stale token before the wait returns`, async () => {

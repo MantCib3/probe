@@ -541,7 +541,9 @@ a.nav-logo {
    have real space without leaving an empty block on every form. */
 #turnstileContainer,
 #turnstileContainerContact,
-#turnstileContainerReport {
+#turnstileContainerReport,
+#turnstileContainerAux,
+#turnstileContainerPaid {
   display: flex;
   justify-content: center;
   min-height: 0;
@@ -550,7 +552,9 @@ a.nav-logo {
 
 #turnstileContainer.turnstile-active,
 #turnstileContainerContact.turnstile-active,
-#turnstileContainerReport.turnstile-active {
+#turnstileContainerReport.turnstile-active,
+#turnstileContainerAux.turnstile-active,
+#turnstileContainerPaid.turnstile-active {
   min-height: 65px;
 }
 
