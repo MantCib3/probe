@@ -1514,7 +1514,7 @@ function renderPivotLeads() {
       const link = href !== '#' ? `<a href="${escHtml(href)}" target="_blank" rel="noopener noreferrer">Open ${lead.kind === 'external_domain' ? 'domain' : 'profile'}</a>` : '';
       return `<article class="np-nextprobe-card">
         <strong>${escHtml(labels[lead.kind])}: ${escHtml(lead.handle ? `@${lead.handle}` : lead.domain)}</strong>
-        ${lead.kind === 'linked_handle' ? `<p>${lead.reciprocal ? 'reciprocally linked (rel=me verified)' : lead.sameAsBacklink ? 'sameAs backlink observed (unverified, could be anyone)' : 'linked from profile (unverified, could be anyone)'}</p>` : ''}
+        ${lead.kind !== 'bio_mention' ? `<p>${lead.reciprocal ? 'reciprocally linked (rel=me verified)' : lead.sameAsBacklink ? 'sameAs backlink observed (unverified, could be anyone)' : lead.resolved ? 'linked from profile (unverified, could be anyone)' : 'link not resolved — unverified'}</p>` : ''}
         <p>${lead.vettingState === 'vetted' ? 'Vetted by you' : 'Unreviewed'}</p>
         ${lead.rarity ? `<p>${escHtml(({ distinctive: 'Distinctive', ordinary: 'Ordinary', common_looking: 'Common-looking' })[lead.rarity.category])} spelling — ${escHtml(lead.rarity.reasons.join(', '))}. Spelling heuristic only, not measured frequency.</p>` : ''}
         ${lead.reviewReason ? `<p>Review reason: ${escHtml(lead.reviewReason)}</p>` : ''}
@@ -3381,6 +3381,7 @@ function computePivotLeads(pins, options = {}) {
   const leads = new Map();
   const sourcePins = new Map();
   const sourceKeys = new Map();
+  const sourceUrls = new Map();
   const mentions = [];
   const current = typeof options.currentUsername === 'string' ? options.currentUsername.toLowerCase() : '';
   const add = (kind, value, source) => {
@@ -3391,8 +3392,10 @@ function computePivotLeads(pins, options = {}) {
         rarity: value.handle ? assessHandleRarity(value.handle) : null, verdictContribution: 'none', sources: [] });
       sourcePins.set(key, new Set());
       sourceKeys.set(key, new Set());
+      sourceUrls.set(key, []);
     }
     const lead = leads.get(key);
+    if (value.url) sourceUrls.get(key).push({ pinId: source.pinId, url: value.url });
     const identities = sourcePins.get(key);
     identities.add(source.pinId);
     const sources = sourceKeys.get(key);
@@ -3457,9 +3460,33 @@ function computePivotLeads(pins, options = {}) {
   for (const result of Array.isArray(options.resolved) ? options.resolved : []) {
     const pin = (Array.isArray(pins) ? pins : []).find(item => item.localId === result.pinId && item.status === 'found' &&
       !['excluded', 'rejected'].includes(item.analystDisposition) && httpsUrl(item.url) === result.sourceUrl);
-    if (!pin || !result.finalUrl) continue;
+    if (!pin) continue;
     const source = { pinId: pin.localId, pinLabel: stripControls(`${pin.name || 'Source'}${pin.username ? ` @${pin.username}` : ''}`),
       field: 'resolved link', provenance: null };
+    const normaliseLink = raw => {
+      try {
+        const url = new URL(httpsUrl(raw));
+        return { host: url.hostname.toLowerCase().replace(/^www\./, ''), port: url.port,
+          path: url.pathname.replace(/\/+$/, '') || '/', search: url.search };
+      } catch (_) { return null; }
+    };
+    const matches = (left, right, domainOnly) => {
+      const a = normaliseLink(left), b = normaliseLink(right);
+      return !!a && !!b && a.host === b.host && a.port === b.port &&
+        (domainOnly || (a.path === b.path && a.search === b.search));
+    };
+    const annotate = lead => {
+      if (!result.finalUrl) return;
+      lead.resolved = true;
+      if (result.reciprocal === true) lead.reciprocal = true;
+      if (result.sameAsBacklink === true) lead.sameAsBacklink = true;
+    };
+    for (const lead of leads.values()) {
+      if (lead.kind === 'bio_mention') continue;
+      if (sourceUrls.get(lead.key).some(item => item.pinId === pin.localId &&
+          [result.url, result.finalUrl].some(url => matches(item.url, url, lead.kind === 'external_domain')))) annotate(lead);
+    }
+    if (!result.finalUrl) continue;
     const urls = [result.finalUrl, ...(result.relMe || []), ...(result.sameAs || [])];
     for (const raw of urls) {
       const url = httpsUrl(raw);
@@ -3471,8 +3498,7 @@ function computePivotLeads(pins, options = {}) {
           : { ...source, pinLabel: `${source.pinLabel} → ${result.finalHost || 'resolved page'}`, field: 'resolved page link' };
         add('linked_handle', { handle: account.username, site: account.site, url }, evidence);
         const lead = leads.get(`linked_handle:${account.username.toLowerCase()}`);
-        if (raw === result.finalUrl && result.reciprocal === true && lead.url === url) lead.reciprocal = true;
-        if (raw === result.finalUrl && result.sameAsBacklink === true && lead.url === url) lead.sameAsBacklink = true;
+        if (raw === result.finalUrl) annotate(lead);
       }
     }
   }

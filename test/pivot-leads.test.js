@@ -206,6 +206,43 @@ test('reciprocal wording requires a rel=me backlink for that resolved profile', 
   assert.match(list.innerHTML, /reciprocally linked \(rel=me verified\)/);
 });
 
+test('external links retain the strongest resolution evidence and failed links stay unverified', () => {
+  const { ctx, list } = context();
+  ctx.pinnedItems = [pin('1', { links: ['https://www.other.test/path/', 'https://failed.test/'] })];
+  const result = { pinId: '1', sourceUrl: 'https://origin.test/alice',
+    url: 'https://other.test:443/path', finalUrl: 'https://other.test/path',
+    relMe: ['https://origin.test/alice'], sameAs: [] };
+  ctx.resolvedPivotLinks = [result, { pinId: '1', sourceUrl: result.sourceUrl,
+    url: 'https://failed.test/', error: 'Unable to resolve link' }];
+  for (const [flags, wording] of [
+    [{}, 'linked from profile (unverified, could be anyone)'],
+    [{ sameAsBacklink: true }, 'sameAs backlink observed (unverified, could be anyone)'],
+    [{ reciprocal: true }, 'reciprocally linked (rel=me verified)'],
+  ]) {
+    Object.assign(result, { reciprocal: false, sameAsBacklink: false }, flags);
+    ctx.renderPivotLeads();
+    assert.ok(list.innerHTML.includes(wording));
+    assert.ok(list.innerHTML.includes('link not resolved — unverified'));
+  }
+  ctx.resolvedPivotLinks.push({ ...result, reciprocal: false, sameAsBacklink: false });
+  const lead = ctx.computePivotLeads(ctx.pinnedItems, { resolved: ctx.resolvedPivotLinks }).leads
+    .find(item => item.domain === 'other.test');
+  assert.equal(lead.reciprocal, true);
+  assert.equal(lead.verdictContribution, 'none');
+});
+
+test('variant URLs preserve evidence on deduplicated linked handles and source backlinks', () => {
+  const { ctx } = context();
+  const pins = [pin('1', { links: ['https://example.test/other/'] })];
+  const result = { pinId: '1', sourceUrl: pins[0].url, url: 'https://example.test/other/',
+    finalUrl: 'https://www.example.test:443/other', relMe: ['https://example.test/alice'],
+    sameAs: [], reciprocal: true };
+  const leads = ctx.computePivotLeads(pins, { resolved: [result] }).leads;
+  assert.equal(leads.length, 1);
+  assert.equal(leads[0].reciprocal, true);
+  assert.equal(leads[0].url, pins[0].profile.links[0]);
+});
+
 test('probing requires a valid handle and an idle scan', () => {
   const { ctx } = context();
   ctx.probePivotHandle('new_handle');
