@@ -386,7 +386,7 @@ function normaliseCount(raw) {
 function finalise(field, raw, rule, ctx) {
   if (field === 'groups') {
     if (!Array.isArray(raw) || raw.some(item => typeof item !== 'string')) return null;
-    const groups = [...new Set(raw.map(item => stripTags(item).slice(0, 40)).filter(Boolean))].slice(0, 10);
+    const groups = [...new Set(raw.map(item => stripTags(item.replace(/[\u0000-\u001f\u007f-\u009f]/g, '')).slice(0, 40)).filter(Boolean))].slice(0, 10);
     return groups.length ? groups : null;
   }
   const reject = new Set((ctx.hint.rejectValues && ctx.hint.rejectValues[field]) || []);
