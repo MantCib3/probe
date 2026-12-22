@@ -8,8 +8,8 @@
  * app state, JSON API bodies) onto a fixed set of card fields. Which schema
  * is trusted per source comes from metadata-hints.json, which the accuracy
  * lab generates by comparing real accounts against random controls. Sources
- * without hints get nothing: the failure mode is "less detail", never
- * "wrong detail". Nothing here is stored.
+ * without hints get nothing except identity-matched Discourse JSON. The
+ * failure mode is "less detail", never "wrong detail". Nothing here is stored.
  */
 
 const fs = require('fs');
@@ -471,6 +471,7 @@ function extractProfileWithProvenance(site, username, body, contentType, pageUrl
   // admin, moderator and title are intentionally not interpreted as account state.
   for (const [field, entry] of Object.entries(mapped)) {
     if (field === 'contactEmail' || Object.hasOwn(result.profile, field)) continue;
+    if (hint?.accountObject?.identityKey === entry.key && ['name', 'accountId'].includes(field)) continue;
     const flag = hint?.accountObject?.requireTrue?.[field];
     if (flag && readKeyPath(account, flag) !== true) continue;
     let raw = entry.value;
