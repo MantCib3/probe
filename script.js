@@ -912,7 +912,6 @@ function mountTurnstile(surface, containerId, sitekey) {
   if (state.rendered) return;
   const container = document.getElementById(containerId);
   if (!container || !window.turnstile) return;
-  state.rendered = true;
   state.widgetId = window.turnstile.render(container, {
     sitekey             : sitekey,
     action              : TURNSTILE_ACTIONS[surface] || surface,
@@ -923,10 +922,11 @@ function mountTurnstile(surface, containerId, sitekey) {
     theme               : 'light',
     size                : surface === 'scan' ? 'normal' : 'flexible',
   });
+  state.rendered = true;
 }
 
 // Ensures window.turnstile is loaded, mounts (if needed) the widget for
-// `surface`, waits up to 120 seconds for a token — giving the user time to complete
+// `surface`, waits up to 60 seconds for a token — giving the user time to complete
 // an interactive challenge if Cloudflare decides to show one — then
 // returns it. Overlapping waits share the challenge; the next attempt resets it.
 function acquireTurnstileToken(surface, containerId) {
@@ -935,22 +935,42 @@ function acquireTurnstileToken(surface, containerId) {
   state.error = false;
   const container = document.getElementById(containerId);
   state.inFlight = (async () => {
-    for (let i = 0; i < 20 && !window.turnstile; i++) {
-      await new Promise(r => setTimeout(r, 100));
-    }
+    let polls = 0;
     container?.classList.add('turnstile-active');
+    container?.scrollIntoView?.({ behavior: 'smooth', block: 'center' });
+    const sitekeyPromise = loadTurnstileSitekey();
+    while (polls < 100 && !window.turnstile) {
+      await new Promise(r => setTimeout(r, 100));
+      polls++;
+    }
+    if (!window.turnstile || !container) return '';
     if (state.rendered && window.turnstile && state.widgetId !== null) {
       state.token = null;
-      try { window.turnstile.reset(state.widgetId); } catch (_) {}
+      window.turnstile.reset(state.widgetId);
     } else {
-      mountTurnstile(surface, containerId, await loadTurnstileSitekey());
+      mountTurnstile(surface, containerId, await sitekeyPromise);
     }
-    for (let i = 0; i < 1200 && !state.token && !state.error; i++) {
+    if (!state.rendered) return '';
+    while (polls < 600 && !state.token && !state.error) {
       await new Promise(r => setTimeout(r, 100));
+      polls++;
     }
     return state.error ? '' : state.token || '';
-  })().finally(() => {
+  })().catch(error => {
+    console.error(`[turnstile] unable to mount or reset widget on "${surface}":`, error);
+    return '';
+  }).then(token => {
+    if (!token && state.rendered && state.widgetId !== null) {
+      try { window.turnstile?.reset(state.widgetId); } catch (_) {
+        try { window.turnstile?.remove(state.widgetId); } catch (_) {}
+        state.widgetId = null;
+        state.rendered = false;
+      }
+    }
+    return token;
+  }).finally(() => {
     state.token = null;
+    state.error = false;
     container?.classList.remove('turnstile-active');
     state.inFlight = null;
   });
@@ -1628,7 +1648,7 @@ async function resolvePivotLinks() {
   status.textContent = 'Complete the security check to resolve links.';
   try {
     const cfToken = await acquireTurnstileToken('aux', 'turnstileContainerAux');
-    if (!cfToken) throw new Error('Security check failed.');
+    if (!cfToken) throw new Error('Security check failed or timed out.');
     status.textContent = 'Resolving public links…';
     const response = await fetch('/api/link-graph', { method: 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ links: inputs, cfToken }) });
@@ -1638,7 +1658,7 @@ async function resolvePivotLinks() {
     status.textContent = `Resolved ${data.results.filter(result => result.finalUrl).length} of ${inputs.length} links.`;
     renderPivotLeads();
   } catch (error) {
-    status.textContent = error.message || 'Unable to resolve links.';
+    status.textContent = `${error.message || 'Unable to resolve links.'} Please retry.`;
   } finally { button.disabled = false; }
 }
 
