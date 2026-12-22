@@ -32,6 +32,9 @@ function tokenWaitFixture(filename) {
     } },
     document: { getElementById: () => null, addEventListener: () => {} },
   });
+  if (filename === 'script.js') {
+    vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'client', 'util.js'), 'utf8'), context);
+  }
   vm.runInContext(fs.readFileSync(path.join(__dirname, '..', filename), 'utf8'), context);
   context.document.getElementById = () => container;
   vm.runInContext("turnstileSitekeyPromise = Promise.resolve('fixture-sitekey')", context);

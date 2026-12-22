@@ -7,7 +7,8 @@ const test = require('node:test');
 const vm = require('node:vm');
 const { buildEnrichment } = require('../lib/enrichment');
 
-const script = fs.readFileSync(path.join(__dirname, '..', 'script.js'), 'utf8');
+const util = fs.readFileSync(path.join(__dirname, '..', 'client', 'util.js'), 'utf8');
+const script = util + '\n' + fs.readFileSync(path.join(__dirname, '..', 'script.js'), 'utf8');
 function between(start, end) {
   const first = script.indexOf(start);
   const last = script.indexOf(end, first);
@@ -61,7 +62,7 @@ function pinContext() {
     resultsGrid: { querySelector: () => null }, CSS: { escape: x => x },
     linkMatchers: [{ name: 'Example', regex: /^example\.test\/([A-Za-z0-9._-]{1,50})\/?$/i }],
   });
-  vm.runInContext(between('function escHtml(', '\nfunction humanizeReasons('), context);
+  vm.runInContext(util + '\n' + functionSlice('saveCaseNotes'), context);
   vm.runInContext(between('function setPaidRecoveryCodeConfigured(', '\nfunction revealPaidPanelIfEnabled('), context);
   vm.runInContext(between('function httpsUrl(', '\nfunction isPrivateProfileHost('), context);
   vm.runInContext(between('function isPrivateProfileHost(', '\nconst ENRICHMENT_FIELDS'), context);

@@ -5,7 +5,7 @@ const CleanCSS = require('clean-css');
 
 const root = __dirname;
 const ASSETS = [
-  { inputs: ['script.js'], output: 'script.min.js', type: 'js' },
+  { inputs: ['client/util.js', 'script.js'], output: 'script.min.js', type: 'js' },
   { input: 'roadmap.js', output: 'roadmap.min.js', type: 'js' },
   { input: 'recover.js', output: 'recover.min.js', type: 'js' },
   { input: 'styles.css', output: 'styles.min.css', type: 'css' },
