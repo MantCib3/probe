@@ -5166,6 +5166,32 @@ function exportProfile(profile) {
     if (typeof value === 'string') out[key] = stripControls(value, key === 'bio' ? 10000 : 1000);
     else if (typeof value === 'number' || typeof value === 'boolean') out[key] = value;
   }
+  if (Object.prototype.hasOwnProperty.call(profile, 'lastPosted') &&
+      typeof profile.lastPosted === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(profile.lastPosted) &&
+      typeof validEnrichmentDate === 'function' &&
+      validEnrichmentDate(`${profile.lastPosted}T00:00:00Z`)) {
+    out.lastPosted = profile.lastPosted;
+  }
+  for (const key of ['trustLevel', 'badgeCount', 'profileViews', 'timeRead']) {
+    const value = profile[key];
+    if (!Object.prototype.hasOwnProperty.call(profile, key) || !Number.isSafeInteger(value) || value < 0 ||
+        (key === 'trustLevel' && value > 10)) continue;
+    out[key] = value;
+  }
+  if (Object.prototype.hasOwnProperty.call(profile, 'groups') &&
+      Array.isArray(profile.groups) && profile.groups.every(value => typeof value === 'string')) {
+    out.groups = [...new Set(profile.groups.map(value => stripControls(value).trim().slice(0, 40)).filter(Boolean))].slice(0, 10);
+  }
+  for (const [key, max] of [['pronouns', 40], ['timezone', 64], ['title', 80]]) {
+    if (Object.prototype.hasOwnProperty.call(profile, key) && typeof profile[key] === 'string') {
+      out[key] = stripControls(profile[key]).trim().slice(0, max);
+    }
+  }
+  for (const key of ['isAdmin', 'isModerator']) {
+    if (Object.prototype.hasOwnProperty.call(profile, key) && typeof profile[key] === 'boolean') {
+      out[key] = profile[key];
+    }
+  }
   out.picture = typeof profile.picture === 'string' ? (safeCaseUrl(profile.picture) === '#' ? null : safeCaseUrl(profile.picture)) : null;
   out.links = Array.isArray(profile.links)
     ? profile.links.filter(v => typeof v === 'string').map(v => safeCaseUrl(v)).filter(v => v !== '#').slice(0, 100)
@@ -6141,13 +6167,19 @@ function exportMarkdown(mode = null) {
         for (const [key, label] of [
           ['name', 'Name'], ['bio', 'Bio'], ['location', 'Location'], ['joined', 'Joined'],
           ['followers', 'Followers'], ['following', 'Following'], ['posts', 'Posts'],
-          ['accountId', 'Account ID'], ['lastActive', 'Last active'], ['contactEmail', 'Contact email'],
+          ['accountId', 'Account ID'], ['lastActive', 'Last active'], ['lastPosted', 'Last posted'],
+          ['trustLevel', 'Trust level'], ['badgeCount', 'Badge count'], ['groups', 'Groups'],
+          ['pronouns', 'Pronouns'], ['timezone', 'Timezone'], ['title', 'Title'],
+          ['profileViews', 'Profile views'], ['timeRead', 'Time read'], ['contactEmail', 'Contact email'],
         ]) {
-          if (profile[key] !== null && profile[key] !== undefined && profile[key] !== '') {
-            lines.push(`  - ${label}: ${markdownText(profile[key])}`);
+          const value = Array.isArray(profile[key]) ? profile[key].join(', ') : profile[key];
+          if (value !== null && value !== undefined && value !== '') {
+            lines.push(`  - ${label}: ${markdownText(value)}`);
           }
         }
         if (profile.verified) lines.push('  - Verified: yes');
+        if (profile.isAdmin !== null) lines.push(`  - Admin: ${profile.isAdmin ? 'yes' : 'no'}`);
+        if (profile.isModerator !== null) lines.push(`  - Moderator: ${profile.isModerator ? 'yes' : 'no'}`);
         for (const link of profile.links || []) lines.push(`  - Link: ${mdUrl(link)}`);
         for (const account of profile.linkedAccounts || []) {
           lines.push(`  - Linked account: ${markdownText(account.site)} @${markdownText(account.username)} (${mdUrl(account.url)})`);
@@ -6785,17 +6817,19 @@ function initPlatformsGrid(sites) {
   featured.forEach(site => frag.appendChild(makeChip(site, true)));
   track.appendChild(frag);
 
-  // Update count placeholders. The published count is the active regular
-  // catalogue derived from sites.json — never the catalogued total from
-  // /version.json, which includes gated engine hosts the hero does not check.
-  const count = activeSites.length;
+  // Split active catalogue entries into automatic checks and manual-only links.
+  const manualCount = activeSites.filter(s => s.undetectable).length;
+  const automaticCount = activeSites.length - manualCount;
   document.querySelectorAll('#heroCount, #siteCount, .step-count').forEach(el => {
-    el.textContent = count;
+    el.textContent = automaticCount;
+  });
+  document.querySelectorAll('.manual-count').forEach(el => {
+    el.textContent = manualCount;
   });
 
   // Update search hint
   const hint = $('searchHint');
-  if (hint) hint.innerHTML = `${count} platforms &nbsp;·&nbsp; social · developer · gaming · content · and more`;
+  if (hint) hint.innerHTML = `${automaticCount} automatic · ${manualCount} manual`;
 }
 
 /* ── Profile details (public page fields read during the scan) ───────── */
@@ -7088,9 +7122,9 @@ function profileProvenanceHtml(profile, enrichment, isCurrentCapture = false) {
     ['joined', 'Joined'], ['followers', 'Followers'], ['following', 'Following'],
     ['posts', 'Posts'], ['verified', 'Verified'], ['accountId', 'Account ID'],
     ['lastActive', 'Last active'], ['lastPosted', 'Last posted'], ['trustLevel', 'Trust level'],
-    ['badgeCount', 'Badges'], ['groups', 'Groups'], ['pronouns', 'Pronouns'], ['timezone', 'Time zone'],
-    ['title', 'Title'], ['profileViews', 'Profile views'], ['timeRead', 'Time read (seconds)'],
-    ['isAdmin', 'Administrator'], ['isModerator', 'Moderator'],
+    ['badgeCount', 'Badge count'], ['groups', 'Groups'], ['pronouns', 'Pronouns'], ['timezone', 'Timezone'],
+    ['title', 'Title'], ['profileViews', 'Profile views'], ['timeRead', 'Time read'],
+    ['isAdmin', 'Admin'], ['isModerator', 'Moderator'],
     ['contactEmail', 'Public email'], ['links', 'Links'],
   ];
   const lines = [];
@@ -7790,7 +7824,7 @@ function csvCell(value) {
 }
 
 function buildCsvRows(subset) {
-  const header = 'Name,Category,Status,Confidence,Reasons,URL,Profile name,Bio,Picture,Location,Joined,Followers,Links,Format rule,Method,Following,Posts,Verified,Account ID,Last active,Public email,Linked accounts,Evidence hash,Classifier version,Catalogue hash,Checked at,Enrichment fetched,Field provenance';
+  const header = 'Name,Category,Status,Confidence,Reasons,URL,Profile name,Bio,Picture,Location,Joined,Followers,Links,Format rule,Method,Following,Posts,Verified,Account ID,Last active,Public email,Linked accounts,Evidence hash,Classifier version,Catalogue hash,Checked at,Enrichment fetched,Field provenance,Last posted,Trust level,Badge count,Groups,Pronouns,Timezone,Title,Profile views,Time read,Admin,Moderator';
   const rows = subset.map(r => {
     const profile = r.status === 'found' ? normaliseProfile(r.profile) : null;
     const p = profile || {};
@@ -7813,7 +7847,10 @@ function buildCsvRows(subset) {
      Array.isArray(p.linkedAccounts) ? p.linkedAccounts.map(a => `${a.site}:${a.username}:${safeCaseUrl(a.url) === '#' ? '' : safeCaseUrl(a.url)}`).join(' ') : '',
      provenance.evidenceHash || e.evidenceHash || '', provenance.classifierVersion || e.classifierVersion || '',
      provenance.catalogueHash || e.catalogueHash || '', e.checkedAt || provenance.observedAt || '',
-     fetchedAt || '', fieldProvenance]
+     fetchedAt || '', fieldProvenance, p.lastPosted || '', p.trustLevel ?? '', p.badgeCount ?? '',
+     Array.isArray(p.groups) ? p.groups.join('|') : '', p.pronouns || '', p.timezone || '', p.title || '',
+     p.profileViews ?? '', p.timeRead ?? '', p.isAdmin === true ? 'yes' : p.isAdmin === false ? 'no' : '',
+     p.isModerator === true ? 'yes' : p.isModerator === false ? 'no' : '']
       .map(csvCell)
       .join(',');
   });
@@ -8329,9 +8366,12 @@ document.addEventListener('DOMContentLoaded', () => {
   fetch('./sites.json').then(r => r.ok ? r.json() : Promise.reject(new Error('Sites request failed')))
     .then(sites => { buildLinkMatchers(sites); initPlatformsGrid(sites); })
     .catch(() => {
-      // Fallback count — update if site list size changes
+      // Fallback counts — update if the automatic/manual site totals change.
       document.querySelectorAll('#heroCount, #siteCount, .step-count').forEach(el => {
-        el.textContent = '424';
+        el.textContent = '374';
+      });
+      document.querySelectorAll('.manual-count').forEach(el => {
+        el.textContent = '50';
       });
     });
 

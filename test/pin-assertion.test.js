@@ -267,18 +267,32 @@ test('CSV retains evidence and field provenance alongside format rules', () => {
   const { context } = pinContext();
   vm.runInContext(between('function safeCaseUrl(', '\nfunction caseExportFilename('), context);
   vm.runInContext(between('function csvCell(', '\nfunction exportCsv('), context);
+  const widenedProfile = {
+    ...profile, lastPosted: '2026-01-02', trustLevel: 0, badgeCount: 2,
+    groups: ['=group', 'community'], pronouns: 'they/them', timezone: 'UTC',
+    title: '=2+2', profileViews: 0, timeRead: 7, isAdmin: false, isModerator: true,
+  };
+  const widenedFields = Object.fromEntries([
+    'lastPosted', 'trustLevel', 'badgeCount', 'groups', 'pronouns', 'timezone', 'title',
+    'profileViews', 'timeRead', 'isAdmin', 'isModerator',
+  ].map(field => [field, { schema: 'meta', epistemicState: 'extracted' }]));
   context.result = {
-    ...result,
+    ...result, profile: widenedProfile,
     formatReason: 'matched format',
     enrichment: buildEnrichment({
       site: { name: 'Example', sourceId: 'example', url: 'https://example.test/{}' },
-      username: 'alice', profile,
-      fields: { bio: { schema: 'meta', epistemicState: 'extracted' } },
+      username: 'alice', profile: widenedProfile,
+      fields: { bio: { schema: 'meta', epistemicState: 'extracted' }, ...widenedFields },
       fetchedAt: '2026-01-03T04:05:06Z',
     }),
   };
   const csv = vm.runInContext('buildCsvRows([result])', context);
   const [header, row] = csv.split('\r\n');
+  const widenedColumns = ['Last posted', 'Trust level', 'Badge count', 'Groups', 'Pronouns',
+    'Timezone', 'Title', 'Profile views', 'Time read', 'Admin', 'Moderator'];
+  assert.deepEqual(header.split(',').slice(-widenedColumns.length), widenedColumns);
+  assert.equal(header.split(',').length, row.split(',').length);
+  assert.ok(row.endsWith('"2026-01-02","0","2","\'=group|community","they/them","UTC","\'=2+2","0","7","no","yes"'));
   assert.match(header, /Format rule,Method/);
   assert.match(header, /Evidence hash,Classifier version,Catalogue hash,Checked at,Enrichment fetched,Field provenance/);
   assert.match(row, /"matched format"/);
