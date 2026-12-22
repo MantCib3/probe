@@ -1,7 +1,7 @@
 name: Post-deploy verification
 
 # Render deploys on push; this waits for the new commit to go live and
-# verifies it. Production = main on MantCib3/probe; everything else = staging.
+# verifies it. Only main and staging on MantCib3/probe are supported.
 on:
   push:
     branches: [main, staging]
@@ -31,9 +31,24 @@ jobs:
           # DNS/Cloudflare breakage is caught, not bypassed via the Render
           # origin. If Cloudflare returns 403 to Actions again, allowlist
           # narrowly on the checker User-Agent (PROBE-deploy-check/1.0) for
-          # the verification paths; do not exempt automation broadly.
-          ORIGIN: ${{ vars.DEPLOY_ORIGIN || ((github.repository == 'MantCib3/probe' && github.ref_name == 'main') && 'https://usernameprobe.com' || 'https://probe-staging.onrender.com') }}
-        run: node scripts/verify-deploy.js "$ORIGIN" "${{ github.sha }}" --timeout-min 25 --report deployment-report.json
+          # GET/HEAD exact paths: /version.json, /, /blog/, /sites.json,
+          # /roadmap, /llms.txt, /api/staging-health,
+          # /api/staging-billing-health, /api/staging-billing-recovery,
+          # and /api/staging-billing-stripe-health.
+          # POST probes are separate and must not be included in this rule.
+          # A UA is spoofable; do not exempt automation broadly or bypass
+          # the custom domain. Bot Fight Mode may still block the checker.
+          REPOSITORY: ${{ github.repository }}
+          BRANCH: ${{ github.ref_name }}
+          COMMIT: ${{ github.sha }}
+        run: |
+          if [ "$REPOSITORY" != "MantCib3/probe" ]; then echo "Unsupported repository"; exit 1; fi
+          case "$BRANCH" in
+            main) ORIGIN=https://usernameprobe.com ;;
+            staging) ORIGIN=https://probe-staging.onrender.com ;;
+            *) echo "Unsupported branch: $BRANCH"; exit 1 ;;
+          esac
+          node scripts/verify-deploy.js "$ORIGIN" "$COMMIT" --timeout-min 25 --report deployment-report.json
       - name: Retain stamped deployment evidence
         if: always()
         uses: actions/upload-artifact@v4
