@@ -1490,11 +1490,14 @@ function renderNextProbe() {
     }
 }
 
+let resolvedPivotLinks = [];
+
 function renderPivotLeads() {
   const list = $('npPivotLeadsList');
   if (!list) return;
   const computed = computePivotLeads(pinnedItems, { currentUsername: lastScannedTarget,
-    reviews: typeof analystState !== 'undefined' ? analystState.pivotLeadReviews : [] });
+    reviews: typeof analystState !== 'undefined' ? analystState.pivotLeadReviews : [],
+    resolved: typeof resolvedPivotLinks !== 'undefined' ? resolvedPivotLinks : [] });
   if (!pinnedItems.length) {
     list.innerHTML = '<p class="np-empty">Pin a found result to see pivot leads from its captured profile.</p>';
     return;
@@ -1511,6 +1514,7 @@ function renderPivotLeads() {
       const link = href !== '#' ? `<a href="${escHtml(href)}" target="_blank" rel="noopener noreferrer">Open ${lead.kind === 'external_domain' ? 'domain' : 'profile'}</a>` : '';
       return `<article class="np-nextprobe-card">
         <strong>${escHtml(labels[lead.kind])}: ${escHtml(lead.handle ? `@${lead.handle}` : lead.domain)}</strong>
+        ${lead.kind === 'linked_handle' ? `<p>${lead.reciprocal ? 'reciprocally linked (rel=me verified)' : 'linked from profile (unverified, could be anyone)'}</p>` : ''}
         <p>${lead.vettingState === 'vetted' ? 'Vetted by you' : 'Unreviewed'}</p>
         ${lead.rarity ? `<p>${escHtml(({ distinctive: 'Distinctive', ordinary: 'Ordinary', common_looking: 'Common-looking' })[lead.rarity.category])} spelling — ${escHtml(lead.rarity.reasons.join(', '))}. Spelling heuristic only, not measured frequency.</p>` : ''}
         ${lead.reviewReason ? `<p>Review reason: ${escHtml(lead.reviewReason)}</p>` : ''}
@@ -1596,6 +1600,45 @@ function probePivotHandle(handle) {
   if (scanActive || typeof handle !== 'string' || !/^[A-Za-z0-9._-]{1,50}$/.test(handle)) return;
   usernameInput.value = handle;
   scanBtn.click();
+}
+
+async function resolvePivotLinks() {
+  const button = $('npResolveLinks');
+  const status = $('npResolveLinksStatus');
+  if (!button || !status || button.disabled) return;
+  const inputs = [];
+  for (const pin of pinnedItems) {
+    if (pin.status !== 'found' || ['excluded', 'rejected'].includes(pin.analystDisposition)) continue;
+    const sourceUrl = httpsUrl(pin.url);
+    const profile = normaliseProfile(pin.profile);
+    if (!sourceUrl || !profile) continue;
+    const bioUrls = (profile.bio || '').match(/https:\/\/[^\s<>"']+/gi) || [];
+    for (const raw of [...profile.links, ...bioUrls.map(url => url.replace(/[).,;]+$/, ''))]) {
+      const url = httpsUrl(raw);
+      if (url && !inputs.some(item => item.url === url && item.sourceUrl === sourceUrl)) {
+        inputs.push({ url, sourceUrl, handle: pin.username, sourceId: pin.sourceId, pinId: pin.localId });
+      }
+      if (inputs.length >= 12) break;
+    }
+    if (inputs.length >= 12) break;
+  }
+  if (!inputs.length) { status.textContent = 'No eligible public links to resolve.'; return; }
+  button.disabled = true;
+  status.textContent = 'Complete the security check to resolve links.';
+  try {
+    const cfToken = await acquireTurnstileToken('aux', 'turnstileContainerAux');
+    if (!cfToken) throw new Error('Security check failed.');
+    status.textContent = 'Resolving public links…';
+    const response = await fetch('/api/link-graph', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ links: inputs, cfToken }) });
+    const data = await readApiResponse(response);
+    if (!response.ok || !Array.isArray(data.results)) throw new Error(data.error || 'Unable to resolve links.');
+    resolvedPivotLinks = data.results.map((result, index) => ({ ...result, pinId: inputs[index]?.pinId }));
+    status.textContent = `Resolved ${data.results.filter(result => result.finalUrl).length} of ${inputs.length} links.`;
+    renderPivotLeads();
+  } catch (error) {
+    status.textContent = error.message || 'Unable to resolve links.';
+  } finally { button.disabled = false; }
 }
 
 function renderClusters() {
@@ -3343,6 +3386,27 @@ function computePivotLeads(pins, options = {}) {
     const linked = leads.get(`linked_handle:${mention.handle.toLowerCase()}`);
     if (linked) add('linked_handle', { handle: linked.handle, site: linked.site, url: linked.url }, mention.source);
     else add('bio_mention', { handle: mention.handle }, mention.source);
+  }
+  for (const result of Array.isArray(options.resolved) ? options.resolved : []) {
+    const pin = (Array.isArray(pins) ? pins : []).find(item => item.localId === result.pinId && item.status === 'found' &&
+      !['excluded', 'rejected'].includes(item.analystDisposition) && httpsUrl(item.url) === result.sourceUrl);
+    if (!pin || !result.finalUrl) continue;
+    const source = { pinId: pin.localId, pinLabel: stripControls(`${pin.name || 'Source'}${pin.username ? ` @${pin.username}` : ''}`),
+      field: 'resolved link', provenance: null };
+    const urls = [result.finalUrl, ...(result.relMe || []), ...(result.sameAs || [])];
+    for (const raw of urls) {
+      const url = httpsUrl(raw);
+      if (!url) continue;
+      for (const account of linkedAccountsFor([url])) {
+        if (account.username.toLowerCase() === String(pin.username || '').toLowerCase() ||
+            account.username.toLowerCase() === current) continue;
+        const evidence = raw === result.finalUrl ? source
+          : { ...source, pinLabel: `${source.pinLabel} → ${result.finalHost || 'resolved page'}`, field: 'resolved page link' };
+        add('linked_handle', { handle: account.username, site: account.site, url }, evidence);
+        const lead = leads.get(`linked_handle:${account.username.toLowerCase()}`);
+        if (raw === result.finalUrl && result.reciprocal === true && lead.url === url) lead.reciprocal = true;
+      }
+    }
   }
   const reviews = new Map((Array.isArray(options.reviews) ? options.reviews : []).map(item => [item.key, item]));
   for (const lead of leads.values()) {
@@ -8064,6 +8128,7 @@ document.addEventListener('DOMContentLoaded', () => {
   initEvents();
   initFadeIn();
   initContactForm();
+  $('npResolveLinks')?.addEventListener('click', resolvePivotLinks);
   renderPivotSources();
 
   // Fetch the sitekey ahead of time so it's ready the moment the widget

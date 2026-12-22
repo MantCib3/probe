@@ -174,6 +174,21 @@ test('renders escaped, unverified leads without network actions', () => {
   assert.match(code, /safeUrl\(/);
 });
 
+test('reciprocal wording requires a rel=me backlink for that resolved profile', () => {
+  const { ctx, list } = context();
+  ctx.pinnedItems = [pin('1', { links: ['https://example.test/other'] })];
+  ctx.resolvedPivotLinks = [{ pinId: '1', sourceUrl: 'https://origin.test/alice',
+    finalUrl: 'https://example.test/other', finalHost: 'example.test', relMe: [], sameAs: [],
+    reciprocal: false }];
+  ctx.renderPivotLeads();
+  assert.match(list.innerHTML, /linked from profile \(unverified, could be anyone\)/);
+  assert.doesNotMatch(list.innerHTML, /reciprocally linked/);
+  ctx.resolvedPivotLinks[0].reciprocal = true;
+  ctx.resolvedPivotLinks[0].relMe = ['https://origin.test/alice'];
+  ctx.renderPivotLeads();
+  assert.match(list.innerHTML, /reciprocally linked \(rel=me verified\)/);
+});
+
 test('probing requires a valid handle and an idle scan', () => {
   const { ctx } = context();
   ctx.probePivotHandle('new_handle');

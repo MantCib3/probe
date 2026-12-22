@@ -34,7 +34,7 @@ const {
 } = require('./lib/static');
 const { handlePostEndpoint } = require('./lib/routes/contact');
 const { handleLabProbe, handleScan, handleQuickCheck } = require('./lib/routes/scan');
-const { handleEmailCheck, handlePhoneCheck, handleDomainCheck } = require('./lib/routes/intel');
+const { handleEmailCheck, handlePhoneCheck, handleDomainCheck, handleLinkGraph } = require('./lib/routes/intel');
 const {
   handleLinkPreview, handleVerify, handleOgImage, handleFetchPage, handleSnapshot,
 } = require('./lib/routes/page-tools');
@@ -111,7 +111,11 @@ const server = http.createServer((req, res) => {
 
   // Route POST requests to dedicated handlers
   if (req.method === 'POST') {
-    if (pathname === '/api/contact' || pathname === '/api/report') {
+    if (pathname === '/api/link-graph') {
+      handleLinkGraph(req, res).catch(() => {
+        if (!res.writableEnded && !res.destroyed) { res.writeHead(500); res.end('Internal Server Error'); }
+      });
+    } else if (pathname === '/api/contact' || pathname === '/api/report') {
       handlePostEndpoint(pathname, req, res).catch(() => {
         if (!res.writableEnded) { res.writeHead(500); res.end('Internal Server Error'); }
       });
@@ -129,6 +133,7 @@ const server = http.createServer((req, res) => {
   }
 
   if (req.method === 'HEAD') return handleHead(res, pathname);
+  if (pathname === '/api/link-graph') { res.writeHead(405, { Allow: 'POST' }); return res.end(); }
 
   if (Object.hasOwn(PUBLIC_AUX_POLICIES, pathname)) {
     const ip = getClientIp(req);
