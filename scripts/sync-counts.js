@@ -27,6 +27,7 @@ const rules = [
     [/<strong id="heroCount">\d+<\/strong>/g, `<strong id="heroCount">${automatic}</strong>`],
     [/<span class="step-count">\d*<\/span>/g, `<span class="step-count">${automatic}</span>`],
     [/<span class="manual-count">\d+<\/span>/g, `<span class="manual-count">${manual}</span>`],
+    [/<strong class="manual-count">\d+<\/strong>/g, `<strong class="manual-count">${manual}</strong>`],
   ]],
   ['script.js', [
     [/document\.querySelectorAll\('#heroCount, #siteCount, \.step-count'\)\.forEach\(el => \{\s*el\.textContent = '\d+';/g,

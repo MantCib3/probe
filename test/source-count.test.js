@@ -23,6 +23,7 @@ const references = {
     `<strong id="heroCount">${automatic}</strong>`,
     `<span class="step-count">${automatic}</span>`,
     `<span class="manual-count">${manual}</span>`,
+    `<strong class="manual-count">${manual}</strong>`,
   ],
   'script.js': [`el.textContent = '${automatic}';`, `el.textContent = '${manual}';`],
   'script.min.js': [`textContent="${automatic}"`, `textContent="${manual}"`],

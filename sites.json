@@ -7400,7 +7400,9 @@
     "category": "social",
     "checkMethod": "message",
     "errorMsg": "\"ok\":true",
-    "expectedStatus": 200
+    "expectedStatus": 200,
+    "undetectable": true,
+    "caveat": "Manual check: nightly run 51030984021 (2026-12-22) false-found all three negative controls (site_expected_status); the registration-check endpoint returned 200 without the \"ok\":true availability marker and the source has no positive identity marker, so absence of its error string was treated as presence. robots.txt disallows /user/, so no permitted route exists to recalibrate it. Demoted pending a verified positive marker via a permitted route."
   },
   {
     "name": "Wimkin-PublicProfile",
