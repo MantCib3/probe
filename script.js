@@ -1514,7 +1514,7 @@ function renderPivotLeads() {
       const link = href !== '#' ? `<a href="${escHtml(href)}" target="_blank" rel="noopener noreferrer">Open ${lead.kind === 'external_domain' ? 'domain' : 'profile'}</a>` : '';
       return `<article class="np-nextprobe-card">
         <strong>${escHtml(labels[lead.kind])}: ${escHtml(lead.handle ? `@${lead.handle}` : lead.domain)}</strong>
-        ${lead.kind === 'linked_handle' ? `<p>${lead.reciprocal ? 'reciprocally linked (rel=me verified)' : 'linked from profile (unverified, could be anyone)'}</p>` : ''}
+        ${lead.kind === 'linked_handle' ? `<p>${lead.reciprocal ? 'reciprocally linked (rel=me verified)' : lead.sameAsBacklink ? 'sameAs backlink observed (unverified, could be anyone)' : 'linked from profile (unverified, could be anyone)'}</p>` : ''}
         <p>${lead.vettingState === 'vetted' ? 'Vetted by you' : 'Unreviewed'}</p>
         ${lead.rarity ? `<p>${escHtml(({ distinctive: 'Distinctive', ordinary: 'Ordinary', common_looking: 'Common-looking' })[lead.rarity.category])} spelling — ${escHtml(lead.rarity.reasons.join(', '))}. Spelling heuristic only, not measured frequency.</p>` : ''}
         ${lead.reviewReason ? `<p>Review reason: ${escHtml(lead.reviewReason)}</p>` : ''}
@@ -3405,6 +3405,7 @@ function computePivotLeads(pins, options = {}) {
         add('linked_handle', { handle: account.username, site: account.site, url }, evidence);
         const lead = leads.get(`linked_handle:${account.username.toLowerCase()}`);
         if (raw === result.finalUrl && result.reciprocal === true && lead.url === url) lead.reciprocal = true;
+        if (raw === result.finalUrl && result.sameAsBacklink === true && lead.url === url) lead.sameAsBacklink = true;
       }
     }
   }
@@ -6952,6 +6953,17 @@ function profileBlockHtml(profile, enrichment = null, isCurrentCapture = false) 
   if (profile.followers !== null) facts.push(`<span>${escHtml(compactCount(profile.followers))} followers</span>`);
   if (profile.following !== null) facts.push(`<span>${escHtml(compactCount(profile.following))} following</span>`);
   if (profile.posts !== null) facts.push(`<span>${escHtml(compactCount(profile.posts))} posts</span>`);
+  if (profile.lastPosted) facts.push(`<span>Last posted ${escHtml(profile.lastPosted)}</span>`);
+  if (profile.trustLevel != null) facts.push(`<span>Trust level ${escHtml(profile.trustLevel)}</span>`);
+  if (profile.badgeCount != null) facts.push(`<span>${escHtml(compactCount(profile.badgeCount))} badges</span>`);
+  if (profile.groups?.length) facts.push(`<span>Groups: ${escHtml(profile.groups.join(', '))}</span>`);
+  if (profile.pronouns) facts.push(`<span>Pronouns: ${escHtml(profile.pronouns)}</span>`);
+  if (profile.timezone) facts.push(`<span>Time zone: ${escHtml(profile.timezone)}</span>`);
+  if (profile.title) facts.push(`<span>Title: ${escHtml(profile.title)}</span>`);
+  if (profile.profileViews != null) facts.push(`<span>${escHtml(compactCount(profile.profileViews))} profile views</span>`);
+  if (profile.timeRead != null) facts.push(`<span>${escHtml(compactCount(profile.timeRead))} seconds read</span>`);
+  if (profile.isAdmin != null) facts.push(`<span>Administrator: ${profile.isAdmin ? 'yes' : 'no'}</span>`);
+  if (profile.isModerator != null) facts.push(`<span>Moderator: ${profile.isModerator ? 'yes' : 'no'}</span>`);
   if (profile.contactEmail) facts.push(`<span title="Shown publicly on the profile">${escHtml(profile.contactEmail)}</span>`);
   const linkedAccounts = Array.isArray(profile.linkedAccounts) ? profile.linkedAccounts : [];
   const links = Array.isArray(profile.links) ? profile.links : [];

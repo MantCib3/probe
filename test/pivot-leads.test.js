@@ -141,6 +141,19 @@ test('accepts twelve links and validates new profile fields', () => {
   assert.equal(ctx.normaliseProfile({ trustLevel: 11, badgeCount: -1, groups: ['ok', 1], lastPosted: '2021-02-29' }), null);
 });
 
+test('profile cards render new values safely including false roles', () => {
+  const { ctx } = context();
+  vm.runInContext(between('function compactCount(', '\nfunction attachProfileAvatar('), ctx);
+  const profile = ctx.normaliseProfile({ title: '<title>', groups: ['<group>'], isAdmin: false,
+    isModerator: true, profileViews: 0, timeRead: 12, trustLevel: 0 });
+  const html = ctx.profileBlockHtml(profile);
+  assert.match(html, /Title: &lt;title&gt;/);
+  assert.match(html, /Groups: &lt;group&gt;/);
+  assert.match(html, /Administrator: no/);
+  assert.match(html, /Moderator: yes/);
+  assert.match(html, /0 profile views/);
+});
+
 test('caps leads and sources deterministically without hiding truncation', () => {
   const { ctx } = context();
   const pins = Array.from({ length: 25 }, (_, i) => pin(String(i), { bio: `@handle${String(i).padStart(2, '0')}` }));
@@ -183,6 +196,10 @@ test('reciprocal wording requires a rel=me backlink for that resolved profile', 
   ctx.renderPivotLeads();
   assert.match(list.innerHTML, /linked from profile \(unverified, could be anyone\)/);
   assert.doesNotMatch(list.innerHTML, /reciprocally linked/);
+  ctx.resolvedPivotLinks[0].sameAsBacklink = true;
+  ctx.renderPivotLeads();
+  assert.match(list.innerHTML, /sameAs backlink observed \(unverified, could be anyone\)/);
+  assert.doesNotMatch(list.innerHTML, /rel=me verified/);
   ctx.resolvedPivotLinks[0].reciprocal = true;
   ctx.resolvedPivotLinks[0].relMe = ['https://origin.test/alice'];
   ctx.renderPivotLeads();

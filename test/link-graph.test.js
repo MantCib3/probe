@@ -103,5 +103,6 @@ test('route emits verified clues only for a rel=me backlink to the source profil
   const { results } = JSON.parse(res.body);
   assert.equal(results[0].clue.epistemicState, 'verified');
   assert.equal(results[0].clue.kind, 'profile_link');
+  assert.equal(results[0].clue.verdictContribution, 'none');
   assert.equal(results[1].clue.epistemicState, 'extracted');
 });
