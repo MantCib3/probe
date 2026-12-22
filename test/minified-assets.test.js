@@ -2,17 +2,40 @@
 
 const assert = require('node:assert/strict');
 const fs = require('node:fs/promises');
+const os = require('node:os');
 const path = require('node:path');
 const test = require('node:test');
-const { ASSETS, minifyJavaScript, minifyCss } = require('../build-assets');
+const vm = require('node:vm');
+const { ASSETS, buildAsset } = require('../build-assets');
 
 const root = path.join(__dirname, '..');
 
-for (const { input, output, type } of ASSETS) {
-  test(`${output} matches ${input}`, async () => {
-    const source = await fs.readFile(path.join(root, input), 'utf8');
-    const committed = await fs.readFile(path.join(root, output), 'utf8');
-    const minified = await (type === 'js' ? minifyJavaScript : minifyCss)(source, input);
-    assert.equal(committed, minified, `${output} is stale; run npm run build:assets`);
+function assertFresh(committed, minified, output) {
+  assert.deepEqual(committed, Buffer.from(minified), `${output} is stale; run npm run build:assets`);
+}
+
+for (const asset of ASSETS) {
+  test(`${asset.output} matches its sources`, async () => {
+    const committed = await fs.readFile(path.join(root, asset.output));
+    const minified = await buildAsset(asset);
+    assertFresh(committed, minified, asset.output);
   });
 }
+
+test('stale guard rejects a tampered minified asset', async () => {
+  const asset = ASSETS.find(({ output }) => output === 'script.min.js');
+  const minified = await buildAsset(asset);
+  const committed = await fs.readFile(path.join(root, asset.output));
+  assert.throws(() => assertFresh(Buffer.concat([committed, Buffer.from(' ')]), minified, asset.output), /script\.min\.js is stale/);
+});
+
+test('multiple inputs are concatenated in order before minification', async t => {
+  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'probe-assets-'));
+  t.after(() => fs.rm(directory, { recursive: true, force: true }));
+  await fs.writeFile(path.join(directory, 'first.js'), 'globalThis.order = [1] // boundary');
+  await fs.writeFile(path.join(directory, 'second.js'), '[2].forEach(value => globalThis.order.push(value))');
+  const result = await buildAsset({ inputs: ['first.js', 'second.js'], type: 'js' }, directory);
+  const context = {};
+  vm.runInNewContext(result, context);
+  assert.deepEqual(Array.from(context.order), [1, 2]);
+});
