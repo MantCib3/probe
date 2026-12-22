@@ -234,6 +234,9 @@ for (const filename of ['script.js', 'script.min.js']) {
       fetch: async () => response,
       document: { getElementById: id => elements[id] || null, addEventListener() {} },
     });
+    if (filename === 'script.js') {
+      vm.runInContext(fs.readFileSync(path.join(root, 'client', 'util.js'), 'utf8'), context);
+    }
     vm.runInContext(fs.readFileSync(path.join(root, filename), 'utf8'), context);
     vm.runInContext("lastScannedTarget = 'alice'; activeDorkEngine = 'google'", context);
     response = { ok: false, json: async () => ({ ok: false, error: 'Dork lookup failed.' }) };
