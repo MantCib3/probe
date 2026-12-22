@@ -61,3 +61,18 @@ test('metadata identity failure does not downgrade a confirmed existence verdict
   assert.equal(result.status, 'found');
   assert.equal(result.profile, undefined);
 });
+
+test('widened account fields respect identity, privacy flags, and never widen email', () => {
+  const account = { username: 'alice', name: 'Alice Smith', about: 'Private bio',
+    pronouns: 'they/them', timezone: 'UTC', badge_count: 7, email: 'alice@example.com',
+    profileUI: { showName: true, showAbout: false, showLocation: false } };
+  const wrapped = value => ({ entities: { user: { alice: value } } });
+  const result = extract('freeCodeCamp', 'alice', wrapped(account));
+  assert.equal(result.name, 'Alice Smith');
+  assert.equal(result.bio, undefined);
+  assert.equal(result.contactEmail, undefined);
+  assert.equal(result.pronouns, 'they/them');
+  assert.equal(result.badgeCount, 7);
+  assert.equal(extract('freeCodeCamp', 'bob', wrapped(account)), null);
+  assert.equal(extract('freeCodeCamp', 'alice', wrapped({ ...account, profileUI: { ...account.profileUI, isLocked: true } })), null);
+});

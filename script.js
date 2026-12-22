@@ -1490,11 +1490,14 @@ function renderNextProbe() {
     }
 }
 
+let resolvedPivotLinks = [];
+
 function renderPivotLeads() {
   const list = $('npPivotLeadsList');
   if (!list) return;
   const computed = computePivotLeads(pinnedItems, { currentUsername: lastScannedTarget,
-    reviews: typeof analystState !== 'undefined' ? analystState.pivotLeadReviews : [] });
+    reviews: typeof analystState !== 'undefined' ? analystState.pivotLeadReviews : [],
+    resolved: typeof resolvedPivotLinks !== 'undefined' ? resolvedPivotLinks : [] });
   if (!pinnedItems.length) {
     list.innerHTML = '<p class="np-empty">Pin a found result to see pivot leads from its captured profile.</p>';
     return;
@@ -1511,6 +1514,7 @@ function renderPivotLeads() {
       const link = href !== '#' ? `<a href="${escHtml(href)}" target="_blank" rel="noopener noreferrer">Open ${lead.kind === 'external_domain' ? 'domain' : 'profile'}</a>` : '';
       return `<article class="np-nextprobe-card">
         <strong>${escHtml(labels[lead.kind])}: ${escHtml(lead.handle ? `@${lead.handle}` : lead.domain)}</strong>
+        ${lead.kind === 'linked_handle' ? `<p>${lead.reciprocal ? 'reciprocally linked (rel=me verified)' : lead.sameAsBacklink ? 'sameAs backlink observed (unverified, could be anyone)' : 'linked from profile (unverified, could be anyone)'}</p>` : ''}
         <p>${lead.vettingState === 'vetted' ? 'Vetted by you' : 'Unreviewed'}</p>
         ${lead.rarity ? `<p>${escHtml(({ distinctive: 'Distinctive', ordinary: 'Ordinary', common_looking: 'Common-looking' })[lead.rarity.category])} spelling — ${escHtml(lead.rarity.reasons.join(', '))}. Spelling heuristic only, not measured frequency.</p>` : ''}
         ${lead.reviewReason ? `<p>Review reason: ${escHtml(lead.reviewReason)}</p>` : ''}
@@ -1596,6 +1600,45 @@ function probePivotHandle(handle) {
   if (scanActive || typeof handle !== 'string' || !/^[A-Za-z0-9._-]{1,50}$/.test(handle)) return;
   usernameInput.value = handle;
   scanBtn.click();
+}
+
+async function resolvePivotLinks() {
+  const button = $('npResolveLinks');
+  const status = $('npResolveLinksStatus');
+  if (!button || !status || button.disabled) return;
+  const inputs = [];
+  for (const pin of pinnedItems) {
+    if (pin.status !== 'found' || ['excluded', 'rejected'].includes(pin.analystDisposition)) continue;
+    const sourceUrl = httpsUrl(pin.url);
+    const profile = normaliseProfile(pin.profile);
+    if (!sourceUrl || !profile) continue;
+    const bioUrls = (profile.bio || '').match(/https:\/\/[^\s<>"']+/gi) || [];
+    for (const raw of [...profile.links, ...bioUrls.map(url => url.replace(/[).,;]+$/, ''))]) {
+      const url = httpsUrl(raw);
+      if (url && !inputs.some(item => item.url === url && item.sourceUrl === sourceUrl)) {
+        inputs.push({ url, sourceUrl, handle: pin.username, sourceId: pin.sourceId, pinId: pin.localId });
+      }
+      if (inputs.length >= 12) break;
+    }
+    if (inputs.length >= 12) break;
+  }
+  if (!inputs.length) { status.textContent = 'No eligible public links to resolve.'; return; }
+  button.disabled = true;
+  status.textContent = 'Complete the security check to resolve links.';
+  try {
+    const cfToken = await acquireTurnstileToken('aux', 'turnstileContainerAux');
+    if (!cfToken) throw new Error('Security check failed.');
+    status.textContent = 'Resolving public links…';
+    const response = await fetch('/api/link-graph', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ links: inputs, cfToken }) });
+    const data = await readApiResponse(response);
+    if (!response.ok || !Array.isArray(data.results)) throw new Error(data.error || 'Unable to resolve links.');
+    resolvedPivotLinks = data.results.map((result, index) => ({ ...result, pinId: inputs[index]?.pinId }));
+    status.textContent = `Resolved ${data.results.filter(result => result.finalUrl).length} of ${inputs.length} links.`;
+    renderPivotLeads();
+  } catch (error) {
+    status.textContent = error.message || 'Unable to resolve links.';
+  } finally { button.disabled = false; }
 }
 
 function renderClusters() {
@@ -3297,7 +3340,7 @@ function computePivotLeads(pins, options = {}) {
   for (const [index, pin] of (Array.isArray(pins) ? pins : []).entries()) {
     if (!pin || pin.status !== 'found' || pin.analystDisposition === 'excluded' || pin.analystDisposition === 'rejected') continue;
     if (!pin.profile) continue;
-    if (Array.isArray(pin.profile?.links) && pin.profile.links.length > 5) continue;
+    if (Array.isArray(pin.profile?.links) && pin.profile.links.length > 12) continue;
     const profile = normaliseProfile(pin.profile);
     if (!profile) continue;
     const enrichment = normaliseEnrichment(pin.enrichment, profile);
@@ -3331,7 +3374,7 @@ function computePivotLeads(pins, options = {}) {
     const bio = profile.bio || '';
     if (/[\u0000-\u001f\u007f-\u009f\u200e\u200f\u202a-\u202e\u2066-\u2069]/u.test(bio)) continue;
     const urls = bio.match(/https:\/\/[^\s<>"']+/gi) || [];
-    for (const url of urls.slice(0, 5)) considerUrl(url.replace(/[).,;]+$/, ''), 'bio');
+    for (const url of urls.slice(0, 12)) considerUrl(url.replace(/[).,;]+$/, ''), 'bio');
     const re = /(?:^|[\s(])@([A-Za-z0-9._-]{2,50})(?![A-Za-z0-9._-])/g;
     for (const match of bio.matchAll(re)) {
       const handle = match[1].replace(/[._-]+$/, '');
@@ -3343,6 +3386,28 @@ function computePivotLeads(pins, options = {}) {
     const linked = leads.get(`linked_handle:${mention.handle.toLowerCase()}`);
     if (linked) add('linked_handle', { handle: linked.handle, site: linked.site, url: linked.url }, mention.source);
     else add('bio_mention', { handle: mention.handle }, mention.source);
+  }
+  for (const result of Array.isArray(options.resolved) ? options.resolved : []) {
+    const pin = (Array.isArray(pins) ? pins : []).find(item => item.localId === result.pinId && item.status === 'found' &&
+      !['excluded', 'rejected'].includes(item.analystDisposition) && httpsUrl(item.url) === result.sourceUrl);
+    if (!pin || !result.finalUrl) continue;
+    const source = { pinId: pin.localId, pinLabel: stripControls(`${pin.name || 'Source'}${pin.username ? ` @${pin.username}` : ''}`),
+      field: 'resolved link', provenance: null };
+    const urls = [result.finalUrl, ...(result.relMe || []), ...(result.sameAs || [])];
+    for (const raw of urls) {
+      const url = httpsUrl(raw);
+      if (!url) continue;
+      for (const account of linkedAccountsFor([url])) {
+        if (account.username.toLowerCase() === String(pin.username || '').toLowerCase() ||
+            account.username.toLowerCase() === current) continue;
+        const evidence = raw === result.finalUrl ? source
+          : { ...source, pinLabel: `${source.pinLabel} → ${result.finalHost || 'resolved page'}`, field: 'resolved page link' };
+        add('linked_handle', { handle: account.username, site: account.site, url }, evidence);
+        const lead = leads.get(`linked_handle:${account.username.toLowerCase()}`);
+        if (raw === result.finalUrl && result.reciprocal === true && lead.url === url) lead.reciprocal = true;
+        if (raw === result.finalUrl && result.sameAsBacklink === true && lead.url === url) lead.sameAsBacklink = true;
+      }
+    }
   }
   const reviews = new Map((Array.isArray(options.reviews) ? options.reviews : []).map(item => [item.key, item]));
   for (const lead of leads.values()) {
@@ -6633,7 +6698,7 @@ function normaliseProfile(raw) {
     name     : text(raw.name, 80),
     bio      : text(raw.bio, 280),
     location : text(raw.location, 80),
-    links    : Array.isArray(raw.links) ? raw.links.map(httpsUrl).filter(Boolean).slice(0, 5) : [],
+    links    : Array.isArray(raw.links) ? [...new Set(raw.links.map(httpsUrl).filter(Boolean))].slice(0, 12) : [],
     joined   : day(raw.joined),
     followers: count(raw.followers),
     following: count(raw.following),
@@ -6642,17 +6707,34 @@ function normaliseProfile(raw) {
     accountId: typeof raw.accountId === 'string' && /^[A-Za-z0-9_:.-]{1,64}$/.test(raw.accountId) ? raw.accountId : null,
     lastActive: day(raw.lastActive),
     contactEmail: typeof raw.contactEmail === 'string' && /^[^\s@<>"]{1,64}@[^\s@<>"]{1,190}$/.test(raw.contactEmail) ? raw.contactEmail : null,
+    lastPosted: day(raw.lastPosted) && validEnrichmentDate(`${raw.lastPosted}T00:00:00Z`) ? raw.lastPosted : null,
+    trustLevel: Number.isSafeInteger(raw.trustLevel) && raw.trustLevel >= 0 && raw.trustLevel <= 10 ? raw.trustLevel : null,
+    badgeCount: Number.isSafeInteger(raw.badgeCount) && raw.badgeCount >= 0 ? raw.badgeCount : null,
+    groups: Array.isArray(raw.groups) && raw.groups.every(v => typeof v === 'string')
+      ? [...new Set(raw.groups.map(v => stripControls(v).trim().slice(0, 40)).filter(Boolean))].slice(0, 10) : null,
+    pronouns: text(typeof raw.pronouns === 'string' ? stripControls(raw.pronouns) : null, 40),
+    timezone: text(typeof raw.timezone === 'string' ? stripControls(raw.timezone) : null, 64),
+    title: text(typeof raw.title === 'string' ? stripControls(raw.title) : null, 80),
+    profileViews: Number.isSafeInteger(raw.profileViews) && raw.profileViews >= 0 ? raw.profileViews : null,
+    timeRead: Number.isSafeInteger(raw.timeRead) && raw.timeRead >= 0 ? raw.timeRead : null,
+    isAdmin: typeof raw.isAdmin === 'boolean' ? raw.isAdmin : null,
+    isModerator: typeof raw.isModerator === 'boolean' ? raw.isModerator : null,
   };
+  if (profile.groups && !profile.groups.length) profile.groups = null;
   profile.linkedAccounts = linkedAccountsFor(profile.links);
   const hasAny = profile.picture || profile.name || profile.bio || profile.location || profile.links.length || profile.joined ||
     profile.followers !== null || profile.following !== null || profile.posts !== null || profile.verified || profile.accountId ||
-    profile.lastActive || profile.contactEmail;
+    profile.lastActive || profile.contactEmail || profile.lastPosted || profile.trustLevel !== null ||
+    profile.badgeCount !== null || profile.groups || profile.pronouns || profile.timezone || profile.title ||
+    profile.profileViews !== null || profile.timeRead !== null || profile.isAdmin !== null || profile.isModerator !== null;
   return hasAny ? profile : null;
 }
 
 const ENRICHMENT_FIELDS = new Set([
   'picture', 'name', 'bio', 'location', 'links', 'joined', 'followers', 'following',
   'posts', 'verified', 'accountId', 'lastActive', 'contactEmail',
+  'lastPosted', 'trustLevel', 'badgeCount', 'groups', 'pronouns', 'timezone',
+  'title', 'profileViews', 'timeRead', 'isAdmin', 'isModerator',
 ]);
 const ENRICHMENT_SCHEMAS = new Set([
   'open_graph', 'twitter_card', 'meta', 'html_title', 'json_ld', 'microdata',
@@ -6765,6 +6847,7 @@ function normaliseEnrichment(raw, profile) {
         },
         observedAt,
         fetchedAt: observedAt,
+        ...(['account_json', 'discourse:/u/{}.json'].includes(provenance.endpoint) ? { endpoint: provenance.endpoint } : {}),
       },
     };
   }
@@ -6802,7 +6885,7 @@ function linkedAccountsFor(links) {
     const hit = linkMatchers.find(matcher => matcher.regex.test(bare));
     if (hit) found.push({ site: hit.name, username: bare.match(hit.regex)[1], url: link });
   }
-  return found.slice(0, 5);
+  return found.slice(0, 12);
 }
 
 function compactCount(n) {
@@ -6816,7 +6899,10 @@ function profileProvenanceHtml(profile, enrichment, isCurrentCapture = false) {
     ['picture', 'Picture'], ['name', 'Name'], ['bio', 'Bio'], ['location', 'Location'],
     ['joined', 'Joined'], ['followers', 'Followers'], ['following', 'Following'],
     ['posts', 'Posts'], ['verified', 'Verified'], ['accountId', 'Account ID'],
-    ['lastActive', 'Last active'],
+    ['lastActive', 'Last active'], ['lastPosted', 'Last posted'], ['trustLevel', 'Trust level'],
+    ['badgeCount', 'Badges'], ['groups', 'Groups'], ['pronouns', 'Pronouns'], ['timezone', 'Time zone'],
+    ['title', 'Title'], ['profileViews', 'Profile views'], ['timeRead', 'Time read (seconds)'],
+    ['isAdmin', 'Administrator'], ['isModerator', 'Moderator'],
     ['contactEmail', 'Public email'], ['links', 'Links'],
   ];
   const lines = [];
@@ -6867,6 +6953,17 @@ function profileBlockHtml(profile, enrichment = null, isCurrentCapture = false) 
   if (profile.followers !== null) facts.push(`<span>${escHtml(compactCount(profile.followers))} followers</span>`);
   if (profile.following !== null) facts.push(`<span>${escHtml(compactCount(profile.following))} following</span>`);
   if (profile.posts !== null) facts.push(`<span>${escHtml(compactCount(profile.posts))} posts</span>`);
+  if (profile.lastPosted) facts.push(`<span>Last posted ${escHtml(profile.lastPosted)}</span>`);
+  if (profile.trustLevel != null) facts.push(`<span>Trust level ${escHtml(profile.trustLevel)}</span>`);
+  if (profile.badgeCount != null) facts.push(`<span>${escHtml(compactCount(profile.badgeCount))} badges</span>`);
+  if (profile.groups?.length) facts.push(`<span>Groups: ${escHtml(profile.groups.join(', '))}</span>`);
+  if (profile.pronouns) facts.push(`<span>Pronouns: ${escHtml(profile.pronouns)}</span>`);
+  if (profile.timezone) facts.push(`<span>Time zone: ${escHtml(profile.timezone)}</span>`);
+  if (profile.title) facts.push(`<span>Title: ${escHtml(profile.title)}</span>`);
+  if (profile.profileViews != null) facts.push(`<span>${escHtml(compactCount(profile.profileViews))} profile views</span>`);
+  if (profile.timeRead != null) facts.push(`<span>${escHtml(compactCount(profile.timeRead))} seconds read</span>`);
+  if (profile.isAdmin != null) facts.push(`<span>Administrator: ${profile.isAdmin ? 'yes' : 'no'}</span>`);
+  if (profile.isModerator != null) facts.push(`<span>Moderator: ${profile.isModerator ? 'yes' : 'no'}</span>`);
   if (profile.contactEmail) facts.push(`<span title="Shown publicly on the profile">${escHtml(profile.contactEmail)}</span>`);
   const linkedAccounts = Array.isArray(profile.linkedAccounts) ? profile.linkedAccounts : [];
   const links = Array.isArray(profile.links) ? profile.links : [];
@@ -8043,6 +8140,7 @@ document.addEventListener('DOMContentLoaded', () => {
   initEvents();
   initFadeIn();
   initContactForm();
+  $('npResolveLinks')?.addEventListener('click', resolvePivotLinks);
   renderPivotSources();
 
   // Fetch the sitekey ahead of time so it's ready the moment the widget

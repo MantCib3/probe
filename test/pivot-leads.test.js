@@ -125,8 +125,33 @@ test('ignores ineligible pins and fields and rejects hostile profile data', () =
     pin('5', profile, { analystDisposition: 'rejected' }),
     pin('6', { contactEmail: 'someone@example.test', name: '@somebody', location: '@elsewhere', picture: 'https://other.test/a' }),
     pin('7', { bio: '@bad\u202ehandle', links: ['https://localhost/a', 'javascript:alert(1)'] }),
-    pin('8', { links: Array(6).fill('https://example.test/other') })];
+    pin('8', { links: Array(13).fill('https://example.test/other') })];
   assert.equal(ctx.computePivotLeads(pins).totalLeads, 0);
+});
+
+test('accepts twelve links and validates new profile fields', () => {
+  const { ctx } = context();
+  const links = Array.from({ length: 12 }, (_, i) => `https://example.test/user${i}`);
+  assert.equal(ctx.computePivotLeads([pin('1', { links })]).totalLeads, 12);
+  const profile = plain(ctx.normaliseProfile({ trustLevel: 0, badgeCount: 0, groups: ['one', 'one', 'two\u0000'],
+    pronouns: 'they/them', timezone: 'UTC', lastPosted: '2020-02-29' }));
+  assert.deepEqual(profile.groups, ['one', 'two']);
+  assert.equal(profile.trustLevel, 0);
+  assert.equal(profile.badgeCount, 0);
+  assert.equal(ctx.normaliseProfile({ trustLevel: 11, badgeCount: -1, groups: ['ok', 1], lastPosted: '2021-02-29' }), null);
+});
+
+test('profile cards render new values safely including false roles', () => {
+  const { ctx } = context();
+  vm.runInContext(between('function compactCount(', '\nfunction attachProfileAvatar('), ctx);
+  const profile = ctx.normaliseProfile({ title: '<title>', groups: ['<group>'], isAdmin: false,
+    isModerator: true, profileViews: 0, timeRead: 12, trustLevel: 0 });
+  const html = ctx.profileBlockHtml(profile);
+  assert.match(html, /Title: &lt;title&gt;/);
+  assert.match(html, /Groups: &lt;group&gt;/);
+  assert.match(html, /Administrator: no/);
+  assert.match(html, /Moderator: yes/);
+  assert.match(html, /0 profile views/);
 });
 
 test('caps leads and sources deterministically without hiding truncation', () => {
@@ -160,6 +185,25 @@ test('renders escaped, unverified leads without network actions', () => {
     + between('function renderPivotLeads(', '\nfunction probePivotHandle(');
   assert.doesNotMatch(code, /\bfetch\s*\(|XMLHttpRequest|window\.open|prefetch/i);
   assert.match(code, /safeUrl\(/);
+});
+
+test('reciprocal wording requires a rel=me backlink for that resolved profile', () => {
+  const { ctx, list } = context();
+  ctx.pinnedItems = [pin('1', { links: ['https://example.test/other'] })];
+  ctx.resolvedPivotLinks = [{ pinId: '1', sourceUrl: 'https://origin.test/alice',
+    finalUrl: 'https://example.test/other', finalHost: 'example.test', relMe: [], sameAs: [],
+    reciprocal: false }];
+  ctx.renderPivotLeads();
+  assert.match(list.innerHTML, /linked from profile \(unverified, could be anyone\)/);
+  assert.doesNotMatch(list.innerHTML, /reciprocally linked/);
+  ctx.resolvedPivotLinks[0].sameAsBacklink = true;
+  ctx.renderPivotLeads();
+  assert.match(list.innerHTML, /sameAs backlink observed \(unverified, could be anyone\)/);
+  assert.doesNotMatch(list.innerHTML, /rel=me verified/);
+  ctx.resolvedPivotLinks[0].reciprocal = true;
+  ctx.resolvedPivotLinks[0].relMe = ['https://origin.test/alice'];
+  ctx.renderPivotLeads();
+  assert.match(list.innerHTML, /reciprocally linked \(rel=me verified\)/);
 });
 
 test('probing requires a valid handle and an idle scan', () => {

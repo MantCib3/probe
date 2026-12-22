@@ -24,6 +24,35 @@ test('no hint for a source means no profile', t => {
   assert.equal(metadata.extractProfile(SITE, 'alice', ogPage('<meta property="og:title" content="Alice Smith">'), 'text/html', SITE.url), null);
 });
 
+test('Discourse class requires a matching identity and extracts only explicit safe fields', t => {
+  withHints(t, { Example: { fields: {}, followUp: { url: 'https://example.com/u/{}', fields: { picture: [{ schema: 'open_graph' }] } } } });
+  const site = { ...SITE, apiUrl: 'https://example.com/u/{}.json' };
+  const body = JSON.stringify({ user: { username: 'alice', name: 'Alice Smith',
+    avatar_template: '/letter_avatar/alice/{size}/1.png', bio_excerpt: 'Writer', bio_raw: 'Other bio',
+    location: 'London', website: 'https://personal.example/', created_at: '2020-01-01T00:00:00Z', id: 17,
+    last_seen_at: '2021-02-02T00:00:00Z', last_posted_at: '2021-02-03T00:00:00Z', trust_level: 2,
+    badge_count: 0, groups: [{ name: 'mem\u0085bers' }, 'members', 'artists'],
+    primary_group_name: 'artists', profile_view_count: 42, time_read: 120,
+    pronouns: 'she/her', timezone: 'Europe/London', admin: true, moderator: false,
+    title: 'Administrator', email: 'alice@example.com' } });
+  const result = metadata.extractProfileWithProvenance(site, 'alice', body, 'application/json', 'https://example.com/u/alice.json');
+  assert.equal(Object.keys(result.profile).length, 19);
+  assert.equal(result.profile.picture, 'https://example.com/letter_avatar/alice/240/1.png');
+  assert.equal(result.profile.name, 'Alice Smith');
+  assert.equal(result.profile.bio, 'Writer');
+  assert.deepEqual(result.profile.groups, ['members', 'artists']);
+  assert.equal(result.profile.isAdmin, true);
+  assert.equal(result.profile.isModerator, false);
+  assert.equal(result.profile.title, 'Administrator');
+  assert.deepEqual(metadata.readPlan(site), { maxBytes: 524288, headOnly: false });
+  assert.equal(metadata.followUpPlan(site, 'alice', result.profile), null);
+  for (const meta of Object.values(result.fields)) {
+    assert.deepEqual(meta, { schema: 'account_json', epistemicState: 'observed', endpoint: 'discourse:/u/{}.json' });
+  }
+  assert.equal(metadata.extractProfile(site, 'bob', body, 'application/json', site.url), null);
+  assert.equal(metadata.extractProfile(SITE, 'alice', body, 'application/json', SITE.url), null);
+});
+
 test('template, brand suffix, placeholders and entities are cleaned', t => {
   withHints(t, {
     Example: {
@@ -142,6 +171,21 @@ test('a found result keeps reading past 32 KB to reach profile tags', async t =>
   const result = await probeWithDeadline(site, 'alice', PROBE_DEADLINE_MS).promise;
   assert.equal(result.status, 'found');
   assert.deepEqual(result.profile, { picture: 'https://cdn.example.com/alice.jpg', name: 'Alice Smith' });
+});
+
+test('unhinted Discourse keeps reading its JSON beyond 32 KiB on a found result', async t => {
+  const body = JSON.stringify({ filler: 'x'.repeat(40000), user: { username: 'alice', name: 'Alice Smith', trust_level: 2 } });
+  const port = await serve(t, (req, res) => {
+    res.writeHead(200, { 'content-type': 'application/json' });
+    res.end(body);
+  });
+  const site = { name: 'Local', category: 'test', url: `http://127.0.0.1:${port}/u/{}`,
+    apiUrl: `http://127.0.0.1:${port}/u/{}.json` };
+  withHints(t, {});
+  const result = await probeWithDeadline(site, 'alice', PROBE_DEADLINE_MS).promise;
+  assert.equal(result.status, 'found');
+  assert.equal(result.profile.name, 'Alice Smith');
+  assert.equal(result.profile.trustLevel, 2);
 });
 
 test('a not-found result never reads past the classification window or gets a profile', async t => {
