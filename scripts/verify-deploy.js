@@ -30,10 +30,21 @@ const CHECKER_HEADERS = {
   'user-agent': 'PROBE-deploy-check/1.0 (+https://usernameprobe.com)',
   accept: 'application/json, text/html;q=0.9, */*;q=0.8',
 };
-const get = (route, init = {}) => fetch(new URL(route, origin), {
-  signal: AbortSignal.timeout(90000), redirect: 'manual', ...init,
-  headers: { ...CHECKER_HEADERS, ...(init.headers || {}) },
-});
+const get = async (route, init = {}) => {
+  const url = new URL(route, origin);
+  try {
+    const response = await fetch(url, {
+      signal: AbortSignal.timeout(90000), redirect: 'manual', ...init,
+      headers: { ...CHECKER_HEADERS, ...(init.headers || {}) },
+    });
+    console.log(`${init.method || 'GET'} ${url.href} HTTP ${response.status}` +
+      ` (server=${response.headers.get('server') || 'unknown'}, cf-ray=${response.headers.get('cf-ray') || 'none'})`);
+    return response;
+  } catch (error) {
+    console.log(`${init.method || 'GET'} ${url.href} unreachable (${error.cause?.code || error.name}); cf-ray=none`);
+    throw error;
+  }
+};
 function report(result) {
   const output = { generatedAt: new Date().toISOString(), origin, expectedCommit: commit, ...result };
   console.log(JSON.stringify(output, null, 2));
@@ -43,24 +54,33 @@ function report(result) {
 (async () => {
   const started = Date.now();
   let identity = null;
+  let lastStatus = null;
   while (Date.now() - started < timeoutMs) {
     try {
       const response = await get('/version.json');
+      lastStatus = response.status;
       if (response.ok) {
         identity = await response.json();
         if (identity.commit && identity.commit.startsWith(commit.slice(0, 7))) break;
         console.log(`live commit ${identity.commit || 'unknown'}; waiting for ${commit.slice(0, 7)}`);
       } else {
-        console.log(`/version.json HTTP ${response.status}; waiting` +
-          ` (server=${response.headers.get('server') || 'unknown'}, cf-ray=${response.headers.get('cf-ray') || 'none'})`);
+        console.log('Waiting for deployment identity');
       }
     } catch (error) {
+      lastStatus = null;
       console.log(`unreachable (${error.cause?.code || error.name}); waiting`);
     }
     identity = null;
-    await sleep(20000);
+    await sleep(Math.max(0, Math.min(20000, timeoutMs - (Date.now() - started))));
   }
-  if (!identity) throw new Error(`deploy of ${commit} not live within ${timeoutMs / 60000} min`);
+  if (!identity) {
+    const blocked = lastStatus === 403;
+    const message = blocked ? 'Checker blocked by HTTP 403 while waiting for /version.json; deployment state unknown'
+      : `deploy of ${commit} not live within ${timeoutMs / 60000} min`;
+    report({ status: blocked ? 'checker-blocked' : 'failed', failures: [message] });
+    process.exitCode = 1;
+    return;
+  }
 
   const failures = [];
   const source = fs.readFileSync(path.join(__dirname, '..', 'sites.json'));

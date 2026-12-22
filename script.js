@@ -857,6 +857,7 @@ let lastScannedTarget = ''; // current dork panel target
 let activeDorkEngine  = 'google'; // active tab in dork panel
 let activePivotMode = 'email';
 let dorkResults = [];
+let dorkProvider = '';
 const dorkResultsCache = new Map();
 let dorkSearchGeneration = 0;
 let activeStatusFilter = null; // null = no filter, else a status string
@@ -6368,15 +6369,18 @@ function renderDorkResults(searched, loadPreviews = true) {
   if (!dorkResultsList || !dorkStatus) return;
   if (!dorkResults.length) {
     dorkStatus.textContent = searched
-      ? 'No indexed references found for this engine.'
+      ? 'No indexed references to show.'
       : lastScannedTarget ? `Ready to search ${lastScannedTarget}. Click Search web to continue.` : 'Run a scan to choose a username.';
     dorkResultsList.innerHTML = searched
-      ? '<div class="wmn-empty">No results found for this engine.</div>'
+      ? '<div class="wmn-empty">No results to show.</div>'
       : '<div class="wmn-empty">Press Search web to look for indexed references.</div>';
     return;
   }
-  const engineLabel = activeDorkEngine.charAt(0).toUpperCase() + activeDorkEngine.slice(1);
-  dorkStatus.textContent = `${dorkResults.length} ${engineLabel} results for ${lastScannedTarget || 'current target'}`;
+  const providerLabels = { 'lite-ddg': 'DuckDuckGo Lite', 'bing-html': 'Bing',
+    'proxy-ddg': 'DuckDuckGo via proxy', 'proxy-bing': 'Bing via proxy',
+    'proxy-google': 'Google via proxy', 'proxy-yandex': 'Yandex via proxy' };
+  const providerLabel = providerLabels[dorkProvider] || 'Search provider';
+  dorkStatus.textContent = `${dorkResults.length} results from ${providerLabel} for ${lastScannedTarget || 'current target'}`;
   dorkResultsList.innerHTML = dorkResults.map((item, idx) => {
     const cleanUrl = String(item.url || '').replace(/\s+/g, '');
     const safeHref = escHtml(safeUrl(cleanUrl));
@@ -6452,16 +6456,19 @@ async function runDorkSearch() {
       title: item.title || `Result ${idx + 1}`,
       url: item.url,
       snippet: item.snippet || '',
-      engine: item.engine || engine,
+      provider: item.provider || payload.provider || '',
     }));
-    dorkResultsCache.set(`${target}\n${engine}`, results);
+    const provider = results.length ? payload.provider || results[0].provider : '';
+    dorkResultsCache.set(`${target}\n${engine}`, { results, provider });
     if (activeDorkEngine === engine) {
       dorkResults = results;
+      dorkProvider = provider;
       renderDorkResults(true);
     }
   } catch (err) {
     if (lastScannedTarget === target && dorkSearchGeneration === generation && activeDorkEngine === engine) {
       dorkResults = [];
+      dorkProvider = '';
       dorkStatus.textContent = (err && err.name === 'TimeoutError') ? 'Dork lookup timed out.' : 'Dork lookup failed.';
       dorkResultsList.innerHTML = '<div class="wmn-empty">Search failed. Try again when ready.</div>';
     }
@@ -7503,6 +7510,7 @@ function startScan(username, cfToken) {
   dorkSearchGeneration++;
   dorkResultsCache.clear();
   dorkResults = [];
+  dorkProvider = '';
   renderDorkResults();
 
   currentUsername.textContent = username;
@@ -7974,7 +7982,9 @@ function initEvents() {
       updateDorkPanel(lastScannedTarget);
       const cacheKey = `${lastScannedTarget}\n${activeDorkEngine}`;
       const searched = dorkResultsCache.has(cacheKey);
-      dorkResults = dorkResultsCache.get(cacheKey) || [];
+      const cached = dorkResultsCache.get(cacheKey);
+      dorkResults = cached?.results || [];
+      dorkProvider = cached?.provider || '';
       renderDorkResults(searched, false);
     });
   }
