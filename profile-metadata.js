@@ -21,8 +21,9 @@ const loadCheerio = () => (cheerio = cheerio || require('cheerio'));
 
 const FIELDS = ['picture', 'name', 'bio', 'location', 'links', 'joined', 'followers',
   'following', 'posts', 'verified', 'accountId', 'lastActive', 'contactEmail',
-  'lastPosted', 'trustLevel', 'badgeCount', 'groups', 'pronouns', 'timezone'];
-const COUNT_FIELDS = new Set(['followers', 'following', 'posts', 'trustLevel', 'badgeCount']);
+  'lastPosted', 'trustLevel', 'badgeCount', 'groups', 'pronouns', 'timezone',
+  'title', 'profileViews', 'timeRead', 'isAdmin', 'isModerator'];
+const COUNT_FIELDS = new Set(['followers', 'following', 'posts', 'trustLevel', 'badgeCount', 'profileViews', 'timeRead']);
 const DATE_FIELDS = new Set(['joined', 'lastActive', 'lastPosted']);
 const HEAD_SCHEMAS = new Set(['open_graph', 'twitter_card', 'meta', 'html_title']);
 const MAX_EXTENDED_BYTES = 524288;
@@ -60,6 +61,8 @@ const KEY_MAP = {
   groups: ['groups', 'groupnames'],
   pronouns: ['pronouns'],
   timezone: ['timezone', 'timezonename'],
+  profileViews: ['profileviewcount'],
+  timeRead: ['timeread'],
 };
 const KEY_LOOKUP = {};
 for (const [field, keys] of Object.entries(KEY_MAP)) keys.forEach(k => { if (!KEY_LOOKUP[k]) KEY_LOOKUP[k] = field; });
@@ -273,12 +276,16 @@ try {
 
 function setHints(next) { hints = next && typeof next.sites === 'object' ? next : { sites: {} }; }
 function hintFor(site) { return (site && hints.sites[site.name]) || null; }
+function isDiscourse(site) {
+  return [site?.apiUrl, site?.checkUrl].some(url => typeof url === 'string' && /\/u\/\{\}\.json(?:[?#]|$)/i.test(url));
+}
 
 /* How much of the response the scan should read for this source. The first
  * MAX_BODY bytes still drive classification; extra bytes are only read once
  * the result is already "found", and reading stops at </head> when every
  * trusted schema lives in the head. */
 function readPlan(site) {
+  if (isDiscourse(site)) return { maxBytes: MAX_EXTENDED_BYTES, headOnly: false };
   const hint = hintFor(site);
   if (!hint || !hint.maxBytes) return null;
   return { maxBytes: Math.min(hint.maxBytes, MAX_EXTENDED_BYTES), headOnly: Boolean(hint.headOnly) };
@@ -422,7 +429,10 @@ function finalise(field, raw, rule, ctx) {
       const count = normaliseCount(raw);
       return count !== null && /^\d+$/.test(String(raw)) && count <= 10 ? count : null;
     }
-    case 'badgeCount': return /^\d+$/.test(String(raw)) ? normaliseCount(raw) : null;
+    case 'badgeCount':
+    case 'profileViews':
+    case 'timeRead': return /^\d+$/.test(String(raw)) ? normaliseCount(raw) : null;
+    case 'title': return truncate(value, 80);
     case 'pronouns': return truncate(value, 40);
     case 'timezone': return truncate(value, 64);
     case 'verified': return String(raw) === 'true' ? true : null;
@@ -450,7 +460,7 @@ function extractProfile(site, username, body, contentType, pageUrl) {
 function extractProfileWithProvenance(site, username, body, contentType, pageUrl) {
   const hint = hintFor(site);
   const extracted = extractWith(hint, site, username, body, contentType, pageUrl, true);
-  const discourse = [site?.apiUrl, site?.checkUrl].some(url => typeof url === 'string' && /\/u\/\{\}\.json(?:[?#]|$)/i.test(url));
+  const discourse = isDiscourse(site);
   if (!body || (!discourse && !hint?.accountObject)) return extracted;
   let account;
   try {
@@ -468,7 +478,31 @@ function extractProfileWithProvenance(site, username, body, contentType, pageUrl
   const endpoint = discourse ? 'discourse:/u/{}.json' : 'account_json';
   const mapped = mapObject(Object.fromEntries(Object.entries(account)
     .filter(([key]) => !['title', 'status'].includes(normKey(key)))));
-  // admin, moderator and title are intentionally not interpreted as account state.
+  if (discourse) {
+    delete mapped.name;
+    if (typeof account.name === 'string') mapped.name = { value: account.name, key: 'name' };
+    const bio = account.bio_excerpt || account.bio_raw;
+    if (typeof bio === 'string') mapped.bio = { value: bio, key: 'bio_excerpt' };
+    if (typeof account.title === 'string') mapped.title = { value: account.title, key: 'title' };
+    const groups = [...(Array.isArray(account.groups) ? account.groups.map(group => typeof group === 'string' ? group : group?.name) : []),
+      account.primary_group_name].filter(group => typeof group === 'string');
+    if (groups.length) mapped.groups = { value: groups, key: 'groups' };
+    if (typeof account.avatar_template === 'string') {
+      try {
+        const origin = new URL(site.url.replace(/\{\}/g, 'x')).origin;
+        const picture = new URL(account.avatar_template.replace(/\{size\}/g, '240'), origin);
+        if (picture.protocol === 'https:' && !picture.username && !picture.password) {
+          mapped.picture = { value: picture.href, key: 'avatar_template' };
+        }
+      } catch (_) { /* invalid avatar URL */ }
+    }
+    for (const [field, key] of [['isAdmin', 'admin'], ['isModerator', 'moderator']]) {
+      if (typeof account[key] === 'boolean' && !Object.hasOwn(result.profile, field)) {
+        result.profile[field] = account[key];
+        result.fields[field] = { schema: 'account_json', epistemicState: 'observed', endpoint };
+      }
+    }
+  }
   for (const [field, entry] of Object.entries(mapped)) {
     if (field === 'contactEmail' || Object.hasOwn(result.profile, field)) continue;
     if (hint?.accountObject?.identityKey === entry.key && ['name', 'accountId'].includes(field)) continue;
@@ -477,7 +511,8 @@ function extractProfileWithProvenance(site, username, body, contentType, pageUrl
     let raw = entry.value;
     if (field === 'links') raw = raw.split(' | ').filter(link => /^https?:\/\//i.test(link) && !isSelfLink(link, hostOf(site))).join(' | ');
     if (!raw) continue;
-    const value = finalise(field, raw, {}, ctx);
+    const value = discourse && field === 'picture' && entry.key === 'avatar_template'
+      ? raw : finalise(field, raw, {}, ctx);
     if (value !== null && value !== undefined) {
       result.profile[field] = value;
       result.fields[field] = { schema: 'account_json', epistemicState: 'observed', endpoint };

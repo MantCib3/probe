@@ -25,16 +25,27 @@ test('no hint for a source means no profile', t => {
 });
 
 test('Discourse class requires a matching identity and extracts only explicit safe fields', t => {
-  withHints(t, {});
+  withHints(t, { Example: { fields: {}, followUp: { url: 'https://example.com/u/{}', fields: { picture: [{ schema: 'open_graph' }] } } } });
   const site = { ...SITE, apiUrl: 'https://example.com/u/{}.json' };
   const body = JSON.stringify({ user: { username: 'alice', name: 'Alice Smith',
-    bio_excerpt: 'Writer', last_posted_at: '2021-02-03T00:00:00Z', trust_level: 2,
+    avatar_template: '/letter_avatar/alice/{size}/1.png', bio_excerpt: 'Writer', bio_raw: 'Other bio',
+    location: 'London', website: 'https://personal.example/', created_at: '2020-01-01T00:00:00Z', id: 17,
+    last_seen_at: '2021-02-02T00:00:00Z', last_posted_at: '2021-02-03T00:00:00Z', trust_level: 2,
     badge_count: 0, groups: [{ name: 'members' }, 'members', 'artists'],
-    pronouns: 'she/her', timezone: 'Europe/London', admin: true, moderator: true,
+    primary_group_name: 'artists', profile_view_count: 42, time_read: 120,
+    pronouns: 'she/her', timezone: 'Europe/London', admin: true, moderator: false,
     title: 'Administrator', email: 'alice@example.com' } });
   const result = metadata.extractProfileWithProvenance(site, 'alice', body, 'application/json', 'https://example.com/u/alice.json');
-  assert.deepEqual(result.profile, { name: 'Alice Smith', bio: 'Writer', lastPosted: '2021-02-03',
-    trustLevel: 2, badgeCount: 0, groups: ['members', 'artists'], pronouns: 'she/her', timezone: 'Europe/London' });
+  assert.equal(Object.keys(result.profile).length, 19);
+  assert.equal(result.profile.picture, 'https://example.com/letter_avatar/alice/240/1.png');
+  assert.equal(result.profile.name, 'Alice Smith');
+  assert.equal(result.profile.bio, 'Writer');
+  assert.deepEqual(result.profile.groups, ['members', 'artists']);
+  assert.equal(result.profile.isAdmin, true);
+  assert.equal(result.profile.isModerator, false);
+  assert.equal(result.profile.title, 'Administrator');
+  assert.deepEqual(metadata.readPlan(site), { maxBytes: 524288, headOnly: false });
+  assert.equal(metadata.followUpPlan(site, 'alice', result.profile), null);
   for (const meta of Object.values(result.fields)) {
     assert.deepEqual(meta, { schema: 'account_json', epistemicState: 'observed', endpoint: 'discourse:/u/{}.json' });
   }

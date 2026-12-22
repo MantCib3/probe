@@ -210,12 +210,13 @@ test('captured zero counters require valid provenance and missing or unsupported
 
 test('new enrichment fields enforce types, bounds, and endpoint provenance', () => {
   const observed = { schema: 'account_json', epistemicState: 'observed', endpoint: 'account_json' };
-  const fields = Object.fromEntries(['lastPosted', 'trustLevel', 'badgeCount', 'groups', 'pronouns', 'timezone'].map(field => [field, observed]));
+  const fields = Object.fromEntries(['lastPosted', 'trustLevel', 'badgeCount', 'groups', 'pronouns', 'timezone', 'title', 'profileViews', 'timeRead', 'isAdmin', 'isModerator'].map(field => [field, observed]));
   const build = profile => enrichment.buildEnrichment({ site: { url: 'https://example.com/{}' }, username: 'alice', profile, fields });
   const result = build({ lastPosted: '2020-02-29', trustLevel: 0, badgeCount: 4, groups: ['one', 'one', 'two\u0000'],
-    pronouns: 'they/them', timezone: 'UTC' });
+    pronouns: 'they/them', timezone: 'UTC', isAdmin: false });
   assert.deepEqual(result.fields.groups.value, ['one', 'two']);
   assert.equal(result.fields.trustLevel.value, 0);
+  assert.equal(result.fields.isAdmin.value, false);
   assert.equal(result.fields.lastPosted.provenance.endpoint, 'account_json');
   for (const [field, values] of Object.entries({ lastPosted: ['2021-02-29', 5], trustLevel: [-1, 11, 1.5, '2'],
     badgeCount: [-1, 1.5, Infinity, '3'], groups: ['staff', ['valid', 5]], pronouns: [1], timezone: [{}] })) {

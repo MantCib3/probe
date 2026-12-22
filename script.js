@@ -6649,13 +6649,19 @@ function normaliseProfile(raw) {
       ? [...new Set(raw.groups.map(v => stripControls(v).trim().slice(0, 40)).filter(Boolean))].slice(0, 10) : null,
     pronouns: text(typeof raw.pronouns === 'string' ? stripControls(raw.pronouns) : null, 40),
     timezone: text(typeof raw.timezone === 'string' ? stripControls(raw.timezone) : null, 64),
+    title: text(typeof raw.title === 'string' ? stripControls(raw.title) : null, 80),
+    profileViews: Number.isSafeInteger(raw.profileViews) && raw.profileViews >= 0 ? raw.profileViews : null,
+    timeRead: Number.isSafeInteger(raw.timeRead) && raw.timeRead >= 0 ? raw.timeRead : null,
+    isAdmin: typeof raw.isAdmin === 'boolean' ? raw.isAdmin : null,
+    isModerator: typeof raw.isModerator === 'boolean' ? raw.isModerator : null,
   };
   if (profile.groups && !profile.groups.length) profile.groups = null;
   profile.linkedAccounts = linkedAccountsFor(profile.links);
   const hasAny = profile.picture || profile.name || profile.bio || profile.location || profile.links.length || profile.joined ||
     profile.followers !== null || profile.following !== null || profile.posts !== null || profile.verified || profile.accountId ||
     profile.lastActive || profile.contactEmail || profile.lastPosted || profile.trustLevel !== null ||
-    profile.badgeCount !== null || profile.groups || profile.pronouns || profile.timezone;
+    profile.badgeCount !== null || profile.groups || profile.pronouns || profile.timezone || profile.title ||
+    profile.profileViews !== null || profile.timeRead !== null || profile.isAdmin !== null || profile.isModerator !== null;
   return hasAny ? profile : null;
 }
 
@@ -6663,6 +6669,7 @@ const ENRICHMENT_FIELDS = new Set([
   'picture', 'name', 'bio', 'location', 'links', 'joined', 'followers', 'following',
   'posts', 'verified', 'accountId', 'lastActive', 'contactEmail',
   'lastPosted', 'trustLevel', 'badgeCount', 'groups', 'pronouns', 'timezone',
+  'title', 'profileViews', 'timeRead', 'isAdmin', 'isModerator',
 ]);
 const ENRICHMENT_SCHEMAS = new Set([
   'open_graph', 'twitter_card', 'meta', 'html_title', 'json_ld', 'microdata',
@@ -6829,6 +6836,8 @@ function profileProvenanceHtml(profile, enrichment, isCurrentCapture = false) {
     ['posts', 'Posts'], ['verified', 'Verified'], ['accountId', 'Account ID'],
     ['lastActive', 'Last active'], ['lastPosted', 'Last posted'], ['trustLevel', 'Trust level'],
     ['badgeCount', 'Badges'], ['groups', 'Groups'], ['pronouns', 'Pronouns'], ['timezone', 'Time zone'],
+    ['title', 'Title'], ['profileViews', 'Profile views'], ['timeRead', 'Time read (seconds)'],
+    ['isAdmin', 'Administrator'], ['isModerator', 'Moderator'],
     ['contactEmail', 'Public email'], ['links', 'Links'],
   ];
   const lines = [];
