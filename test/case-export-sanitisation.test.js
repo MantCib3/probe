@@ -333,6 +333,35 @@ test('v1 and v2 evidence fixtures round-trip without rehashing pins', () => {
   assert.throws(() => context.parseCaseBundle(JSON.stringify({ ...v1, evidenceSchemaVersion: 3 })), /Unsupported/);
 });
 
+test('avatar export contains only a valid hash and observation time and redaction removes local-only hashes', () => {
+  const context = makeContext({
+    sanitiseAnalystState: state => JSON.parse(JSON.stringify(state)),
+    analystSourceKey: pin => pin.sourceId || '',
+    computePivotLeads: () => ({ leads: [] }),
+  });
+  vm.runInContext(['stripControls', 'safeUrl', 'safeCaseUrl', 'isIsoTimestamp', 'exportEvidence',
+    'exportProfile', 'exportProvenance', 'exportResult', 'buildRedactedExport'].map(functionSlice).join('\n'), context);
+  context.contentPictureReference = () => 'cdn.example/avatar.png';
+  const avatar = { hash: '0123456789abcdef', observedAt: '2026-12-22T00:00:00Z',
+    pictureReference: 'cdn.example/avatar.png', width: 48, height: 48, format: 'png', bytes: 'secret-image' };
+  const publicPin = context.exportResult({ name: 'Public', localId: 'public', profile: { picture: 'https://cdn.example/avatar.png' }, avatarHash: avatar });
+  const privatePin = context.exportResult({ name: 'Private', localId: 'private', analystHandling: 'local_only',
+    avatarHash: { ...avatar, hash: 'fedcba9876543210' } });
+  // The actual exporter only accepts analyst handling after sanitisation.
+  privatePin.analystHandling = 'local_only';
+  assert.deepEqual(JSON.parse(JSON.stringify(publicPin.avatarHash)),
+    { hash: avatar.hash, observedAt: avatar.observedAt });
+  assert.equal(context.exportResult({ avatarHash: { ...avatar, hash: '<script>' } }).avatarHash, undefined);
+  assert.equal(context.exportResult({ avatarHash: { ...avatar, observedAt: 'bad' } }).avatarHash, undefined);
+  assert.equal(context.exportResult({ avatarHash: { ...avatar, pictureReference: 'stale' } }).avatarHash, undefined);
+  const state = { clusters: [], pivotLeadReviews: [], actions: [], ach: { ratings: {}, diagnosticity: {}, assumptions: [], sensitivity: [] },
+    nextProbeTasks: [], nextProbeDismissals: [], clusterSuggestionDismissals: [] };
+  const redacted = context.buildRedactedExport([publicPin, privatePin], {}, state);
+  assert.equal(redacted.pins.length, 1);
+  assert.equal(redacted.pins[0].avatarHash.hash, avatar.hash);
+  assert.doesNotMatch(JSON.stringify(redacted), /fedcba9876543210|secret-image|pictureReference/);
+});
+
 test('oversized case exports warn instead of downloading an unimportable bundle', () => {
   const warnings = [];
   let downloaded = false;

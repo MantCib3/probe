@@ -29,7 +29,9 @@
   },
   "dependencies": {
     "cheerio": "1.2.0",
+    "jpeg-js": "0.4.4",
     "pg": "^8.16.3",
+    "pngjs": "7.0.0",
     "stripe": "^23.1.0"
   }
 }
