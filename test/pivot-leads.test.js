@@ -6,7 +6,8 @@ const path = require('node:path');
 const test = require('node:test');
 const vm = require('node:vm');
 
-const script = fs.readFileSync(path.join(__dirname, '..', 'script.js'), 'utf8');
+const script = fs.readFileSync(path.join(__dirname, '..', 'client', 'util.js'), 'utf8') +
+  '\n' + fs.readFileSync(path.join(__dirname, '..', 'script.js'), 'utf8');
 function between(start, end) {
   const first = script.indexOf(start);
   const last = script.indexOf(end, first + start.length);

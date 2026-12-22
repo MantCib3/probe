@@ -29,6 +29,15 @@ test('stale guard rejects a tampered minified asset', async () => {
   assert.throws(() => assertFresh(Buffer.concat([committed, Buffer.from(' ')]), minified, asset.output), /script\.min\.js is stale/);
 });
 
+test('script bundle loads helpers before the application', async () => {
+  const asset = ASSETS.find(({ output }) => output === 'script.min.js');
+  assert.deepEqual(asset.inputs, ['client/util.js', 'script.js']);
+  const util = await fs.readFile(path.join(root, asset.inputs[0]), 'utf8');
+  const context = vm.createContext({ URL });
+  vm.runInContext(util + '\nglobalThis.result = [encodePlainText("<test>"), mdUrl("https://example.test/"), validateUsername("alice")];', context);
+  assert.deepEqual(Array.from(context.result), ['&lt;test&gt;', 'https://example.test/', null]);
+});
+
 test('multiple inputs are concatenated in order before minification', async t => {
   const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'probe-assets-'));
   t.after(() => fs.rm(directory, { recursive: true, force: true }));

@@ -7,7 +7,8 @@ const test = require('node:test');
 const vm = require('node:vm');
 
 const root = path.join(__dirname, '..');
-const script = fs.readFileSync(path.join(root, 'script.js'), 'utf8');
+const script = fs.readFileSync(path.join(root, 'client', 'util.js'), 'utf8') +
+  '\n' + fs.readFileSync(path.join(root, 'script.js'), 'utf8');
 const html = fs.readFileSync(path.join(root, 'index.html'), 'utf8');
 function between(start, end) {
   const first = script.indexOf(start);
@@ -235,7 +236,7 @@ test('HTML includes the opt-in comparison and cache-busted script', () => {
   assert.match(html, /images are fetched only when you click Compare avatar images/);
   assert.match(html, /not face recognition/);
   assert.match(html, /id="npCompareAvatarsStatus" aria-live="polite"/);
-  assert.match(html, /script\.min\.js\?v=43/);
+  assert.match(html, /script\.min\.js\?v=44/);
 });
 
 function hashPin(id, hash, extra = {}) {
