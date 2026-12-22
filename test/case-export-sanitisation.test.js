@@ -125,6 +125,72 @@ test('CSV formulas, pipe and percent cells are neutralised and quotes are escape
   assert.equal(vm.runInContext("csvCell('A'.repeat(12000)).length", context), 1002);
 });
 
+test('widened profile fields are sanitised and round-trip with matching provenance', () => {
+  const context = makeContext({
+    CASE_BUNDLE_MAX_BYTES: 10 * 1024 * 1024,
+    isPrivateProfileHost: () => false,
+    linkMatchers: [],
+  });
+  const support = [
+    functionSlice('stripControls'), functionSlice('safeUrl'), functionSlice('safeCaseUrl'),
+    functionSlice('httpsUrl'), functionSlice('normaliseProfile'),
+    between('const ENRICHMENT_FIELDS', '\nfunction safeProvenanceHost('),
+    functionSlice('safeProvenanceHost'), functionSlice('normaliseEnrichment'),
+    functionSlice('linkedAccountsFor'), functionSlice('localId'),
+    ...['exportEvidence', 'exportProfile', 'exportProvenance', 'exportResult',
+      'validateCaseBundle', 'parseCaseBundle'].map(functionSlice),
+  ].join('\n');
+  vm.runInContext(support, context);
+
+  const rawProfile = {
+    lastPosted: '2026-12-01', trustLevel: 0, badgeCount: 3,
+    groups: [' one ', 'one', 'two\u0000', ...Array.from({ length: 10 }, (_, i) => `g${i}`)],
+    pronouns: ` they/them\u0000${'x'.repeat(50)}`, timezone: 'UTC', title: '=2+2',
+    profileViews: 0, timeRead: 12, isAdmin: false, isModerator: true,
+  };
+  const expectedProfile = context.normaliseProfile(context.exportProfile(rawProfile));
+  assert.equal(expectedProfile.trustLevel, 0);
+  assert.equal(expectedProfile.isAdmin, false);
+  assert.deepEqual(JSON.parse(JSON.stringify(expectedProfile.groups)),
+    ['one', 'two', ...Array.from({ length: 8 }, (_, i) => `g${i}`)]);
+  assert.equal(expectedProfile.pronouns.length, 40);
+
+  const exportedFields = context.exportProfile({
+    lastPosted: '2026-02-30', trustLevel: 11, badgeCount: -1,
+    groups: ['valid', 1], pronouns: 4, profileViews: Number.MAX_SAFE_INTEGER + 1,
+    timeRead: -1, isAdmin: 'false', isModerator: 0,
+  });
+  for (const field of ['lastPosted', 'trustLevel', 'badgeCount', 'groups', 'pronouns',
+    'profileViews', 'timeRead', 'isAdmin', 'isModerator']) {
+    assert.equal(Object.hasOwn(exportedFields, field), false, field);
+  }
+  assert.equal(context.exportProfile({ title: 'x'.repeat(100) }).title.length, 80);
+
+  const fields = Object.fromEntries(Object.keys(rawProfile).map(field => [field, {
+    value: expectedProfile[field],
+    provenance: { schema: 'meta', epistemicState: 'extracted',
+      source: { host: 'example.test' }, observedAt: '2026-12-22T00:00:00Z' },
+  }]));
+  const result = context.exportResult({
+    name: 'Example', status: 'found', profile: rawProfile,
+    enrichment: { schemaVersion: 1, kind: 'profile_enrichment', verdictContribution: 'none',
+      observedAt: '2026-12-22T00:00:00Z',
+      source: { sourceId: 'fixture', name: 'Fixture', host: 'example.test' }, fields },
+  });
+  const bundle = JSON.stringify({
+    bundleVersion: 1, schemaVersion: 1, evidenceSchemaVersion: 1,
+    caseId: 'case-wide', title: 'Wide fields', generatedAt: '2026-12-22T00:00:00Z',
+    pins: [result], captures: [],
+  });
+  const imported = context.parseCaseBundle(bundle).pins[0];
+  for (const field of Object.keys(rawProfile)) {
+    assert.deepEqual(JSON.parse(JSON.stringify(imported.profile[field])),
+      JSON.parse(JSON.stringify(expectedProfile[field])), field);
+    assert.deepEqual(JSON.parse(JSON.stringify(imported.enrichment.fields[field].value)),
+      JSON.parse(JSON.stringify(expectedProfile[field])), `${field} provenance value`);
+  }
+});
+
 test('case Markdown export treats pinned fields and URLs as untrusted text', async () => {
   const context = makeContext({
     $: id => id === 'npTitle'
@@ -134,7 +200,12 @@ test('case Markdown export treats pinned fields and URLs as untrusted text', asy
       name: 'Bob',
       url: 'javascript:alert(1)',
       status: 'found',
-      profile: { name: '# injected', bio: '[bad](javascript:x)', links: ['javascript:x'] },
+      profile: {
+        name: '# injected', bio: '[bad](javascript:x)', links: ['javascript:x'],
+        lastPosted: '2026-01-02', trustLevel: 0, badgeCount: 1, groups: ['one', 'two'],
+        pronouns: 'they/them', timezone: 'UTC', title: 'Community member',
+        profileViews: 0, timeRead: 3, isAdmin: false, isModerator: false,
+      },
       reasonCodes: ['# forged'],
       evidence: { checkedAt: '<time>', method: 'http', statusCode: 200 },
     }],
@@ -157,6 +228,11 @@ test('case Markdown export treats pinned fields and URLs as untrusted text', asy
   assert.doesNotMatch(text, /\n## forged|\n# forged/);
   assert.match(text, /\\#/);
   assert.match(text, /\[url withheld\]/);
+  for (const line of ['Last posted: 2026\\-01\\-02', 'Trust level: 0', 'Badge count: 1',
+    'Groups: one, two', 'Pronouns: they/them', 'Timezone: UTC', 'Title: Community member',
+    'Profile views: 0', 'Time read: 3', 'Admin: no', 'Moderator: no']) {
+    assert.ok(text.includes(line), `${line}\n${text}`);
+  }
 });
 
 test('togglePin copies provenance for the local case without mutating the result', () => {

@@ -17,9 +17,15 @@ const { total, automatic, manual } = counts;
 // Every place the live site states the current source count. Historical
 // campaign write-ups intentionally keep the counts that were true at the time.
 const references = {
-  'index.html': [`across ${total} functional`, `<span id="siteCount">${total}</span>`, `<strong id="heroCount">${total}</strong>`],
-  'script.js': [`el.textContent = '${total}';`],
-  'script.min.js': [`textContent="${total}"`],
+  'index.html': [
+    `across ${automatic} sources automatically, with ${manual} more manual-check links`,
+    `<span id="siteCount">${automatic}</span>`,
+    `<strong id="heroCount">${automatic}</strong>`,
+    `<span class="step-count">${automatic}</span>`,
+    `<span class="manual-count">${manual}</span>`,
+  ],
+  'script.js': [`el.textContent = '${automatic}';`, `el.textContent = '${manual}';`],
+  'script.min.js': [`textContent="${automatic}"`, `textContent="${manual}"`],
   'llms.txt': [`across ${total} functional`, `${automatic} automatic checks and ${manual} manual-only`, `coverage is ${total} sources`],
   'package.json': [`across ${total} functional`],
 };
@@ -36,8 +42,10 @@ describe('published source counts', () => {
   });
   test('runtime hero count derives from active sites, never the catalogued total', () => {
     const script = read('script.js');
-    assert.ok(script.includes('const count = activeSites.length;'),
-      'hero/site/step counts must derive from the active regular catalogue');
+    assert.ok(script.includes('const manualCount = activeSites.filter(s => s.undetectable).length;'),
+      'manual count must derive from active sites');
+    assert.ok(script.includes('const automaticCount = activeSites.length - manualCount;'),
+      'automatic count must derive from active sites');
     assert.ok(!script.includes('sources?.catalogued'),
       'frontend must not overwrite the active count with the catalogued (engine-inclusive) total');
   });

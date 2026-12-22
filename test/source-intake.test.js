@@ -198,7 +198,7 @@ test('gate 7: happy path propose -> test x3 -> approve -> add on a temp catalog'
   const active = catalog.filter(site => !site.defunct).length;
   const manual = before.filter(site => !site.defunct && site.undetectable).length;
   assert.equal(active, before.filter(site => !site.defunct).length + 1);
-  assert.ok(fs.readFileSync(path.join(root, 'index.html'), 'utf8').includes(`<span id="siteCount">${active}</span>`));
+  assert.ok(fs.readFileSync(path.join(root, 'index.html'), 'utf8').includes(`<span id="siteCount">${active - manual}</span>`));
   const controls = JSON.parse(fs.readFileSync(intake.paths(root).controls, 'utf8'));
   assert.deepEqual(controls.sources[candidate.id].controls.positive, ['alice', 'bobby']);
   const publicQueue = fs.readFileSync(intake.paths(root).candidates, 'utf8');

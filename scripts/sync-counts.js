@@ -21,12 +21,25 @@ const { total, automatic, manual } = activeSourceCounts(staticSites, []);
 // token (with the number as plain \d+) so running this is safe and idempotent.
 const rules = [
   ['index.html', [
-    [/across \d+ functional/g, `across ${total} functional`],
-    [/<span id="siteCount">\d+<\/span>/g, `<span id="siteCount">${total}</span>`],
-    [/<strong id="heroCount">\d+<\/strong>/g, `<strong id="heroCount">${total}</strong>`],
+    [/across \d+ sources automatically, with \d+ more manual-check links/g,
+      `across ${automatic} sources automatically, with ${manual} more manual-check links`],
+    [/<span id="siteCount">\d+<\/span>/g, `<span id="siteCount">${automatic}</span>`],
+    [/<strong id="heroCount">\d+<\/strong>/g, `<strong id="heroCount">${automatic}</strong>`],
+    [/<span class="step-count">\d*<\/span>/g, `<span class="step-count">${automatic}</span>`],
+    [/<span class="manual-count">\d+<\/span>/g, `<span class="manual-count">${manual}</span>`],
   ]],
-  ['script.js', [[/el\.textContent = '\d+';/g, `el.textContent = '${total}';`]]],
-  ['script.min.js', [[/textContent="\d+"/g, `textContent="${total}"`]]],
+  ['script.js', [
+    [/document\.querySelectorAll\('#heroCount, #siteCount, \.step-count'\)\.forEach\(el => \{\s*el\.textContent = '\d+';/g,
+      match => match.replace(/'\d+';$/, `'${automatic}';`)],
+    [/document\.querySelectorAll\('\.manual-count'\)\.forEach\(el => \{\s*el\.textContent = '\d+';/g,
+      match => match.replace(/'\d+';$/, `'${manual}';`)],
+  ]],
+  ['script.min.js', [
+    [/document\.querySelectorAll\("#heroCount, #siteCount, \.step-count"\)\.forEach\(e=>\{e\.textContent="\d+"/g,
+      match => match.replace(/"\d+"$/, `"${automatic}"`)],
+    [/document\.querySelectorAll\("\.manual-count"\)\.forEach\(e=>\{e\.textContent="\d+"/g,
+      match => match.replace(/"\d+"$/, `"${manual}"`)],
+  ]],
   ['package.json', [[/across \d+ functional/g, `across ${total} functional`]]],
   ['llms.txt', [
     [/across \d+ functional/g, `across ${total} functional`],
