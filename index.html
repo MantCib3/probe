@@ -219,15 +219,27 @@
           <span class="stat-num" id="statNotFound">0</span>
           <span class="stat-label">not found</span>
         </button>
-        <button class="stat-item stat-pill stat-error" data-status-filter="error" title="Filter: errors">
+        <button class="stat-item stat-pill stat-error" data-status-filter="error" title="Filter: errors and timeouts">
           <span class="dot dot-error">●</span>
           <span class="stat-num" id="statError">0</span>
-          <span class="stat-label">error</span>
+          <span class="stat-label">error / timeout</span>
         </button>
         <button class="stat-item stat-pill stat-skipped" data-status-filter="skipped" title="Filter: incompatible usernames skipped without a request">
           <span class="dot dot-skipped" aria-hidden="true">●</span>
           <span class="stat-num" id="statSkipped">0</span>
           <span class="stat-label">skipped</span>
+        </button>
+        <button class="stat-item stat-pill" data-status-filter="unknown" title="Filter: unknown">
+          <span class="stat-num" id="statUnknown">0</span>
+          <span class="stat-label">unknown</span>
+        </button>
+        <button class="stat-item stat-pill" data-status-filter="auth_required" title="Filter: login required">
+          <span class="stat-num" id="statAuthRequired">0</span>
+          <span class="stat-label">login required</span>
+        </button>
+        <button class="stat-item stat-pill" data-status-filter="other" title="Filter: other statuses, including deleted, link and manual">
+          <span class="stat-num" id="statOther">0</span>
+          <span class="stat-label">other statuses</span>
         </button>
       </div>
     </div>

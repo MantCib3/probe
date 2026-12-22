@@ -996,6 +996,9 @@ const statBlocked       = $('statBlocked');
 const statNotFound      = $('statNotFound');
 const statSkipped       = $('statSkipped');
 const statError         = $('statError');
+const statUnknown       = $('statUnknown');
+const statAuthRequired  = $('statAuthRequired');
+const statOther         = $('statOther');
 const resultsGrid       = $('resultsGrid');
 const foundOnlyToggle   = $('foundOnlyToggle');
 const platformsGrid     = $('platformsGrid');
@@ -7408,10 +7411,15 @@ function makeManualItem(r) {
 }
 
 /* ── Filter application ──────────────────────────────────────────────── */
+function statusBucket(status) {
+  if (status === 'timeout') return 'error';
+  return ['found', 'blocked', 'not_found', 'error', 'skipped', 'unknown', 'auth_required'].includes(status)
+    ? status : 'other';
+}
+
 function statusFilterMatch(cardStatus) {
   if (activeStatusFilter) {
-    if (activeStatusFilter === 'error') return cardStatus === 'error' || cardStatus === 'timeout';
-    return cardStatus === activeStatusFilter;
+    return statusBucket(cardStatus) === activeStatusFilter;
   }
   return !foundOnly || cardStatus === 'found';
 }
@@ -7428,18 +7436,20 @@ function applyFilters() {
 
 /* ── Stats ───────────────────────────────────────────────────────────── */
 function updateStats(done, total) {
-  const found    = results.filter(r => r.status === 'found').length;
-  const blocked  = results.filter(r => r.status === 'blocked').length;
-  const notFound = results.filter(r => r.status === 'not_found').length;
-  const error    = results.filter(r => r.status === 'error' || r.status === 'timeout').length;
+  // Deleted, link, manual and future statuses remain distinct from unknown in "other statuses".
+  const counts = { found: 0, blocked: 0, not_found: 0, error: 0, skipped: 0, unknown: 0, auth_required: 0, other: 0 };
+  for (const result of results) counts[statusBucket(result.status)]++;
 
   if (done  !== undefined) statChecked.textContent = done;
   if (total !== undefined) statTotal.textContent   = total;
-  statFound.textContent    = found;
-  statBlocked.textContent  = blocked;
-  statNotFound.textContent = notFound;
-  statSkipped.textContent = results.filter(r => r.status === 'skipped').length;
-  statError.textContent    = error;
+  statFound.textContent    = counts.found;
+  statBlocked.textContent  = counts.blocked;
+  statNotFound.textContent = counts.not_found;
+  statSkipped.textContent  = counts.skipped;
+  statError.textContent    = counts.error;
+  statUnknown.textContent  = counts.unknown;
+  statAuthRequired.textContent = counts.auth_required;
+  statOther.textContent    = counts.other;
   if (done !== undefined && total !== undefined) {
     progressBarFill.style.width = total ? `${(done / total) * 100}%` : '0%';
   }

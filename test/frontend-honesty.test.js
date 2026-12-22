@@ -45,6 +45,36 @@ function loadFinishScan() {
   return { context, events, progressBarFill };
 }
 
+test('status pills and filters account for every result without calling unknown not found', () => {
+  const statuses = ['found', 'blocked', 'not_found', 'error', 'timeout', 'skipped', 'unknown',
+    'auth_required', 'deleted', 'link', 'manual', 'not_checked', 'future_status'];
+  const ids = ['statFound', 'statBlocked', 'statNotFound', 'statError', 'statSkipped',
+    'statUnknown', 'statAuthRequired', 'statOther'];
+  const elements = Object.fromEntries([...ids, 'statChecked', 'statTotal'].map(id => [id, { textContent: '' }]));
+  const context = vm.createContext({ ...elements, results: statuses.map(status => ({ status })),
+    activeStatusFilter: null, foundOnly: false, progressBarFill: { style: {} } });
+  vm.runInContext(between(script, 'function statusBucket(', '\n/* ── Main scan'), context);
+  context.updateStats(statuses.length, 20);
+  assert.equal(ids.reduce((sum, id) => sum + Number(elements[id].textContent), 0), statuses.length);
+  assert.equal(elements.statChecked.textContent, statuses.length);
+  assert.equal(elements.statTotal.textContent, 20);
+  assert.equal(elements.statUnknown.textContent, 1);
+  assert.equal(elements.statAuthRequired.textContent, 1);
+  assert.equal(elements.statError.textContent, 2);
+  assert.equal(elements.statOther.textContent, 5);
+  for (const status of statuses) {
+    const bucket = context.statusBucket(status);
+    context.activeStatusFilter = bucket;
+    assert.equal(context.statusFilterMatch(status), true);
+    for (const other of statuses.filter(item => context.statusBucket(item) !== bucket)) {
+      assert.equal(context.statusFilterMatch(other), false);
+    }
+  }
+  const html = read('index.html');
+  for (const id of ids) assert.match(html, new RegExp(`id="${id}"`));
+  assert.match(html, /other statuses, including deleted, link and manual/);
+});
+
 test('dork search runs only after the explicit search button is clicked', () => {
   const startScan = between(script, 'function startScan(', '\n/* ── Email / Phone / Domain scans');
   const finishScan = between(script, 'function finishScan(', '\n/* Add sites still');
