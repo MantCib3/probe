@@ -10,25 +10,27 @@ const { buildEnrichment } = require('../lib/enrichment');
 const util = fs.readFileSync(path.join(__dirname, '..', 'client', 'util.js'), 'utf8');
 const profileFields = fs.readFileSync(path.join(__dirname, '..', 'client', 'profile-fields.js'), 'utf8');
 const profileModel = fs.readFileSync(path.join(__dirname, '..', 'client', 'profile-model.js'), 'utf8');
+const analystCore = fs.readFileSync(path.join(__dirname, '..', 'client', 'analyst-core.js'), 'utf8');
 const script = util + '\n' + profileFields + '\n' + profileModel + '\n' +
   fs.readFileSync(path.join(__dirname, '..', 'script.js'), 'utf8');
-function between(start, end) {
-  const first = script.indexOf(start);
-  const last = script.indexOf(end, first);
+function between(start, end, source = script) {
+  const first = source.indexOf(start);
+  const last = source.indexOf(end, first);
   assert.ok(first >= 0 && last > first, `missing ${start} or ${end}`);
-  return script.slice(first, last);
+  return source.slice(first, last);
 }
 
 function functionSlice(name) {
   const re = new RegExp(`(?:async\\s+)?function\\s+${name}\\s*\\(`);
-  const match = re.exec(script);
+  const source = re.test(analystCore) ? analystCore : script;
+  const match = re.exec(source);
   assert.ok(match, `missing function ${name}`);
-  const open = script.indexOf('{', match.index);
+  const open = source.indexOf('{', match.index);
   let depth = 0;
   let quote = null;
   let escaped = false;
-  for (let i = open; i < script.length; i++) {
-    const ch = script[i];
+  for (let i = open; i < source.length; i++) {
+    const ch = source[i];
     if (quote) {
       if (escaped) escaped = false;
       else if (ch === '\\') escaped = true;
@@ -39,7 +41,7 @@ function functionSlice(name) {
     else if (ch === '{') depth++;
     else if (ch === '}') {
       depth--;
-      if (depth === 0) return script.slice(match.index, i + 1);
+      if (depth === 0) return source.slice(match.index, i + 1);
     }
   }
   assert.fail(`unterminated function ${name}`);
@@ -260,7 +262,7 @@ test('JSON and case bundle exports retain only safely normalised enrichment prov
   });
   context.CASE_BUNDLE_MAX_BYTES = 10 * 1024 * 1024;
   vm.runInContext([
-    between('function safeCaseUrl(', '\nfunction caseExportFilename('),
+    between('function safeCaseUrl(', '\nfunction caseExportFilename(', analystCore),
     ...['stripControls', 'exportEvidence', 'exportProfile', 'exportProvenance',
       'exportResult', 'isIsoTimestamp', 'exportMetadata', 'localId',
       'validateCaseBundle', 'parseCaseBundle']
@@ -291,7 +293,7 @@ test('JSON and case bundle exports retain only safely normalised enrichment prov
 
 test('CSV retains evidence and field provenance alongside format rules', () => {
   const { context } = pinContext();
-  vm.runInContext(between('function safeCaseUrl(', '\nfunction caseExportFilename('), context);
+  vm.runInContext(between('function safeCaseUrl(', '\nfunction caseExportFilename(', analystCore), context);
   vm.runInContext(between('function csvCell(', '\nfunction exportCsv('), context);
   const widenedProfile = {
     ...profile, lastPosted: '2026-01-02', trustLevel: 0, badgeCount: 2,

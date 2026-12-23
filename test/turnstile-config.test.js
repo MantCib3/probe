@@ -6,6 +6,15 @@ const path = require('node:path');
 const test = require('node:test');
 const vm = require('node:vm');
 
+function loadAsset(filename, context) {
+  if (filename === 'script.js') {
+    for (const file of ['client/util.js', 'client/profile-fields.js', 'client/profile-model.js', 'client/analyst-core.js']) {
+      vm.runInContext(fs.readFileSync(path.join(__dirname, '..', file), 'utf8'), context);
+    }
+  }
+  vm.runInContext(fs.readFileSync(path.join(__dirname, '..', filename), 'utf8'), context);
+}
+
 function tokenWaitFixture(filename) {
   const fixture = { elapsed: 0, renders: 0, resets: 0, errors: [], active: false, scrolls: 0 };
   const container = { classList: {
@@ -32,12 +41,7 @@ function tokenWaitFixture(filename) {
     } },
     document: { getElementById: () => null, addEventListener: () => {} },
   });
-  if (filename === 'script.js') {
-    vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'client', 'util.js'), 'utf8'), context);
-    vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'client', 'profile-fields.js'), 'utf8'), context);
-    vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'client', 'profile-model.js'), 'utf8'), context);
-  }
-  vm.runInContext(fs.readFileSync(path.join(__dirname, '..', filename), 'utf8'), context);
+  loadAsset(filename, context);
   context.document.getElementById = () => container;
   vm.runInContext("turnstileSitekeyPromise = Promise.resolve('fixture-sitekey')", context);
   fixture.acquire = surface => vm.runInContext(`acquireTurnstileToken('${surface}', 'fixture')`, context);
@@ -215,7 +219,7 @@ for (const filename of ['script.js', 'script.min.js']) {
         window: { turnstile: { render: (_container, options) => { rendered = options; return 1; } } },
         document: { getElementById: () => ({}), addEventListener: () => {} },
       });
-      vm.runInContext(fs.readFileSync(path.join(__dirname, '..', filename), 'utf8'), context);
+      loadAsset(filename, context);
       const sitekey = await vm.runInContext('loadTurnstileSitekey()', context);
       assert.equal(await vm.runInContext('loadTurnstileSitekey()', context), sitekey);
       context.fixtureSitekey = sitekey;
@@ -234,7 +238,7 @@ for (const filename of ['script.js', 'script.min.js']) {
       console: { warn: message => warnings.push(message), error: () => {} },
       document: { getElementById: () => null, addEventListener: () => {} },
     });
-    vm.runInContext(fs.readFileSync(path.join(__dirname, '..', filename), 'utf8'), context);
+    loadAsset(filename, context);
     assert.equal(await vm.runInContext('loadTurnstileSitekey()', context), '0x4AAAAAADFTcr011fUWBkXS');
     assert.equal(warnings.length, 1);
   });

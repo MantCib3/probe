@@ -9,6 +9,7 @@ const vm = require('node:vm');
 
 const profileFields = fs.readFileSync(path.join(__dirname, '..', 'client', 'profile-fields.js'), 'utf8');
 const profileModel = fs.readFileSync(path.join(__dirname, '..', 'client', 'profile-model.js'), 'utf8');
+const analystCore = fs.readFileSync(path.join(__dirname, '..', 'client', 'analyst-core.js'), 'utf8');
 const script = fs.readFileSync(path.join(__dirname, '..', 'client', 'util.js'), 'utf8') + '\n' +
   profileFields + '\n' + profileModel + '\n' +
   '\n' + fs.readFileSync(path.join(__dirname, '..', 'script.js'), 'utf8');
@@ -22,14 +23,15 @@ function between(start, end) {
 
 function functionSlice(name) {
   const re = new RegExp(`(?:async\\s+)?function\\s+${name}\\s*\\(`);
-  const match = re.exec(script);
+  const source = re.test(analystCore) ? analystCore : script;
+  const match = re.exec(source);
   assert.ok(match, `missing function ${name}`);
-  const open = script.indexOf('{', match.index);
+  const open = source.indexOf('{', match.index);
   let depth = 0;
   let quote = null;
   let escaped = false;
-  for (let i = open; i < script.length; i++) {
-    const ch = script[i];
+  for (let i = open; i < source.length; i++) {
+    const ch = source[i];
     if (quote) {
       if (escaped) escaped = false;
       else if (ch === '\\') escaped = true;
@@ -40,7 +42,7 @@ function functionSlice(name) {
     else if (ch === '{') depth++;
     else if (ch === '}') {
       depth--;
-      if (depth === 0) return script.slice(match.index, i + 1);
+      if (depth === 0) return source.slice(match.index, i + 1);
     }
   }
   assert.fail(`unterminated function ${name}`);

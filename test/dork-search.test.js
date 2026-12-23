@@ -238,6 +238,7 @@ for (const filename of ['script.js', 'script.min.js']) {
       vm.runInContext(fs.readFileSync(path.join(root, 'client', 'util.js'), 'utf8'), context);
       vm.runInContext(fs.readFileSync(path.join(root, 'client', 'profile-fields.js'), 'utf8'), context);
       vm.runInContext(fs.readFileSync(path.join(root, 'client', 'profile-model.js'), 'utf8'), context);
+      vm.runInContext(fs.readFileSync(path.join(root, 'client', 'analyst-core.js'), 'utf8'), context);
     }
     vm.runInContext(fs.readFileSync(path.join(root, filename), 'utf8'), context);
     vm.runInContext("lastScannedTarget = 'alice'; activeDorkEngine = 'google'", context);

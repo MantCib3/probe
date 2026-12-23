@@ -9,15 +9,16 @@ const vm = require('node:vm');
 const root = path.join(__dirname, '..');
 const profileFields = fs.readFileSync(path.join(root, 'client', 'profile-fields.js'), 'utf8');
 const profileModel = fs.readFileSync(path.join(root, 'client', 'profile-model.js'), 'utf8');
+const analystCore = fs.readFileSync(path.join(root, 'client', 'analyst-core.js'), 'utf8');
 const script = fs.readFileSync(path.join(root, 'client', 'util.js'), 'utf8') + '\n' +
   profileFields + '\n' + profileModel + '\n' +
   '\n' + fs.readFileSync(path.join(root, 'script.js'), 'utf8');
 const html = fs.readFileSync(path.join(root, 'index.html'), 'utf8');
-function between(start, end) {
-  const first = script.indexOf(start);
-  const last = script.indexOf(end, first + start.length);
+function between(start, end, source = script) {
+  const first = source.indexOf(start);
+  const last = source.indexOf(end, first + start.length);
   assert.ok(first >= 0 && last > first, `missing ${start} or ${end}`);
-  return script.slice(first, last);
+  return source.slice(first, last);
 }
 
 function context() {
@@ -28,15 +29,15 @@ function context() {
   });
   vm.runInContext(profileFields + '\n' + profileModel, ctx);
   ctx.normaliseEnrichment = raw => raw?.fields ? raw : null;
-  for (const [start, end] of [
+  for (const [start, end, source = script] of [
     ['function escHtml(', '\nfunction sanitizeRichHtml('],
     ['function stripControls(', '\nfunction encodePlainText('],
-    ['function compareCodeUnits(', '\nfunction computeNextProbeRecommendations('],
+    ['function compareCodeUnits(', '\nfunction computeNextProbeRecommendations(', analystCore],
     ['function httpsUrl(', '\nfunction isPrivateProfileHost('],
     ['function isPrivateProfileHost(', '\nfunction compactCount('],
-    ['function contentNormText(', '\nfunction planHandlingExport('],
+    ['function contentNormText(', '\nfunction planHandlingExport(', analystCore],
     ['function renderContentClues(', '\nfunction probePivotHandle('],
-  ]) vm.runInContext(between(start, end), ctx);
+  ]) vm.runInContext(between(start, end, source), ctx);
   return { ctx, list };
 }
 
@@ -223,7 +224,7 @@ test('rendering escapes hostile clues and offers no network or action elements',
   ctx.renderContentClues();
   assert.match(list.innerHTML, /&lt;img src=x&gt;/);
   assert.doesNotMatch(list.innerHTML, /<img|<a\b|<button\b/);
-  const code = between('function contentNormText(', '\nfunction planHandlingExport(')
+  const code = between('function contentNormText(', '\nfunction planHandlingExport(', analystCore)
     + between('function renderContentClues(', '\nfunction probePivotHandle(');
   assert.doesNotMatch(code, /\bfetch\s*\(|XMLHttpRequest|window\.open|createElement\s*\(\s*['"]img|new\s+Image/i);
   const exportSource = script.slice(script.indexOf('function exportMarkdown('), script.indexOf('\nfunction exportAllImages('));
@@ -239,7 +240,7 @@ test('HTML includes the opt-in comparison and cache-busted script', () => {
   assert.match(html, /images are fetched only when you click Compare avatar images/);
   assert.match(html, /not face recognition/);
   assert.match(html, /id="npCompareAvatarsStatus" aria-live="polite"/);
-  assert.match(html, /script\.min\.js\?v=46/);
+  assert.match(html, /script\.min\.js\?v=47/);
 });
 
 function hashPin(id, hash, extra = {}) {
