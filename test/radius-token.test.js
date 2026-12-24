@@ -9,6 +9,7 @@ const root = path.join(__dirname, '..');
 const read = file => fs.readFileSync(path.join(root, file), 'utf8');
 const exceptions = {
   'styles.css': {
+    '.session-dot': '50%',
     '.hamburger': '50%',
     '.hamburger span': '999px',
     '#scanBtn': '0',
