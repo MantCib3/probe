@@ -8,6 +8,7 @@ const vm = require('node:vm');
 
 const profileFields = fs.readFileSync(path.join(__dirname, '..', 'client', 'profile-fields.js'), 'utf8');
 const profileModel = fs.readFileSync(path.join(__dirname, '..', 'client', 'profile-model.js'), 'utf8');
+const analystCore = fs.readFileSync(path.join(__dirname, '..', 'client', 'analyst-core.js'), 'utf8');
 const script = fs.readFileSync(path.join(__dirname, '..', 'client', 'util.js'), 'utf8') + '\n' +
   profileFields + '\n' + profileModel + '\n' +
   '\n' + fs.readFileSync(path.join(__dirname, '..', 'script.js'), 'utf8');
@@ -21,14 +22,15 @@ function between(start, end) {
 
 function functionSlice(name) {
   const re = new RegExp(`(?:async\\s+)?function\\s+${name}\\s*\\(`);
-  const match = re.exec(script);
+  const source = re.test(analystCore) ? analystCore : script;
+  const match = re.exec(source);
   assert.ok(match, `missing function ${name}`);
-  const open = script.indexOf('{', match.index);
+  const open = source.indexOf('{', match.index);
   let depth = 0;
   let quote = null;
   let escaped = false;
-  for (let i = open; i < script.length; i++) {
-    const ch = script[i];
+  for (let i = open; i < source.length; i++) {
+    const ch = source[i];
     if (quote) {
       if (escaped) escaped = false;
       else if (ch === '\\') escaped = true;
@@ -39,7 +41,7 @@ function functionSlice(name) {
     else if (ch === '{') depth++;
     else if (ch === '}') {
       depth--;
-      if (depth === 0) return script.slice(match.index, i + 1);
+      if (depth === 0) return source.slice(match.index, i + 1);
     }
   }
   assert.fail(`unterminated function ${name}`);
@@ -80,14 +82,14 @@ function analystContext(extra = {}) {
     'isIsoTimestamp',
   ];
   vm.runInContext(slices.map(functionSlice).join('\n'), context);
-  const constantsStart = script.indexOf('const ANALYST_STORAGE_KEY');
-  const constantsEnd = script.indexOf('function localId(', constantsStart);
+  const constantsStart = analystCore.indexOf('const CASE_BUNDLE_MAX_BYTES');
+  const constantsEnd = analystCore.indexOf('function safeCaseUrl(', constantsStart);
   assert.ok(constantsStart >= 0 && constantsEnd > constantsStart);
-  vm.runInContext(script.slice(constantsStart, constantsEnd), context);
-  const analystStart = script.indexOf('function sanitiseAnalystGrade(');
-  const analystEnd = script.indexOf('\nfunction exportEvidence(', analystStart);
+  vm.runInContext(analystCore.slice(constantsStart, constantsEnd), context);
+  const analystStart = analystCore.indexOf('function safeCaseUrl(');
+  const analystEnd = analystCore.indexOf('\nfunction mergeDatedRecordLists(', analystStart);
   assert.ok(analystStart >= 0 && analystEnd > analystStart);
-  vm.runInContext(script.slice(analystStart, analystEnd), context);
+  vm.runInContext(analystCore.slice(analystStart, analystEnd), context);
   vm.runInContext([
     'mergeDatedRecordLists', 'mergeHandlingPairs', 'prepareSlice3Import',
   ].map(functionSlice).join('\n'), context);

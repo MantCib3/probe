@@ -8,14 +8,15 @@ const vm = require('node:vm');
 
 const profileFields = fs.readFileSync(path.join(__dirname, '..', 'client', 'profile-fields.js'), 'utf8');
 const profileModel = fs.readFileSync(path.join(__dirname, '..', 'client', 'profile-model.js'), 'utf8');
+const analystCore = fs.readFileSync(path.join(__dirname, '..', 'client', 'analyst-core.js'), 'utf8');
 const script = fs.readFileSync(path.join(__dirname, '..', 'client', 'util.js'), 'utf8') + '\n' +
   profileFields + '\n' + profileModel + '\n' +
   '\n' + fs.readFileSync(path.join(__dirname, '..', 'script.js'), 'utf8');
-function between(start, end) {
-  const first = script.indexOf(start);
-  const last = script.indexOf(end, first + start.length);
+function between(start, end, source = script) {
+  const first = source.indexOf(start);
+  const last = source.indexOf(end, first + start.length);
   assert.ok(first >= 0 && last > first, `missing ${start} or ${end}`);
-  return script.slice(first, last);
+  return source.slice(first, last);
 }
 
 function context() {
@@ -27,16 +28,16 @@ function context() {
   });
   vm.runInContext(profileFields + '\n' + profileModel, ctx);
   ctx.buildLinkMatchers([{ name: 'Example', url: 'https://example.test/{}' }]);
-  for (const [start, end] of [
+  for (const [start, end, source = script] of [
     ['function escHtml(', '\nfunction sanitizeRichHtml('],
     ['function stripControls(', '\nfunction encodePlainText('],
-    ['function compareCodeUnits(', '\nfunction computeNextProbeRecommendations('],
+    ['function compareCodeUnits(', '\nfunction computeNextProbeRecommendations(', analystCore],
     ['function httpsUrl(', '\nfunction isPrivateProfileHost('],
     ['function isPrivateProfileHost(', '\nfunction compactCount('],
-    ['function assessHandleRarity(', '\nfunction planHandlingExport('],
+    ['function assessHandleRarity(', '\nfunction planHandlingExport(', analystCore],
     ['function renderPivotLeads(', '\nfunction ',],
     ['function probePivotHandle(', '\nfunction ',],
-  ]) vm.runInContext(between(start, end), ctx);
+  ]) vm.runInContext(between(start, end, source), ctx);
   return { ctx, list };
 }
 
@@ -49,15 +50,14 @@ function workspaceContext() {
     localStorage: { getItem: () => null, setItem() {} },
     showCaseWarning() {}, renderAnalystLog() {},
   });
-  for (const [start, end] of [
-    ['const ANALYST_STORAGE_KEY', '\nfunction localId('],
+  for (const [start, end, source = script] of [
+    ['const CASE_BUNDLE_MAX_BYTES', '\nfunction safeCaseUrl(', analystCore],
     ['function localId(', '\nfunction ensureCurrentCaseId('],
     ['function ensurePinId(', '\nfunction '],
     ['function isIsoTimestamp(', '\nfunction safeImageMime('],
-    ['function sanitiseAnalystGrade(', '\nfunction exportEvidence('],
-    ['function mergeDatedRecordLists(', '\nasync function importCaseBundle('],
-    ['function validateCaseBundle(', '\nfunction exportCaseBundle('],
-  ]) vm.runInContext(between(start, end), ctx);
+    ['function safeCaseUrl(', '\nfunction mergeDatedRecordLists(', analystCore],
+  ]) vm.runInContext(between(start, end, source), ctx);
+  vm.runInContext(analystCore.slice(analystCore.indexOf('function mergeDatedRecordLists(')), ctx);
   ctx.analystState = ctx.emptyAnalystState();
   ctx.saveAnalystState = () => true;
   return { ctx, list };
@@ -185,7 +185,7 @@ test('renders escaped, unverified leads without network actions', () => {
   assert.match(list.innerHTML, /&lt;img src=x&gt;/);
   assert.doesNotMatch(list.innerHTML, /<img|<script/);
   assert.match(list.innerHTML, /target="_blank" rel="noopener noreferrer"/);
-  const code = between('function assessHandleRarity(', '\nfunction planHandlingExport(')
+  const code = between('function assessHandleRarity(', '\nfunction planHandlingExport(', analystCore)
     + between('function renderPivotLeads(', '\nfunction probePivotHandle(');
   assert.doesNotMatch(code, /\bfetch\s*\(|XMLHttpRequest|window\.open|prefetch/i);
   assert.match(code, /safeUrl\(/);

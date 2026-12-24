@@ -25,6 +25,7 @@ function loadScript(filename) {
     vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'client', 'util.js'), 'utf8'), context);
     vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'client', 'profile-fields.js'), 'utf8'), context);
     vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'client', 'profile-model.js'), 'utf8'), context);
+    vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'client', 'analyst-core.js'), 'utf8'), context);
   }
   vm.runInContext(fs.readFileSync(path.join(__dirname, '..', filename), 'utf8'), context);
   return context;
