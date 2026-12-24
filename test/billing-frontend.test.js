@@ -19,6 +19,7 @@ test('offline browser: paid checkbox never spends implicitly, meter and explicit
   page.setDefaultTimeout(15000);
   const origin = 'https://staging.example.test';
   const html = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
+  const css = fs.readFileSync(path.join(__dirname, '..', 'styles.min.css'), 'utf8');
   const source = fs.readFileSync(path.join(__dirname, '..', 'script.js'), 'utf8');
   const prefix = source.split('/* ── Constants')[0] +
     "\nfunction validateUsername(value) { return /^[a-z]+$/.test(value) ? null : 'Invalid username'; }\nasync function acquireTurnstileToken() { return 'fixture-token'; }\n";
@@ -36,6 +37,7 @@ test('offline browser: paid checkbox never spends implicitly, meter and explicit
   let collections = [];
   let recovery = null;
   let sessionAvailable = true;
+  let statusCsrf = 'b'.repeat(64);
   let legacy = false;
   let recoveryCodeConfigured = false;
   const recoveryCode = 'q'.repeat(43);
@@ -47,6 +49,7 @@ test('offline browser: paid checkbox never spends implicitly, meter and explicit
     if (url.pathname === '/') return route.fulfill({ contentType: 'text/html', body: html,
       headers: { 'Content-Security-Policy': "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:" } });
     if (url.pathname === '/script.min.js') return route.fulfill({ contentType: 'application/javascript', body: prefix });
+    if (url.pathname === '/styles.min.css') return route.fulfill({ contentType: 'text/css', body: css });
     if (!url.pathname.startsWith('/api/paid/')) return route.fulfill({ status: 404, body: '' });
     const endpoint = url.pathname.slice('/api/paid/'.length);
     calls.push({ endpoint, method: request.method(), body: request.postDataJSON(), headers: request.headers() });
@@ -54,12 +57,13 @@ test('offline browser: paid checkbox never spends implicitly, meter and explicit
     if (endpoint === 'status' && legacy) return route.fulfill({ status: 409, json: { error: 'legacy_currency_frozen' } });
     if (endpoint === 'status' && !sessionAvailable) return route.fulfill({ status: 401, json: { error: 'session_required' } });
     if (endpoint === 'status') return route.fulfill({ json: { state: guestState, termsHash: config.termsHash,
-      csrf: 'b'.repeat(64), debtMicros, reservedMicros, paidMicros: '10000', capMicros: null,
+      csrf: statusCsrf, debtMicros, reservedMicros, paidMicros: '10000', capMicros: null,
       jobs, usage: [], collections, recovery, recoveryCodeConfigured,
       recoveryCodePending: false, recoveryEmail: null, recoveryEmailPending: false,
       currency: 'usd', remainder: { numerator: '1', denominator: '3' } } });
     if (endpoint === 'session') {
       sessionAvailable = true;
+      statusCsrf = 'b'.repeat(64);
       recoveryCodeConfigured = true;
       guestState = 'new';
       return route.fulfill({ json: { csrf: 'b'.repeat(64), recoveryCode } });
@@ -94,8 +98,41 @@ test('offline browser: paid checkbox never spends implicitly, meter and explicit
   assert.equal(await page.locator('#paid').isHidden(), true);
   assert.equal(await page.locator('#paidOptIn').isChecked(), false);
   assert.equal(await page.locator('#paidOptIn').isDisabled(), true);
+  assert.equal(await page.locator('#sessionLabel').textContent(), 'No session');
+  assert.notEqual(await page.locator('#sessionDot').getAttribute('data-state'), 'active');
+  await page.locator('#sessionPill').click();
+  assert.equal(await page.locator('#sessionSheet').evaluate(el => el.open), true);
+  assert.equal(await page.locator('#sessionUnavailable').isVisible(), true);
+  assert.equal(await page.locator('#paidRestoreSession').isDisabled(), true);
+  assert.equal(await page.locator('#paidBuyPack').isDisabled(), true);
+  assert.equal(await page.evaluate(() => document.activeElement.id), 'sessionClose');
+  await page.keyboard.press('Shift+Tab');
+  assert.equal(await page.evaluate(() => document.activeElement.id), 'sessionClose');
+  await page.keyboard.press('Escape');
+  assert.equal(await page.locator('#sessionSheet').evaluate(el => el.open), false);
+  assert.equal(await page.evaluate(() => document.activeElement.id), 'sessionPill');
   assert.deepEqual(calls.map(call => call.endpoint), ['config']);
   enabled = true;
+  await page.reload();
+  await page.locator('#paid').evaluate(element => { element.open = true; });
+  await page.waitForFunction(() => document.getElementById('paidMeter').textContent.includes('Confirmed debt'));
+  assert.equal(await page.locator('#sessionLabel').textContent(), 'Session active');
+  assert.equal(await page.locator('#sessionDot').getAttribute('data-state'), 'active');
+  await page.locator('#sessionPill').click();
+  await page.locator('#sessionClose').focus();
+  await page.keyboard.press('Shift+Tab');
+  assert.equal(await page.evaluate(() => document.activeElement.id), 'paidRequestRecoveryEmail');
+  await page.keyboard.press('Tab');
+  assert.equal(await page.evaluate(() => document.activeElement.id), 'sessionClose');
+  await page.mouse.click(5, 5);
+  assert.equal(await page.locator('#sessionSheet').evaluate(el => el.open), false);
+  assert.equal(await page.evaluate(() => document.activeElement.id), 'sessionPill');
+  statusCsrf = null;
+  await page.reload();
+  await page.waitForFunction(() => document.getElementById('paidMeter').textContent.includes('Confirmed debt'));
+  assert.equal(await page.locator('#sessionLabel').textContent(), 'No session');
+  assert.notEqual(await page.locator('#sessionDot').getAttribute('data-state'), 'active');
+  statusCsrf = 'b'.repeat(64);
   await page.reload();
   await page.locator('#paid').evaluate(element => { element.open = true; });
   await page.waitForFunction(() => document.getElementById('paidMeter').textContent.includes('Confirmed debt'));
@@ -136,6 +173,7 @@ test('offline browser: paid checkbox never spends implicitly, meter and explicit
   await page.reload();
   await page.locator('#paid').evaluate(element => { element.open = true; });
   await page.waitForFunction(() => !document.getElementById('paidRecovery').hidden);
+  assert.equal(await page.locator('#sessionLabel').textContent(), 'Action required');
   assert.equal(await page.locator('#paidRun').isDisabled(), true);
   assert.equal(await page.locator('#paidSettle').isDisabled(), true);
   await page.locator('#paidRecoveryConsent').check();
@@ -186,7 +224,8 @@ test('offline browser: paid checkbox never spends implicitly, meter and explicit
   assert.equal(await page.locator('#paidSettle').isEnabled(), true);
   assert.equal(await page.locator('#paidReplace').isDisabled(), true);
   assert.equal(await page.locator('#paidResume').isDisabled(), true);
-  await page.locator('#paidSessionHelp').evaluate(element => { element.open = true; });
+  assert.equal(await page.locator('#sessionLabel').textContent(), 'Session revoked');
+  await page.locator('#sessionPill').click();
   assert.equal(await page.locator('#paidCreateCode').isDisabled(), true);
   await page.locator('#paidCodeReplaceConsent').check();
   await page.locator('#paidCreateCode').click();
@@ -202,11 +241,16 @@ test('offline browser: paid checkbox never spends implicitly, meter and explicit
   await page.reload();
   await page.locator('#paid').evaluate(element => { element.open = true; });
   await page.waitForFunction(() => document.getElementById('paidSessionStatus').textContent.includes('Session missing'));
+  assert.equal(await page.locator('#sessionLabel').textContent(), 'Session missing');
+  await page.locator('#sessionPill').click();
   assert.equal(await page.locator('#paidNewCode').inputValue(), '');
+  guestState = 'active';
   await page.locator('#paidRestoreCode').fill(recoveryCode);
   await page.locator('#paidRestoreSession').click();
   await page.waitForFunction(() => document.getElementById('paidSessionStatus').textContent.includes('Billing session restored'));
   assert.equal(await page.locator('#paidRestoreCode').inputValue(), '');
+  assert.equal(await page.locator('#sessionLabel').textContent(), 'Session active');
+  assert.equal(await page.locator('#sessionDot').getAttribute('data-state'), 'active');
   assert.equal(await page.locator('#paidOptIn').isChecked(), false);
   assert.equal(await page.locator('#paidResume').isDisabled(), true);
   const restoreCall = calls.find(call => call.endpoint === 'restore-session');
@@ -216,22 +260,27 @@ test('offline browser: paid checkbox never spends implicitly, meter and explicit
   assert.equal(page.url().includes(recoveryCode), false);
   assert.equal(calls.filter(call => call.endpoint === 'jobs').length, 1);
   // A new session must save its one-time displayed code before leaving for payment setup.
-  sessionAvailable = false;
+  sessionAvailable = true;
+  statusCsrf = null;
   guestState = 'new';
   debtMicros = '0';
   await page.reload();
   await page.locator('#paid').evaluate(element => { element.open = true; });
-  await page.waitForFunction(() => document.getElementById('paidSessionStatus').textContent.includes('Session missing'));
-  await page.locator('#paidCodeReplaceConsent').check();
-  await page.locator('#paidCreateCode').click();
+  await page.waitForFunction(() => document.getElementById('paidMeter').textContent.includes('Confirmed debt'));
+  await page.locator('#paidOptIn').check();
+  await page.locator('#paidSetup').click();
   await page.waitForFunction(() => !document.getElementById('paidCodeOutput').hidden);
+  assert.equal(await page.locator('#sessionSheet').evaluate(el => el.open), true);
+  await page.locator('#sessionClose').click();
   await page.locator('#paidRefresh').click();
   await page.waitForFunction(() => document.getElementById('paidStatus').textContent.includes('Sandbox: new'));
   await page.locator('#paidOptIn').check();
   await page.locator('#paidSetup').click();
   await page.waitForFunction(() => document.getElementById('paidStatus').textContent.includes('Save your private recovery code'));
   assert.equal(calls.some(call => call.endpoint === 'setup'), false);
+  await page.locator('#sessionPill').click();
   await page.locator('#paidCodeSaved').check();
+  await page.locator('#sessionClose').click();
   await page.locator('#paidSetup').click();
   await page.waitForFunction(() => document.getElementById('paidStatus').textContent.includes('Invalid Stripe checkout URL'));
   assert.equal(calls.filter(call => call.endpoint === 'setup').length, 1);
@@ -251,6 +300,7 @@ test('offline browser: paid checkbox never spends implicitly, meter and explicit
   await page.waitForFunction(() => document.getElementById('paidStatus').textContent.includes('frozen AUD session'));
   assert.equal(await page.locator('#paidOptIn').isDisabled(), true);
   assert.equal(await page.locator('#paidControls').isHidden(), true);
+  assert.equal(await page.locator('#sessionLabel').textContent(), 'Session frozen');
 });
 
 test('offline browser: prepaid summary and collapsed terms preserve consent gating', { timeout: 180000 }, async t => {
@@ -261,7 +311,7 @@ test('offline browser: prepaid summary and collapsed terms preserve consent gati
     throw error;
   }
   t.after(() => browser.close());
-  const page = await browser.newPage({ viewport: { width: 375, height: 812 } });
+  const page = await browser.newPage({ viewport: { width: 390, height: 812 } });
   const html = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
   const css = fs.readFileSync(path.join(__dirname, '..', 'styles.min.css'), 'utf8');
   const source = fs.readFileSync(path.join(__dirname, '..', 'script.js'), 'utf8');
@@ -311,6 +361,10 @@ test('offline browser: prepaid summary and collapsed terms preserve consent gati
   assert.ok((await page.locator('#paidPack details summary').boundingBox()).height >= 44);
   assert.ok((await page.locator('#paidPackConsent').locator('..').boundingBox()).height >= 44);
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true);
+  const navBounds = await page.locator('#sessionPill').boundingBox();
+  const menuBounds = await page.locator('#hamburger').boundingBox();
+  assert.ok(navBounds.x + navBounds.width <= menuBounds.x);
+  assert.ok(menuBounds.x + menuBounds.width <= 390);
   assert.equal(await page.locator('#paidBuyPack').isDisabled(), true);
   assert.equal(calls.includes('/api/paid/pack'), false);
   await page.locator('#paidPack details summary').click();
@@ -322,11 +376,13 @@ test('offline browser: prepaid summary and collapsed terms preserve consent gati
   assert.match(controls, /Create and save a recovery code first/);
   assert.match(controls, /np-capture-meta[^>]*disabled/);
   assert.match(controls, /np-capture-shot[^>]*disabled/);
+  await page.locator('#sessionPill').click();
   await page.locator('#paidCodeReplaceConsent').check();
   await page.locator('#paidCreateCode').click();
   await page.waitForFunction(() => !document.getElementById('paidCodeOutput').hidden);
   assert.equal(await page.locator('#paidBuyPack').isDisabled(), true);
   await page.locator('#paidCodeSaved').check();
+  await page.locator('#sessionClose').click();
   assert.equal(await page.locator('#paidBuyPack').isEnabled(), true);
   await page.locator('#paidBuyPack').click();
   await page.waitForFunction(() => document.getElementById('paidStatus').textContent.includes('Create and save a recovery code first'));
