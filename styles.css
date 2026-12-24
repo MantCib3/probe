@@ -1196,45 +1196,51 @@ a.site-url::after { content: ' ↗'; font-size: 0.7rem; opacity: 0.6; }
 .pivot-shell {
   display: flex;
   flex-direction: row;
-  align-items: flex-start;
-  gap: 1rem;
-  margin-top: 1rem;
+  margin: 1rem auto 0;
   width: 100%;
   box-sizing: border-box;
-}
-
-/* Dork panel — 60 % */
-.dork-column {
   border: 1px solid var(--border);
   border-radius: var(--radius);
-  padding: 0.65rem 0.85rem;
   background: rgba(255,255,255,0.72);
   backdrop-filter: blur(10px);
+}
+
+.dork-column {
+  border-left: 1px solid var(--border);
+  padding: 0.65rem 0.85rem;
   flex: 3;
   min-width: 0;
   box-sizing: border-box;
 }
 
-/* Pivot panel — 40 % */
 .pivot-combined {
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
   padding: 0.65rem 0.8rem;
-  background: rgba(255,255,255,0.72);
-  backdrop-filter: blur(10px);
   flex: 2;
   min-width: 0;
   box-sizing: border-box;
-  max-height: min(60vh, 32rem);
-  overflow: auto;
-  scrollbar-gutter: stable;
+}
+
+.research-panel-title {
+  font-size: 0.9rem;
+  font-weight: 600;
+  margin: 0 0 0.6rem;
 }
 
 .pivot-box-list {
   display: flex;
   flex-direction: column;
   flex: 1;
-  gap: 0.35rem;
+  gap: 0.125rem;
+}
+
+.pivot-box-list .wmn-source-card {
+  border: 0;
+  padding: 0 0.3rem;
+  background: transparent;
+}
+
+.pivot-box-list .wmn-source-name {
+  font-size: 0.8rem;
 }
 
 .pivot-header, .dork-header {
@@ -1375,6 +1381,7 @@ a.site-url::after { content: ' ↗'; font-size: 0.7rem; opacity: 0.6; }
     flex-direction: column;
   }
   .dork-column, .pivot-combined { width: 100%; flex: none; }
+  .dork-column { border-left: 0; border-top: 1px solid var(--border); }
 }
 
 /* ── Manual Check Panel ──────────────────────────────────────────────── */

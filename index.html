@@ -50,7 +50,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=Outfit:wght@400;500;600;700&family=Bebas+Neue&display=swap">
-  <link rel="stylesheet" href="styles.min.css?v=32">
+  <link rel="stylesheet" href="styles.min.css?v=33">
   <!-- Cloudflare Turnstile — replace data-sitekey with your own key from dash.cloudflare.com -->
   <script src="https://challenges.cloudflare.com/turnstile/v0/api.js" defer></script>
 </head>
@@ -318,7 +318,13 @@
       <p class="section-intro">Search engines look for indexed references. Pivots are manual reference links; only matching email, phone or domain searches are prefilled.</p>
 
       <div class="pivot-shell">
+        <div class="pivot-combined">
+          <h3 class="research-panel-title">Manual pivots</h3>
+          <div id="pivotList" class="pivot-box-list"></div>
+        </div>
+
         <div class="dork-column">
+          <h3 class="research-panel-title">Search engines</h3>
           <div class="dork-header">
             <div class="dork-tabs" id="dorkTabs">
               <button type="button" class="dork-tab active" data-engine="google">Google</button>
@@ -331,10 +337,6 @@
             <div class="dork-status" id="dorkStatus" role="status" aria-live="polite">Run a scan to choose a username.</div>
           </div>
           <div class="dork-results" id="dorkResultsList"></div>
-        </div>
-
-        <div class="pivot-combined">
-          <div id="pivotList" class="pivot-box-list"></div>
         </div>
       </div>
       </div>
