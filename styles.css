@@ -588,7 +588,8 @@ a.nav-logo {
 #turnstileContainerContact,
 #turnstileContainerReport,
 #turnstileContainerAux,
-#turnstileContainerPaid {
+#turnstileContainerPaid,
+#sessionTurnstile {
   display: flex;
   justify-content: center;
   min-height: 0;
@@ -599,7 +600,8 @@ a.nav-logo {
 #turnstileContainerContact.turnstile-active,
 #turnstileContainerReport.turnstile-active,
 #turnstileContainerAux.turnstile-active,
-#turnstileContainerPaid.turnstile-active {
+#turnstileContainerPaid.turnstile-active,
+#sessionTurnstile.turnstile-active {
   min-height: 65px;
 }
 
