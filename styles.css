@@ -144,6 +144,51 @@ a.nav-logo {
 }
 .nav-menu a:hover::after { width: 100%; }
 
+.session-pill {
+  margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-height: 44px;
+  padding: 0.5rem 0.75rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius, 6px);
+  background: var(--white);
+  color: var(--text);
+  font: inherit;
+  font-size: 0.85rem;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.session-dot { width: 8px; height: 8px; border-radius: 50%; background: #777; flex: none; }
+.session-dot[data-state="active"] { background: #15803d; }
+.session-dot[data-state="warning"] { background: #b45309; }
+.session-dot[data-state="error"] { background: #b91c1c; }
+.session-sheet {
+  position: fixed;
+  inset: 0 0 0 auto;
+  margin: 0;
+  width: min(100%, 480px);
+  max-width: 100%;
+  max-height: 100dvh;
+  height: 100dvh;
+  padding: 1.25rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius, 6px);
+  background: var(--white);
+  color: var(--text);
+  overflow-y: auto;
+}
+.session-sheet::backdrop { background: rgba(0, 0, 0, 0.5); }
+.session-sheet-header { display: flex; justify-content: space-between; align-items: center; gap: 1rem; }
+.session-close { padding: 0.5rem; min-height: 44px; font: inherit; cursor: pointer; }
+.session-sheet fieldset { border: 0; min-width: 0; }
+.session-sheet summary { cursor: pointer; padding: 0.75rem 0; font-weight: 600; }
+.session-sheet p { margin: 0.75rem 0; }
+.session-sheet label { display: block; margin: 0.75rem 0; }
+.session-sheet input:not([type="checkbox"]) { display: block; max-width: 100%; width: 100%; padding: 0.55rem; }
+.session-sheet .btn { max-width: 100%; white-space: normal; margin: 0.25rem 0; }
+
 .hamburger {
   appearance: none;
   background: transparent;

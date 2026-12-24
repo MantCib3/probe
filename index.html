@@ -50,7 +50,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=Outfit:wght@400;500;600;700&family=Bebas+Neue&display=swap">
-  <link rel="stylesheet" href="styles.min.css?v=30">
+  <link rel="stylesheet" href="styles.min.css?v=31">
   <!-- Cloudflare Turnstile — replace data-sitekey with your own key from dash.cloudflare.com -->
   <script src="https://challenges.cloudflare.com/turnstile/v0/api.js" defer></script>
 </head>
@@ -67,11 +67,50 @@
         <li><a href="/blog/">Blog</a></li>
         <li><a href="#contact">Contact</a></li>
       </ul>
+      <button type="button" class="session-pill" id="sessionPill" aria-haspopup="dialog" aria-controls="sessionSheet">
+        <span id="sessionDot" class="session-dot" aria-hidden="true"></span><span id="sessionLabel">No session</span>
+      </button>
       <button class="hamburger" id="hamburger" type="button" aria-label="Toggle menu" aria-controls="navMenu" aria-expanded="false">
         <span></span>
       </button>
     </div>
   </nav>
+
+  <dialog id="sessionSheet" class="session-sheet" aria-labelledby="sessionSheetTitle">
+    <div class="session-sheet-header">
+      <h2 id="sessionSheetTitle">Secure session</h2>
+      <button type="button" id="sessionClose" class="session-close" aria-label="Close secure session">Close</button>
+    </div>
+    <p id="sessionUnavailable">Session controls are unavailable while paid features are disabled.</p>
+    <fieldset id="sessionControls" hidden disabled>
+      <details id="paidSessionHelp" open>
+        <summary>Save a recovery code or restore this billing session</summary>
+        <p>No account or email is required. Keep the code in a password manager: anyone holding it can access this billing session. Lost cookie and lost code require <a href="/#contact">operator assistance</a>; do not send your code or card details in a message.</p>
+        <label><input type="checkbox" id="paidCodeReplaceConsent"> Create a private recovery code (your previous code stays valid until you confirm the new one is saved)</label>
+        <button type="button" class="btn" id="paidCreateCode">Create recovery code</button>
+        <div id="paidCodeOutput" hidden>
+          <label>Private recovery code <input type="password" id="paidNewCode" readonly autocomplete="off" spellcheck="false" aria-label="New private recovery code"></label>
+          <button type="button" class="btn" id="paidRevealCode">Show / hide code</button>
+          <button type="button" class="btn" id="paidCopyCode">Copy code</button>
+          <label><input type="checkbox" id="paidCodeSaved"> I saved this code privately before leaving this page</label>
+          <button type="button" class="btn" id="paidConfirmCode" disabled>Confirm new code saved (old code then stops working)</button>
+        </div>
+        <label>Your saved recovery code <input type="password" id="paidRestoreCode" maxlength="43" autocomplete="off" spellcheck="false"></label>
+        <button type="button" class="btn" id="paidRestoreSession">Restore billing session</button>
+        <p>Optional email recovery: if you give us an email for recovery, we store it only to restore access to your balance. Anyone with a recovery link can restore your balance; treat it like your recovery code.</p>
+        <p id="paidRecoveryEmailStatus" role="status" aria-live="polite">No recovery email is configured.</p>
+        <label>Recovery email <input type="email" id="paidRecoveryEmail" maxlength="254" autocomplete="email" spellcheck="false"></label>
+        <label><input type="checkbox" id="paidRecoveryEmailConsent"> Store this email only to restore access to my balance</label>
+        <button type="button" class="btn" id="paidAttachRecoveryEmail">Add / replace recovery email</button>
+        <button type="button" class="btn" id="paidRemoveRecoveryEmail">Remove recovery email</button>
+        <button type="button" class="btn" id="paidRedeemRecoveryEmail" hidden>Confirm recovery email link</button>
+        <label>Email me a recovery link <input type="email" id="paidRequestRecoveryEmail" maxlength="254" autocomplete="email" spellcheck="false"></label>
+        <button type="button" class="btn" id="paidRequestRecoveryEmailBtn">Email recovery link</button>
+        <p id="paidSessionStatus" role="status" aria-live="polite"></p>
+      </details>
+      <div id="sessionTurnstile"></div>
+    </fieldset>
+  </dialog>
 
   <!-- ── Hero / Search ───────────────────────────────────────────────── -->
   <section id="search" class="hero">
@@ -110,31 +149,6 @@
         </details>
         <p id="paidRates">Rates unavailable — paid execution disabled.</p>
         <div id="paidControls" hidden>
-          <details id="paidSessionHelp">
-            <summary>Save a recovery code or restore this billing session</summary>
-            <p>No account or email is required. Keep the code in a password manager: anyone holding it can access this billing session. Lost cookie and lost code require <a href="/#contact">operator assistance</a>; do not send your code or card details in a message.</p>
-            <label><input type="checkbox" id="paidCodeReplaceConsent"> Create a private recovery code (your previous code stays valid until you confirm the new one is saved)</label>
-            <button type="button" class="btn" id="paidCreateCode">Create recovery code</button>
-            <div id="paidCodeOutput" hidden>
-              <label>Private recovery code <input type="password" id="paidNewCode" readonly autocomplete="off" spellcheck="false" aria-label="New private recovery code"></label>
-              <button type="button" class="btn" id="paidRevealCode">Show / hide code</button>
-              <button type="button" class="btn" id="paidCopyCode">Copy code</button>
-              <label><input type="checkbox" id="paidCodeSaved"> I saved this code privately before leaving this page</label>
-              <button type="button" class="btn" id="paidConfirmCode" disabled>Confirm new code saved (old code then stops working)</button>
-            </div>
-            <label>Your saved recovery code <input type="password" id="paidRestoreCode" maxlength="43" autocomplete="off" spellcheck="false"></label>
-            <button type="button" class="btn" id="paidRestoreSession">Restore billing session</button>
-            <p>Optional email recovery: if you give us an email for recovery, we store it only to restore access to your balance. Anyone with a recovery link can restore your balance; treat it like your recovery code.</p>
-            <p id="paidRecoveryEmailStatus" role="status" aria-live="polite">No recovery email is configured.</p>
-            <label>Recovery email <input type="email" id="paidRecoveryEmail" maxlength="254" autocomplete="email" spellcheck="false"></label>
-            <label><input type="checkbox" id="paidRecoveryEmailConsent"> Store this email only to restore access to my balance</label>
-            <button type="button" class="btn" id="paidAttachRecoveryEmail">Add / replace recovery email</button>
-            <button type="button" class="btn" id="paidRemoveRecoveryEmail">Remove recovery email</button>
-            <button type="button" class="btn" id="paidRedeemRecoveryEmail" hidden>Confirm recovery email link</button>
-            <label>Email me a recovery link <input type="email" id="paidRequestRecoveryEmail" maxlength="254" autocomplete="email" spellcheck="false"></label>
-            <button type="button" class="btn" id="paidRequestRecoveryEmailBtn">Email recovery link</button>
-            <p id="paidSessionStatus" role="status" aria-live="polite"></p>
-          </details>
           <div id="paidPack" hidden>
             <p id="paidPackBalance" role="status" aria-live="polite"></p>
             <p id="paidPackSummary"></p>
@@ -154,7 +168,7 @@
           <button type="button" class="btn" id="paidRefresh">Refresh meter</button>
           <button type="button" class="btn" id="paidRevoke">Revoke new spending</button>
           <div id="paidRecovery" hidden>
-            <p>Spending is paused. Stripe can authenticate a debt payment or save a replacement card. Paying never resumes spending or reverses revocation. A private saved recovery code can restore a lost browser session; there is no customer account; optional email recovery can be set up above.</p>
+            <p>Spending is paused. Stripe can authenticate a debt payment or save a replacement card. Paying never resumes spending or reverses revocation. A private saved recovery code can restore a lost browser session; there is no customer account; optional email recovery can be set up in Secure session.</p>
             <label><input type="checkbox" id="paidRecoveryConsent"> Agree to the terms above to save a replacement card or pay the disclosed outstanding debt through Stripe</label>
             <button type="button" class="btn" id="paidReplace">Replace card only</button>
             <button type="button" class="btn" id="paidSettle">Review and pay balance with Stripe</button>
@@ -545,6 +559,6 @@
     </div>
   </div>
 
-  <script src="script.min.js?v=47" defer></script>
+  <script src="script.min.js?v=48" defer></script>
 </body>
 </html>

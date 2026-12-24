@@ -36,10 +36,46 @@ document.addEventListener('DOMContentLoaded', async () => {
   const element = id => document.getElementById(id);
   const notice = element('paidStatus');
   const optIn = element('paidOptIn');
+  const sheet = element('sessionSheet');
+  const pill = element('sessionPill');
+  let sheetOpener;
+  function openSessionSheet() {
+    if (sheet.open) return;
+    sheetOpener = document.activeElement;
+    sheet.showModal();
+    element('sessionClose').focus();
+  }
+  pill.addEventListener('click', openSessionSheet);
+  element('sessionClose').addEventListener('click', () => sheet.close());
+  sheet.addEventListener('close', () => sheetOpener?.focus());
+  sheet.addEventListener('click', event => {
+    const rect = sheet.getBoundingClientRect();
+    if (event.target === sheet && (event.clientX < rect.left || event.clientX > rect.right ||
+      event.clientY < rect.top || event.clientY > rect.bottom)) sheet.close();
+  });
+  sheet.addEventListener('keydown', event => {
+    if (event.key !== 'Tab') return;
+    const focusable = [...sheet.querySelectorAll('button, input, select, a[href], summary, iframe, [tabindex]:not([tabindex="-1"])')]
+      .filter(node => !node.matches(':disabled') && node.getClientRects().length);
+    if (!focusable.length) return;
+    const first = focusable[0];
+    const last = focusable[focusable.length - 1];
+    if (event.shiftKey && document.activeElement === first) {
+      event.preventDefault();
+      last.focus();
+    } else if (!event.shiftKey && document.activeElement === last) {
+      event.preventDefault();
+      first.focus();
+    }
+  });
+  const paidTurnstile = () => sheet.open
+    ? acquireTurnstileToken('paidSession', 'sessionTurnstile')
+    : acquireTurnstileToken('paid', 'turnstileContainerPaid');
   const legacyMessage = 'This is a preserved, frozen AUD session. No amounts have been converted. Use a separate browser profile for a new USD session; contact the operator about the old record.';
   let config;
   let csrf;
   let state = 'new';
+  let sessionEnabled = false;
   let busy = false;
   let collectibleDebt = false;
   let debtBelowMinimum = false;
@@ -51,10 +87,23 @@ document.addEventListener('DOMContentLoaded', async () => {
     const match = window.location.hash.match(/^#token=([A-Za-z0-9_-]{43})$/);
     if (match) recoveryEmailToken = match[1];
     window.history.replaceState(null, '', '/recover');
-    panel.open = true;
-    element('paidSessionHelp').open = true;
+    openSessionSheet();
   }
   const sync = () => {
+    const sessionStates = {
+      new: ['Session setup', 'warning'],
+      consent_required: ['Consent required', 'warning'],
+      action_required: ['Action required', 'warning'],
+      revoked: ['Session revoked', 'error'],
+      legacy_frozen: ['Session frozen', 'error'],
+      session_missing: ['Session missing', 'warning'],
+    };
+    const presentation = !sessionEnabled ? ['No session', 'none'] :
+      state === 'active' ? (csrf ? ['Session active', 'active'] : ['No session', 'none']) :
+        state === 'new' && !csrf ? ['No session', 'none'] :
+          sessionStates[state] || ['Session unavailable', 'warning'];
+    element('sessionLabel').textContent = presentation[0];
+    element('sessionDot').dataset.state = presentation[1];
     element('paidRun').disabled = busy || !optIn.checked || state !== 'active';
     element('paidSetup').disabled = busy || !optIn.checked || !['new', 'consent_required'].includes(state);
     element('paidRevoke').disabled = busy || !csrf || state === 'revoked';
@@ -162,7 +211,7 @@ document.addEventListener('DOMContentLoaded', async () => {
   }
   async function session() {
     if (csrf) return;
-    const cfToken = await acquireTurnstileToken('paid', 'turnstileContainerPaid');
+    const cfToken = await paidTurnstile();
     if (!cfToken) throw new Error('Security check failed; try again.');
     const created = await api('session', { cfToken });
     csrf = created.csrf;
@@ -177,6 +226,7 @@ document.addEventListener('DOMContentLoaded', async () => {
     element('paidCodeReplaceConsent').checked = false;
     element('paidSessionHelp').open = true;
     element('paidSessionStatus').textContent = 'Save this code privately now. It is shown only in this response, not stored in the browser. Keep it out of messages, URLs and screenshots.';
+    openSessionSheet();
   }
   function action(id, callback) {
     element(id).addEventListener('click', async () => {
@@ -206,6 +256,7 @@ document.addEventListener('DOMContentLoaded', async () => {
         };
         if (error.message === 'recovery_code_required') setPaidRecoveryCodeConfigured(false);
         notice.textContent = `Sandbox: ${messages[error.message] || error.message}. No automatic paid retry.`;
+        if (sheet.open) element('paidSessionStatus').textContent = notice.textContent;
       }
       finally { busy = false; sync(); }
     });
@@ -246,7 +297,7 @@ document.addEventListener('DOMContentLoaded', async () => {
   action('paidRestoreSession', async () => {
     const recoveryCode = element('paidRestoreCode').value.trim();
     if (!/^[A-Za-z0-9_-]{43}$/.test(recoveryCode)) throw new Error('Enter the complete 43-character recovery code.');
-    const cfToken = await acquireTurnstileToken('paid', 'turnstileContainerPaid');
+    const cfToken = await paidTurnstile();
     if (!cfToken) throw new Error('Security check failed; try again.');
     const restored = await api('restore-session', { restore: true, recoveryCode, cfToken });
     csrf = restored.csrf;
@@ -274,7 +325,7 @@ document.addEventListener('DOMContentLoaded', async () => {
     await refresh();
   });
   action('paidRequestRecoveryEmailBtn', async () => {
-    const cfToken = await acquireTurnstileToken('paid', 'turnstileContainerPaid');
+    const cfToken = await paidTurnstile();
     if (!cfToken) throw new Error('Security check failed; try again.');
     await api('recovery-email/request',
       { email: element('paidRequestRecoveryEmail').value.trim(), cfToken });
@@ -283,7 +334,7 @@ document.addEventListener('DOMContentLoaded', async () => {
   });
   async function redeemRecoveryEmailLink() {
     if (!recoveryEmailToken) return;
-    const cfToken = await acquireTurnstileToken('paid', 'turnstileContainerPaid');
+    const cfToken = await paidTurnstile();
     if (!cfToken) throw new Error('Security check failed; try again.');
     const result = await api('recovery-email/redeem', { token: recoveryEmailToken, cfToken });
     recoveryEmailToken = null;
@@ -323,7 +374,7 @@ document.addEventListener('DOMContentLoaded', async () => {
       element('paidCodeOutput').hidden = true;
       element('paidCodeSaved').checked = false;
     }
-    const cfToken = await acquireTurnstileToken('paid', 'turnstileContainerPaid');
+    const cfToken = await paidTurnstile();
     if (!cfToken) throw new Error('Security check failed; try again.');
     const pack = await api('pack', { consent: true,
       consentVersion: config.prepaid.consentVersion, cfToken });
@@ -399,6 +450,10 @@ document.addEventListener('DOMContentLoaded', async () => {
     }
     paidCaptureEnabled = Boolean(config.prepaid?.enabled);
     if (!revealPaidPanelIfEnabled(panel, config)) return;
+    sessionEnabled = true;
+    element('sessionUnavailable').hidden = true;
+    element('sessionControls').hidden = false;
+    element('sessionControls').disabled = false;
     optIn.disabled = !config.enabled;
     element('paidControls').hidden = false;
     if (paidCaptureEnabled) updateNotepad();
@@ -444,6 +499,14 @@ document.addEventListener('DOMContentLoaded', async () => {
       error.httpStatus === 404 ? 'Paid infrastructure is staging-only. Free scans are unchanged.' : 'Paid infrastructure unavailable. Free scans are unchanged.';
     optIn.disabled = true;
     element('paidControls').hidden = true;
+    if (state !== 'legacy_frozen') {
+      sessionEnabled = false;
+      csrf = undefined;
+      element('sessionUnavailable').hidden = false;
+      element('sessionControls').hidden = true;
+      element('sessionControls').disabled = true;
+    }
+    sync();
   }
 });
 
@@ -819,7 +882,7 @@ let activeStatusFilter = null; // null = no filter, else a status string
 
 /* ── Turnstile state ─────────────────────────────────────────────────── */
 const TURNSTILE_SITEKEY = '0x4AAAAAADFTcr011fUWBkXS';
-const TURNSTILE_ACTIONS = { scan: 'scan', contact: 'contact', report: 'report', paid: 'paid', aux: 'aux' };
+const TURNSTILE_ACTIONS = { scan: 'scan', contact: 'contact', report: 'report', paid: 'paid', paidSession: 'paid', aux: 'aux' };
 let turnstileSitekeyPromise;
 
 function loadTurnstileSitekey() {
@@ -849,6 +912,7 @@ const _ts = {
   contact: { token: null, widgetId: null, rendered: false, error: false, inFlight: null },
   report : { token: null, widgetId: null, rendered: false, error: false, inFlight: null },
   paid   : { token: null, widgetId: null, rendered: false, error: false, inFlight: null },
+  paidSession: { token: null, widgetId: null, rendered: false, error: false, inFlight: null },
   aux    : { token: null, widgetId: null, rendered: false, error: false, inFlight: null },
 };
 
