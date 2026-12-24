@@ -116,7 +116,7 @@ test('editorial pages use the current shared stylesheet version', () => {
   const files = ['accuracy.html', 'roadmap.html', ...fs.readdirSync(path.join(root, 'blog')).filter(file => file.endsWith('.html')).map(file => `blog/${file}`)];
   for (const file of files) {
     const $ = cheerio.load(read(file));
-    assert.equal($('link[href^="/editorial.min.css"]').attr('href'), '/editorial.min.css?v=5', file);
+    assert.equal($('link[href^="/editorial.min.css"]').attr('href'), '/editorial.min.css?v=6', file);
   }
 });
 

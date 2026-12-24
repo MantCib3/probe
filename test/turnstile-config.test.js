@@ -52,7 +52,7 @@ function tokenWaitFixture(filename) {
 
 test('auxiliary and paid containers reserve space only while active', () => {
   const css = fs.readFileSync(path.join(__dirname, '..', 'styles.css'), 'utf8');
-  for (const id of ['turnstileContainerAux', 'turnstileContainerPaid']) {
+  for (const id of ['turnstileContainerAux', 'turnstileContainerPaid', 'sessionTurnstile']) {
     assert.match(css, new RegExp(`#${id}[\\s\\S]*?min-height: 0;`));
     assert.match(css, new RegExp(`#${id}\\.turnstile-active[\\s\\S]*?min-height: 65px;`));
   }
@@ -65,6 +65,7 @@ for (const filename of ['script.js', 'script.min.js']) {
       assert.ok(Object.hasOwn(fixture.actions, surface));
       assert.equal(fixture.actions[surface], surface);
     }
+    assert.equal(fixture.actions.paidSession, 'paid');
   });
 
   test(`${filename} token wait times out at exactly 60 seconds`, async () => {

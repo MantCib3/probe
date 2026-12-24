@@ -87,7 +87,7 @@
   align-items: center;
   padding: 1.35rem 1.5rem;
   border: 1px solid rgba(42,42,42,0.12);
-  border-radius: 8px;
+  border-radius: var(--radius);
   background: rgba(255,255,255,0.64);
   color: inherit;
   text-decoration: none;
@@ -187,7 +187,7 @@
   width: 100%;
   border: 1px solid rgba(42,42,42,0.14);
   border-top: 2px solid #30302d;
-  border-radius: 8px;
+  border-radius: var(--radius);
   background: rgba(255,255,255,0.72);
   color: #111;
   cursor: pointer;
