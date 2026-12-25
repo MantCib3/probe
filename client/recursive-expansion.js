@@ -1,13 +1,17 @@
 'use strict';
 
 // Standalone scheduler: scanBudget limits adapter invocations, not network requests.
-// Seeds are strings or { value, label?, provenance? }; provenance is opaque.
+// Seeds are { value, confirmed: true, label?, provenance? }; provenance is JSON-like data.
+// Only confirmed handles matching scan validation are scheduled. "confirmed" is
+// caller-supplied lead vetting, not an identity claim. The adapter must validate
+// again before network access. Adapter responses must contain JSON-like data.
+// The external root scan is depth 0; seed paths start at depth 1, excluding the root.
 // scan(node, { signal }) returns { seeds?: [], stop?: boolean, partial?: boolean }.
-// Paths use the first discovery; edges retain labels and provenance for later discoveries.
+// Paths and parents use the first discovery; edges retain later discovery details.
 (function (root, factory) {
   const api = factory();
   if (typeof module === 'object' && module.exports) module.exports = api;
-  if (root) root.RecursiveExpansion = api;
+  else if (root) root.RecursiveExpansion = api;
 })(typeof globalThis === 'object' ? globalThis : this, function () {
   const DEFAULT_DEPTH = 2;
   const MAX_DEPTH = 3;
@@ -15,6 +19,25 @@
   const MAX_BREADTH = 100;
   const DEFAULT_NODES = 100;
   const MAX_NODES = 1000;
+
+  function copyData(value, seen = new Map()) {
+    if (value === null || typeof value === 'string' || typeof value === 'boolean' ||
+        (typeof value === 'number' && Number.isFinite(value))) return value;
+    if (!value || typeof value !== 'object') throw new TypeError('provenance must be JSON-like data');
+    if (seen.has(value)) throw new TypeError('provenance must not contain cycles');
+    if (!Array.isArray(value) && Object.prototype.toString.call(value) !== '[object Object]') {
+      throw new TypeError('provenance must be JSON-like data');
+    }
+    const copy = Array.isArray(value) ? [] : {};
+    seen.set(value, copy);
+    for (const key of Object.keys(value)) {
+      Object.defineProperty(copy, key, {
+        value: copyData(value[key], seen), writable: true, enumerable: true, configurable: true,
+      });
+    }
+    seen.delete(value);
+    return copy;
+  }
 
   function limit(value, fallback, max, name) {
     if (value === undefined) return fallback;
@@ -24,11 +47,13 @@
     return value;
   }
 
-  function seedOf(seed) {
-    const item = typeof seed === 'string' ? { value: seed } : seed;
-    if (!item || typeof item !== 'object' || typeof item.value !== 'string') return null;
-    const value = item.value.trim();
-    if (!value) return null;
+  function validHandle(value) {
+    return typeof value === 'string' && /^[A-Za-z0-9_.-]{1,50}$/.test(value);
+  }
+
+  function seedOf(item) {
+    if (!item || typeof item !== 'object' || item.confirmed !== true || !validHandle(item.value)) return null;
+    const value = item.value;
     return {
       id: value.toLowerCase(), value,
       label: typeof item.label === 'string' ? item.label : null,
@@ -50,10 +75,12 @@
       function onAbort() { finish(resolve, { aborted: true }); }
       signal.addEventListener('abort', onAbort, { once: true });
       if (signal.aborted) return onAbort();
-      Promise.resolve().then(() => {
-        if (signal.aborted) return undefined;
-        return scan(node, { signal });
-      }).then(value => finish(resolve, { value }), error => finish(reject, error));
+      try {
+        Promise.resolve(scan(node, { signal }))
+          .then(value => finish(resolve, { value }), error => finish(reject, error));
+      } catch (error) {
+        finish(reject, error);
+      }
     });
   }
 
@@ -75,8 +102,14 @@
       scanBudget: options.scanBudget,
     };
     const signal = options.signal;
+    if (signal && (typeof signal.addEventListener !== 'function' ||
+        typeof signal.removeEventListener !== 'function' || typeof signal.aborted !== 'boolean')) {
+      throw new TypeError('signal must be an AbortSignal');
+    }
     const known = new Map();
-    const scanned = new Set((options.scanned || []).map(seedOf).filter(Boolean).map(seed => seed.id));
+    const scanned = new Set((options.scanned || [])
+      .map(item => typeof item === 'string' ? item : item && item.value)
+      .filter(validHandle).map(value => value.toLowerCase()));
     const nodes = [];
     const edges = [];
     const reasons = [];
@@ -99,7 +132,7 @@
         }
         accepted++;
         let node = known.get(seed.id);
-        if (!node && parent && parent.depth >= limits.maxDepth) {
+        if (!node && (parent ? parent.depth >= limits.maxDepth : limits.maxDepth === 0)) {
           partial('max_depth');
           continue;
         }
@@ -109,20 +142,25 @@
             continue;
           }
           node = {
-            id: seed.id, value: seed.value, label: seed.label, provenance: seed.provenance,
-            depth: parent ? parent.depth + 1 : 0,
+            id: seed.id, value: seed.value, label: seed.label, provenance: copyData(seed.provenance),
+            vetting: 'confirmed', parent: parent ? parent.id : null,
+            depth: parent ? parent.depth + 1 : 1,
             path: parent ? parent.path.concat(seed.value) : [seed.value],
-            status: scanned.has(seed.id) ? 'scanned' : 'queued',
+            status: scanned.has(seed.id) ? 'scanned' : 'queued', scanResult: null,
           };
           known.set(seed.id, node);
           nodes.push(node);
         }
-        if (parent) edges.push({ from: parent.id, to: node.id, label: seed.label, provenance: seed.provenance });
+        if (parent) edges.push({
+          from: parent.id, to: node.id, label: seed.label,
+          vetting: 'confirmed', provenance: copyData(seed.provenance),
+        });
       }
     }
 
     addSeeds(options.seeds, null);
-    for (let i = 0; i < nodes.length; i++) {
+    if (signal && signal.aborted) stopReason = 'aborted';
+    for (let i = 0; !stopReason && i < nodes.length; i++) {
       const node = nodes[i];
       if (signal && signal.aborted) { stopReason = 'aborted'; break; }
       if (node.status === 'scanned') continue;
@@ -132,7 +170,9 @@
       let response;
       try {
         // The adapter gets its own node/path, not the scheduler's mutable records.
-        const result = await invoke(options.scan, { ...node, path: node.path.slice() }, signal);
+        const result = await invoke(options.scan, {
+          ...node, path: node.path.slice(), provenance: copyData(node.provenance),
+        }, signal);
         if (signal && result.aborted) {
           node.status = 'cancelled';
           stopReason = 'aborted';
@@ -143,6 +183,7 @@
             (response.seeds !== undefined && !Array.isArray(response.seeds))) {
           throw new TypeError('invalid scan response');
         }
+        node.scanResult = copyData(response);
       } catch (error) {
         node.status = signal && signal.aborted ? 'cancelled' : 'error';
         stopReason = node.status === 'cancelled' ? 'aborted' : 'scan_error';
@@ -154,7 +195,13 @@
         break;
       }
       node.status = 'scanned';
-      addSeeds(response.seeds || [], node);
+      try {
+        addSeeds(node.scanResult.seeds || [], node);
+      } catch (error) {
+        node.status = 'error';
+        stopReason = 'scan_error';
+        break;
+      }
       if (response.stop || response.partial) {
         stopReason = response.stop ? 'adapter_stop' : 'adapter_partial';
         break;
