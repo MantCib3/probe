@@ -7,7 +7,7 @@ const { createRecursiveBudget, MAX_REQUESTS, MAX_REQUESTS_PER_HOST } = require('
 test('recursive request budget enforces global and normalized per-host limits', () => {
   const budget = createRecursiveBudget({ requests: 3, perHost: 2 });
   budget.reserve('https://Example.test/first');
-  budget.reserve('https://example.test./redirect');
+  budget.reserve('https://example.test../redirect');
   assert.throws(() => budget.reserve('https://example.test/retry'), { code: 'host_budget_exhausted' });
   budget.reserve('https://other.test/');
   assert.throws(() => budget.reserve('https://third.test/'), { code: 'budget_exhausted' });
@@ -21,7 +21,8 @@ test('recursive request budget rejects invalid limits, unsafe URLs and cancelled
     assert.throws(() => createRecursiveBudget(options), RangeError);
   }
   const budget = createRecursiveBudget({ requests: 2, perHost: 1 });
-  for (const url of ['file:///tmp/x', 'http://127.0.0.1/', '******example.test/']) {
+  for (const url of ['file:///tmp/x', 'http://127.0.0.1/', 'http://localhost../',
+    'https://foo.local../', 'https://foo.internal../', '******example.test/']) {
     assert.throws(() => budget.reserve(url), TypeError);
   }
   const controller = new AbortController();
