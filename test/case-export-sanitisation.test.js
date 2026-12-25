@@ -201,6 +201,12 @@ test('widened profile fields are sanitised and round-trip with matching provenan
 });
 
 test('case Markdown export treats pinned fields and URLs as untrusted text', async () => {
+  const negativePins = ['not_found', 'unknown', 'blocked'].map((status, index) => ({
+    name: `Fixture ${status}`,
+    status,
+    reasonCodes: [`fixture_${status}`],
+    evidence: { checkedAt: `2026-12-25T08:0${index}:00.000Z`, method: 'http', statusCode: 404 },
+  }));
   const context = makeContext({
     $: id => id === 'npTitle'
       ? { value: '# forged\n[bad](javascript:alert(1))' }
@@ -221,6 +227,7 @@ test('case Markdown export treats pinned fields and URLs as untrusted text', asy
     captures: {},
     document: { createElement: () => ({ click() {} }) },
   });
+  context.pinnedItems.push(...negativePins);
   let blob;
   context.URL = class extends URL {};
   context.URL.createObjectURL = value => { blob = value; return 'blob:fixture'; };
@@ -233,6 +240,12 @@ test('case Markdown export treats pinned fields and URLs as untrusted text', asy
     between('function exportMarkdown(', '\nfunction exportAllImages('), context);
   vm.runInContext('exportMarkdown()', context);
   const text = await blob.text();
+  assert.match(text, /This export records what a page showed at the time of the check; it does not establish who controlled the account\./);
+  for (const [index, pin] of negativePins.entries()) {
+    assert.ok(text.includes(`[${context.markdownText(pin.status.toUpperCase())}]`));
+    assert.ok(text.includes(context.markdownText(pin.reasonCodes[0])));
+    assert.ok(text.includes(context.markdownText(pin.evidence.checkedAt)));
+  }
   assert.doesNotMatch(text, /\[[^\]]+\]\(javascript:[^)]+\)/);
   assert.doesNotMatch(text, /  - Link: javascript:/);
   assert.doesNotMatch(text, /\n## forged|\n# forged/);
@@ -243,6 +256,60 @@ test('case Markdown export treats pinned fields and URLs as untrusted text', asy
     'Profile views: 0', 'Time read: 3', 'Admin: no', 'Moderator: no']) {
     assert.ok(text.includes(line), `${line}\n${text}`);
   }
+});
+
+test('CSV and scan JSON exports qualify page observations and retain negative-result signal and time', () => {
+  const negativeResults = ['not_found', 'unknown', 'blocked'].map((status, index) => ({
+    name: `Fixture ${status}`,
+    category: 'social',
+    status,
+    reasonCodes: [`fixture_${status}`],
+    evidence: { checkedAt: `2026-12-25T08:0${index}:00.000Z`, method: 'http', statusCode: 404 },
+  }));
+  const csvContext = makeContext({
+    safeCaseUrl: () => '#',
+    results: negativeResults,
+  });
+  vm.runInContext([
+    functionSlice('stripControls'), functionSlice('csvCell'), functionSlice('buildCsvRows'),
+  ].join('\n'), csvContext);
+  const csv = csvContext.buildCsvRows(negativeResults);
+  assert.match(csv, /^# This export records what a page showed at the time of the check; it does not establish who controlled the account\./);
+  for (const [index, result] of negativeResults.entries()) {
+    assert.match(csv, new RegExp(result.status));
+    assert.match(csv, new RegExp(result.reasonCodes[0]));
+    assert.match(csv, new RegExp(result.evidence.checkedAt));
+  }
+
+  let downloaded;
+  const jsonContext = makeContext({
+    currentMode: 'username',
+    usernameInput: { value: 'fixture' },
+    currentCaseId: 'case-fixture',
+    ensureCurrentCaseId: () => 'case-fixture',
+    safeFilenameSlug: value => value,
+    results: negativeResults,
+    downloadText: content => { downloaded = JSON.parse(content); },
+  });
+  vm.runInContext([
+    functionSlice('stripControls'), functionSlice('safeCaseUrl'), functionSlice('exportEvidence'),
+    functionSlice('exportProfile'), functionSlice('exportProvenance'), functionSlice('exportResult'),
+    functionSlice('exportJson'),
+  ].join('\n'), jsonContext);
+  jsonContext.exportJson();
+  assert.match(downloaded.observationNote, /page showed at the time of the check/);
+  for (const [index, result] of negativeResults.entries()) {
+    const exported = downloaded.results[index];
+    assert.equal(exported.status, result.status);
+    assert.deepEqual(Array.from(exported.reasonCodes), result.reasonCodes);
+    assert.equal(exported.evidence.checkedAt, result.evidence.checkedAt);
+  }
+
+  const foundResult = { name: 'Fixture found', status: 'found', reasonCodes: ['fixture_found'] };
+  jsonContext.results = [foundResult];
+  vm.runInContext(functionSlice('exportJsonFound'), jsonContext);
+  jsonContext.exportJsonFound();
+  assert.match(downloaded.observationNote, /page showed at the time of the check/);
 });
 
 test('togglePin copies provenance for the local case without mutating the result', () => {
@@ -300,7 +367,7 @@ test('case bundle builder and parser use the exact v1 shape and preserve closed 
   assert.equal(built.caseId, 'case-fixture');
   assert.equal(built.title, 'Fixture case');
   assert.equal(built.notesText, 'Offline notes');
-  assert.equal(built.notes, "Screenshots are omitted from case bundles. Confidence in this source's status only. It does not show that accounts belong to the same person.");
+  assert.equal(built.notes, "Screenshots are omitted from case bundles. This export records what a page showed at the time of the check; it does not establish who controlled the account. Confidence in this source's status only. It does not show that accounts belong to the same person.");
   assert.equal(built.pins.length, 0);
   assert.equal(built.captures.length, 0);
 
@@ -313,6 +380,9 @@ test('case bundle builder and parser use the exact v1 shape and preserve closed 
       caseId: 'case-fixture', decision: { status: 'found', confidence: 0.75, reasonCodes: ['match'] },
       futureProvenance: { drop: true } },
     futureField: { drop: true },
+  }, {
+    name: 'Missing fixture', status: 'not_found', reasonCodes: ['fixture_not_found'],
+    evidence: { checkedAt: '2026-12-25T08:05:00.000Z', method: 'http', statusCode: 404 },
   }])}; pinnedItems[0].url = 'javascript:alert(1)';`, context);
   context.captures['https://example.test/alice'] = {
     captureId: 'capture-1', capturedAt: 123, mimeType: 'image/png', screenshot: 'aW1hZ2U=',
@@ -332,6 +402,9 @@ test('case bundle builder and parser use the exact v1 shape and preserve closed 
   assert.equal(parsed.pins[0].evidence.schemaVersion, 1);
   assert.equal(parsed.pins[0].evidence.classifierVersion, '1.0.0');
   assert.equal(parsed.pins[0].evidence.statusCode, 200);
+  assert.equal(parsed.pins[1].status, 'not_found');
+  assert.deepEqual(Array.from(parsed.pins[1].reasonCodes), ['fixture_not_found']);
+  assert.equal(parsed.pins[1].evidence.checkedAt, '2026-12-25T08:05:00.000Z');
   assert.equal(parsed.pins[0].provenance.decision.confidence, 0.75);
   assert.equal('futureField' in parsed.pins[0], false);
   assert.equal('futureProvenance' in parsed.pins[0].provenance, false);
