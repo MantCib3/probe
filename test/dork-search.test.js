@@ -139,14 +139,43 @@ test('all failed attempts produce 502, but a genuine empty page is not a failure
   assert.deepEqual(unmarked.body, { ok: false, error: 'Dork lookup failed.' });
   const empty = await request('bing', ['<html>No results found</html>', '{"code":429}']);
   assert.equal(empty.status, 200);
-  assert.deepEqual(empty.body, { ok: true, results: [] });
+  assert.deepEqual(empty.body, { ok: true, target: 'torvalds', engine: 'bing',
+    requestedEngine: 'bing', provider: 'bing-html', results: [] });
   suppressed = true;
   const hidden = await request('bing', []);
   suppressed = false;
   assert.equal(hidden.calls.length, 0);
-  assert.deepEqual(hidden.body, empty.body);
+  assert.deepEqual(hidden.body, { ok: true, results: [] });
   const recovered = await request('bing', ['<html>No results found</html>', `## [Result](${bingLink('https://example.org/a').replace(/&amp;/g, '&')})\nSnippet`]);
   assert.equal(recovered.body.results[0].url, 'https://example.org/a');
+});
+
+test('indexed trace requests are exact-site, selected-engine clues with unknown coverage', async () => {
+  const calls = [];
+  fetchStub = async (...args) => {
+    calls.push(args);
+    return `## [Alice on X](https://x.com/alice/status/123)\nPosted by @alice — public snippet`;
+  };
+  const res = await new Promise(resolve => {
+    const response = {
+      writeHead(status) { this.status = status; },
+      end(body) { resolve({ status: this.status, body: JSON.parse(body) }); },
+    };
+    handleDorkSearch(response, new URL('https://probe.test/?target=alice&engine=bing&site=x.com&sourceId=x'));
+  });
+  assert.equal(calls.length, 2);
+  assert.ok(calls.every(call => /site%3Ax\.com/.test(call[0])));
+  assert.match(calls[0][0], /bing\.com/);
+  assert.equal(res.body.requestedEngine, 'bing');
+  assert.equal(res.body.provider, 'proxy-bing');
+  assert.equal(res.body.clues[0].kind, 'indexed_authored');
+  assert.equal(res.body.clues[0].verdictContribution, 'none');
+  assert.match(res.body.clues[0].payload.coverage, /denominator unknown/);
+  const bad = await new Promise(resolve => {
+    const response = { writeHead(status) { this.status = status; }, end(body) { resolve({ status: this.status, body: JSON.parse(body) }); } };
+    handleDorkSearch(response, new URL('https://probe.test/?target=alice&site=evil.test&sourceId=x'));
+  });
+  assert.equal(bad.status, 400);
 });
 
 const root = path.join(__dirname, '..');

@@ -133,7 +133,7 @@ for (const filename of ['script.js', 'script.min.js']) {
     assert.equal(Object.keys(download).some(key => /overall|average|score|ranking/i.test(key)), false);
   });
 
-  test(`${filename}: Bluesky former-handle clues show dated provenance and a reuse warning`, () => {
+  test(`${filename}: former-handle clues render across sources with dates and reuse caveats`, () => {
     const did = `did:plc:${'a'.repeat(24)}`;
     const clue = { kind: 'former_username',
       payload: { did, formerHandle: 'former.example', firstSeen: '2024-01-01T00:00:00.000Z',
@@ -147,9 +147,9 @@ for (const filename of ['script.js', 'script.min.js']) {
     assert.match(html, /cid1, cid2/);
     assert.match(html, /May now belong to someone else — lead only, not identity proof/);
     assert.ok(html.includes(`https://plc.directory/${did}/log/audit`));
-    assert.doesNotMatch(render({ ...result, status: 'unknown' }), /Former handle:/);
-    assert.doesNotMatch(render({ ...result, name: 'Other' }), /Former handle:/);
-    assert.doesNotMatch(render({ ...result, clues: [{ ...clue, provenance: { ...clue.provenance, sourceUrl: 'https://evil.example/' } }] }), /Former handle:/);
+    assert.doesNotMatch(render({ ...result, status: 'unknown' }), /Former-handle provenance/);
+    assert.match(render({ ...result, name: 'Other' }), /Former-handle provenance/);
+    assert.doesNotMatch(render({ ...result, clues: [{ ...clue, provenance: { ...clue.provenance, sourceUrl: 'https://127.0.0.1/' } }] }), /Former-handle provenance/);
     assert.doesNotMatch(render({ ...result, clues: [{ ...clue, payload: { ...clue.payload, formerHandle: '<script>' } }] }), /<script>/i);
   });
 

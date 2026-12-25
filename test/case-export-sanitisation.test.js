@@ -350,7 +350,8 @@ test('case bundle builder and parser use the exact v1 shape and preserve closed 
   context.currentCaseId = 'case-fixture';
   const slices = [
     'localId', 'stripControls', 'safeUrl', 'safeCaseUrl', 'safeImageMime', 'caseExportFilename',
-    'exportEvidence', 'exportProfile', 'exportProvenance', 'exportResult',
+    'exportEvidence', 'exportProfile', 'exportProvenance', 'safeTraceUrl', 'sanitiseTraceClues',
+    'sanitiseArchiveClues', 'exportResult',
     'exportMetadata', 'isIsoTimestamp', 'exportCapture', 'ensureCurrentCaseId', 'ensurePinId',
     'sanitizeRichHtml', 'buildCaseBundle', 'validateCaseBundle', 'parseCaseBundle',
   ];
@@ -419,6 +420,34 @@ test('case bundle builder and parser use the exact v1 shape and preserve closed 
   assert.equal(parsed.captures[1].screenshotOmitted, true);
   assert.equal('screenshot' in parsed.captures[1], false);
   assert.equal(parsed.notes, 'Screenshots are omitted from case bundles.');
+
+  vm.runInContext(`pinnedItems[0].url = 'https://example.test/alice';
+    pinnedItems[0].archiveClues = [{
+      schemaVersion: 1, id: '${'a'.repeat(64)}', kind: 'archived_snapshot', epistemicState: 'observed',
+      verdictContribution: 'none', target: { handle: 'alice', sourceId: 'fixture' },
+      payload: { originalUrl: 'https://example.test/alice',
+        archivedUrl: 'https://web.archive.org/web/20200102030405id_/https://example.test/alice',
+        timestamp: '2020-01-02T03:04:05.000Z', source: 'Wayback CDX', tier: 'archive_capture',
+        coverage: 'denominator unknown', label: 'archived public capture — page as archived on 2020-01-02T03:04:05.000Z, not current state' },
+      provenance: { sourceUrl: 'https://web.archive.org/cdx/search/cdx', observedAt: '2026-01-01T00:00:00.000Z', extractionMethod: 'wayback_cdx' }
+    }];
+    pinnedItems[0].traceClues = [{
+      schemaVersion: 1, id: '${'b'.repeat(64)}', kind: 'indexed_authored', epistemicState: 'extracted',
+      verdictContribution: 'none', target: { handle: 'alice', sourceId: 'fixture' },
+      payload: { url: 'https://x.com/alice/status/123', source: 'X', tier: 'explicit_author',
+        coverage: '1 results returned; denominator unknown; public/indexed only, never all',
+        label: 'index-only, incomplete — explicit author attribution; excerpt, not full text' },
+      provenance: { sourceUrl: 'https://www.google.com/search?q=x', observedAt: '2026-01-01T00:00:00.000Z', extractionMethod: 'public_index' }
+    }];`, context);
+  const traces = vm.runInContext('buildCaseBundle()', context);
+  assert.equal(traces.pins[0].archiveClues.length, 1);
+  assert.equal(traces.pins[0].traceClues.length, 1);
+  const traceRoundTrip = vm.runInContext(`parseCaseBundle(${JSON.stringify(JSON.stringify(traces))})`, context);
+  assert.equal(traceRoundTrip.pins[0].archiveClues[0].verdictContribution, 'none');
+  assert.equal(traceRoundTrip.pins[0].traceClues[0].payload.url, 'https://x.com/alice/status/123');
+  traces.pins[0].traceClues[0].payload.url = 'javascript:alert(1)';
+  const hostileTraces = vm.runInContext(`parseCaseBundle(${JSON.stringify(JSON.stringify(traces))})`, context);
+  assert.equal((hostileTraces.pins[0].traceClues || []).length, 0);
 
   vm.runInContext(`pinnedItems = Array.from({ length: 2000 }, (_, i) => ({
     name: 'User ' + i, url: 'https://example.test/u/' + i, status: 'found', category: 'social',

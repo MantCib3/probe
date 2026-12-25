@@ -37,9 +37,10 @@ test('archive route suppresses sensitive hosts and caps guarded upstream request
       res.complete = true;
       res.destroy = () => {};
       callback(res);
+      const original = new URL(url.href).searchParams.get('url');
       res.emit('data', Buffer.from(JSON.stringify([
         ['timestamp', 'original', 'statuscode'],
-        ['20200102030405', 'https://example.com/alice', '200'],
+        ['20200102030405', original, '200'],
       ])));
       res.emit('end');
     });
@@ -48,12 +49,14 @@ test('archive route suppresses sensitive hosts and caps guarded upstream request
   const body = { profileUrl: 'https://forum.breastcancernow.org/u/alice', handle: 'alice', sourceId: 'site', cfToken: 'fixture' };
   assert.equal((await request(body, 'fixture-1')).statusCode, 403);
   assert.equal(calls.length, 0);
-  const result = await request({ ...body, profileUrl: 'https://example.com/alice' }, 'fixture-2');
+  assert.equal((await request({ ...body, overrideHost: 'evil.example' }, 'fixture-3')).statusCode, 400);
+  const result = await request({ ...body, overrideHost: 'forum.breastcancernow.org' }, 'fixture-2');
   assert.equal(result.statusCode, 200);
   assert.equal(result.headers['Cache-Control'], 'no-store');
   assert.equal(result.body.requestCount, 1);
   assert.equal(result.body.requestCap, 1);
   assert.equal(result.body.clues[0].verdictContribution, 'none');
-  assert.equal((await request({ ...body, profileUrl: 'https://example.com/alice' }, 'fixture-3')).statusCode, 429);
+  assert.match(result.body.clues[0].payload.label, /session-only sensitive-host override: forum\.breastcancernow\.org/);
+  assert.equal((await request({ ...body, overrideHost: 'forum.breastcancernow.org' }, 'fixture-4')).statusCode, 429);
   assert.equal(calls.length, 1);
 });
