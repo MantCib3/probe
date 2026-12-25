@@ -104,55 +104,97 @@ function request(engine, responses) {
   });
 }
 
-test('all engines try Lite, Bing HTML, then proxy and keep their requested engine', async () => {
-  for (const engine of ['google', 'ddg', 'bing', 'yandex']) {
-    const url = engine === 'bing' ? bingLink('https://example.org/a').replace(/&amp;/g, '&')
-      : engine === 'yandex' ? 'https://example.org/a'
-        : 'https://duckduckgo.com/l/?uddg=https%3A%2F%2Fexample.org%2Fa';
-    const fallback = `## [Result](${url})\nSnippet`;
-    const result = await request(engine, ['{"code":429}', new Error('unavailable'), fallback]);
+test('each tab queries only its own engine, in provider order', async () => {
+  for (const [engine, urls, provider, resultUrl] of [
+    ['google', ['https://r.jina.ai/https://www.google.com/search?q=%22torvalds%22'], 'proxy-google', 'https://example.org/a'],
+    ['yandex', ['https://r.jina.ai/http://yandex.com/search/?text=%22torvalds%22'], 'proxy-yandex', 'https://example.org/a'],
+    ['ddg', ['https://lite.duckduckgo.com/lite/?q=%22torvalds%22', 'https://r.jina.ai/https://duckduckgo.com/html/?q=%22torvalds%22'], 'proxy-ddg', 'https://duckduckgo.com/l/?uddg=https%3A%2F%2Fexample.org%2Fa'],
+    ['bing', ['https://www.bing.com/search?q=%22torvalds%22&setlang=en-US&cc=US', 'https://r.jina.ai/http://www.bing.com/search?q=%22torvalds%22'], 'proxy-bing', bingLink('https://example.org/a').replace(/&amp;/g, '&')],
+  ]) {
+    const result = await request(engine, [...Array(urls.length - 1).fill('{"code":429}'), `## [Result](${resultUrl})\nSnippet`]);
     assert.equal(result.status, 200);
     assert.equal(result.body.results[0].engine, engine);
+    assert.equal(result.body.requestedEngine, engine);
+    assert.equal(result.body.results[0].requestedEngine, engine);
+    assert.equal(result.body.provider, provider);
+    assert.equal(result.body.results[0].provider, provider);
     assert.equal(result.body.results[0].url, 'https://example.org/a');
-    assert.equal(result.body.provider, `proxy-${engine}`);
-    assert.equal(result.body.results[0].provider, `proxy-${engine}`);
-    assert.equal(result.calls.length, 3);
-    assert.equal(result.calls[0][0], 'https://lite.duckduckgo.com/lite/?q=%22torvalds%22');
-    assert.equal(result.calls[1][0], 'https://www.bing.com/search?q=%22torvalds%22&setlang=en-US&cc=US');
-    assert.match(result.calls[2][0], /^https:\/\/r\.jina\.ai\//);
+    assert.deepEqual(result.calls.map(call => call[0]), urls);
     for (const call of result.calls) assert.deepEqual(call.slice(1), [6500, 4, {}]);
-    const bing = await request(engine, ['<html>bot wall</html>', bingFixture]);
-    assert.equal(bing.body.results[0].engine, engine);
-    assert.equal(bing.body.results[0].url, 'https://example.org/a');
-    assert.equal(bing.calls.length, 2);
   }
-  const lite = await request('ddg', [fixture]);
-  assert.equal(lite.calls.length, 1);
-  assert.equal(lite.body.provider, 'lite-ddg');
-  assert.equal(lite.body.results[0].provider, 'lite-ddg');
-  const bing = await request('bing', ['<html>No results found</html>', bingFixture]);
-  assert.equal(bing.calls.length, 2);
-  assert.equal(bing.body.provider, 'bing-html');
-  assert.equal(bing.body.results[0].provider, 'bing-html');
+  for (const [engine, html, provider] of [['ddg', fixture, 'lite-ddg'], ['bing', bingFixture, 'bing-html']]) {
+    const result = await request(engine, [html]);
+    assert.equal(result.calls.length, 1);
+    assert.equal(result.body.provider, provider);
+    assert.equal(result.body.results[0].provider, provider);
+  }
 });
 
 test('all failed attempts produce 502, but a genuine empty page is not a failure', async () => {
-  const failure = await request('google', ['{"code":429}', new Error('unavailable'), '{"status":42903}']);
+  const failure = await request('google', ['{"code":429}']);
   assert.equal(failure.status, 502);
   assert.deepEqual(failure.body, { ok: false, error: 'Dork lookup failed.' });
-  const unmarked = await request('google', Array(3).fill('<html>bot wall</html>'));
+  const unmarked = await request('google', ['<html>bot wall</html>']);
   assert.equal(unmarked.status, 502);
   assert.deepEqual(unmarked.body, { ok: false, error: 'Dork lookup failed.' });
-  const empty = await request('bing', ['<html>No results found</html>', '{"code":429}', '<html>bot wall</html>']);
+  const empty = await request('bing', ['<html>No results found</html>', '{"code":429}']);
   assert.equal(empty.status, 200);
-  assert.deepEqual(empty.body.results, []);
+  assert.deepEqual(empty.body, { ok: true, target: 'torvalds', engine: 'bing',
+    requestedEngine: 'bing', provider: 'bing-html', results: [] });
   suppressed = true;
   const hidden = await request('bing', []);
   suppressed = false;
   assert.equal(hidden.calls.length, 0);
-  assert.deepEqual(hidden.body, empty.body);
-  const recovered = await request('google', ['<html>No results found</html>', bingFixture]);
+  assert.deepEqual(hidden.body, { ok: true, results: [] });
+  const recovered = await request('bing', ['<html>No results found</html>', `## [Result](${bingLink('https://example.org/a').replace(/&amp;/g, '&')})\nSnippet`]);
   assert.equal(recovered.body.results[0].url, 'https://example.org/a');
+});
+
+test('indexed trace requests are exact-site, selected-engine clues with unknown coverage', async () => {
+  const calls = [];
+  fetchStub = async (...args) => {
+    calls.push(args);
+    return `## [Alice on X](https://x.com/alice/status/123)\nPosted by @alice — public snippet`;
+  };
+  const res = await new Promise(resolve => {
+    const response = {
+      writeHead(status) { this.status = status; },
+      end(body) { resolve({ status: this.status, body: JSON.parse(body) }); },
+    };
+    handleDorkSearch(response, new URL('https://probe.test/?target=alice&engine=bing&site=x.com&sourceId=x'));
+  });
+  assert.equal(calls.length, 2);
+  assert.ok(calls.every(call => /site%3Ax\.com/.test(call[0])));
+  assert.match(calls[0][0], /bing\.com/);
+  assert.equal(res.body.requestedEngine, 'bing');
+  assert.equal(res.body.provider, 'proxy-bing');
+  assert.equal(res.body.clues[0].kind, 'indexed_authored');
+  assert.equal(res.body.clues[0].verdictContribution, 'none');
+  assert.match(res.body.clues[0].payload.coverage, /denominator unknown/);
+  const bad = await new Promise(resolve => {
+    const response = { writeHead(status) { this.status = status; }, end(body) { resolve({ status: this.status, body: JSON.parse(body) }); } };
+    handleDorkSearch(response, new URL('https://probe.test/?target=alice&site=evil.test&sourceId=x'));
+  });
+  assert.equal(bad.status, 400);
+});
+
+test('indexed trace site allowlist includes the additional public platforms', async () => {
+  const calls = [];
+  fetchStub = async (...args) => {
+    calls.push(args);
+    return '## [Alice on Threads](https://www.threads.net/@alice/post/123)\nPosted by @alice';
+  };
+  const res = await new Promise(resolve => {
+    const response = {
+      writeHead(status) { this.status = status; },
+      end(body) { resolve({ status: this.status, body: JSON.parse(body) }); },
+    };
+    handleDorkSearch(response, new URL('https://probe.test/?target=alice&engine=google&site=threads.net&sourceId=threads'));
+  });
+  assert.equal(calls.length, 1);
+  assert.match(calls[0][0], /site%3Athreads\.net/);
+  assert.equal(res.body.clues[0].payload.source, 'Threads');
+  assert.equal(res.body.clues[0].kind, 'indexed_authored');
 });
 
 const root = path.join(__dirname, '..');

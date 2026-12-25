@@ -50,7 +50,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=Outfit:wght@400;500;600;700&family=Bebas+Neue&display=swap">
-  <link rel="stylesheet" href="styles.min.css?v=33">
+  <link rel="stylesheet" href="styles.min.css?v=34">
   <!-- Cloudflare Turnstile — replace data-sitekey with your own key from dash.cloudflare.com -->
   <script src="https://challenges.cloudflare.com/turnstile/v0/api.js" defer></script>
 </head>
@@ -129,6 +129,11 @@
           aria-label="Username to search"
         >
         <button class="btn btn-primary" id="scanBtn">SCAN</button>
+      </div>
+      <div class="username-variants">
+        <button type="button" class="btn" id="usernameVariantsButton" aria-describedby="usernameVariantsHelp">Username variants (leads)</button>
+        <p id="usernameVariantsHelp">These guesses are leads only. Finding a variant does not show that accounts belong to the same person. Up to 24 unique leads swap, add or remove separators, join parts, or strip existing leading or trailing digits; no new names, years or locations are added. Choose a lead to fill the search field, then scan it separately if you wish.</p>
+        <ul id="usernameVariantsList" aria-live="polite"></ul>
       </div>
       <!-- Engine wave is subscription-only; toggle hidden until billing gates it. -->
       <label class="toggle-label" hidden>
@@ -301,7 +306,28 @@
         </div>
       </div>
 
-
+      <section id="recursiveExpansionPanel" class="recursive-expansion-panel" aria-labelledby="recursiveExpansionHeading" hidden>
+        <h2 id="recursiveExpansionHeading">Explore linked username clues</h2>
+        <p>Optional, separate follow-up after this scan. Your selected clues and investigator-confirmed variants are starting points; after the run starts, PROBE may automatically check additional leads discovered in each fork result, within the caps below. Those later leads cannot be selected individually before they are discovered. This does not change the scan, its counts, verdicts, or standard exports.</p>
+        <p>Request budget: up to 600 source requests, at most 10 per host; at most 10 username nodes, depth 2, breadth 5, and five minutes maximum runtime (server-enforced). No paid credits are used. A source may involve zero, one, or multiple requests.</p>
+        <p id="recursiveExpansionEstimate" role="status" aria-live="polite"></p>
+        <div id="recursiveExpansionCandidates" class="recursive-expansion-candidates"></div>
+        <label for="recursiveExpansionManual">Manual investigator-confirmed variants (optional; one username per line)</label>
+        <textarea id="recursiveExpansionManual" maxlength="260" rows="3" autocomplete="off" spellcheck="false"></textarea>
+        <label class="recursive-expansion-optin">
+          <input type="checkbox" id="recursiveExpansionOptIn">
+          I explicitly want to run this bounded follow-up. I understand the selected clues and confirmed variants are starting points, and PROBE may automatically check additional leads it discovers during this run within the caps above; those leads are not separately selectable before discovery.
+        </label>
+        <div class="recursive-expansion-actions">
+          <button type="button" class="btn" id="recursiveExpansionStart" disabled>Start bounded expansion</button>
+          <button type="button" class="btn" id="recursiveExpansionStop" hidden>Stop expansion</button>
+          <button type="button" class="btn" id="recursiveExpansionExport" hidden>Export separate recursive JSON</button>
+        </div>
+        <p id="recursiveExpansionDenominator" role="status" aria-live="polite"></p>
+        <p id="recursiveExpansionProgress" role="status" aria-live="polite"></p>
+        <p id="recursiveExpansionStatus" role="status" aria-live="polite"></p>
+        <div id="recursiveExpansionNodes" class="recursive-expansion-nodes" aria-live="polite"></div>
+      </section>
 
     </div>
   </section>
@@ -316,6 +342,18 @@
       <div class="research-body" id="researchBody" inert>
       <div class="research-content">
       <p class="section-intro">Search engines look for indexed references. Pivots are manual reference links; only matching email, phone or domain searches are prefilled.</p>
+
+      <section aria-labelledby="gravatarTitle">
+        <h3 class="research-panel-title" id="gravatarTitle">Gravatar (email you supply)</h3>
+        <p>The email is hashed in your browser and the raw address is not sent to PROBE by this panel. The hash is still an identifier: anyone who guesses or already knows the address can reproduce it; this is not anonymous.</p>
+        <form id="gravatarForm" novalidate>
+          <label for="gravatarEmail">Investigator-supplied email</label>
+          <input id="gravatarEmail" type="email" autocomplete="off" maxlength="254" required>
+          <button type="submit" id="gravatarSubmit">Look up Gravatar</button>
+          <button type="button" id="gravatarClear">Clear</button>
+        </form>
+        <div id="gravatarResult" aria-live="polite"></div>
+      </section>
 
       <div class="pivot-shell">
         <div class="pivot-combined">
@@ -497,6 +535,21 @@
         </details>
       </section>
       <div id="turnstileContainerAux"></div>
+      <section class="np-analyst-section" id="npArchiveSection" hidden>
+        <details open>
+          <summary>Archived public captures — clues only</summary>
+          <p class="np-analyst-note">One request to the Wayback public index per selected pin, at most 20 captures. Public/indexed only, never all; denominator unknown. Captures do not change verdicts or establish current state. Sensitive hosts are suppressed.</p>
+          <label>Profile pin <select id="npArchivePin"></select></label>
+          <label>Exact handle <input id="npArchiveHandle" maxlength="50" autocomplete="off"></label>
+          <label><input type="checkbox" id="npArchiveOverride"> Explicit session-only override for this sensitive host</label>
+          <button type="button" id="npArchiveLookup">Look up captures</button>
+          <p id="npArchiveStatus" aria-live="polite"></p>
+          <div id="npArchiveList"></div>
+          <div id="npIndexedStatus" aria-live="polite"></div>
+          <button type="button" id="npIndexedLookup">Search indexed public activity · 8 requests maximum</button>
+          <div id="npIndexedList"></div>
+        </details>
+      </section>
       <section class="np-analyst-section">
         <details id="npContentClues" open>
           <summary>Content &amp; image clues</summary>
@@ -562,6 +615,6 @@
     </div>
   </div>
 
-  <script src="script.min.js?v=49" defer></script>
+  <script src="script.min.js?v=57" defer></script>
 </body>
 </html>

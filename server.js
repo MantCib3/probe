@@ -34,17 +34,21 @@ const {
 } = require('./lib/static');
 const { handlePostEndpoint } = require('./lib/routes/contact');
 const { handleLabProbe, handleScan, handleQuickCheck } = require('./lib/routes/scan');
-const { handleEmailCheck, handlePhoneCheck, handleDomainCheck, handleLinkGraph, handleAvatarHash } = require('./lib/routes/intel');
+const { handleEmailCheck, handlePhoneCheck, handleDomainCheck, handleLinkGraph, handleAvatarHash, handleGravatar } = require('./lib/routes/intel');
 const {
   handleLinkPreview, handleVerify, handleOgImage, handleFetchPage, handleSnapshot,
 } = require('./lib/routes/page-tools');
 const { handleDorkSearch } = require('./lib/routes/dork-search');
+const { handleTraceArchive } = require('./lib/routes/trace-archive');
 const { handleStaging, handleLabView } = require('./lib/routes/staging');
 const { createBillingHandler } = require('./lib/routes/billing');
+const { recursiveExpansionEnabled, handleRecursiveExpansion } = require('./lib/routes/recursive-expansion');
 const handleBilling = createBillingHandler();
 
 function publicConfig(env = process.env) {
-  return { turnstileSitekey: env.TURNSTILE_SITEKEY || '0x4AAAAAADFTcr011fUWBkXS' };
+  return { turnstileSitekey: env.TURNSTILE_SITEKEY || '0x4AAAAAADFTcr011fUWBkXS',
+    recursiveExpansionEnabled: recursiveExpansionEnabled(env),
+    ...(env.PROBE_STAGING === '1' ? { archiveTraceEnabled: true } : {}) };
 }
 
 function dispatchAux(pathname, req, res, urlObj) {
@@ -64,6 +68,10 @@ const server = http.createServer((req, res) => {
   const pathname = urlObj.pathname;
   setSecurityHeaders(res, pathname);
 
+  if (pathname === '/api/recursive-expansion') {
+    void handleRecursiveExpansion(req, res);
+    return;
+  }
   if (pathname.startsWith('/api/paid/')) {
     void handleBilling(pathname, req, res);
     return;
@@ -109,12 +117,40 @@ const server = http.createServer((req, res) => {
     return res.end();
   }
 
+  if (pathname === '/api/gravatar/profile') {
+    if (req.method !== 'POST') {
+      res.writeHead(405, { Allow: 'POST', 'Cache-Control': 'no-store' });
+      return res.end();
+    }
+    handleGravatar(req, res, urlObj).catch(() => {
+      if (!res.writableEnded && !res.destroyed) {
+        res.writeHead(500, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
+        res.end(JSON.stringify({ error: 'Request failed.' }));
+      }
+    });
+    return;
+  }
+
   if (pathname === '/api/avatar-hash') {
     if (req.method !== 'POST') {
       res.writeHead(405, { Allow: 'POST', 'Cache-Control': 'no-store' });
       return res.end();
     }
     handleAvatarHash(req, res).catch(() => {
+      if (!res.writableEnded && !res.destroyed) {
+        res.writeHead(500, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
+        res.end(JSON.stringify({ error: 'Request failed.' }));
+      }
+    });
+    return;
+  }
+
+  if (pathname === '/api/trace-archive') {
+    if (req.method !== 'POST') {
+      res.writeHead(405, { Allow: 'POST', 'Cache-Control': 'no-store' });
+      return res.end();
+    }
+    handleTraceArchive(req, res).catch(() => {
       if (!res.writableEnded && !res.destroyed) {
         res.writeHead(500, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
         res.end(JSON.stringify({ error: 'Request failed.' }));

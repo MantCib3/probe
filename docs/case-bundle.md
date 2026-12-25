@@ -34,7 +34,7 @@ identity.
     "nextProbeDismissals": [],
     "clusterSuggestionDismissals": []
   },
-  "notes": "Screenshots omitted. Confidence in this source's status only. It does not show that accounts belong to the same person."
+  "notes": "Screenshots omitted. This export records what a page showed at the time of the check; it does not establish who controlled the account. Confidence in this source's status only. It does not show that accounts belong to the same person."
 }
 ```
 
@@ -50,7 +50,7 @@ identity.
 | `pins` | Allowlisted local pin snapshots. |
 | `captures` | Allowlisted capture metadata for pins/case URLs. |
 | `analyst` | Optional additive analyst workspace object. New exports include version 3, including an empty workspace. |
-| `notes` | Informational v1 string, not the note text store. It states that screenshots are omitted and qualifies status-confidence fields. |
+| `notes` | Informational v1 string, not the note text store. It states that screenshots are omitted, records the page-at-check-time limitation, and qualifies status-confidence fields. |
 
 Unknown fields are not part of v1 and are dropped during bundle construction
 and import-style validation. Each read is allowlisted rather than passed through:
@@ -241,16 +241,19 @@ only when at least one of its four axes is set. New bundle snapshots include
 the complete allowlisted analyst state (`analystVersion`, requirement and
 actions), even when empty. Safe result/capture URLs and
 allowlisted profile picture/profile-link/linked-account fields are retained.
-Full response bodies, `bodyHash`, arbitrary extra fields, clues, enrichment
-outside the profile allowlist and entity links are not retained.
+Full response bodies, `bodyHash`, arbitrary extra fields, clue kinds outside
+the archive/index allowlist, enrichment outside the profile allowlist and entity
+links are not retained.
 
 The v1 exporter does not round-trip screenshot bytes, old unrecognised pin
 fields, unknown fields, full response bodies, server session state or
 server-side case data. Markdown, CSV and current JSON scan exports use separate
 formats and are not imports for this bundle format. Capture metadata previews
-remain separate from JSON bundle content. Clue records and clue state are
-explicitly omitted; analyst actions and grades do not retain, create or score
-clues. An `export` analyst action is appended only after the bundle snapshot
+remain separate from JSON bundle content. The additive `archiveClues` and
+`traceClues` pin fields retain up to 20 validated Wayback and indexed-activity
+clues respectively, including provenance and explicit incomplete-coverage
+labels; other clue records and clue state are omitted. Analyst actions and
+grades do not score clues. An `export` analyst action is appended only after the bundle snapshot
 has been built and downloaded successfully, so that action appears in the
 next bundle export, never in the bundle that triggered it.
 
