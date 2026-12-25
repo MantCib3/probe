@@ -396,7 +396,7 @@ test('public SSH comparison requires authentication and accepts only two bounded
 
 test('captured Keybase claims stay separate from the unchanged verdict without a follow-up fetch', async () => {
   const site = require('../sites.json').find(item => item.name === 'Keybase');
-  const fetchedUrl = 'https://keybase.io/_/api/1.0/user/lookup.json?usernames=alice&fields=basics';
+  const fetchedUrl = 'https://keybase.io/_/api/1.0/user/lookup.json?usernames=alice&fields=basics,proofs_summary';
   const result = { status: 'found', confidence: 0.9, reasonCodes: ['fixture'], evidence: { bodyHash: 'fixture' },
     enrichment: { source: { fetchedUrl } } };
   const body = { them: [{ basics: { username: 'alice' }, proofs_summary: { all: [{
