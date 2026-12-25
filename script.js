@@ -4453,6 +4453,7 @@ function resetScanState() {
  * kicking off async verification). */
 function startScan(username, cfToken) {
   if (scanActive) return;
+  if (typeof notifyRecursiveScanStarted === 'function') notifyRecursiveScanStarted();
   scanActive = true;
   document.body.classList.add('scan-running');
   setResearchOpen(true);
@@ -4603,6 +4604,8 @@ function startDomainScan(_domain) {
 }
 
 function finishScan(username, done, total, { partial = false } = {}) {
+  const recursiveGeneration = typeof recursiveBaseScanGeneration === 'number'
+    ? recursiveBaseScanGeneration : null;
   if (evtSource) { evtSource.close(); evtSource = null; }
   progressBarFill.parentElement.classList.remove('scanning');
   progressBarFill.style.width = partial
@@ -4636,6 +4639,9 @@ function finishScan(username, done, total, { partial = false } = {}) {
     if (cvEl) cvEl.remove();
     populateManualPanel();
     updateStats();
+    if (!partial && recursiveGeneration !== null && typeof notifyRecursiveScanComplete === 'function') {
+      notifyRecursiveScanComplete(username, recursiveGeneration);
+    }
   });
 }
 
@@ -5311,6 +5317,7 @@ document.addEventListener('DOMContentLoaded', () => {
   initContactForm();
   $('npResolveLinks')?.addEventListener('click', resolvePivotLinks);
   $('npCompareAvatars')?.addEventListener('click', compareAvatars);
+  initRecursiveExpansionUI();
   $('npArchiveLookup')?.addEventListener('click', lookupArchiveClues);
   $('npIndexedLookup')?.addEventListener('click', lookupIndexedTraces);
   $('npArchivePin')?.addEventListener('change', () => {
