@@ -240,7 +240,7 @@ test('HTML includes the opt-in comparison and cache-busted script', () => {
   assert.match(html, /images are fetched only when you click Compare avatar images/);
   assert.match(html, /not face recognition/);
   assert.match(html, /id="npCompareAvatarsStatus" aria-live="polite"/);
-  assert.match(html, /script\.min\.js\?v=56/);
+  assert.match(html, /script\.min\.js\?v=57/);
 });
 
 function hashPin(id, hash, extra = {}) {

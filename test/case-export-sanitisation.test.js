@@ -309,7 +309,7 @@ test('CSV and scan JSON exports qualify page observations and retain negative-re
   });
   vm.runInContext([
     functionSlice('stripControls'), functionSlice('safeCaseUrl'), functionSlice('exportEvidence'),
-    functionSlice('exportProfile'), functionSlice('exportProvenance'), functionSlice('exportResult'),
+    functionSlice('exportProfile'), functionSlice('exportProvenance'), functionSlice('exportResult'), functionSlice('exportScanResult'),
     functionSlice('exportJson'),
   ].join('\n'), jsonContext);
   jsonContext.exportJson();
