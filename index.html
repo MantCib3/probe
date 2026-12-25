@@ -50,7 +50,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=Outfit:wght@400;500;600;700&family=Bebas+Neue&display=swap">
-  <link rel="stylesheet" href="styles.min.css?v=33">
+  <link rel="stylesheet" href="styles.min.css?v=34">
   <!-- Cloudflare Turnstile — replace data-sitekey with your own key from dash.cloudflare.com -->
   <script src="https://challenges.cloudflare.com/turnstile/v0/api.js" defer></script>
 </head>
@@ -129,6 +129,11 @@
           aria-label="Username to search"
         >
         <button class="btn btn-primary" id="scanBtn">SCAN</button>
+      </div>
+      <div class="username-variants">
+        <button type="button" class="btn" id="usernameVariantsButton" aria-describedby="usernameVariantsHelp">Username variants (leads)</button>
+        <p id="usernameVariantsHelp">These guesses are leads only. Finding a variant does not show that accounts belong to the same person. Up to 24 unique leads swap, add or remove separators, join parts, or strip existing leading or trailing digits; no new names, years or locations are added. Choose a lead to fill the search field, then scan it separately if you wish.</p>
+        <ul id="usernameVariantsList" aria-live="polite"></ul>
       </div>
       <!-- Engine wave is subscription-only; toggle hidden until billing gates it. -->
       <label class="toggle-label" hidden>
@@ -574,6 +579,6 @@
     </div>
   </div>
 
-  <script src="script.min.js?v=51" defer></script>
+  <script src="script.min.js?v=52" defer></script>
 </body>
 </html>

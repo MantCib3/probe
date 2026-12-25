@@ -316,6 +316,12 @@ a.nav-logo {
   margin-inline: auto;
 }
 
+.username-variants { max-width: 520px; margin: 1rem auto; text-align: left; }
+.username-variants p { margin: 0.5rem 0; font-size: 0.875rem; }
+.username-variants ul { margin: 0; padding-left: 1.5rem; }
+.username-variants li { margin: 0.35rem 0; }
+.username-variants li button { cursor: pointer; overflow-wrap: anywhere; max-width: 100%; }
+
 .hero .search-hint,
 .hero .quick-checks,
 .hero .search-error {
