@@ -2719,6 +2719,7 @@ function exportMetadata(metadata) {
 
 function buildCaseBundle(mode = 'full') {
   const screenshotOmissionNotice = 'Screenshots are omitted from case bundles.';
+  const observationNote = 'This export records what a page showed at the time of the check; it does not establish who controlled the account.';
   if (!['full', 'redacted'].includes(mode)) throw new Error('Unsupported export mode.');
   const hasAnalystState = typeof analystState !== 'undefined'
     && typeof sanitiseAnalystState === 'function';
@@ -2766,7 +2767,7 @@ function buildCaseBundle(mode = 'full') {
     generatedAt: new Date().toISOString(),
     pins,
     captures: captureEntries,
-    notes: `${screenshotOmissionNotice} Confidence in this source's status only. It does not show that accounts belong to the same person.`,
+    notes: `${screenshotOmissionNotice} ${observationNote} Confidence in this source's status only. It does not show that accounts belong to the same person.`,
   };
   if (exportAnalyst) bundle.analyst = exportAnalyst;
   return bundle;

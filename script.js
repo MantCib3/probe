@@ -2927,6 +2927,7 @@ function exportMarkdown(mode = null) {
   const title   = ($('npTitle') || {}).value || '';
   const content = ($('npEditor') || {}).innerText || '';
   const lines   = [];
+  lines.push('This export records what a page showed at the time of the check; it does not establish who controlled the account.', '');
   if (title)   lines.push(`# ${markdownText(stripControls(title, 200))}`, '');
   if (content) {
     lines.push(...stripControls(content, 100000).split('\n').map(line => markdownText(line)));
@@ -4523,7 +4524,8 @@ function buildCsvRows(subset) {
       .map(csvCell)
       .join(',');
   });
-  return [header, ...rows].join('\r\n');
+  return ['# This export records what a page showed at the time of the check; it does not establish who controlled the account.',
+    header, ...rows].join('\r\n');
 }
 
 function exportCsv() {
@@ -4541,6 +4543,7 @@ function exportJson() {
   const payload = {
     schemaVersion: 1,
     evidenceSchemaVersion: 2,
+    observationNote: 'This export records what a page showed at the time of the check; it does not establish who controlled the account.',
     statusConfidenceNote: "Confidence in this source's status only. It does not show that accounts belong to the same person.",
     caseId: ensureCurrentCaseId(),
     query: currentMode === 'email'
@@ -4577,6 +4580,7 @@ function exportJsonFound() {
   const payload = {
     schemaVersion: 1,
     evidenceSchemaVersion: 2,
+    observationNote: 'This export records what a page showed at the time of the check; it does not establish who controlled the account.',
     statusConfidenceNote: "Confidence in this source's status only. It does not show that accounts belong to the same person.",
     caseId: ensureCurrentCaseId(),
     query,
