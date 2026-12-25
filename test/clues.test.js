@@ -7,7 +7,8 @@ const { stripClues, verdictProjection } = require('../lib/evidence-envelope');
 
 const base = {
   epistemicState: 'observed', target: { handle: 'alice', sourceId: 'site' },
-  provenance: { sourceUrl: 'https://example.test/a', observedAt: '2026-01-01T00:00:00Z', extractionMethod: 'fixture' },
+  provenance: { sourceUrl: 'https://example.test/a', observedAt: '2026-01-01T00:00:00Z',
+    extractionMethod: 'fixture', sourceTier: 'first_party_public' },
 };
 const payloads = {
   former_username: { formerHandle: 'old', proofLevel: 'F1' },

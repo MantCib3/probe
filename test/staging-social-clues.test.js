@@ -54,6 +54,7 @@ test('invalid links, duplicate links and malformed data are dropped; no URLs are
     ...accounts, ...accounts, { provider: 'twitter', url: 'http://x.com/lead' },
     { provider: 'twitter', url: 'https://user@x.com/lead' },
     { provider: 'twitter', url: 'https://127.0.0.1/lead' },
+    { provider: 'generic', url: 'https://forum.breastcancernow.org/lead' },
     { provider: 'twitter', url: 'https://example.org/lead' },
     ...Array.from({ length: 20 }, (_, i) => ({ provider: 'generic', url: `https://example.org/${i}` })),
   ];
@@ -86,8 +87,19 @@ test('guarded request rejects redirects, oversized and invalid responses', async
       });
       return req;
     });
-    const response = await fetchSocialAccounts(`${fetchedUrl}/social_accounts`);
+    const response = await fetchSocialAccounts(`${fetchedUrl}/social_accounts?per_page=100`);
     assert.deepEqual(response, scenario === 'ok' ? accounts : null);
     get.mock.restore();
   }
+});
+
+test('social fetch rejects noncanonical authorities before transport', async () => {
+  const get = mock.method(https, 'get', () => assert.fail('transport must not run'));
+  try {
+    for (const url of ['https://api.github.com.evil.test/users/a/social_accounts?per_page=100',
+      'https://api.github.com:444/users/a/social_accounts?per_page=100',
+      'https://api.github.com/users/a/social_accounts?per_page=100&extra=1']) {
+      assert.equal(await fetchSocialAccounts(url), null);
+    }
+  } finally { get.mock.restore(); }
 });

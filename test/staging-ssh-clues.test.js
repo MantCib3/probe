@@ -68,9 +68,21 @@ test('public key fetch uses guarded HTTPS and rejects redirects and oversized re
           res.emit('end');
         }
       });
+
       return req;
     });
+
     assert.equal(await fetchKeys(keyUrl(left)), scenario === 'ok' ? publicKey : null);
     get.mock.restore();
   }
+});
+
+test('key fetch rejects unapproved or credentialed authorities before transport', async () => {
+  const get = mock.method(https, 'get', () => assert.fail('transport must not run'));
+  try {
+    for (const url of ['https://github.com.evil.test/fixture.keys',
+      'https://github.com:444/fixture.keys', 'https://user@github.com/fixture.keys']) {
+      assert.equal(await fetchKeys(url), null);
+    }
+  } finally { get.mock.restore(); }
 });

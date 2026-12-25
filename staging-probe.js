@@ -3,6 +3,7 @@
 const crypto = require('node:crypto');
 const { HONEST_USER_AGENT } = require('./source-request-adapter');
 const { githubSocialClues } = require('./lib/staging-social-clues');
+const { keybaseClues } = require('./lib/staging-keybase-clues');
 const { keyUrl, comparePublicKeys } = require('./lib/staging-ssh-clues');
 const census = require('./tools/census-observe');
 const {
@@ -493,7 +494,7 @@ function createStagingHandler(options) {
         return send(400, { ok: false, error: 'Source is not eligible for guarded controls.' });
       }
       if (body.captureRichClues === true &&
-          (body.variant !== undefined || isControl || site.name !== 'GitHub')) {
+          (body.variant !== undefined || isControl || !['GitHub', 'Keybase'].includes(site.name))) {
         return send(400, { ok: false, error: 'Rich clue capture is unavailable for this source or mode.' });
       }
       if (res.destroyed) return;
@@ -517,8 +518,10 @@ function createStagingHandler(options) {
       let richClues = [];
       if (body.captureRichClues === true) {
         const captured = result.status === 'found' ? await probe.labBody : null;
-        richClues = await githubSocialClues({ result, site, username: body.username, capture: captured,
-          signal: probe.controller?.signal });
+        richClues = site.name === 'GitHub'
+          ? await githubSocialClues({ result, site, username: body.username, capture: captured,
+            signal: probe.controller?.signal })
+          : keybaseClues({ result, site, username: body.username, capture: captured });
       }
       if (body.captureLabBody === true) {
         const startedWaiting = performance.now();

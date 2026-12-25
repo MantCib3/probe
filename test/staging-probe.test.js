@@ -394,6 +394,28 @@ test('public SSH comparison requires authentication and accepts only two bounded
   } finally { get.mock.restore(); }
 });
 
+test('captured Keybase claims stay separate from the unchanged verdict without a follow-up fetch', async () => {
+  const site = require('../sites.json').find(item => item.name === 'Keybase');
+  const fetchedUrl = 'https://keybase.io/_/api/1.0/user/lookup.json?usernames=alice&fields=basics';
+  const result = { status: 'found', confidence: 0.9, reasonCodes: ['fixture'], evidence: { bodyHash: 'fixture' },
+    enrichment: { source: { fetchedUrl } } };
+  const body = { them: [{ basics: { username: 'alice' }, proofs_summary: { all: [{
+    proof_type: 'twitter', nametag: 'fixture', service_url: 'https://x.com/fixture',
+  }] } }] };
+  const fixture = setup({ sites: [site], probeWithDeadline: (_site, _username, _deadline, options) => ({
+    promise: Promise.resolve(result), cancel() {},
+    ...(options?.captureLabBody ? { labBody: Promise.resolve({
+      body: Buffer.from(JSON.stringify(body)), complete: true, truncated: false,
+    }) } : {}),
+  }) });
+  const response = await fixture.request({ body: '{"site":"Keybase","username":"alice","captureRichClues":true}' });
+  assert.equal(response.status, 200);
+  const { clues, ...verdict } = response.payload.result;
+  assert.deepEqual(verdict, result);
+  assert.equal(clues[0].provenance.extractionMethod, 'keybase_proofs_summary');
+  assert.equal(clues[0].payload.assertion, 'self_asserted');
+});
+
 test('body retention cleanup is authenticated and remains separate from paid execution', async () => {
   let calls = 0;
   const fixture = setup({ bodyRetention: async () => { calls++; return { deleted: 2 }; } });
