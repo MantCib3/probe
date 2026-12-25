@@ -77,7 +77,8 @@ test('staging page renders live counts and requires a staging identity', () => {
     assert.match($('code').first().text(), /^[a-f0-9]{64}$/);
     assert.doesNotMatch(response.body, /\{\{/);
     for (const env of [{}, { PROBE_STAGING: '1' }, { RENDER_SERVICE_NAME: 'probe-staging' },
-      { PROBE_STAGING: '1', RENDER_SERVICE_NAME: 'probe-production' }]) {
+      { PROBE_STAGING: '1', RENDER_SERVICE_NAME: 'probe-production' },
+      { PROBE_STAGING: '1', RENDER_SERVICE_NAME: 'probe-production', PROBE_SERVICE_NAME: 'probe-staging' }]) {
       assert.equal(stagingResponse(env, pathname).status, 404);
       assert.equal(stagingResponse(env, pathname, true).status, 404);
     }
@@ -105,6 +106,17 @@ test('synthetic control rates exclude and count abstentions and degraded runs', 
   assert.equal(formatRate(empty.present.undecidedRate), 'not measured');
   assert.equal(formatRate(result.absent.errorRate), '50.0%');
   assert.throws(() => measureControls([{ quality: 'clean', controls: [{ truth: 'absent', status: 'Error' }] }]));
+});
+
+test('evidence promotion preparation records inventory, gates and non-goals', () => {
+  const doc = read('docs/evidence-promotion-prep.md');
+  for (const phrase of ['Evidence v2', 'Clue v1', 'Partner envelope v1', 'frozen',
+    'backup', 'staging-to-main diff', 'npm run check', 'npm test', 'CI',
+    'Render', '/version.json', 'rollback', 'verify-deploy.js', 'source counts',
+    'homepage wording', 'maintainer decision', 'No production promotion',
+    'No paid enabling', 'not a flag', 'No DNS change', 'Terms/privacy']) {
+    assert.ok(doc.toLowerCase().includes(phrase.toLowerCase()), phrase);
+  }
 });
 
 test('pricing scenarios carry no figures and never appear on public pages', () => {
