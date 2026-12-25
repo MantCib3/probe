@@ -190,6 +190,16 @@ Mastodon profile fields retain their text, HTTPS URLs and the source-reported
 field verification timestamp together; the timestamp does not verify a
 particular URL or the person's identity. These remain clues only.
 
+Keybase `keybaseProofs` is an observed `account_json` enrichment field from
+the same lookup response. The one request selects `basics,proofs_summary`;
+Keybase's [lookup API documentation](https://keybase.io/docs/api/1.0/call/user/lookup)
+lists `proofs_summary` as a selectable `fields` value. The field stores at most
+12 deduplicated public type/service, nametag, and HTTPS URL triples, with no
+raw proof objects, signatures, or keys. They are public claims listed by
+Keybase, captured as clues only; they do not establish that accounts belong to
+the same person. Proof and service URLs are never fetched.
+The shared profile-field registry contains 28 fields.
+
 Staging scans can fetch all 49 configured follow-up mappings when fields are
 missing. Each emitted field is tagged with its `follow_up` tier, capture URL,
 timestamp, epistemic state, and identity/visibility verification labels.

@@ -322,7 +322,7 @@
     "urlMain": "https://keybase.io",
     "category": "developer",
     "checkMethod": "message",
-    "apiUrl": "https://keybase.io/_/api/1.0/user/lookup.json?usernames={}&fields=basics",
+    "apiUrl": "https://keybase.io/_/api/1.0/user/lookup.json?usernames={}&fields=basics,proofs_summary",
     "skipBodyCheck": true,
     "cors": true,
     "requestAdapter": {

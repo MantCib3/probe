@@ -119,6 +119,35 @@ test('captured handles and field-level verification appear honestly in UI and Ma
   assert.doesNotMatch(markdown, /link verified at/);
 });
 
+test('Keybase public claims render and export only as qualified clues with safe links', async () => {
+  const { context } = pinContext();
+  const profile = context.normaliseProfile({
+    keybaseProofs: [{
+      service: 'fixture-service',
+      nametag: '<fixture_claim>',
+      url: 'https://proofs.example.test/fixture_claim',
+    }],
+  });
+  const html = context.profileBlockHtml(profile);
+  assert.match(html, /Keybase proofs \(public claims\)/);
+  assert.match(html, /Keybase lists a public proof for fixture-service: &lt;fixture_claim&gt;/);
+  assert.match(html, /does not show that accounts belong to the same person/);
+  assert.match(html, /href="https:\/\/proofs\.example\.test\/fixture_claim"/);
+  assert.doesNotMatch(html, /verified identity|confirmed/i);
+
+  context.pinnedItems.push({
+    name: 'Keybase', status: 'found', url: 'https://keybase.io/fixture_probe',
+    profile: { keybaseProofs: profile.keybaseProofs },
+  });
+  let blob;
+  context.URL.createObjectURL = value => { blob = value; return 'blob:fixture'; };
+  vm.runInContext('exportMarkdown()', context);
+  const markdown = await blob.text();
+  assert.match(markdown, /Keybase lists a public proof for fixture\\-service: &lt;fixture\\_claim&gt;/);
+  assert.match(markdown, /does not show that accounts belong to the same person/);
+  assert.doesNotMatch(markdown, /verified identity|confirmed/i);
+});
+
 test('result construction copies sourceId and provenance and defaults missing values to null', () => {
   const construction = between('      const category = msg.category', '\n      results.push(result);');
   const context = vm.createContext({ msg: { name: 'Fixture', sourceId: 'example', provenance: result.provenance } });

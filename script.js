@@ -3405,6 +3405,12 @@ function exportMarkdown(mode = null) {
         for (const item of profile.mastodonFields || []) {
           lines.push(`  - Mastodon field ${markdownText(item.name)}: ${markdownText(item.value)}${item.urls.length ? `; field URLs: ${item.urls.map(mdUrl).join(', ')}` : ''}${item.verifiedAt ? `; source-reported field verification at ${markdownText(item.verifiedAt)} (not identity verification)` : ''}`);
         }
+        if (profile.keybaseProofs?.length) {
+          lines.push('  - Keybase proofs (public claims): clues only; a clue does not show that accounts belong to the same person.');
+          for (const proof of profile.keybaseProofs) {
+            lines.push(`  - Keybase lists a public proof for ${markdownText(proof.service)}: ${markdownText(proof.nametag)} — ${mdUrl(proof.url)}`);
+          }
+        }
         for (const account of profile.linkedAccounts || []) {
           lines.push(`  - Linked account: ${markdownText(account.site)} @${markdownText(account.username)} (${mdUrl(account.url)})`);
         }
@@ -4177,6 +4183,13 @@ function profileBlockHtml(profile, enrichment = null, isCurrentCapture = false) 
   if (profile.contactEmail) facts.push(`<span title="Shown publicly on the profile">${escHtml(profile.contactEmail)}</span>`);
   if (profile.twitterUsername) facts.push(`<span>Twitter username: @${escHtml(profile.twitterUsername)}</span>`);
   if (profile.githubUsername) facts.push(`<span>GitHub username: @${escHtml(profile.githubUsername)}</span>`);
+  if (profile.keybaseProofs?.length) {
+    facts.push('<span>Keybase proofs (public claims) — clues only; a clue does not show that accounts belong to the same person.</span>');
+    for (const proof of profile.keybaseProofs) {
+      const url = httpsUrl(proof.url);
+      if (url) facts.push(`<span>Keybase lists a public proof for ${escHtml(proof.service)}: ${escHtml(proof.nametag)} <a href="${escHtml(url)}" target="_blank" rel="noopener noreferrer nofollow">Public proof</a></span>`);
+    }
+  }
   for (const item of profile.mastodonFields || []) {
     const urls = item.urls.map(url => safeUrl(url)).filter(url => url !== '#')
       .map(url => `<a href="${escHtml(url)}" target="_blank" rel="noopener noreferrer nofollow">${escHtml(url)}</a>`).join(', ');

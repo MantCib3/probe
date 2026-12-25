@@ -14,7 +14,7 @@
 
 const fs = require('fs');
 const path = require('path');
-const { FIELDS, COUNT_FIELDS, SCHEMA_EPISTEMIC_STATE, validHttpsUrl, validIso, accountIdProvenance } = require('./lib/enrichment');
+const { FIELDS, COUNT_FIELDS, SCHEMA_EPISTEMIC_STATE, validHttpsUrl, validIso, accountIdProvenance, cleanKeybaseProofs } = require('./lib/enrichment');
 
 let cheerio = null;
 const loadCheerio = () => (cheerio = cheerio || require('cheerio'));
@@ -513,8 +513,9 @@ function extractProfileWithProvenance(site, username, body, contentType, pageUrl
   let account;
   let accountPath;
   let lossless;
+  let json;
   try {
-    const json = JSON.parse(body);
+    json = JSON.parse(body);
     lossless = parseLossless(body);
     if (hint?.accountObject && !hint.accountObject.source) {
       validateAccountObjectRule(hint.accountObject);
@@ -531,6 +532,19 @@ function extractProfileWithProvenance(site, username, body, contentType, pageUrl
   const ctx = { site, username, hint: hint || {}, pageUrl: pageUrl || site.url.replace(/\{\}/g, encodeURIComponent(username)) };
   const result = extracted || { profile: {}, fields: {} };
   const endpoint = discourse ? 'discourse:/u/{}.json' : 'account_json';
+  if (site.name === 'Keybase' && hint.keybaseProofsPath === 'them.0.proofs_summary.all' &&
+      hint.fields?.keybaseProofs?.some(rule => rule.schema === 'account_json')) {
+    const raw = readKeyPath(json, hint.keybaseProofsPath);
+    const proofs = Array.isArray(raw) ? cleanKeybaseProofs(raw.map(item => ({
+      service: item?.proof_type,
+      nametag: item?.nametag,
+      url: item?.service_url || item?.proof_url,
+    }))) : null;
+    if (proofs) {
+      result.profile.keybaseProofs = proofs;
+      result.fields.keybaseProofs = { schema: 'account_json', epistemicState: 'observed', endpoint };
+    }
+  }
   const mapped = mapObject(Object.fromEntries(Object.entries(account)
     .filter(([key]) => !['title', 'status'].includes(normKey(key)))));
   captureMappedId(mapped, lossless, accountPath);
