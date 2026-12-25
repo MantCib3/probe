@@ -2628,6 +2628,80 @@ function exportProvenance(provenance) {
   return Object.keys(out).length ? out : null;
 }
 
+function safeTraceUrl(value) {
+  if (typeof value !== 'string' || value.length > 2048 || safeCaseUrl(value) === '#') return null;
+  try {
+    const url = new URL(value);
+    const host = url.hostname.toLowerCase().replace(/\.$/, '');
+    if (url.protocol !== 'https:' || url.username || url.password || url.port || url.hash ||
+        !host.includes('.') || host === 'localhost' || host.endsWith('.localhost') ||
+        host.endsWith('.local') || host.endsWith('.internal') || host.endsWith('.home.arpa') ||
+        /^\d{1,3}(?:\.\d{1,3}){3}$/.test(host) || host.includes(':')) return null;
+    return url.href;
+  } catch (_) { return null; }
+}
+
+function sanitiseTraceClues(value, pinUrl) {
+  if (!Array.isArray(value)) return [];
+  return value.slice(0, 20).flatMap(clue => {
+    const p = clue?.payload;
+    const provenance = clue?.provenance;
+    if (clue?.schemaVersion !== 1 || !['archived_snapshot', 'indexed_authored', 'indexed_mention'].includes(clue.kind) ||
+        clue.verdictContribution !== 'none' || !['observed', 'extracted'].includes(clue.epistemicState) ||
+        !/^[a-f0-9]{64}$/.test(clue.id || '') || !p || !isIsoTimestamp(provenance?.observedAt) ||
+        !/^[A-Za-z0-9._-]{1,50}$/.test(clue.target?.handle || '') ||
+        typeof clue.target?.sourceId !== 'string' || !clue.target.sourceId.trim() || clue.target.sourceId.length > 100) return [];
+    const target = { handle: clue.target.handle, sourceId: stripControls(clue.target.sourceId, 100) };
+    const cleanProvenance = { observedAt: new Date(provenance.observedAt).toISOString(),
+      sourceUrl: safeTraceUrl(provenance.sourceUrl), extractionMethod: provenance.extractionMethod };
+    if (!cleanProvenance.sourceUrl) return [];
+    if (clue.kind === 'archived_snapshot') {
+      if (clue.epistemicState !== 'observed' || p.originalUrl !== pinUrl || !isIsoTimestamp(p.timestamp) ||
+          p.source !== 'Wayback CDX' || p.tier !== 'archive_capture' ||
+          cleanProvenance.sourceUrl !== 'https://web.archive.org/cdx/search/cdx' ||
+          cleanProvenance.extractionMethod !== 'wayback_cdx') return [];
+      const timestamp = new Date(p.timestamp).toISOString();
+      const stamp = timestamp.replace(/[-:T]/g, '').slice(0, 14);
+      if (p.archivedUrl !== `https://web.archive.org/web/${stamp}id_/${pinUrl}` ||
+          safeTraceUrl(pinUrl) !== pinUrl) return [];
+      return [{
+        schemaVersion: 1, id: clue.id, kind: clue.kind, epistemicState: clue.epistemicState,
+        vettingState: 'unvetted', verdictContribution: 'none', target,
+        payload: { originalUrl: pinUrl, archivedUrl: p.archivedUrl, timestamp, source: p.source,
+          tier: p.tier, coverage: 'denominator unknown',
+          label: `archived public capture — page as archived on ${timestamp}, not current state; deleted/archived state is not established${/\; session-only sensitive-host override: (?:forum\.breastcancernow\.org|www\.sextfun\.com)$/.test(p.label || '') && new URL(pinUrl).hostname === p.label.slice(p.label.lastIndexOf(': ') + 2) ? p.label.slice(p.label.lastIndexOf('; ')) : ''}`,
+          ...(/^[1-5]\d\d$/.test(p.captureStatus || '') ? { captureStatus: p.captureStatus } : {}) },
+        provenance: { ...cleanProvenance,
+        extractionMethod: 'wayback_cdx', evidenceHash: null, classifierVersion: null, catalogueHash: null,
+        validFrom: timestamp, validTo: null },
+      }];
+    }
+    const resultUrl = safeTraceUrl(p.url);
+    const indexedSource = ['Instagram', 'X', 'Reddit'].includes(p.source);
+    const validTier = clue.kind === 'indexed_authored' ? p.tier === 'explicit_author' : p.tier === 'mention';
+    const coverage = typeof p.coverage === 'string' && p.coverage.length <= 180 &&
+      /results returned; (?:index total \d+|denominator unknown); public\/indexed only, never all/.test(p.coverage)
+      ? stripControls(p.coverage, 180) : null;
+    if (clue.epistemicState !== 'extracted' || !resultUrl || !indexedSource || !validTier ||
+        !coverage || cleanProvenance.extractionMethod !== 'public_index' ||
+        (p.timestamp != null && !isIsoTimestamp(p.timestamp))) return [];
+    return [{
+      schemaVersion: 1, id: clue.id, kind: clue.kind, epistemicState: clue.epistemicState,
+      vettingState: 'unvetted', verdictContribution: 'none', target,
+      payload: { url: resultUrl, source: p.source, tier: p.tier,
+        label: `index-only, incomplete — ${p.tier === 'explicit_author' ? 'explicit author attribution' : 'mention'}; excerpt, not full text`,
+        coverage, ...(p.timestamp ? { timestamp: new Date(p.timestamp).toISOString() } : {}),
+        ...(typeof p.excerpt === 'string' ? { excerpt: stripControls(p.excerpt, 280) } : {}) },
+      provenance: { ...cleanProvenance, extractionMethod: 'public_index',
+        evidenceHash: null, classifierVersion: null, catalogueHash: null, validFrom: null, validTo: null },
+    }];
+  });
+}
+
+function sanitiseArchiveClues(value, pinUrl) {
+  return sanitiseTraceClues(value, pinUrl).filter(clue => clue.kind === 'archived_snapshot');
+}
+
 function exportResult(result) {
   if (!result || typeof result !== 'object' || Array.isArray(result)) return null;
   const out = {};
@@ -2642,6 +2716,10 @@ function exportResult(result) {
     }
   }
   out.url = typeof result.url === 'string' && safeCaseUrl(result.url) !== '#' ? stripControls(result.url, 2000) : null;
+  const archiveClues = typeof sanitiseArchiveClues === 'function' ? sanitiseArchiveClues(result.archiveClues, out.url) : [];
+  if (archiveClues.length) out.archiveClues = archiveClues;
+  const traceClues = typeof sanitiseTraceClues === 'function' ? sanitiseTraceClues(result.traceClues) : [];
+  if (traceClues.length) out.traceClues = traceClues;
   out.profile = exportProfile(result.profile);
   const view = typeof profileView === 'function'
     ? profileView({ profile: out.profile, enrichment: result.enrichment }) : null;

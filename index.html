@@ -514,6 +514,21 @@
         </details>
       </section>
       <div id="turnstileContainerAux"></div>
+      <section class="np-analyst-section" id="npArchiveSection" hidden>
+        <details open>
+          <summary>Archived public captures — clues only</summary>
+          <p class="np-analyst-note">One request to the Wayback public index per selected pin, at most 20 captures. Public/indexed only, never all; denominator unknown. Captures do not change verdicts or establish current state. Sensitive hosts are suppressed.</p>
+          <label>Profile pin <select id="npArchivePin"></select></label>
+          <label>Exact handle <input id="npArchiveHandle" maxlength="50" autocomplete="off"></label>
+          <label><input type="checkbox" id="npArchiveOverride"> Explicit session-only override for this sensitive host</label>
+          <button type="button" id="npArchiveLookup">Look up captures</button>
+          <p id="npArchiveStatus" aria-live="polite"></p>
+          <div id="npArchiveList"></div>
+          <div id="npIndexedStatus" aria-live="polite"></div>
+          <button type="button" id="npIndexedLookup">Search indexed public activity · 8 requests maximum</button>
+          <div id="npIndexedList"></div>
+        </details>
+      </section>
       <section class="np-analyst-section">
         <details id="npContentClues" open>
           <summary>Content &amp; image clues</summary>
@@ -579,6 +594,6 @@
     </div>
   </div>
 
-  <script src="script.min.js?v=54" defer></script>
+  <script src="script.min.js?v=55" defer></script>
 </body>
 </html>
