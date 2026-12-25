@@ -29,6 +29,6 @@ test('deployment identity prefers Render and otherwise reports Railway or local'
 
 test('public config exposes only the configured sitekey or production fallback', () => {
   assert.deepEqual(publicConfig({ TURNSTILE_SITEKEY: 'test-sitekey', TURNSTILE_SECRET: 'not-public' }),
-    { turnstileSitekey: 'test-sitekey' });
-  assert.deepEqual(publicConfig({}), { turnstileSitekey: '0x4AAAAAADFTcr011fUWBkXS' });
+    { turnstileSitekey: 'test-sitekey', recursiveExpansionEnabled: false });
+  assert.deepEqual(publicConfig({}), { turnstileSitekey: '0x4AAAAAADFTcr011fUWBkXS', recursiveExpansionEnabled: false });
 });

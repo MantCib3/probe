@@ -41,10 +41,12 @@ const {
 const { handleDorkSearch } = require('./lib/routes/dork-search');
 const { handleStaging, handleLabView } = require('./lib/routes/staging');
 const { createBillingHandler } = require('./lib/routes/billing');
+const { recursiveExpansionEnabled, handleRecursiveExpansion } = require('./lib/routes/recursive-expansion');
 const handleBilling = createBillingHandler();
 
 function publicConfig(env = process.env) {
-  return { turnstileSitekey: env.TURNSTILE_SITEKEY || '0x4AAAAAADFTcr011fUWBkXS' };
+  return { turnstileSitekey: env.TURNSTILE_SITEKEY || '0x4AAAAAADFTcr011fUWBkXS',
+    recursiveExpansionEnabled: recursiveExpansionEnabled(env) };
 }
 
 function dispatchAux(pathname, req, res, urlObj) {
@@ -64,6 +66,10 @@ const server = http.createServer((req, res) => {
   const pathname = urlObj.pathname;
   setSecurityHeaders(res, pathname);
 
+  if (pathname === '/api/recursive-expansion') {
+    void handleRecursiveExpansion(req, res);
+    return;
+  }
   if (pathname.startsWith('/api/paid/')) {
     void handleBilling(pathname, req, res);
     return;

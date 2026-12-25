@@ -626,3 +626,44 @@ independent fixture review and real tool/request manifests pass. Otherwise
 report the blocker on that date rather than publish superiority numbers.
 A full scan/CAPTCHA/scheduling smoke test is still required before release;
 the authenticated single-source harness is not a substitute.
+# Recursive expansion API
+
+`POST /api/recursive-expansion` is available only with `PROBE_STAGING=1`;
+production also requires `PROBE_SERVICE_NAME=probe-staging` or
+`RENDER_SERVICE_NAME=probe-staging`. `/api/public-config` exposes the same
+gate as `recursiveExpansionEnabled`. Requests require the Turnstile `aux`
+action (with a hostname allowlist), scan rate limit (one scan slot per
+expanded node), and shared scan capacity. The JSON body is
+`{username, seeds, cfToken, limits?}`.
+Each seed is `{value, confirmed: true, label?, provenance?}`. Approval is
+permission to search, not identity verification. `username` identifies the
+original, already-searched handle and is not rescanned.
+
+The optional integer limits and defaults are `maxDepth: 2` (maximum 3),
+`maxBreadth: 5` (10), `maxNodes: 10` (20), `requests: 600` (2400), and
+`perHost: 10` (20); each must be at least one. All outbound scan requests,
+retries, redirects, and PLC lookups share the request and host budgets. A
+cross-origin redirect is held. Expansion terminates when a budget is refused;
+such refusals do not produce a source verdict. No linked URL is fetched for
+discovery. Once scan capacity is granted, a server-enforced five-minute
+deadline cancels the in-flight probe and finishes partially with
+`deadline_exceeded`; the capacity slot is then released.
+
+Responses are SSE `data:` JSON events:
+
+* `start`: `username`, `caps`, `plannedSourcesPerNode`, `deadlineMs`.
+* `node`: `node` contains `id`, `value`, `depth`, `path`, `parent`, `label`,
+  `discoveryKind`, `provenance`, `vetting`, `verdictContribution`, and
+  `warning`. Discovered nodes are unvetted leads, not proof of identity.
+* `result`: `node`, unchanged scan `result`, `done`, and current planned
+  `total` (which can grow as nodes are discovered).
+* `finish`: `partial`, `reasons`, `stopDepth`, `budget`, and `counts`.
+  Counts include `nodes`, `completedSources`, `plannedSources`,
+  `unprobedSources`, `unprobedNodes` (zero source results), `incompleteNodes`,
+  and `omittedNodes` (observed candidates omitted by a cap, including repeat
+  observations). Denominators cover accepted nodes only; undiscovered leads
+  and omitted nodes are not assigned source results.
+
+Validation, verification, rate and capacity failures return JSON errors before
+streaming. Disconnecting cancels in-flight probes. No searches or results are
+persisted by this endpoint.
