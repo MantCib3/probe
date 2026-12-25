@@ -309,6 +309,113 @@ test('body capture is authenticated, explicitly requested and returned separatel
   assert.equal((await fixture.request({ body: body.replace('true', '"yes"') })).status, 400);
 });
 
+test('rich clues are opt-in, authenticated and do not alter the staging verdict', async () => {
+  const https = require('node:https');
+  const site = require('../sites.json').find(item => item.name === 'GitHub');
+  const result = { status: 'found', confidence: 0.9, reasonCodes: ['fixture'], evidence: { bodyHash: 'fixture' },
+    enrichment: { source: { fetchedUrl: 'https://api.github.com/users/alice' } } };
+  let fetches = 0;
+  const get = test.mock.method(https, 'get', (_url, _options, callback) => {
+    fetches++;
+    const req = new EventEmitter();
+    req.destroy = () => {};
+    queueMicrotask(() => {
+      const res = new EventEmitter();
+      res.statusCode = 200;
+      res.complete = true;
+      res.destroy = () => {};
+      callback(res);
+      res.emit('data', Buffer.from('[{"provider":"twitter","url":"https://x.com/fixture"}]'));
+      res.emit('end');
+    });
+    return req;
+  });
+  try {
+    const fixture = setup({ sites: [site], probeWithDeadline: (_site, _username, _deadline, options) => ({
+      promise: Promise.resolve(result), cancel() {},
+      ...(options?.captureLabBody ? { labBody: Promise.resolve({
+        body: Buffer.from('{"login":"alice"}'), complete: true, truncated: false,
+      }) } : {}),
+    }) });
+    const body = '{"site":"GitHub","username":"alice","captureRichClues":true}';
+    assert.equal((await fixture.request({ body, authorization: '' })).status, 401);
+    const plain = await fixture.request({ body: '{"site":"GitHub","username":"alice"}' });
+    assert.equal(fetches, 0);
+    const enriched = await fixture.request({ body });
+    assert.equal(fetches, 1);
+    assert.equal(enriched.payload.result.clues[0].verdictContribution, 'none');
+    const { clues, ...verdict } = enriched.payload.result;
+    assert.deepEqual(verdict, plain.payload.result);
+    assert.equal(enriched.payload.labBody, undefined);
+  } finally { get.mock.restore(); }
+});
+
+test('public SSH comparison requires authentication and accepts only two bounded account selectors', async () => {
+  const https = require('node:https');
+  const field = value => {
+    const bytes = Buffer.from(value), length = Buffer.alloc(4);
+    length.writeUInt32BE(bytes.length);
+    return Buffer.concat([length, bytes]);
+  };
+  const publicKey = `ssh-ed25519 ${Buffer.concat([field('ssh-ed25519'), field(Buffer.alloc(32, 7))]).toString('base64')}`;
+  let fetches = 0;
+  const get = test.mock.method(https, 'get', (_url, _options, callback) => {
+    fetches++;
+    const req = new EventEmitter();
+    req.destroy = () => {};
+    queueMicrotask(() => {
+      const res = new EventEmitter();
+      res.statusCode = 200;
+      res.complete = true;
+      res.destroy = () => {};
+      callback(res);
+      res.emit('data', Buffer.from(publicKey));
+      res.emit('end');
+    });
+    return req;
+  });
+  try {
+    const fixture = setup();
+    const body = JSON.stringify({ sshMatch: {
+      left: { provider: 'GitHub', username: 'fixture1' },
+      right: { provider: 'GitLab', username: 'fixture2' },
+    } });
+    assert.equal((await fixture.request({ body, authorization: '' })).status, 401);
+    assert.equal(fetches, 0);
+    const response = await fixture.request({ body });
+    assert.equal(response.status, 200);
+    assert.equal(fetches, 2);
+    assert.equal(fixture.calls(), 0);
+    assert.equal(response.payload.sshMatch.clues[0].verdictContribution, 'none');
+    assert.match(response.payload.sshMatch.note, /not proof of control or person identity/);
+    assert.equal(JSON.stringify(response.payload).includes(publicKey), false);
+    assert.equal((await fixture.request({ body: body.replace('"fixture1"', '"../admin"') })).status, 400);
+    assert.equal(fetches, 2);
+  } finally { get.mock.restore(); }
+});
+
+test('captured Keybase claims stay separate from the unchanged verdict without a follow-up fetch', async () => {
+  const site = require('../sites.json').find(item => item.name === 'Keybase');
+  const fetchedUrl = 'https://keybase.io/_/api/1.0/user/lookup.json?usernames=alice&fields=basics';
+  const result = { status: 'found', confidence: 0.9, reasonCodes: ['fixture'], evidence: { bodyHash: 'fixture' },
+    enrichment: { source: { fetchedUrl } } };
+  const body = { them: [{ basics: { username: 'alice' }, proofs_summary: { all: [{
+    proof_type: 'twitter', nametag: 'fixture', service_url: 'https://x.com/fixture',
+  }] } }] };
+  const fixture = setup({ sites: [site], probeWithDeadline: (_site, _username, _deadline, options) => ({
+    promise: Promise.resolve(result), cancel() {},
+    ...(options?.captureLabBody ? { labBody: Promise.resolve({
+      body: Buffer.from(JSON.stringify(body)), complete: true, truncated: false,
+    }) } : {}),
+  }) });
+  const response = await fixture.request({ body: '{"site":"Keybase","username":"alice","captureRichClues":true}' });
+  assert.equal(response.status, 200);
+  const { clues, ...verdict } = response.payload.result;
+  assert.deepEqual(verdict, result);
+  assert.equal(clues[0].provenance.extractionMethod, 'keybase_proofs_summary');
+  assert.equal(clues[0].payload.assertion, 'self_asserted');
+});
+
 test('body retention cleanup is authenticated and remains separate from paid execution', async () => {
   let calls = 0;
   const fixture = setup({ bodyRetention: async () => { calls++; return { deleted: 2 }; } });

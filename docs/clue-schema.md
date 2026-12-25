@@ -23,6 +23,8 @@ Output is `{schemaVersion: 1, id, kind, epistemicState, vettingState:
 are ignored. Payload text has controls and bidi controls stripped and is
 capped at 280 characters; source IDs in payload are capped at 100. Invalid
 provided optional values are rejected, not silently trusted.
+The staging-only kinds below additionally carry `verdictContribution: "none"`
+and require provenance `sourceTier: "first_party_public"`.
 
 | Kind | Payload | Promotion eligibility |
 |---|---|---|
@@ -34,6 +36,8 @@ provided optional values are rejected, not silently trusted.
 | `friend_list_member` | `memberHandle` | Human vetting only; fork candidate |
 | `image_hash_match` | nonnegative finite `hashDistance`, positive finite `threshold` | Distance at most threshold; visual similarity only, not facial recognition or biometrics |
 | `bio_text_overlap` | `overlapText` | Human vetting only; fork candidate |
+| `public_account_claim` | `service`, HTTPS `linkUrl`, optional `linkedHandle`, `assertion: "self_asserted"` | Human vetting only; a source's public claim, not identity proof |
+| `ssh_key_match` | public SHA-256 `fingerprint`, `peerHandle`, `peerSourceId`, HTTPS `peerUrl` | Human vetting only; matching published keys are not proof of control or person identity |
 
 States are `deleted`, `suspended`, `deactivated`, `private`, `reassigned`,
 `verified`; activities are `authored`, `mentioned`, `quoted`.
