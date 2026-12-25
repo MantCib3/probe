@@ -309,6 +309,47 @@ test('body capture is authenticated, explicitly requested and returned separatel
   assert.equal((await fixture.request({ body: body.replace('true', '"yes"') })).status, 400);
 });
 
+test('rich clues are opt-in, authenticated and do not alter the staging verdict', async () => {
+  const https = require('node:https');
+  const site = require('../sites.json').find(item => item.name === 'GitHub');
+  const result = { status: 'found', confidence: 0.9, reasonCodes: ['fixture'], evidence: { bodyHash: 'fixture' },
+    enrichment: { source: { fetchedUrl: 'https://api.github.com/users/alice' } } };
+  let fetches = 0;
+  const get = test.mock.method(https, 'get', (_url, _options, callback) => {
+    fetches++;
+    const req = new EventEmitter();
+    req.destroy = () => {};
+    queueMicrotask(() => {
+      const res = new EventEmitter();
+      res.statusCode = 200;
+      res.complete = true;
+      res.destroy = () => {};
+      callback(res);
+      res.emit('data', Buffer.from('[{"provider":"twitter","url":"https://x.com/fixture"}]'));
+      res.emit('end');
+    });
+    return req;
+  });
+  try {
+    const fixture = setup({ sites: [site], probeWithDeadline: (_site, _username, _deadline, options) => ({
+      promise: Promise.resolve(result), cancel() {},
+      ...(options?.captureLabBody ? { labBody: Promise.resolve({
+        body: Buffer.from('{"login":"alice"}'), complete: true, truncated: false,
+      }) } : {}),
+    }) });
+    const body = '{"site":"GitHub","username":"alice","captureRichClues":true}';
+    assert.equal((await fixture.request({ body, authorization: '' })).status, 401);
+    const plain = await fixture.request({ body: '{"site":"GitHub","username":"alice"}' });
+    assert.equal(fetches, 0);
+    const enriched = await fixture.request({ body });
+    assert.equal(fetches, 1);
+    assert.equal(enriched.payload.result.clues[0].verdictContribution, 'none');
+    const { clues, ...verdict } = enriched.payload.result;
+    assert.deepEqual(verdict, plain.payload.result);
+    assert.equal(enriched.payload.labBody, undefined);
+  } finally { get.mock.restore(); }
+});
+
 test('body retention cleanup is authenticated and remains separate from paid execution', async () => {
   let calls = 0;
   const fixture = setup({ bodyRetention: async () => { calls++; return { deleted: 2 }; } });
