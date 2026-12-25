@@ -198,6 +198,18 @@ field-precision audit; an already-captured matching JSON body can reuse the
 mapping without a fetch. Profile and enrichment capture is suppressed for
 `forum.breastcancernow.org` and `www.sextfun.com`, without changing verdicts.
 
+The standalone investigator-supplied Gravatar panel is not a scan result or an
+evidence-envelope entry. Its unscored response records source `gravatar`,
+method `investigator_supplied_email_hash`, observation time, upstream profile
+and avatar statuses, and an ownership qualifier. It has no verdict, confidence
+or reason codes. The address is hashed locally, and neither address nor hash
+is stored or exported by the panel. The hash remains reproducible by anyone
+who knows or guesses the address. Profile resolution requires the primary
+email; an avatar may exist without a resolved profile. See
+[enrichment cards](enrichment-cards.md#investigator-supplied-gravatar) for
+the public-field allowlist, shared upstream limit, and separate raw-email
+pivot caveat.
+
 Entity-resolution links between results/accounts are human assertions, not
 classifier or clue auto-merges. Each assertion must record `assertedBy: 'human'`,
 a timestamp and a rationale. Entity links are non-verdict data: adding or

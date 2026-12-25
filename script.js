@@ -30,6 +30,117 @@ function paidCapMicros(value) {
   const [whole, decimal = ''] = text.split('.');
   return Number(BigInt(whole) * 1000000n + BigInt(decimal.padEnd(2, '0')) * 10000n);
 }
+document.addEventListener('DOMContentLoaded', () => {
+  const form = document.getElementById('gravatarForm');
+  const input = document.getElementById('gravatarEmail');
+  const submit = document.getElementById('gravatarSubmit');
+  const clear = document.getElementById('gravatarClear');
+  const output = document.getElementById('gravatarResult');
+  if (!form || !input || !submit || !clear || !output) return;
+  let generation = 0;
+  let pending = null;
+  const available = Boolean(window.isSecureContext && window.crypto && window.crypto.subtle);
+  if (!available) {
+    input.disabled = true;
+    submit.disabled = true;
+    output.textContent = 'Gravatar is unavailable: browser WebCrypto requires a secure context.';
+  }
+  function line(text) {
+    const element = document.createElement('p');
+    element.textContent = text;
+    output.appendChild(element);
+  }
+  function link(label, value) {
+    try {
+      const url = new URL(value);
+      if (url.protocol !== 'https:' || url.username || url.password) return;
+      const element = document.createElement('a');
+      element.href = url.href;
+      element.target = '_blank';
+      element.rel = 'noopener noreferrer';
+      element.textContent = label;
+      output.appendChild(element);
+    } catch (_) {}
+  }
+  clear.addEventListener('click', () => {
+    generation++;
+    if (pending) pending.abort();
+    pending = null;
+    input.value = '';
+    output.replaceChildren();
+    if (available) submit.disabled = false;
+    else output.textContent = 'Gravatar is unavailable: browser WebCrypto requires a secure context.';
+  });
+  form.addEventListener('submit', async event => {
+    event.preventDefault();
+    if (!available) return;
+    let email = input.value.trim().toLowerCase();
+    if (email.length > 254 || !/^[^\s@\u0000-\u001f\u007f-\u009f]+@[^\s@\u0000-\u001f\u007f-\u009f]+$/.test(email)) {
+      output.textContent = 'Enter a valid email address.';
+      return;
+    }
+    const current = ++generation;
+    if (pending) pending.abort();
+    pending = new AbortController();
+    const controller = pending;
+    submit.disabled = true;
+    output.textContent = 'Looking up Gravatar…';
+    const bytes = new TextEncoder().encode(email);
+    email = '';
+    input.value = '';
+    let hash = '';
+    try {
+      const digest = await window.crypto.subtle.digest('SHA-256', bytes);
+      bytes.fill(0);
+      if (current !== generation) return;
+      hash = Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, '0')).join('');
+      const response = await fetch('/api/gravatar/profile', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ hash }), cache: 'no-store', signal: controller.signal,
+      });
+      hash = '';
+      if (!response.ok) throw new Error('Unavailable');
+      const result = await response.json();
+      if (current !== generation) return;
+      output.replaceChildren();
+      const messages = {
+        profile_found: 'A public Gravatar profile resolved for this hash.',
+        avatar_only: 'A public Gravatar avatar exists for this hash, but no public profile resolved. Profile lookup only resolves for an account’s primary email, so this can happen for a secondary address.',
+        no_public_result: 'No public Gravatar profile or avatar was found for this hash. That does not show the email address is invalid or unused.',
+        unavailable: 'Gravatar is unavailable or the lookup was inconclusive. Try again later.',
+      };
+      line(messages[result.state] || messages.unavailable);
+      if (result.avatarState === 'unavailable') line('Avatar unavailable.');
+      if (result.retryHint) line(result.retryHint);
+      if (typeof result.avatar === 'string' && /^data:image\/(?:png|jpeg|gif|webp);base64,/.test(result.avatar)) {
+        const image = document.createElement('img');
+        image.src = result.avatar;
+        image.alt = result.profile?.avatar_alt_text || 'Public Gravatar avatar';
+        image.width = 128;
+        image.height = 128;
+        output.appendChild(image);
+      }
+      const profile = result.profile || {};
+      for (const key of ['display_name', 'location', 'description', 'job_title', 'company', 'pronunciation', 'pronouns']) {
+        if (typeof profile[key] === 'string') line(`${key.replace(/_/g, ' ')}: ${profile[key]}`);
+      }
+      if (profile.profile_url) link('Open Gravatar profile', profile.profile_url);
+      if (Array.isArray(profile.verified_accounts)) {
+        for (const account of profile.verified_accounts) link(account.service_label || account.service_type || 'Verified account', account.url);
+      }
+      const provenance = result.provenance || {};
+      line(`Source: ${provenance.source || 'gravatar'}; method: ${provenance.method || 'investigator_supplied_email_hash'}; observed: ${provenance.observedAt || 'unknown'}; profile HTTP: ${provenance.profileStatus ?? 'unavailable'}; avatar HTTP: ${provenance.avatarStatus ?? 'unavailable'}.`);
+      line(provenance.qualifier || 'A clue only; this does not show that an account belongs to any person.');
+    } catch (_) {
+      if (current === generation) output.textContent = 'Gravatar is unavailable or the lookup was inconclusive. Try again later.';
+    } finally {
+      bytes.fill(0);
+      hash = '';
+      if (current === generation) { pending = null; submit.disabled = false; }
+    }
+  });
+});
+
 document.addEventListener('DOMContentLoaded', async () => {
   const panel = document.getElementById('paid');
   if (!panel) return;
