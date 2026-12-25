@@ -521,8 +521,8 @@
       <section class="np-analyst-section">
         <details id="npAuthoredActivity" hidden>
           <summary>Public authored-activity clues</summary>
-          <p class="np-analyst-note">User-initiated per pinned, found Discourse profile only. Public/indexed only, never all; one page of at most 20 actions is checked, with up to 10 bounded clues. Results stay in this browser and case export. These are Tier B observations, not identity proof and never affect a verdict. Sensitive hosts are suppressed; robots rules, a per-host cap of 12 outbound requests per hour on this server worker, and the auxiliary security check apply.</p>
-          <label for="npDiscoursePinSelect">Pinned Discourse profile</label>
+          <p class="np-analyst-note">User-initiated per pinned, found Discourse or Reddit profile only. Public/indexed only, never all; at most 25 bounded clues per request. Results stay in this browser and case export. These are Tier B observations, not identity proof and never affect a verdict. Sensitive hosts are suppressed; robots rules, per-host limits and the auxiliary security check apply. An initial access-policy check may require you to request activity again.</p>
+          <label for="npDiscoursePinSelect">Pinned public profile</label>
           <select id="npDiscoursePinSelect"></select>
           <button type="button" id="npFetchDiscourseActivity">Fetch public authored activity</button>
           <p id="npDiscourseActivityStatus" aria-live="polite"></p>
@@ -585,6 +585,6 @@
     </div>
   </div>
 
-  <script src="script.min.js?v=52" defer></script>
+  <script src="script.min.js?v=53" defer></script>
 </body>
 </html>

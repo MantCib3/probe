@@ -1658,13 +1658,18 @@ async function resolvePivotLinks() {
 }
 
 function isPinnedDiscourseProfile(pin) {
-  if (!pin || pin.status !== 'found' || typeof pin.sourceId !== 'string' ||
-      typeof pin.username !== 'string' || !/discourse/i.test(pin.name || '')) return false;
+  if (!pin || pin.status !== 'found' || typeof pin.username !== 'string') return false;
   const url = httpsUrl(pin.url);
   if (!url) return false;
   try {
     const parsed = new URL(url);
-    return parsed.pathname === `/u/${encodeURIComponent(pin.username)}` && !parsed.search && !parsed.hash;
+    if (parsed.search || parsed.hash) return false;
+    if (/discourse/i.test(pin.name || '')) {
+      return typeof (pin.sourceId || pin.name) === 'string' &&
+        parsed.pathname === `/u/${encodeURIComponent(pin.username)}`;
+    }
+    return (pin.sourceId || pin.name) === 'Reddit' && parsed.origin === 'https://www.reddit.com' &&
+      parsed.pathname === `/user/${encodeURIComponent(pin.username)}`;
   } catch (_) { return false; }
 }
 
@@ -1681,7 +1686,7 @@ function renderDiscourseActivity() {
   button.disabled = !eligible.length || discourseActivityPending;
   const pin = eligible.find(item => item.localId === select.value) || eligible[0];
   if (!pin) {
-    list.innerHTML = '<p class="np-empty">Pin a found Discourse profile before requesting authored activity.</p>';
+    list.innerHTML = '<p class="np-empty">Pin a found Discourse or Reddit profile before requesting authored activity.</p>';
     return;
   }
   const activity = typeof sanitiseAuthoredActivity === 'function'
@@ -1697,7 +1702,7 @@ function renderDiscourseActivity() {
     ${activity.items.length ? activity.items.map(item => {
       const href = safeUrl(item.permalink);
       return `<article class="np-nextprobe-card">
-        <strong>Authored public activity · Tier B · verdictContribution: none</strong>
+        <strong>Authored public activity · ${escHtml(item.acquisitionClass)} · Tier B · verdictContribution: none</strong>
         ${item.context ? `<p>${escHtml(item.context)}</p>` : ''}
         ${item.excerpt ? `<p>${escHtml(item.excerpt)}</p>` : '<p>No bounded excerpt was returned.</p>'}
         <time datetime="${escHtml(item.timestamp)}">${escHtml(item.timestamp)}</time>
@@ -1736,7 +1741,7 @@ async function fetchPinnedDiscourseActivity() {
     status.textContent = 'Requesting one capped public activity page…';
     const response = await fetch('/api/discourse-activity', {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ sourceId: pin.sourceId, username: pin.username, profileUrl: pin.url, cfToken }),
+      body: JSON.stringify({ sourceId: pin.sourceId || pin.name, username: pin.username, profileUrl: pin.url, cfToken }),
     });
     const data = await readApiResponse(response);
     const activity = response.ok && typeof sanitiseAuthoredActivity === 'function'

@@ -58,14 +58,21 @@ const authored = (overrides = {}) => ({
 });
 function fetcher({ responseFor, suppression = () => false, now = () => Date.parse('2026-12-25T00:00:00Z') }) {
   const requests = [];
-  const run = createDiscourseActivityFetcher({
+  const rawRun = createDiscourseActivityFetcher({
     sites: [site], suppression, now,
     request: async url => {
       requests.push(new URL(url));
       return responseFor(new URL(url));
     },
   });
-  return { run, requests };
+  const run = async input => {
+    try { return await rawRun(input); }
+    catch (error) {
+      if (error.code !== 'ROBOTS_READY') throw error;
+      return rawRun(input);
+    }
+  };
+  return { run, rawRun, requests };
 }
 function fixture({ actions = [authored()], owner = { id: 17, username: 'Alice' },
   suppression, now, responseFor: customResponse } = {}) {
@@ -122,6 +129,8 @@ test('only explicitly attributed authored actions survive; clues are bounded and
   assert.equal(result.coverage.denominator, 'unknown');
   assert.ok(result.items.every(item => item.tier === 'B' &&
     item.clue.kind === 'activity_trace' && item.clue.verdictContribution === 'none'));
+  assert.ok(result.items.every(item => item.acquisitionClass === 'first-party' &&
+    item.provenance.acquisitionClass === 'first-party'));
   assert.ok(result.items.every(item => item.excerpt.length <= 280 && item.context.length <= 160));
   assert.match(result.items[0].permalink, /^https:\/\/forum\.example\.test\/t\/public-topic\/31\/2$/);
 });
@@ -173,6 +182,15 @@ test('robots refusal and the per-host hourly cap prevent further fetches', async
   assert.ok(capped.requests.length <= HOST_REQUESTS_PER_HOUR);
 });
 
+test('cold policy check and subsequent fetch each obey the two-request per-action cap', async () => {
+  const { rawRun, requests } = fixture();
+  await assert.rejects(rawRun(input), { code: 'ROBOTS_READY' });
+  assert.equal(requests.length, 1);
+  const previous = requests.length;
+  assert.equal((await rawRun(input)).items.length, 1);
+  assert.equal(requests.length - previous, 2);
+});
+
 test('aux route verifies Turnstile action and emits no-store response', async () => {
   const req = Readable.from([Buffer.from(JSON.stringify({ ...input, cfToken: 'token' }))]);
   req.headers = {};
@@ -219,6 +237,19 @@ test('browser-local authored clues survive case export sanitisation and reject m
   });
   assert.equal(exported.authoredActivity.items.length, 1);
   assert.equal(exported.authoredActivity.items[0].clue.verdictContribution, 'none');
+  assert.equal(exported.authoredActivity.items[0].acquisitionClass, 'first-party');
+  const legacy = JSON.parse(JSON.stringify(fetched));
+  delete legacy.items[0].acquisitionClass;
+  delete legacy.items[0].provenance.acquisitionClass;
+  assert.equal(context.sanitiseAuthoredActivity(legacy).items[0].acquisitionClass, 'first-party');
+  const reddit = JSON.parse(JSON.stringify(fetched));
+  reddit.sourceId = 'Reddit';
+  reddit.items[0].clue.target.sourceId = 'Reddit';
+  reddit.items[0].clue.provenance.extractionMethod = 'reddit_public_overview';
+  assert.equal(context.sanitiseAuthoredActivity(reddit,
+    { name: 'Reddit', sourceId: null, username: 'Alice' }).items[0].acquisitionClass, 'first-party');
+  fetched.items[0].acquisitionClass = 'indexed';
+  assert.equal(context.sanitiseAuthoredActivity(fetched).items.length, 0);
   assert.equal(context.sanitiseAuthoredActivity(fetched, {
     username: 'Mallory', sourceId: site.name,
   }), null);

@@ -2635,14 +2635,14 @@ function sanitiseAuthoredActivity(value, pin = null) {
       !isIsoTimestamp(value.observedAt) || !value.coverage || typeof value.coverage !== 'object' ||
       value.coverage.label !== 'Public/indexed only, never all' ||
       !Number.isSafeInteger(value.coverage.returned) || value.coverage.returned < 0 ||
-      value.coverage.returned > 20 ||
+      value.coverage.returned > 25 ||
       !(value.coverage.total === null ||
         (Number.isSafeInteger(value.coverage.total) && value.coverage.total >= 0)) ||
       !['unknown', 'endpoint total'].includes(value.coverage.denominator) ||
       (value.coverage.total === null) !== (value.coverage.denominator === 'unknown') ||
-      !Array.isArray(value.items) || value.items.length > 10) return null;
+      !Array.isArray(value.items) || value.items.length > 25) return null;
   if (pin && (value.handle.toLowerCase() !== String(pin.username || '').toLowerCase() ||
-      value.sourceId !== pin.sourceId)) return null;
+      value.sourceId !== (pin.sourceId || pin.name))) return null;
   const cleanUrl = raw => typeof raw === 'string' && safeCaseUrl(raw) !== '#'
     ? stripControls(raw, 2000) : null;
   const items = [];
@@ -2654,6 +2654,9 @@ function sanitiseAuthoredActivity(value, pin = null) {
     const permalink = cleanUrl(item && item.permalink);
     const sourceUrl = cleanUrl(provenance && provenance.sourceUrl);
     const timestamp = payload && isIsoTimestamp(payload.timestamp) ? payload.timestamp : null;
+    const legacyDiscourse = provenance?.extractionMethod === 'discourse_user_actions' &&
+      item?.acquisitionClass === undefined && item?.provenance?.acquisitionClass === undefined;
+    const acquisitionClass = legacyDiscourse ? 'first-party' : item?.acquisitionClass;
     if (!clue || clue.schemaVersion !== 1 || !/^[a-f0-9]{64}$/.test(clue.id || '') ||
         clue.kind !== 'activity_trace' || clue.epistemicState !== 'extracted' ||
         clue.vettingState !== 'unvetted' || item.tier !== 'B' ||
@@ -2662,11 +2665,13 @@ function sanitiseAuthoredActivity(value, pin = null) {
         payload.authorMarker !== value.handle || !timestamp ||
         cleanUrl(payload.corroborationUrl) !== permalink || !sourceUrl ||
         !isIsoTimestamp(provenance.observedAt) ||
-        provenance.extractionMethod !== 'discourse_user_actions' ||
+        !['discourse_user_actions', 'reddit_public_overview'].includes(provenance.extractionMethod) ||
+        acquisitionClass !== 'first-party' ||
         typeof item.source !== 'string' || !item.source.trim() ||
         !timestamp || !isIsoTimestamp(item.timestamp) || item.timestamp !== timestamp ||
         !item.provenance || item.provenance.tier !== 'B' ||
         item.provenance.epistemicState !== 'extracted' ||
+        (!legacyDiscourse && item.provenance.acquisitionClass !== acquisitionClass) ||
         cleanUrl(item.provenance.url) !== permalink) continue;
     items.push({
       clue: {
@@ -2676,15 +2681,15 @@ function sanitiseAuthoredActivity(value, pin = null) {
         payload: { activity: 'authored', authorMarker: value.handle, timestamp,
           corroborationUrl: permalink },
         provenance: { sourceUrl, observedAt: provenance.observedAt,
-          extractionMethod: 'discourse_user_actions', evidenceHash: null,
+          extractionMethod: provenance.extractionMethod, evidenceHash: null,
           classifierVersion: null, catalogueHash: null, validFrom: null, validTo: null },
       },
-      tier: 'B', source: stripControls(item.source, 120), permalink,
+      tier: 'B', source: stripControls(item.source, 120), permalink, acquisitionClass,
       context: typeof item.context === 'string' ? stripControls(item.context, 160) : '',
       excerpt: typeof item.excerpt === 'string' ? stripControls(item.excerpt, 280) : '',
       timestamp,
       provenance: { source: stripControls(item.source, 120), url: permalink,
-        observedAt: provenance.observedAt, tier: 'B', epistemicState: 'extracted',
+        observedAt: provenance.observedAt, tier: 'B', epistemicState: 'extracted', acquisitionClass,
         coverage: { label: value.coverage.label, returned: value.coverage.returned,
           total: value.coverage.total, denominator: value.coverage.denominator } },
     });
