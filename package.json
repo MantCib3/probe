@@ -15,7 +15,7 @@
     "billing:pack-sweep": "node scripts/billing-pack-sweep.js",
     "build:assets": "node build-assets.js",
     "social:render": "node social/render-cards.js",
-    "check": "node --check server.js && node --check client/profile-fields.js && node --check client/profile-model.js && node --check client/analyst-core.js && node --check script.js && node --check recover.js && node --check build-assets.js && node --check username-rules.js && node --check source-request-adapter.js && node tools/check-lib.js",
+    "check": "node --check server.js && node --check client/profile-fields.js && node --check client/profile-model.js && node --check client/analyst-core.js && node --check client/username-variants.js && node --check script.js && node --check recover.js && node --check build-assets.js && node --check username-rules.js && node --check source-request-adapter.js && node tools/check-lib.js",
     "test": "node --test test/*.test.js"
   },
   "engines": {
