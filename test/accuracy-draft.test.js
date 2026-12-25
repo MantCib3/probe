@@ -4,40 +4,38 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
+const { spawnSync } = require('node:child_process');
 const cheerio = require('cheerio');
 const { serveRequestPath, handleHead } = require('../lib/static');
+const { activeSourceCounts } = require('../lib/source-counts');
+const { getScanSites, getCataloguedCount } = require('../lib/config');
+const { measureControls, formatRate } = require('../lib/accuracy-rates');
 
 const root = path.join(__dirname, '..');
 const read = file => fs.readFileSync(path.join(root, file), 'utf8');
 
-test('accuracy stays an unlinked, noindex draft with only operator-confirm results', () => {
+test('accuracy stays unlinked and noindex with both rates and honest pending results', () => {
   const html = read('accuracy.html');
   const $ = cheerio.load(html);
   assert.equal($('meta[name="robots"]').attr('content'), 'noindex,nofollow');
-  assert.ok($('body').text().includes('DRAFT — operator confirmation required before publication'));
-  for (const field of ['harness run ID', 'control-set version', 'classifierVersion', 'catalogueHash',
-    'classifierSha256', 'exact command and manifest']) {
-    assert.ok(html.includes(`[OPERATOR CONFIRM: ${field}`), field);
-  }
+  assert.match($('body').text(), /Staging — not approved for production publication/);
   assert.match($('body').text(), /Accuracy figures may only come from a reproducible harness run/);
   assert.match($('body').text(), /never hand-enter a metric without the run/);
-  assert.ok($('tbody td').length > 0);
-  for (const cell of $('tbody td').toArray()) assert.equal($(cell).text(), '[OPERATOR CONFIRM]');
+  for (const id of ['false-found', 'missed-found', 'undecided']) {
+    const row = $(`#${id}`).text();
+    assert.match(row, /\/.*\(n not yet available\)/);
+    assert.match(row, /pending campaign data/);
+    assert.match(row, /date and campaign ID not yet available/);
+  }
+  assert.match($('body').text(), /Unknown and Blocked are excluded/);
+  assert.match($('body').text(), /Degraded or partial runs.*excluded/);
+  assert.doesNotMatch($('body').text(), /\d+(?:\.\d+)?%/);
   for (const file of ['sitemap.xml', 'index.html', 'llms.txt', 'blog/index.html']) {
     assert.doesNotMatch(read(file), /(?:href=["']\/accuracy(?:\.html)?["']|https:\/\/usernameprobe\.com\/accuracy)/, file);
   }
-  for (const line of html.split('\n').filter(line => line.includes('%'))) {
-    assert.match(line, /OPERATOR CONFIRM|\/blog\/(?:checking-the-checks|improving-accuracy-without-guessing).*2026-\d{2}-\d{2}/);
-  }
-  for (const slug of ['checking-the-checks', 'improving-accuracy-without-guessing']) {
-    const snapshot = $(`p:has(a[href="/blog/${slug}"])`);
-    assert.match(snapshot.text(), /Historical/);
-    assert.match(snapshot.find('time').attr('datetime'), /^2026-\d{2}-\d{2}$/);
-  }
 });
 
-test('accuracy draft is not servable and internal proposal and schema docs are private', () => {
-  // Draft pending operator confirmation: kept in the repo, never public.
+test('accuracy draft is not servable in production and internal docs are private', () => {
   for (const [pathname, expected] of [
     ['/accuracy', 404], ['/accuracy.html', 404],
     ['/docs/drafts/pricing-funnel-proposal.md', 404], ['/docs/evidence-schema.md', 404],
@@ -48,6 +46,65 @@ test('accuracy draft is not servable and internal proposal and schema docs are p
       assert.equal(res.status, expected, pathname);
     }
   }
+});
+
+function stagingResponse(env, pathname, head = false) {
+  const script = `const s = require('./lib/static'); const r = { writeHead(status) { this.status = status; },
+    end(body) { console.log(JSON.stringify({ status: this.status, body: body && body.toString() })); } };
+    s.${head ? 'handleHead' : 'serveRequestPath'}(r, ${JSON.stringify(pathname)});`;
+  const result = spawnSync(process.execPath, ['-e', script], {
+    cwd: root, encoding: 'utf8',
+    env: { ...process.env, NODE_ENV: 'production', PROBE_DEV: '', PROBE_STAGING: '',
+      RENDER_SERVICE_NAME: '', PROBE_SERVICE_NAME: '', ...env },
+  });
+  assert.equal(result.status, 0, result.stderr);
+  return JSON.parse(result.stdout);
+}
+
+test('staging page renders live counts and requires a staging identity', () => {
+  const staging = { PROBE_STAGING: '1', RENDER_SERVICE_NAME: 'probe-staging' };
+  for (const pathname of ['/accuracy', '/accuracy.html']) {
+    const response = stagingResponse(staging, pathname);
+    assert.equal(response.status, 200);
+    assert.equal(stagingResponse(staging, pathname, true).status, 200);
+    const $ = cheerio.load(response.body);
+    const counts = activeSourceCounts(getScanSites(), []);
+    for (const [name, value] of Object.entries({ active: counts.total, automatic: counts.automatic,
+      manual: counts.manual, catalogued: getCataloguedCount() })) {
+      assert.equal(Number($(`[data-count="${name}"]`).text()), value, name);
+    }
+    assert.match($('time').attr('datetime'), /^\d{4}-\d{2}-\d{2}$/);
+    assert.match($('code').first().text(), /^[a-f0-9]{64}$/);
+    assert.doesNotMatch(response.body, /\{\{/);
+    for (const env of [{}, { PROBE_STAGING: '1' }, { RENDER_SERVICE_NAME: 'probe-staging' },
+      { PROBE_STAGING: '1', RENDER_SERVICE_NAME: 'probe-production' }]) {
+      assert.equal(stagingResponse(env, pathname).status, 404);
+      assert.equal(stagingResponse(env, pathname, true).status, 404);
+    }
+  }
+});
+
+test('synthetic control rates exclude and count abstentions and degraded runs', () => {
+  const result = measureControls([
+    { quality: 'clean', controls: [
+      { truth: 'absent', status: 'Found' }, { truth: 'absent', status: 'Not found' },
+      { truth: 'absent', status: 'Unknown' }, { truth: 'absent', status: 'Blocked' },
+      { truth: 'present', status: 'Not found' }, { truth: 'present', status: 'Found' },
+      { truth: 'present', status: 'Unknown' }, { truth: 'present', status: 'Blocked' },
+    ] },
+    { quality: 'degraded', controls: [{ truth: 'absent', status: 'Found' }] },
+    { quality: 'partial', controls: [{ truth: 'present', status: 'Not found' }] },
+  ]);
+  for (const group of [result.absent, result.present]) {
+    assert.deepEqual(group, { found: 1, notFound: 1, unknown: 1, blocked: 1,
+      errors: 1, decided: 2, total: 4, errorRate: 0.5, undecidedRate: 0.5 });
+  }
+  assert.equal(result.excludedRuns, 2);
+  const empty = measureControls([{ quality: 'clean', controls: [{ truth: 'absent', status: 'Unknown' }] }]);
+  assert.equal(formatRate(empty.absent.errorRate), 'not measured');
+  assert.equal(formatRate(empty.present.undecidedRate), 'not measured');
+  assert.equal(formatRate(result.absent.errorRate), '50.0%');
+  assert.throws(() => measureControls([{ quality: 'clean', controls: [{ truth: 'absent', status: 'Error' }] }]));
 });
 
 test('pricing scenarios carry no figures and never appear on public pages', () => {

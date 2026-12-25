@@ -4,17 +4,9 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="robots" content="noindex,nofollow">
-  <title>Accuracy Methodology — DRAFT | PROBE</title>
-  <meta name="description" content="Draft accuracy methodology awaiting operator confirmation. Not a current performance claim.">
-  <link rel="canonical" href="https://usernameprobe.com/accuracy">
+  <title>Accuracy and coverage | PROBE staging</title>
+  <meta name="description" content="Staging accuracy and coverage reporting.">
   <link rel="icon" href="/favicon.svg" type="image/svg+xml">
-  <meta property="og:type" content="website">
-  <meta property="og:title" content="Accuracy Methodology — DRAFT">
-  <meta property="og:description" content="Draft methodology; operator confirmation required before publication.">
-  <meta property="og:url" content="https://usernameprobe.com/accuracy">
-  <script type="application/ld+json">
-  {"@context":"https://schema.org","@type":"WebPage","name":"Accuracy Methodology — DRAFT","url":"https://usernameprobe.com/accuracy","creativeWorkStatus":"Draft","isPartOf":{"@type":"WebSite","name":"PROBE","url":"https://usernameprobe.com/"}}
-  </script>
   <link rel="stylesheet" href="/styles.min.css?v=33">
   <link rel="stylesheet" href="/editorial.min.css?v=6">
 </head>
@@ -22,48 +14,35 @@
   <nav class="navbar editorial-nav"><div class="nav-container"><a href="/" class="nav-logo">PROBE</a></div></nav>
   <main class="editorial-main article-main">
     <header class="article-header">
-      <p class="editorial-kicker">DRAFT — operator confirmation required before publication</p>
-      <h1 class="editorial-title">How we would report accuracy</h1>
-      <p class="editorial-deck">Methodology first. This unpublished draft reports no new campaign or current performance figures.</p>
+      <p class="editorial-kicker">Staging — not approved for production publication</p>
+      <h1 class="editorial-title">Accuracy and coverage</h1>
+      <p class="editorial-deck">The two error directions are reported separately. Campaign data is not yet available for publication.</p>
     </header>
     <article class="article-copy">
-      <h2>Controls and scope</h2>
-      <p>Pair independently verified known-existing usernames with expected-missing controls for each automatically testable source. Record how and when each control was verified, resolve disputed controls before scoring, and separate calibration controls from held-out evaluation controls. Manual-only sources are excluded from automated accuracy denominators, not counted as successful checks.</p>
-      <p>Use the same classifier and catalogue snapshot for both control groups. Report source mix, sample counts, exclusions, uncertainty and blocked responses alongside any headline. A snapshot describes its campaign, not every future search.</p>
-      <h2>What the metrics mean</h2>
-      <dl>
-        <dt>Decision accuracy</dt><dd>Correct decisive verdicts divided by all decisive verdicts against verified controls. Report false positives and false negatives separately.</dd>
-        <dt>Coverage</dt><dd>Decisive verdicts divided by all eligible attempted checks, including abstentions in the denominator.</dd>
-        <dt>Recall</dt><dd>Correct found verdicts divided by all eligible known-existing controls, including those where the system abstained. Always state the denominator.</dd>
-        <dt>Abstention</dt><dd>A check that does not make an existence decision because evidence is insufficient, blocked or unavailable. Report unknown, blocked, timeout and error counts separately.</dd>
-      </dl>
-      <p>Abstentions are not incorrect existence claims and are excluded from decision accuracy, but they reduce coverage and can reduce recall. They must never be silently discarded to imply universal reliability. [OPERATOR CONFIRM: decisive-status mapping, including deleted accounts, and control adjudication rules]</p>
-      <h2>Reproducibility record</h2>
-      <p>Accuracy figures may only come from a reproducible harness run; never hand-enter a metric without the run and its retained evidence. The existing PROBE nightly tests in <code>probe-lab/nightly.ps1</code> invoke <code>node src/run-all.js</code>; guarded staging controls use <code>tools/run-guarded-controls.js</code>. [OPERATOR CONFIRM: which harness and retained artifacts support this campaign]</p>
-      <dl>
-        <dt>Harness run ID and date</dt><dd>[OPERATOR CONFIRM: harness run ID, date and observation window]</dd>
-        <dt>Control-set version</dt><dd>[OPERATOR CONFIRM: control-set version]</dd>
-        <dt>classifierVersion</dt><dd>[OPERATOR CONFIRM: classifierVersion]</dd>
-        <dt>catalogueHash</dt><dd>[OPERATOR CONFIRM: catalogueHash]</dd>
-        <dt>classifierSha256</dt><dd>[OPERATOR CONFIRM: classifierSha256]</dd>
-        <dt>Exact command and manifest</dt><dd>[OPERATOR CONFIRM: exact command and manifest that produced the numbers]</dd>
-        <dt>Controls and exclusions</dt><dd>[OPERATOR CONFIRM: fixture manifest, source scope, exclusions and archived report reference]</dd>
-      </dl>
-      <h2>Results awaiting verification</h2>
+      <h2>Control results</h2>
+      <p>Not yet published — pending campaign data. Run date, observation window and campaign ID: not yet available. No error rate or sample size is asserted until a reproducible run and its retained evidence are reviewed. Small samples will be labelled as such.</p>
       <table>
-        <thead><tr><th scope="col">Measure</th><th scope="col">Campaign result</th><th scope="col">Denominator / uncertainty</th></tr></thead>
+        <thead><tr><th scope="col">Measure</th><th scope="col">Numerator / denominator (n)</th><th scope="col">Result and run</th></tr></thead>
         <tbody>
-          <tr><th scope="row">Decision accuracy</th><td>[OPERATOR CONFIRM]</td><td>[OPERATOR CONFIRM]</td></tr>
-          <tr><th scope="row">Coverage</th><td>[OPERATOR CONFIRM]</td><td>[OPERATOR CONFIRM]</td></tr>
-          <tr><th scope="row">Recall</th><td>[OPERATOR CONFIRM]</td><td>[OPERATOR CONFIRM]</td></tr>
-          <tr><th scope="row">Abstentions by reason</th><td>[OPERATOR CONFIRM]</td><td>[OPERATOR CONFIRM]</td></tr>
-          <tr><th scope="row">False positives / false negatives</th><td>[OPERATOR CONFIRM]</td><td>[OPERATOR CONFIRM]</td></tr>
+          <tr id="false-found"><th scope="row">False-found rate</th><td>Known-absent controls reported Found / all decided known-absent controls (n not yet available)</td><td>Not yet published — pending campaign data; date and campaign ID not yet available</td></tr>
+          <tr id="missed-found"><th scope="row">False-not-found (missed-found) rate</th><td>Known-present controls reported Not found / all decided known-present controls (n not yet available)</td><td>Not yet published — pending campaign data; date and campaign ID not yet available</td></tr>
+          <tr id="undecided"><th scope="row">Unknown / Blocked share</th><td>Unknown plus Blocked controls / all decided and undecided controls, reported separately for each control group (n not yet available)</td><td>Not yet published — pending campaign data; date and campaign ID not yet available</td></tr>
         </tbody>
       </table>
-      <h2>Previously published snapshots, not current results</h2>
-      <p><a href="/blog/checking-the-checks">Checking the checks</a> — published <time datetime="2026-10-02">2 October 2026</time>, describing the October campaign. Historical methodology and results only.</p>
-      <p><a href="/blog/improving-accuracy-without-guessing">Improving accuracy without guessing</a> — published <time datetime="2026-09-28">28 September 2026</time>. Historical methodology and results only.</p>
-      <p>No new metrics are asserted here. Publication requires operator confirmation of the campaign evidence and every placeholder above.</p>
+      <p>Found and Not found are decided outcomes. Unknown and Blocked are excluded from both error-rate denominators, but their separate counts and their combined share must be shown for each control group. A zero denominator is not measured, not zero percent.</p>
+      <p>Only clean runs belong in headline rates. Degraded or partial runs are labelled degraded and excluded, or shown separately; they are never blended into clean results. Any re-reported result retains its original run date and campaign ID.</p>
+      <h2>Source coverage</h2>
+      <p>As of <time datetime="{{DATE}}">{{DATE}}</time>, catalogue snapshot <code>{{SNAPSHOT}}</code> (point-in-time window; not a control campaign):</p>
+      <ul id="source-coverage">
+        <li>Active sources: <strong data-count="active">{{ACTIVE}}</strong></li>
+        <li>Automatic: <strong data-count="automatic">{{AUTOMATIC}}</strong></li>
+        <li>Manual-only: <strong data-count="manual">{{MANUAL}}</strong></li>
+        <li>Catalogued total: <strong data-count="catalogued">{{CATALOGUED}}</strong></li>
+      </ul>
+      <p>Active is automatic plus manual-only. The catalogued total includes countable engine instances; it is not the number of sources automatically checked. Manual-only sources are excluded from automated control denominators.</p>
+      <h2>Method and scope</h2>
+      <p>Use independently verified known-present and known-absent controls, a consistent classifier and catalogue snapshot, and a recorded observation window. Separate calibration from held-out controls and resolve disputed controls before scoring. Report source mix, exclusions and uncertainty alongside both rates; a snapshot does not describe every future search.</p>
+      <p>Accuracy figures may only come from a reproducible harness run; never hand-enter a metric without the run and its retained evidence. Record the harness run ID, control-set version, classifierVersion, catalogueHash, classifierSha256, exact command and manifest before publication. Do not publish private control usernames.</p>
     </article>
   </main>
 </body>
