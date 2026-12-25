@@ -149,7 +149,7 @@ for (const filename of ['script.js', 'script.min.js']) {
     assert.doesNotMatch(render({ ...result, status: 'unknown' }), /Former handle:/);
     assert.doesNotMatch(render({ ...result, name: 'Other' }), /Former handle:/);
     assert.doesNotMatch(render({ ...result, clues: [{ ...clue, provenance: { ...clue.provenance, sourceUrl: 'https://evil.example/' } }] }), /Former handle:/);
-    assert.doesNotMatch(render({ ...result, clues: [{ ...clue, payload: { ...clue.payload, formerHandle: '<script>' } }] }), /<script>/);
+    assert.doesNotMatch(render({ ...result, clues: [{ ...clue, payload: { ...clue.payload, formerHandle: '<script>' } }] }), /<script>/i);
   });
 
   test(`${filename}: categories use short labels without losing full accessible names`, () => {

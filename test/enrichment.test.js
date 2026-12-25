@@ -287,9 +287,9 @@ test('clues and enrichment cannot change verdict projections or evidence bytes',
   }
 });
 
-test('scan path remains captured-only and public extractAll shape is unchanged', () => {
+test('scan path defers general follow-ups and public extractAll shape is unchanged', () => {
   const engineSource = fs.readFileSync(path.join(__dirname, '..', 'lib', 'probe-engine.js'), 'utf8');
-  assert.match(engineSource, /Captured-fields-only v1/);
+  assert.match(engineSource, /return withBlueskyPlcClues\(result, site, username, controller\.signal\)/);
   assert.doesNotMatch(engineSource, /return options\.requestGuard\s*\?\s*result\s*:\s*withFollowUpProfile/);
   assert.doesNotMatch(engineSource, /\.then\(result =>[\s\S]*withFollowUpProfile\(result/);
 
