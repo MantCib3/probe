@@ -4,7 +4,9 @@ Enrichment is available only for found results and contains observed/extracted
 clues from the identity-matched, hinted body already captured by the scan. It
 does not make follow-up requests, expand APIs or oEmbed, perform generic
 extraction, or backfill missing fields. Clues do not contribute to or change
-the verdict, confidence, reason codes, or evidence.
+the verdict, status confidence, reason codes, or evidence. Status confidence
+is confidence in one source's status only; it does not show that accounts
+belong to the same person.
 
 Scans do not fetch follow-up endpoints today: fields mapped only there, such as
 Mastodon `mastodonFields`, Dev.to `twitterUsername`/`githubUsername`, and

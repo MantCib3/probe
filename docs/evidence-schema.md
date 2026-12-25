@@ -1,7 +1,7 @@
 # Verdict evidence schema v2
 
 The envelope is additive-only and versioned. Consumers must ignore unknown
-future fields. Normalization preserves existing status, confidence,
+future fields. Normalization preserves existing status, status confidence,
 reason codes and evidence fields, then finalizes provenance after probe-engine
 reason rewrites. It does not interpret clues or change a verdict.
 
@@ -23,11 +23,17 @@ reason rewrites. It does not interpret clues or change a verdict.
 | `provenance.source.name` | Result `source`, else `name`, else prior provenance name, else `null` |
 | `provenance.source.url` | First valid http(s) URL from context (`sourceUrl`/`profileUrl`/`url`), result (`url`/`profileUrl`), else prior provenance, credentials stripped, else `null`; always `null` for suppressed results |
 | `provenance.source.host` | Hostname of `provenance.source.url`, else context/result/prior host, else `null` |
-| `provenance.decision` | Snapshot of `status`, `confidence`, copied `reasonCodes` array |
+| `provenance.decision` | Snapshot of `status`, status-only `confidence`, copied `reasonCodes` array |
+
+`confidence` is confidence in this source's status only. It does not show that
+accounts belong to the same person.
+Evidence v2 and its `confidence` key remain unchanged; scan JSON and
+case-bundle exports carry a qualifying note at the
+export root.
 
 `buildProvenance` reads method, status code and body hash from evidence, with
 nullish fallback to top-level fields (`method` or `detectionMethod` for method).
-Missing decision status/confidence become `null`; missing decision reason codes
+Missing decision status/status confidence become `null`; missing decision reason codes
 become an empty array. An explicit context classifier version can identify a
 replay; ordinary normalization uses the exported current version.
 

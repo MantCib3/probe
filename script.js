@@ -1121,6 +1121,10 @@ function renderEvidenceForResult(index) {
   const lines = [
     `Source: ${r.name}`,
     `Status: ${r.status}`,
+    ...(typeof r.confidence === 'number' ? [
+      `Status confidence: ${Math.round(r.confidence * 100)}%`,
+      "Confidence in this source's status only. It does not show that accounts belong to the same person.",
+    ] : []),
     `URL: ${r.url || ''}`,
     `Reason(s): ${reasons.join(' | ') || 'n/a'}`,
     `Checked: ${r.evidence && r.evidence.checkedAt ? r.evidence.checkedAt : 'n/a'}`,
@@ -1806,7 +1810,6 @@ function updateNotepad() {
       return `<div class="np-pin-meta">${title ? `<div class="np-pin-meta-title">${escHtml(title)}</div>` : ''}${desc ? `<div class="np-pin-meta-desc">${escHtml(desc)}</div>` : ''}</div>`;
     })() : (p.url && !cap ? '<div class="np-pin-meta np-pin-meta-loading">◌ fetching…</div>' : '');
     const evidenceParts = [];
-    if (typeof p.confidence === 'number') evidenceParts.push(`Confidence: ${Math.round(p.confidence * 100)}%`);
     if (Array.isArray(p.reasonCodes) && p.reasonCodes.length) evidenceParts.push(`Reasons: ${p.reasonCodes.join(', ')}`);
     if (p.evidence && p.evidence.checkedAt) evidenceParts.push(`Checked: ${p.evidence.checkedAt}`);
     const grade = analystControlsEnabled ? sanitiseAnalystGrade(p.analystGrade) : null;
@@ -1830,7 +1833,7 @@ function updateNotepad() {
       ? p.analystDisposition : 'unreviewed';
     const axisLabels = {
       sourceReliability: 'Source reliability', observationCredibility: 'Observation credibility',
-      samePersonProbability: 'Same-person probability', analyticalConfidence: 'Analytical confidence',
+      analyticalConfidence: 'Analyst assessment confidence',
     };
     const summary = grade ? Object.keys(ANALYST_AXES).filter(axis => grade[axis])
       .map(axis => `${axisLabels[axis]}: ${displayValue(grade[axis])}`) : [];
@@ -1841,6 +1844,7 @@ function updateNotepad() {
         <button class="np-unpin" data-unpin-idx="${i}" title="Remove">✕</button>
       </div>
       ${profile ? profileBlockHtml(profile, enrichment, Object.prototype.hasOwnProperty.call(p, 'enrichment')) : ''}
+      ${typeof p.confidence === 'number' ? `<div class="np-pin-meta"><strong>Status confidence:</strong> ${Math.round(p.confidence * 100)}%. Confidence in this source's status only. It does not show that accounts belong to the same person.</div>` : ''}
       ${evidenceParts.length ? `<div class="np-pin-meta">${evidenceParts.map(escHtml).join(' · ')}</div>` : ''}
       ${disposition !== 'unreviewed' ? `<div class="np-analyst-note">Analyst disposition: ${escHtml(displayValue(disposition))}</div>` : ''}
       ${clusterRef ? `<span class="np-cluster-badge">${escHtml(clusterRef.label)}</span>` : ''}
@@ -2928,6 +2932,9 @@ function exportMarkdown(mode = null) {
     lines.push(...stripControls(content, 100000).split('\n').map(line => markdownText(line)));
     lines.push('');
   }
+  if (exportPins.some(pin => typeof pin.confidence === 'number')) {
+    lines.push("Confidence in this source's status only. It does not show that accounts belong to the same person.", '');
+  }
   const analyst = exportAnalyst || { requirement: null, ach: null, actions: [], clusters: [],
     nextProbeTasks: [], nextProbeDismissals: [], caseHandling: null, caseHandlingNote: '' };
   const handlingCounts = { local_only: 0, share_with_conditions: 0, shareable: 0, unmarked: 0 };
@@ -3028,7 +3035,7 @@ function exportMarkdown(mode = null) {
       if (grade) {
         for (const [axis, label] of [
           ['sourceReliability', 'Source reliability'], ['observationCredibility', 'Observation credibility'],
-          ['samePersonProbability', 'Same-person probability'], ['analyticalConfidence', 'Analytical confidence'],
+          ['analyticalConfidence', 'Analyst assessment confidence'],
         ]) {
           if (grade[axis]) lines.push(`  - ${label}: ${markdownText(grade[axis])}`);
         }
@@ -3081,7 +3088,7 @@ function exportMarkdown(mode = null) {
           }
         }
       }
-      if (typeof p.confidence === 'number') lines.push(`  - Confidence: ${markdownText(Math.round(p.confidence * 100))}%`);
+      if (typeof p.confidence === 'number') lines.push(`  - Status confidence: ${markdownText(Math.round(p.confidence * 100))}%`);
       if (Array.isArray(p.reasonCodes) && p.reasonCodes.length) lines.push(`  - Reasons: ${markdownText(p.reasonCodes.join(', '))}`);
       if (p.evidence) {
         if (p.evidence.checkedAt) lines.push(`  - Checked: ${markdownText(p.evidence.checkedAt)}`);
@@ -3903,6 +3910,9 @@ function makeCard(r, animDelay = 0) {
   const reasonHtml = reasons.length
     ? `<div class="reason-codes" title="Classification signals">${escHtml(reasons.join(' · '))}</div>`
     : '';
+  const confidenceHtml = typeof r.confidence === 'number'
+    ? `<div class="reason-codes status-confidence">Status confidence: ${Math.round(r.confidence * 100)}%. Confidence in this source's status only. It does not show that accounts belong to the same person.</div>`
+    : '';
 
   // auth_required: show a direct link so user can check manually
   const manualLink = r.status === 'auth_required'
@@ -3918,6 +3928,7 @@ function makeCard(r, animDelay = 0) {
     ${displayNameHtml}
     ${profileHtml}
     ${reasonHtml}
+    ${confidenceHtml}
     ${badgeHtml}
     ${manualLink}
   `;
@@ -4460,7 +4471,7 @@ function csvCell(value) {
 }
 
 function buildCsvRows(subset) {
-  const header = 'Name,Category,Status,Confidence,Reasons,URL,Profile name,Bio,Picture,Location,Joined,Followers,Links,Format rule,Method,Following,Posts,Verified,Account ID,Last active,Public email,Linked accounts,Evidence hash,Classifier version,Catalogue hash,Checked at,Enrichment fetched,Field provenance,Last posted,Trust level,Badge count,Groups,Pronouns,Timezone,Title,Profile views,Time read,Admin,Moderator,Twitter username,GitHub username,Mastodon profile fields';
+  const header = 'Name,Category,Status,Status confidence (%),Reasons,URL,Profile name,Bio,Picture,Location,Joined,Followers,Links,Format rule,Method,Following,Posts,Verified,Account ID,Last active,Public email,Linked accounts,Evidence hash,Classifier version,Catalogue hash,Checked at,Enrichment fetched,Field provenance,Last posted,Trust level,Badge count,Groups,Pronouns,Timezone,Title,Profile views,Time read,Admin,Moderator,Twitter username,GitHub username,Mastodon profile fields';
   const rows = subset.map(r => {
     const view = r.status === 'found' ? profileView(r) : null;
     const profile = view?.profile || null;
@@ -4510,6 +4521,7 @@ function exportJson() {
   const payload = {
     schemaVersion: 1,
     evidenceSchemaVersion: 2,
+    statusConfidenceNote: "Confidence in this source's status only. It does not show that accounts belong to the same person.",
     caseId: ensureCurrentCaseId(),
     query: currentMode === 'email'
       ? (emailInput ? emailInput.value.trim() : '')
@@ -4545,6 +4557,7 @@ function exportJsonFound() {
   const payload = {
     schemaVersion: 1,
     evidenceSchemaVersion: 2,
+    statusConfidenceNote: "Confidence in this source's status only. It does not show that accounts belong to the same person.",
     caseId: ensureCurrentCaseId(),
     query,
     mode: currentMode,

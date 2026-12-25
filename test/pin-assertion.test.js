@@ -189,7 +189,8 @@ test('zero confidence and status are not dropped and evidence is escaped', async
   context.pinnedItems.push({ name: 'Zero', status: 'unknown', confidence: 0,
     reasonCodes: ['<reason>'], evidence: { checkedAt: '<date>', statusCode: 0 } });
   vm.runInContext('updateNotepad()', context);
-  assert.match(nodes.npPins.innerHTML, /Confidence: 0%/);
+  assert.match(nodes.npPins.innerHTML, /Status confidence:<\/strong> 0%/);
+  assert.match(nodes.npPins.innerHTML, /Confidence in this source's status only\. It does not show that accounts belong to the same person\./);
   assert.match(nodes.npPins.innerHTML, /&lt;reason&gt;/);
   assert.match(nodes.npPins.innerHTML, /&lt;date&gt;/);
   let blob;
@@ -197,7 +198,8 @@ test('zero confidence and status are not dropped and evidence is escaped', async
   context.URL.createObjectURL = value => { blob = value; return 'blob:fixture'; };
   vm.runInContext('exportMarkdown()', context);
   const text = await blob.text();
-  assert.match(text, /Confidence: 0%/);
+  assert.match(text, /Status confidence: 0%/);
+  assert.match(text, /Confidence in this source's status only/);
   assert.match(text, /HTTP status: 0/);
 });
 

@@ -48,9 +48,13 @@ example `link` behind a `manual` verdict, `unknown` when no status was given).
 Unknown retryable reasons are `request_timeout`, `probe_timeout`, `timeout`,
 `request_error`, `network_error`, and `engine_error_marker`. Suppressed
 results always have null profile URL and the generic reason `not_checked`;
-the suppression reason is never exposed. Confidence is high at 0.85 or
+the suppression reason is never exposed. The status confidence band is high at 0.85 or
 greater, medium at 0.6 or greater, otherwise low. Any classifier integrity
 abstention reason forces low.
+
+The confidence band describes confidence in that source's status only. It does
+not show that accounts belong to the same person. The band is not an identity
+score and is never combined across results.
 
 Found results may include allowlisted enrichment, with only `schemaVersion`,
 `kind`, `verdictContribution`, `metadataHintsHash`, `fetchedAt`, `source`,

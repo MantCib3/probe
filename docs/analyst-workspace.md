@@ -1,6 +1,6 @@
 # Browser-local analyst workspace (slices 1–3)
 
-Slice 1 adds a requirement header, a typed append-only action log, and four
+Slice 1 adds a requirement header, a typed append-only action log, and three
 independent human grading axes to the existing browser-local case. Analyst data
 is stored on the pins and in local browser storage, included in case bundles,
 and included in Markdown exports. It does not change the evidence schema or
@@ -88,18 +88,19 @@ pin.analystGrade = null || {
   observationCredibility:
     "confirmed" | "probable" | "possible" | "doubtful" |
     "cannot_judge" || null,
-  samePersonProbability:
-    "almost_certainly_not" | "highly_unlikely" | "unlikely" |
-    "realistic_possibility" | "likely" | "highly_likely" |
-    "almost_certain" | "cannot_judge" || null,
   analyticalConfidence: "high" | "moderate" | "low" | "cannot_judge" || null,
   gradedAt: "ISO timestamp"
 };
 ```
 
 An ungraded axis is `null`; `cannot_judge` is an explicit human judgement and
-is not the same as ungraded. A grade with all four axes unset is represented
+is not the same as ungraded. A grade with all three axes unset is represented
 as `null`. A grade has no total, average, rank, colour, or composite score.
+The `analyticalConfidence` axis is a human assessment rating, not a source
+status-confidence value. Source status confidence applies to one source only
+and does not show that accounts belong to the same person.
+Legacy same-person probability grades and same-person hypotheses are ignored
+when workspace data is normalised or exported.
 Pins saved before this feature may omit both analyst properties and are read
 as `unreviewed` and ungraded.
 
@@ -115,7 +116,7 @@ as `unreviewed` and ungraded.
 - `found`, `not_found`, `unknown`, `blocked`, deleted and manual pins can all
   be graded and dispositioned. In particular, `unknown`, `blocked` and
   `not_found` remain distinct.
-- The four axes remain separate in storage, UI, bundle and Markdown. No
+- The three axes remain separate in storage, UI, bundle and Markdown. No
   combined score, average or ranking is calculated.
 - `excluded` is a review disposition, not deletion or verdict suppression.
   Excluded pins remain visible and are still exported.
