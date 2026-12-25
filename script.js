@@ -1617,6 +1617,107 @@ function probePivotHandle(handle) {
   scanBtn.click();
 }
 
+function renderArchiveClues() {
+  const select = $('npArchivePin');
+  const list = $('npArchiveList');
+  if (!select || !list) return;
+  const selected = select.value;
+  select.innerHTML = pinnedItems.filter(pin => pin.url && safeCaseUrl(pin.url) !== '#')
+    .map(pin => `<option value="${escHtml(ensurePinId(pin))}">${escHtml(pin.name || pin.url)}</option>`).join('');
+  if (selected && [...select.options].some(option => option.value === selected)) select.value = selected;
+  list.innerHTML = pinnedItems.flatMap(pin => sanitiseArchiveClues(pin.archiveClues, pin.url).map(clue => {
+    const p = clue.payload;
+    return `<article class="np-nextprobe-card"><strong>${escHtml(pin.name || 'Pinned profile')}</strong>
+      <p>${escHtml(p.label)}</p><p>${escHtml(p.source)} · ${escHtml(p.tier)} · ${escHtml(clue.epistemicState)} · ${escHtml(p.coverage)}</p>
+      <p>Original: ${escHtml(p.originalUrl)} · ${p.captureStatus ? `capture HTTP ${escHtml(p.captureStatus)} · ` : ''}observed ${escHtml(clue.provenance.observedAt)} · index <a href="${escHtml(clue.provenance.sourceUrl)}" target="_blank" rel="noopener noreferrer">provenance</a></p>
+      <a href="${escHtml(p.archivedUrl)}" target="_blank" rel="noopener noreferrer">Archived URL</a></article>`;
+  })).join('');
+  const indexedList = $('npIndexedList');
+  if (indexedList) indexedList.innerHTML = pinnedItems.flatMap(pin =>
+    sanitiseTraceClues(pin.traceClues).map(clue => {
+      const p = clue.payload;
+      return `<article class="np-nextprobe-card"><strong>${escHtml(pin.name || 'Pinned item')} · ${escHtml(p.source)}</strong>
+        <p>${escHtml(p.label)}</p><p>${escHtml(p.coverage)} · ${escHtml(clue.epistemicState)} · ${escHtml(clue.provenance.observedAt)}</p>
+        ${p.timestamp ? `<p>Indexed timestamp: ${escHtml(p.timestamp)}</p>` : ''}
+        ${p.excerpt ? `<blockquote>${escHtml(p.excerpt)}</blockquote>` : ''}
+        <a href="${escHtml(p.url)}" target="_blank" rel="noopener noreferrer">Public indexed result</a> ·
+        <a href="${escHtml(clue.provenance.sourceUrl)}" target="_blank" rel="noopener noreferrer">Index query provenance</a></article>`;
+    })).join('');
+}
+
+async function lookupArchiveClues() {
+  const button = $('npArchiveLookup');
+  const status = $('npArchiveStatus');
+  const pin = pinnedItems.find(item => item.localId === $('npArchivePin')?.value);
+  const handle = ($('npArchiveHandle')?.value || '').trim();
+  if (!button || !status || button.disabled) return;
+  if (!pin || !/^[A-Za-z0-9._-]{1,50}$/.test(handle)) {
+    status.textContent = 'Select a pin and enter an exact handle.';
+    return;
+  }
+  const profileUrl = pin.url;
+  const overrideHost = $('npArchiveOverride')?.checked ? new URL(profileUrl).hostname.toLowerCase() : null;
+  button.disabled = true;
+  status.textContent = 'Complete the security check for one archive index request.';
+  try {
+    const cfToken = await acquireTurnstileToken('aux', 'turnstileContainerAux');
+    if (!cfToken) throw new Error('Security check failed or timed out.');
+    const response = await fetch('/api/trace-archive', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ profileUrl, handle, sourceId: pin.sourceId || 'manual', ...(overrideHost ? { overrideHost } : {}), cfToken }) });
+    const data = await readApiResponse(response);
+    if (!response.ok || !Array.isArray(data.clues)) throw new Error(data.error || 'Archive lookup unavailable.');
+    if (!pinnedItems.includes(pin) || pin.url !== profileUrl) return;
+    pin.archiveClues = sanitiseArchiveClues(data.clues, profileUrl);
+    await pinStore.putPin(pin);
+    status.textContent = `${pin.archiveClues.length} captures returned; denominator unknown.`;
+    renderArchiveClues();
+  } catch (error) {
+    status.textContent = error.message || 'Archive lookup unavailable.';
+  } finally { button.disabled = false; }
+}
+
+async function lookupIndexedTraces() {
+  const button = $('npIndexedLookup');
+  const status = $('npIndexedStatus');
+  const pin = pinnedItems.find(item => item.localId === $('npArchivePin')?.value);
+  const handle = ($('npArchiveHandle')?.value || '').trim();
+  if (!button || !status || button.disabled) return;
+  if (!pin || !/^[A-Za-z0-9._-]{1,50}$/.test(handle)) {
+    status.textContent = 'Select a pin and enter an exact handle.';
+    return;
+  }
+  const platforms = ['instagram.com', 'x.com', 'reddit.com', 'tiktok.com',
+    'threads.net', 'bsky.app', 'tumblr.com', 'medium.com'];
+  const engine = activeDorkEngine;
+  button.disabled = true;
+  status.textContent = `This batch makes up to ${platforms.length} requests to ${engine}; one selected engine per platform.`;
+  const clues = [];
+  let requests = 0;
+  try {
+    for (const site of platforms) {
+      if (!pinnedItems.includes(pin)) throw new Error('Selected pin was removed.');
+      const query = new URLSearchParams({ target: handle, engine, site, sourceId: pin.sourceId || 'manual' });
+      const response = await fetch(`/api/dork-search?${query}`, { signal: AbortSignal.timeout(15000) });
+      requests++;
+      const data = await response.json();
+      if (!response.ok || !data.ok) throw new Error(data.error || `${site} lookup failed.`);
+      if (data.requestedEngine !== engine || data.engine !== engine || data.site !== site) {
+        throw new Error(`${site} result was unavailable from the selected engine.`);
+      }
+      if (Array.isArray(data.clues)) clues.push(...data.clues);
+    }
+    if (!pinnedItems.includes(pin)) return;
+    pin.traceClues = typeof sanitiseTraceClues === 'function'
+      ? sanitiseTraceClues((pin.traceClues || []).concat(clues)) : [];
+    pin.indexedHandle = handle;
+    await pinStore.putPin(pin);
+    status.textContent = `${requests} of ${platforms.length} requests completed; ${clues.length} clue candidates, public/indexed only, never all; denominator unknown unless stated.`;
+    renderArchiveClues();
+  } catch (error) {
+    status.textContent = `${error.message || 'Index lookup unavailable.'} Completed ${requests} of ${platforms.length}; no result is treated as an empty index if unavailable.`;
+  } finally { button.disabled = false; }
+}
+
 async function resolvePivotLinks() {
   const button = $('npResolveLinks');
   const status = $('npResolveLinksStatus');
@@ -1890,6 +1991,7 @@ function updateNotepad() {
   if (typeof renderAnalystLog === 'function') renderAnalystLog();
   if (typeof renderPivotLeads === 'function') renderPivotLeads();
   if (typeof renderContentClues === 'function') renderContentClues();
+  if (typeof renderArchiveClues === 'function') renderArchiveClues();
   if (typeof renderNextProbe === 'function') renderNextProbe();
   if (typeof renderClusters === 'function') renderClusters();
   if (typeof renderHandling === 'function') renderHandling();
@@ -2749,7 +2851,7 @@ async function importCaseBundle(file) {
         pin.analystHandling ? { code: pin.analystHandling, note: pin.analystHandlingNote } : null);
       const cluster = sanitiseAnalystClusterRef(existing.analystCluster)
         || sanitiseAnalystClusterRef(pin.analystCluster);
-      pinMerges.push({ existing, handling, cluster });
+      pinMerges.push({ existing, handling, cluster, imported: pin });
     } else pinIdMap.set(pin.localId, pin.localId);
   }
   let mergedAnalyst = null;
@@ -2916,6 +3018,16 @@ async function importCaseBundle(file) {
     merge.existing.analystHandling = merge.handling.code;
     merge.existing.analystHandlingNote = merge.handling.note;
     merge.existing.analystCluster = merge.cluster;
+    if (typeof sanitiseArchiveClues === 'function') {
+      const combined = sanitiseArchiveClues(merge.existing.archiveClues, merge.existing.url)
+        .concat(sanitiseArchiveClues(merge.imported.archiveClues, merge.existing.url));
+      merge.existing.archiveClues = [...new Map(combined.map(clue => [clue.id, clue])).values()].slice(0, 20);
+    }
+    if (typeof sanitiseTraceClues === 'function') {
+      const combined = sanitiseTraceClues(merge.existing.traceClues)
+        .concat(sanitiseTraceClues(merge.imported.traceClues));
+      merge.existing.traceClues = [...new Map(combined.map(clue => [clue.id, clue])).values()].slice(0, 20);
+    }
     pinStore.putPin(merge.existing);
   }
   for (const pin of importedPins) {
@@ -3042,6 +3154,17 @@ function exportMarkdown(mode = null) {
   if (title)   lines.push(`# ${markdownText(stripControls(title, 200))}`, '');
   if (content) {
     lines.push(...stripControls(content, 100000).split('\n').map(line => markdownText(line)));
+    lines.push('');
+  }
+  const indexed = typeof sanitiseTraceClues === 'function'
+    ? exportPins.flatMap(pin => sanitiseTraceClues(pin.traceClues).map(clue => ({ pin, clue }))) : [];
+  if (indexed.length) {
+    lines.push('## Indexed public activity — clues only', '',
+      'Public/indexed only, never all. Search snippets are excerpts and are not full text. These clues do not change verdicts.', '');
+    for (const { pin, clue } of indexed) {
+      const p = clue.payload;
+      lines.push(`- ${markdownText(pin.name || 'Pinned item')} · ${markdownText(p.source)}: ${markdownText(p.label)}; ${markdownText(p.coverage)}; ${markdownText(clue.epistemicState)}; observed ${markdownText(clue.provenance.observedAt)}${p.timestamp ? `; indexed timestamp ${markdownText(p.timestamp)}` : ''}; result ${mdUrl(p.url)}; index query ${mdUrl(clue.provenance.sourceUrl)}${p.excerpt ? `; excerpt: ${markdownText(p.excerpt)}` : ''}`);
+    }
     lines.push('');
   }
   if (exportPins.some(pin => typeof pin.confidence === 'number')) {
@@ -3189,7 +3312,11 @@ function exportMarkdown(mode = null) {
             const source = markdownText(provenanceSourceLabel(provenance.source));
             const observed = formatObservedAt(provenance.observedAt || provenance.fetchedAt);
             const observedText = observed ? `, observed ${markdownText(observed)}` : '';
-            lines.push(`  - Provenance ${label}: ${state} via ${schema} from ${source}${observedText}; clue only, not identity proof`);
+            const tierText = provenance.tier === 'follow_up' ? ', follow-up' : '';
+            const identityText = provenance.identityVerification ? `, ${markdownText(provenance.identityVerification)}` : '';
+            const visibilityText = provenance.visibilityVerification ? `, ${markdownText(provenance.visibilityVerification)}` : '';
+            const urlText = provenance.fetchedUrl ? `, captured URL ${mdUrl(provenance.fetchedUrl)}` : '';
+            lines.push(`  - Provenance ${label}: ${state} via ${schema} from ${source}${observedText}${tierText}${identityText}${visibilityText}${urlText}; clue only, not identity proof`);
           }
           if (profile.linkedAccounts.length && enrichment.fields.links) {
             const linksProvenance = enrichment.fields.links.provenance;
@@ -3276,6 +3403,16 @@ function exportMarkdown(mode = null) {
       lines.push(`- ${markdownText(clue.kind)} ${markdownText(clue.detail)}; sources: ${clue.pinLabels.map(markdownText).join(', ')}`);
     }
     if (!clues.totalClues) lines.push('No shared content clues.');
+    lines.push('');
+  }
+  const archived = typeof sanitiseArchiveClues === 'function'
+    ? exportPins.flatMap(pin => sanitiseArchiveClues(pin.archiveClues, pin.url).map(clue => ({ pin, clue }))) : [];
+  if (archived.length) {
+    lines.push('## Archived public captures — clues only', '');
+    for (const { pin, clue } of archived) {
+      const p = clue.payload;
+      lines.push(`- ${markdownText(pin.name || 'Pinned profile')}: ${markdownText(p.label)}; ${markdownText(p.source)}; ${markdownText(p.tier)}; ${markdownText(clue.epistemicState)}; ${markdownText(p.coverage)}; observed ${markdownText(clue.provenance.observedAt)}; original ${markdownText(p.originalUrl)}; archived ${markdownText(p.archivedUrl)}; archive index ${mdUrl(clue.provenance.sourceUrl)}${p.captureStatus ? `; capture HTTP ${p.captureStatus}` : ''}`);
+    }
     lines.push('');
   }
   lines.push('## Suggested next manual checks', '',
@@ -3984,21 +4121,25 @@ function attachProfileAvatar(card, picture) {
 }
 
 /* ── Card creation ───────────────────────────────────────────────────── */
-function blueskyFormerCluesHtml(result) {
-  if (result.name !== 'Bluesky' || result.status !== 'found' || !Array.isArray(result.clues)) return '';
+function formerHandleCluesHtml(result) {
+  if (result.status !== 'found' || !Array.isArray(result.clues)) return '';
   return result.clues.flatMap(clue => {
     const p = clue?.payload;
     const provenance = clue?.provenance;
-    if (clue?.kind !== 'former_username' || provenance?.extractionMethod !== 'plc_audit_log' ||
-        !p || typeof p.did !== 'string' || !/^did:plc:[a-z2-7]{24}$/.test(p.did) ||
+    const firstSeen = p?.firstSeen || provenance?.validFrom;
+    const superseded = p?.superseded || provenance?.validTo;
+    if (clue?.kind !== 'former_username' || !p ||
         typeof p.formerHandle !== 'string' || p.formerHandle.length > 253 ||
-        !/^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(p.formerHandle) ||
-        typeof p.firstSeen !== 'string' || typeof p.superseded !== 'string' ||
-        !/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$/.test(p.firstSeen) ||
-        !/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$/.test(p.superseded) ||
-        p.firstSeen > p.superseded || provenance.sourceUrl !== `https://plc.directory/${p.did}/log/audit`) return [];
+        !(/^[A-Za-z0-9._-]{1,50}$/.test(p.formerHandle) ||
+          /^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z](?:[a-z0-9-]{0,61}[a-z0-9])?$/i.test(p.formerHandle)) ||
+        typeof firstSeen !== 'string' || typeof superseded !== 'string' ||
+        !/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$/.test(firstSeen) ||
+        !/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$/.test(superseded) ||
+        firstSeen > superseded || typeof safeTraceUrl !== 'function' || !safeTraceUrl(provenance?.sourceUrl)) return [];
     const cids = [p.firstCid, p.supersededCid].filter(cid => typeof cid === 'string' && /^[a-zA-Z0-9]{1,128}$/.test(cid));
-    return [`<div class="reason-codes">Former handle: ${escHtml(p.formerHandle)} — formerly used by ${escHtml(p.did)} between PLC operation timestamps ${escHtml(p.firstSeen)} and ${escHtml(p.superseded)}. May now belong to someone else — lead only, not identity proof. <a href="${escHtml(provenance.sourceUrl)}" target="_blank" rel="noopener noreferrer">PLC audit log</a>${cids.length ? ` (operation CIDs: ${escHtml(cids.join(', '))})` : ''}</div>`];
+    const formerSource = p.did && /^did:plc:[a-z2-7]{24}$/.test(p.did) ? `formerly used by ${escHtml(p.did)}` : 'former handle lead';
+    const caveat = `May now belong to someone else — lead only, not identity proof. Handle reuse after deletion or rename is possible.${typeof p.caveat === 'string' ? ` ${escHtml(p.caveat)}` : ''}`;
+    return [`<div class="reason-codes"><strong>Former-handle provenance clue, not verdict evidence:</strong> ${escHtml(p.formerHandle)} — ${formerSource} between ${escHtml(firstSeen)} and ${escHtml(superseded)}. ${caveat} <a href="${escHtml(safeTraceUrl(provenance.sourceUrl))}" target="_blank" rel="noopener noreferrer">Source record</a>${cids.length ? ` (operation CIDs: ${escHtml(cids.join(', '))})` : ''}</div>`];
   }).join('');
 }
 
@@ -4057,7 +4198,7 @@ function makeCard(r, animDelay = 0) {
     </div>
     ${displayNameHtml}
     ${profileHtml}
-    ${blueskyFormerCluesHtml(r)}
+    ${formerHandleCluesHtml(r)}
     ${reasonHtml}
     ${confidenceHtml}
     ${badgeHtml}
@@ -4620,7 +4761,11 @@ function buildCsvRows(subset) {
     const fetchedAt = enrichment && validEnrichmentDate(enrichment.observedAt || enrichment.fetchedAt);
     const fieldProvenance = enrichment
       ? Object.entries(enrichment.fields).map(([field, entry]) =>
-        `${field}:${enrichmentStateLabel(entry.provenance.epistemicState)}:${entry.provenance.schema}@${entry.provenance.source.host}:${entry.provenance.observedAt || entry.provenance.fetchedAt || ''}`).join('|')
+        `${field}:${enrichmentStateLabel(entry.provenance.epistemicState)}:${entry.provenance.schema}@${entry.provenance.source.host}:${entry.provenance.observedAt || entry.provenance.fetchedAt || ''}` +
+          (entry.provenance.tier === 'follow_up' ? ':tier=follow_up' : '') +
+          (entry.provenance.identityVerification ? ':identity=' + entry.provenance.identityVerification : '') +
+          (entry.provenance.visibilityVerification ? ':visibility=' + entry.provenance.visibilityVerification : '') +
+          (entry.provenance.fetchedUrl ? ':url=' + entry.provenance.fetchedUrl : '')).join('|')
       : '';
     return [r.name, r.category, r.status,
      typeof r.confidence === 'number' ? Math.round(r.confidence * 100) : '',
@@ -5173,6 +5318,15 @@ document.addEventListener('DOMContentLoaded', () => {
   $('npResolveLinks')?.addEventListener('click', resolvePivotLinks);
   $('npCompareAvatars')?.addEventListener('click', compareAvatars);
   initRecursiveExpansionUI();
+  $('npArchiveLookup')?.addEventListener('click', lookupArchiveClues);
+  $('npIndexedLookup')?.addEventListener('click', lookupIndexedTraces);
+  $('npArchivePin')?.addEventListener('change', () => {
+    const pin = pinnedItems.find(item => item.localId === $('npArchivePin').value);
+    if ($('npArchiveHandle')) $('npArchiveHandle').value = pin?.username || '';
+  });
+  fetch('/api/public-config', { cache: 'no-store' }).then(response => response.ok ? response.json() : null)
+    .then(config => { if (config?.archiveTraceEnabled && $('npArchiveSection')) $('npArchiveSection').hidden = false; })
+    .catch(() => {});
   renderPivotSources();
 
   // Fetch the sitekey ahead of time so it's ready the moment the widget

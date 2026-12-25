@@ -1,5 +1,40 @@
 # Brief B operator gates
 
+## Opt-in rich clues
+
+The authenticated staging probe accepts `captureRichClues: true` for a GitHub
+or Keybase scan. GitHub requires a found, identity-matched public API response,
+then makes at most one guarded request to the
+[public social accounts endpoint](https://docs.github.com/en/rest/users/social-accounts#list-social-accounts-for-a-user).
+It examines at most 100 records, emits at most 12 public self-asserted links,
+and does not fetch or scan those links. A handle is supplied only for a
+recognized service and single-component profile path. HTTPS, public-host and
+sensitive-host suppression apply. Pagination beyond the first page is not
+retrieved, so the total denominator is unknown.
+
+Keybase extracts up to 12 public claims only if the existing, identity-matched
+lookup response already contains `proofs_summary.all`. The current catalog
+requests `fields=basics`, so proofs may be absent and this path does not
+guarantee collection; it does not change the lookup or fetch proof URLs.
+The separate Keybase work remains responsible for its API and display gap.
+
+For an explicit public SSH comparison, send the staging probe an `sshMatch`
+object containing `left` and `right`, each with only `provider` (`GitHub`,
+`GitLab`, or `Codeberg`) and `username`. It fetches at most two fixed-host
+public `.keys` endpoints, with no redirects; each response is limited to 64 KiB
+and 64 lines. It compares structurally valid RSA, Ed25519 and NIST ECDSA
+public keys and returns fingerprints only, not key material. Other key types
+are not covered; an empty result is not proof of no shared keys. Matching
+published keys are a key-control clue, not proof of control or person identity.
+No key material or request is stored by this feature.
+
+Both operations share the staging handler's two concurrent requests and
+hourly limit; at most four new outbound requests can be in flight per host
+through this handler. Each has a five-second timeout and public DNS guard.
+Clues are unscored and do not alter any scan verdict or evidence. No discovered
+handle is automatically probed. These operator-only API paths do not add a
+browser panel or change production or paid behavior.
+
 These are operator-only dashboard actions, not completed by this change. Do not
 share secret values, monitor URLs, or screenshots. Paid features remain disabled;
 do not change repository visibility or run campaigns to validate these changes.
