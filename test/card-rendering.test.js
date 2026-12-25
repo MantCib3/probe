@@ -8,6 +8,8 @@ const vm = require('node:vm');
 
 function loadScript(filename) {
   const pivotList = { innerHTML: '' };
+  const evidencePanel = { textContent: '' };
+  const usernameInput = { value: 'alice' };
   const scanButton = {
     attributes: {},
     classList: { toggle: (name, active) => { scanButton.done = active; } },
@@ -16,7 +18,8 @@ function loadScript(filename) {
   const context = vm.createContext({
     URL,
     document: {
-      getElementById: id => id === 'cancelBtn' ? scanButton : id === 'pivotList' ? pivotList : null,
+      getElementById: id => id === 'cancelBtn' ? scanButton : id === 'pivotList' ? pivotList
+        : id === 'evidencePanel' ? evidencePanel : id === 'usernameInput' ? usernameInput : null,
       addEventListener: () => {},
       createElement: () => ({ dataset: {}, style: {} }),
     },
@@ -80,6 +83,55 @@ for (const filename of ['script.js', 'script.min.js']) {
     }
   });
 
+  test(`${filename}: per-source status confidence is qualified and never aggregated`, () => {
+    const fixtures = [
+      { name: 'Found source', category: 'social', status: 'found', confidence: 1,
+        reasonCodes: ['fixture_found'], evidence: { checkedAt: '2026-01-01T00:00:00Z', method: 'http', statusCode: 200 } },
+      { name: 'Missing source', category: 'social', status: 'not_found', confidence: 0.3,
+        reasonCodes: ['fixture_not_found'], evidence: { checkedAt: '2026-01-02T00:00:00Z', method: 'http', statusCode: 404 } },
+      { name: 'Unknown source', category: 'social', status: 'unknown', confidence: 0.5,
+        reasonCodes: ['fixture_unknown'], evidence: { checkedAt: '2026-01-03T00:00:00Z', method: 'http', statusCode: 503 } },
+    ];
+    const verdictSnapshot = JSON.stringify(fixtures.map(({ status, confidence, reasonCodes, evidence }) =>
+      ({ status, confidence, reasonCodes, evidence })));
+    for (const [index, fixture] of fixtures.entries()) {
+      const card = vm.runInContext(`makeCard(${JSON.stringify(fixture)})`, context);
+      assert.match(card.innerHTML, /Status confidence: (100|30|50)%/);
+      assert.match(card.innerHTML, /Confidence in this source's status only/);
+      assert.match(card.innerHTML, /does not show that accounts belong to the same person/);
+      assert.doesNotMatch(card.innerHTML.replace(/does not show that accounts belong to the same person/gi, ''),
+        /same person|identity confidence|verified match|confirmed identity|\bcertain\b/i);
+      vm.runInContext(`results = ${JSON.stringify(fixtures)}; renderEvidenceForResult(${index})`, context);
+      const evidence = vm.runInContext('evidencePanel.textContent', context);
+      assert.match(evidence, /Status confidence: (100|30|50)%/);
+      assert.match(evidence, /Confidence in this source's status only/);
+      assert.match(evidence, /does not show that accounts belong to the same person/);
+    }
+
+    const csv = vm.runInContext(`buildCsvRows(${JSON.stringify(fixtures)})`, context);
+    const [header, ...rows] = csv.split('\r\n');
+    assert.match(header, /Status confidence \(%\)/);
+    assert.equal(rows.length, fixtures.length);
+    assert.doesNotMatch(header, /overall|average|aggregate|identity.?score|match.?score/i);
+    assert.equal((JSON.stringify(fixtures.map(({ status, confidence }) => ({ status, confidence })))
+      .match(/confidence/g) || []).length, fixtures.length);
+
+    let download;
+    vm.runInContext(`results = ${JSON.stringify(fixtures)};
+      currentMode = 'username';
+      ensureCurrentCaseId = () => 'case-fixture';
+      downloadText = text => { globalThis.__download = text; };
+      exportJson()`, context);
+    download = JSON.parse(vm.runInContext('globalThis.__download', context));
+    assert.match(download.statusConfidenceNote, /Confidence in this source's status only/);
+    assert.deepEqual(download.results.map(({ status, confidence, reasonCodes, evidence }) =>
+      ({ status, confidence, reasonCodes, evidence })), fixtures.map(({ status, confidence, reasonCodes, evidence }) =>
+      ({ status, confidence, reasonCodes, evidence })));
+    assert.equal(vm.runInContext(`JSON.stringify(results.map(({ status, confidence, reasonCodes, evidence }) =>
+      ({ status, confidence, reasonCodes, evidence })))`, context), verdictSnapshot);
+    assert.equal(Object.keys(download).some(key => /overall|average|score|ranking/i.test(key)), false);
+  });
+
   test(`${filename}: categories use short labels without losing full accessible names`, () => {
     const categories = ['social', 'developer', 'gaming', 'content', 'forum', 'professional', 'shopping', 'misc', 'intel'];
     for (const category of categories) {
@@ -90,3 +142,22 @@ for (const filename of ['script.js', 'script.min.js']) {
     }
   });
 }
+
+test('confidence-context copy and docs do not make identity or certainty claims', () => {
+  const collectFiles = directory => fs.readdirSync(path.join(__dirname, '..', directory), { withFileTypes: true })
+    .flatMap(entry => {
+      const relative = path.join(directory, entry.name);
+      if (entry.isDirectory()) return collectFiles(relative);
+      return entry.isFile() && (directory.startsWith('docs') ? entry.name.endsWith('.md') : entry.name.endsWith('.js'))
+        ? [relative] : [];
+    });
+  const files = ['index.html', ...collectFiles('client'), 'script.js', ...collectFiles('docs')];
+  const forbidden = /(?:\bcertain\b|confirmed identity|verified match|same person|identity confidence)/i;
+  for (const file of files) {
+    const text = fs.readFileSync(path.join(__dirname, '..', file), 'utf8')
+      .replace(/does not show that\s+accounts belong to the same person/gi, '');
+    for (const line of text.split(/\r?\n/).filter(value => /confidence/i.test(value))) {
+      assert.doesNotMatch(line, forbidden, `${file}: ${line.trim()}`);
+    }
+  }
+});

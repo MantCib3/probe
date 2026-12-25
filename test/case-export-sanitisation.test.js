@@ -300,7 +300,7 @@ test('case bundle builder and parser use the exact v1 shape and preserve closed 
   assert.equal(built.caseId, 'case-fixture');
   assert.equal(built.title, 'Fixture case');
   assert.equal(built.notesText, 'Offline notes');
-  assert.equal(built.notes, 'Screenshots are omitted from case bundles.');
+  assert.equal(built.notes, "Screenshots are omitted from case bundles. Confidence in this source's status only. It does not show that accounts belong to the same person.");
   assert.equal(built.pins.length, 0);
   assert.equal(built.captures.length, 0);
 

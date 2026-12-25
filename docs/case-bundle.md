@@ -34,7 +34,7 @@ identity.
     "nextProbeDismissals": [],
     "clusterSuggestionDismissals": []
   },
-  "notes": "Screenshots omitted"
+  "notes": "Screenshots omitted. Confidence in this source's status only. It does not show that accounts belong to the same person."
 }
 ```
 
@@ -50,7 +50,7 @@ identity.
 | `pins` | Allowlisted local pin snapshots. |
 | `captures` | Allowlisted capture metadata for pins/case URLs. |
 | `analyst` | Optional additive analyst workspace object. New exports include version 3, including an empty workspace. |
-| `notes` | Informational v1 string, not the note text store. It states that screenshots are omitted. |
+| `notes` | Informational v1 string, not the note text store. It states that screenshots are omitted and qualifies status-confidence fields. |
 
 Unknown fields are not part of v1 and are dropped during bundle construction
 and import-style validation. Each read is allowlisted rather than passed through:

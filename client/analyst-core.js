@@ -19,12 +19,9 @@ const ANALYST_ACTION_TYPES = Object.freeze(['confirm', 'reject', 'exclude', 'inc
 const ANALYST_AXES = Object.freeze({
   sourceReliability: Object.freeze(['high', 'moderate', 'low', 'cannot_judge']),
   observationCredibility: Object.freeze(['confirmed', 'probable', 'possible', 'doubtful', 'cannot_judge']),
-  samePersonProbability: Object.freeze(['almost_certainly_not', 'highly_unlikely', 'unlikely',
-    'realistic_possibility', 'likely', 'highly_likely', 'almost_certain', 'cannot_judge']),
   analyticalConfidence: Object.freeze(['high', 'moderate', 'low', 'cannot_judge']),
 });
 const ACH_HYPOTHESES = Object.freeze([
-  Object.freeze({ id: 'same_person', label: 'Same person' }),
   Object.freeze({ id: 'different_people', label: 'Different people' }),
   Object.freeze({ id: 'impersonation', label: 'Impersonation' }),
   Object.freeze({ id: 'reused_handle', label: 'Reused handle' }),
@@ -32,7 +29,6 @@ const ACH_HYPOTHESES = Object.freeze([
   Object.freeze({ id: 'automated_placeholder', label: 'Automated or placeholder account' }),
 ]);
 const ACH_HYPOTHESIS_GLOSSES = Object.freeze([
-  Object.freeze({ label: 'Same person', gloss: 'The pinned accounts belong to one person.' }),
   Object.freeze({ label: 'Different people', gloss: 'The pinned accounts belong to unrelated people.' }),
   Object.freeze({ label: 'Impersonation', gloss: 'At least one account is impersonating another person.' }),
   Object.freeze({ label: 'Reused handle', gloss: 'The handle was reused by a different person over time.' }),
@@ -2770,7 +2766,7 @@ function buildCaseBundle(mode = 'full') {
     generatedAt: new Date().toISOString(),
     pins,
     captures: captureEntries,
-    notes: screenshotOmissionNotice,
+    notes: `${screenshotOmissionNotice} Confidence in this source's status only. It does not show that accounts belong to the same person.`,
   };
   if (exportAnalyst) bundle.analyst = exportAnalyst;
   return bundle;
