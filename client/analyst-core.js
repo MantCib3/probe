@@ -2576,7 +2576,7 @@ function exportProfile(profile) {
           (meta.stripControls ? stripControls(item) : item).trim().slice(0, meta.maxLength)).filter(Boolean))]
           .slice(0, meta.maxItems);
       }
-    } else if (meta.kind === 'profileFields') {
+    } else if (meta.kind === 'profileFields' || meta.kind === 'keybaseProofs') {
       out[key] = normaliseProfileField(key, value);
     } else if (meta.kind === 'text' && meta.stripControls) {
       if (typeof value === 'string') out[key] = stripControls(value).trim().slice(0, meta.maxLength);

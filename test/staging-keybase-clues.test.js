@@ -7,7 +7,7 @@ const { verdictProjection } = require('../lib/evidence-envelope');
 
 const site = require('../sites.json').find(item => item.name === 'Keybase');
 const username = 'fixture123';
-const fetchedUrl = `https://keybase.io/_/api/1.0/user/lookup.json?usernames=${username}&fields=basics`;
+const fetchedUrl = `https://keybase.io/_/api/1.0/user/lookup.json?usernames=${username}&fields=basics,proofs_summary`;
 const result = { status: 'found', confidence: 0.9, reasonCodes: ['fixture'], evidence: { bodyHash: 'fixture' },
   enrichment: { source: { fetchedUrl } } };
 const proof = { proof_type: 'twitter', nametag: 'fixturelead', service_url: 'https://x.com/fixturelead',

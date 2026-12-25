@@ -145,6 +145,12 @@ const PROFILE_FIELDS = Object.freeze({
     "label": "Mastodon profile fields",
     "kind": "profileFields",
     "maxItems": 10
+  },
+  "keybaseProofs": {
+    "label": "Keybase proofs (public claims)",
+    "kind": "keybaseProofs",
+    "maxItems": 12,
+    "maxLength": 80
   }
 });
 const PROFILE_FIELD_NAMES = Object.freeze(Object.keys(PROFILE_FIELDS));

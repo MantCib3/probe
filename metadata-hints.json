@@ -4156,6 +4156,7 @@
       "curated": true
     },
     "Keybase": {
+      "keybaseProofsPath": "them.0.proofs_summary.all",
       "accountObject": {
         "path": [
           "them",
@@ -4170,6 +4171,11 @@
       },
       "fields": {
         "joined": [
+          {
+            "schema": "account_json"
+          }
+        ],
+        "keybaseProofs": [
           {
             "schema": "account_json"
           }

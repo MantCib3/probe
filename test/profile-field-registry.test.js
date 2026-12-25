@@ -28,4 +28,7 @@ test('registry records the client bounds for widened fields', () => {
   assert.equal(FIELD_REGISTRY.bio.maxLength, 280);
   assert.equal(FIELD_REGISTRY.links.maxItems, 12);
   assert.equal(FIELD_REGISTRY.title.maxLength, 80);
+  assert.deepEqual(FIELD_REGISTRY.keybaseProofs, {
+    label: 'Keybase proofs (public claims)', kind: 'keybaseProofs', maxItems: 12, maxLength: 80,
+  });
 });
