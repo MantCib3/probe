@@ -59,7 +59,8 @@ test('static routes expose only required frontend bundles, not source scripts or
   }
   const config = await fetch(`${origin}/api/public-config`);
   assert.equal(config.headers.get('cache-control'), 'no-store');
-  assert.deepEqual(await config.json(), { turnstileSitekey: 'fixture-sitekey', recursiveExpansionEnabled: false });
+  assert.deepEqual(await config.json(), { turnstileSitekey: 'fixture-sitekey',
+    recursiveExpansionEnabled: false, authoredActivityEnabled: false });
   for (const route of ['/api/name-check?q=Jane%20Doe&city=Example&state=CA&ageMin=18&ageMax=99', '/name-sites.json']) {
     const response = await fetch(`${origin}${route}`);
     assert.equal(response.status, 404, route);

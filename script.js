@@ -1505,6 +1505,7 @@ function renderNextProbe() {
 }
 
 let resolvedPivotLinks = [];
+let discourseActivityPending = false;
 
 function renderPivotLeads() {
   const list = $('npPivotLeadsList');
@@ -1757,6 +1758,109 @@ async function resolvePivotLinks() {
   } finally { button.disabled = false; }
 }
 
+function isPinnedDiscourseProfile(pin) {
+  if (!pin || pin.status !== 'found' || typeof pin.username !== 'string') return false;
+  const url = httpsUrl(pin.url);
+  if (!url) return false;
+  try {
+    const parsed = new URL(url);
+    if (parsed.search || parsed.hash) return false;
+    if (/discourse/i.test(pin.name || '')) {
+      return typeof (pin.sourceId || pin.name) === 'string' &&
+        parsed.pathname === `/u/${encodeURIComponent(pin.username)}`;
+    }
+    return (pin.sourceId || pin.name) === 'Reddit' && parsed.origin === 'https://www.reddit.com' &&
+      parsed.pathname === `/user/${encodeURIComponent(pin.username)}`;
+  } catch (_) { return false; }
+}
+
+function renderDiscourseActivity() {
+  const select = $('npDiscoursePinSelect');
+  const button = $('npFetchDiscourseActivity');
+  const list = $('npDiscourseActivityList');
+  if (!select || !button || !list) return;
+  const eligible = pinnedItems.filter(isPinnedDiscourseProfile);
+  const previous = select.value;
+  select.innerHTML = eligible.map(pin =>
+    `<option value="${escHtml(pin.localId)}">${escHtml(pin.name)} — ${escHtml(pin.username)}</option>`).join('');
+  if (eligible.some(pin => pin.localId === previous)) select.value = previous;
+  button.disabled = !eligible.length || discourseActivityPending;
+  const pin = eligible.find(item => item.localId === select.value) || eligible[0];
+  if (!pin) {
+    list.innerHTML = '<p class="np-empty">Pin a found Discourse or Reddit profile before requesting authored activity.</p>';
+    return;
+  }
+  const activity = typeof sanitiseAuthoredActivity === 'function'
+    ? sanitiseAuthoredActivity(pin.authoredActivity, pin) : null;
+  if (!activity) {
+    list.innerHTML = '<p class="np-empty">No activity clues saved for this pinned profile.</p>';
+    return;
+  }
+  const denominator = activity.coverage.total === null
+    ? `${activity.coverage.returned} returned; denominator unknown`
+    : `${activity.coverage.returned} returned; endpoint total ${activity.coverage.total}`;
+  list.innerHTML = `<p class="np-analyst-note">${escHtml(activity.coverage.label)} · ${escHtml(denominator)} · observed ${escHtml(activity.observedAt)}</p>
+    ${activity.items.length ? activity.items.map(item => {
+      const href = safeUrl(item.permalink);
+      return `<article class="np-nextprobe-card">
+        <strong>Authored public activity · ${escHtml(item.acquisitionClass)} · Tier B · verdictContribution: none</strong>
+        ${item.context ? `<p>${escHtml(item.context)}</p>` : ''}
+        ${item.excerpt ? `<p>${escHtml(item.excerpt)}</p>` : '<p>No bounded excerpt was returned.</p>'}
+        <time datetime="${escHtml(item.timestamp)}">${escHtml(item.timestamp)}</time>
+        <p>${escHtml(item.provenance.source)} · ${escHtml(item.provenance.epistemicState)} · ${escHtml(item.provenance.url)}</p>
+        ${href !== '#' ? `<a href="${escHtml(href)}" target="_blank" rel="noopener noreferrer">Open public post</a>` : ''}
+      </article>`;
+    }).join('') : '<p class="np-empty">No explicitly attributed authored posts were returned.</p>'}`;
+}
+
+async function loadDiscourseActivityConfig() {
+  const section = $('npAuthoredActivity');
+  if (!section) return;
+  try {
+    const response = await fetch('/api/public-config', {
+      cache: 'no-store', signal: AbortSignal.timeout(2500),
+    });
+    const config = response.ok ? await response.json() : null;
+    section.hidden = config?.authoredActivityEnabled !== true;
+  } catch (_) {
+    section.hidden = true;
+  }
+}
+
+async function fetchPinnedDiscourseActivity() {
+  const select = $('npDiscoursePinSelect');
+  const button = $('npFetchDiscourseActivity');
+  const status = $('npDiscourseActivityStatus');
+  const pin = pinnedItems.find(item => item.localId === select?.value && isPinnedDiscourseProfile(item));
+  if (!pin || !button || !status || discourseActivityPending) return;
+  discourseActivityPending = true;
+  button.disabled = true;
+  status.textContent = 'Complete the auxiliary security check to request public activity.';
+  try {
+    const cfToken = await acquireTurnstileToken('aux', 'turnstileContainerAux');
+    if (!cfToken) throw new Error('Security check failed.');
+    status.textContent = 'Requesting one capped public activity page…';
+    const response = await fetch('/api/discourse-activity', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ sourceId: pin.sourceId || pin.name, username: pin.username, profileUrl: pin.url, cfToken }),
+    });
+    const data = await readApiResponse(response);
+    const activity = response.ok && typeof sanitiseAuthoredActivity === 'function'
+      ? sanitiseAuthoredActivity(data, pin) : null;
+    if (!activity) throw new Error(data?.error || 'Public activity could not be verified for this pin.');
+    pin.authoredActivity = activity;
+    await pinStore.putPin(pin);
+    status.textContent = `Saved ${activity.items.length} unscored authored clue(s) in this browser.`;
+    renderDiscourseActivity();
+  } catch (error) {
+    status.textContent = error.message || 'Public activity is unavailable.';
+  } finally {
+    discourseActivityPending = false;
+    button.disabled = false;
+    renderDiscourseActivity();
+  }
+}
+
 async function compareAvatars() {
   const button = $('npCompareAvatars');
   const status = $('npCompareAvatarsStatus');
@@ -1991,6 +2095,7 @@ function updateNotepad() {
   if (typeof renderAnalystLog === 'function') renderAnalystLog();
   if (typeof renderPivotLeads === 'function') renderPivotLeads();
   if (typeof renderContentClues === 'function') renderContentClues();
+  if (typeof renderDiscourseActivity === 'function') renderDiscourseActivity();
   if (typeof renderArchiveClues === 'function') renderArchiveClues();
   if (typeof renderNextProbe === 'function') renderNextProbe();
   if (typeof renderClusters === 'function') renderClusters();
@@ -5317,6 +5422,8 @@ document.addEventListener('DOMContentLoaded', () => {
   initContactForm();
   $('npResolveLinks')?.addEventListener('click', resolvePivotLinks);
   $('npCompareAvatars')?.addEventListener('click', compareAvatars);
+  $('npFetchDiscourseActivity')?.addEventListener('click', fetchPinnedDiscourseActivity);
+  $('npDiscoursePinSelect')?.addEventListener('change', renderDiscourseActivity);
   initRecursiveExpansionUI();
   $('npArchiveLookup')?.addEventListener('click', lookupArchiveClues);
   $('npIndexedLookup')?.addEventListener('click', lookupIndexedTraces);
@@ -5328,6 +5435,8 @@ document.addEventListener('DOMContentLoaded', () => {
     .then(config => { if (config?.archiveTraceEnabled && $('npArchiveSection')) $('npArchiveSection').hidden = false; })
     .catch(() => {});
   renderPivotSources();
+  renderDiscourseActivity();
+  void loadDiscourseActivityConfig();
 
   // Fetch the sitekey ahead of time so it's ready the moment the widget
   // needs to be rendered (on Scan click) — the widget itself is mounted
