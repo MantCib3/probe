@@ -47,14 +47,6 @@ const rules = [
     [/\d+ automatic checks and \d+ manual-only/g, `${automatic} automatic checks and ${manual} manual-only`],
     [/coverage is \d+ sources/g, `coverage is ${total} sources`],
   ]],
-  ['blog/index.html', [
-    [/The PROBE Log with \d+ active sources: \d+ automatic checks and \d+ manual-only links/g,
-      `The PROBE Log with ${total} active sources: ${automatic} automatic checks and ${manual} manual-only links`],
-  ]],
-  ['blog/maintaining-a-source-catalog.html', [
-    [/Maintaining \d+ active sources: \d+ automatic checks and \d+ manual-only links/g,
-      `Maintaining ${total} active sources: ${automatic} automatic checks and ${manual} manual-only links`],
-  ]],
 ];
 
 const changed = [];

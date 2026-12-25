@@ -56,16 +56,4 @@ describe('published source counts', () => {
       for (const snippet of expected) assert.ok(content.includes(snippet), `${file} is missing "${snippet}"`);
     });
   }
-  for (const [file, pattern] of [
-    ['blog/index.html', /with (\d+) active sources: (\d+) automatic checks and (\d+) manual-only links/g],
-    ['blog/maintaining-a-source-catalog.html', /Maintaining (\d+) active sources: (\d+) automatic checks and (\d+) manual-only links/g],
-  ]) {
-    test(`${file} social image alt text matches the catalogue`, () => {
-      const matches = [...read(file).matchAll(pattern)];
-      assert.equal(matches.length, 2);
-      for (const match of matches) {
-        assert.deepEqual(match.slice(1).map(Number), [total, automatic, manual]);
-      }
-    });
-  }
 });
