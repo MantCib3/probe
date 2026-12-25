@@ -184,6 +184,14 @@ Mastodon profile fields retain their text, HTTPS URLs and the source-reported
 field verification timestamp together; the timestamp does not verify a
 particular URL or the person's identity. These remain clues only.
 
+Scans do not fetch follow-up endpoints today. Follow-up-only mappings exist for
+Mastodon `mastodonFields`, Dev.to `twitterUsername`/`githubUsername`, and
+Gravatar `accountId`/`contactEmail`, but their normal HTML scan responses do
+not collect those fields. Follow-up fetching is deferred pending the
+field-precision audit; an already-captured matching JSON body can reuse the
+mapping without a fetch. Profile and enrichment capture is suppressed for
+`forum.breastcancernow.org` and `www.sextfun.com`, without changing verdicts.
+
 Entity-resolution links between results/accounts are human assertions, not
 classifier or clue auto-merges. Each assertion must record `assertedBy: 'human'`,
 a timestamp and a rationale. Entity links are non-verdict data: adding or
