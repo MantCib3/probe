@@ -1,7 +1,8 @@
 # Clue schema v1
 
-This pure library creates non-verdict observations; no scan or enrichment
-pipeline generates clues here. Clues never decide a verdict, assert same-person
+This library creates non-verdict observations. The scan pipeline emits PLC
+former-username clues for eligible Bluesky results as described in
+`enrichment-cards.md`. Clues never decide a verdict, assert same-person
 identity, or create a `same_person` edge. Promotion only assesses eligibility
 for clue vetting; it does not change the clue or verdict.
 
@@ -25,7 +26,7 @@ provided optional values are rejected, not silently trusted.
 
 | Kind | Payload | Promotion eligibility |
 |---|---|---|
-| `former_username` | `formerHandle`, `proofLevel`, optional nonnegative integer `renameCount` | F1–F4 and `validFrom` or `validTo`; `count_only`, `redirect_only`, `snippet_only` are insufficient |
+| `former_username` | `formerHandle`, `proofLevel`, optional nonnegative integer `renameCount`; PLC clues additionally carry `did`, `firstSeen`, `superseded`, optional `firstCid`/`supersededCid`, and `caveat` | F1–F4 and `validFrom` or `validTo`; `count_only`, `redirect_only`, `snippet_only` are insufficient |
 | `account_state` | `state`, `marker` | Marker required; deleted/reassigned never rewrite a verdict |
 | `activity_trace` | `activity`, optional `authorMarker`, ISO `timestamp`, HTTPS `corroborationUrl` | `authored` with all three optionals and corroboration URL distinct from source URL; `mentioned`/`quoted` are not authorship |
 | `handle_lead` | `leadHandle` | Human vetting only; fork candidate |

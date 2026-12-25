@@ -3872,6 +3872,24 @@ function attachProfileAvatar(card, picture) {
 }
 
 /* ── Card creation ───────────────────────────────────────────────────── */
+function blueskyFormerCluesHtml(result) {
+  if (result.name !== 'Bluesky' || result.status !== 'found' || !Array.isArray(result.clues)) return '';
+  return result.clues.flatMap(clue => {
+    const p = clue?.payload;
+    const provenance = clue?.provenance;
+    if (clue?.kind !== 'former_username' || provenance?.extractionMethod !== 'plc_audit_log' ||
+        !p || typeof p.did !== 'string' || !/^did:plc:[a-z2-7]{24}$/.test(p.did) ||
+        typeof p.formerHandle !== 'string' || p.formerHandle.length > 253 ||
+        !/^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(p.formerHandle) ||
+        typeof p.firstSeen !== 'string' || typeof p.superseded !== 'string' ||
+        !/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$/.test(p.firstSeen) ||
+        !/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$/.test(p.superseded) ||
+        p.firstSeen > p.superseded || provenance.sourceUrl !== `https://plc.directory/${p.did}/log/audit`) return [];
+    const cids = [p.firstCid, p.supersededCid].filter(cid => typeof cid === 'string' && /^[a-zA-Z0-9]{1,128}$/.test(cid));
+    return [`<div class="reason-codes">Former handle: ${escHtml(p.formerHandle)} — formerly used by ${escHtml(p.did)} between PLC operation timestamps ${escHtml(p.firstSeen)} and ${escHtml(p.superseded)}. May now belong to someone else — lead only, not identity proof. <a href="${escHtml(provenance.sourceUrl)}" target="_blank" rel="noopener noreferrer">PLC audit log</a>${cids.length ? ` (operation CIDs: ${escHtml(cids.join(', '))})` : ''}</div>`];
+  }).join('');
+}
+
 function makeCard(r, animDelay = 0) {
   const card = document.createElement('div');
   card.className = `result-card ${r.status}`;
@@ -3927,6 +3945,7 @@ function makeCard(r, animDelay = 0) {
     </div>
     ${displayNameHtml}
     ${profileHtml}
+    ${blueskyFormerCluesHtml(r)}
     ${reasonHtml}
     ${confidenceHtml}
     ${badgeHtml}
@@ -4273,6 +4292,7 @@ function startScan(username, cfToken) {
         displayName : msg.displayName || null,
         profile,
         enrichment  : view?.enrichment || null,
+        clues       : Array.isArray(msg.clues) ? msg.clues : [],
         resolvedBy  : msg.resolvedBy || null,
         engineMode  : msg.engineMode || null,
         verificationLabel: msg.verificationLabel || null,
