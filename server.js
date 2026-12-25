@@ -34,7 +34,7 @@ const {
 } = require('./lib/static');
 const { handlePostEndpoint } = require('./lib/routes/contact');
 const { handleLabProbe, handleScan, handleQuickCheck } = require('./lib/routes/scan');
-const { handleEmailCheck, handlePhoneCheck, handleDomainCheck, handleLinkGraph, handleAvatarHash } = require('./lib/routes/intel');
+const { handleEmailCheck, handlePhoneCheck, handleDomainCheck, handleLinkGraph, handleAvatarHash, handleGravatar } = require('./lib/routes/intel');
 const {
   handleLinkPreview, handleVerify, handleOgImage, handleFetchPage, handleSnapshot,
 } = require('./lib/routes/page-tools');
@@ -107,6 +107,20 @@ const server = http.createServer((req, res) => {
   if (canonicalPath) {
     res.writeHead(301, { Location: `${canonicalPath}${urlObj.search}` });
     return res.end();
+  }
+
+  if (pathname === '/api/gravatar/profile') {
+    if (req.method !== 'POST') {
+      res.writeHead(405, { Allow: 'POST', 'Cache-Control': 'no-store' });
+      return res.end();
+    }
+    handleGravatar(req, res, urlObj).catch(() => {
+      if (!res.writableEnded && !res.destroyed) {
+        res.writeHead(500, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
+        res.end(JSON.stringify({ error: 'Request failed.' }));
+      }
+    });
+    return;
   }
 
   if (pathname === '/api/avatar-hash') {

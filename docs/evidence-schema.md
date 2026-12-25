@@ -27,9 +27,15 @@ reason rewrites. It does not interpret clues or change a verdict.
 
 `confidence` is confidence in this source's status only. It does not show that
 accounts belong to the same person.
-Evidence v2 and its `confidence` key remain unchanged; scan JSON and
-case-bundle exports carry a qualifying note at the
-export root.
+Evidence v2 and its `confidence` key remain unchanged. Exports state that they
+record what a page showed at check time and do not establish who controlled an
+account. Scan JSON carries `observationNote`; case bundles include the wording
+in their informational `notes`; Markdown starts with the wording; CSV starts
+with a `#` note line before its unchanged header and data rows. For
+`not_found`, `unknown` and `blocked` results, these formats retain the result's
+`reasonCodes` and, when available, `evidence.checkedAt` so the status, deciding
+signal and check time remain visible. CSV readers should ignore the initial
+`#` note line when reading the table; its columns are unchanged.
 
 `buildProvenance` reads method, status code and body hash from evidence, with
 nullish fallback to top-level fields (`method` or `detectionMethod` for method).
@@ -191,6 +197,18 @@ not collect those fields. Follow-up fetching is deferred pending the
 field-precision audit; an already-captured matching JSON body can reuse the
 mapping without a fetch. Profile and enrichment capture is suppressed for
 `forum.breastcancernow.org` and `www.sextfun.com`, without changing verdicts.
+
+The standalone investigator-supplied Gravatar panel is not a scan result or an
+evidence-envelope entry. Its unscored response records source `gravatar`,
+method `investigator_supplied_email_hash`, observation time, upstream profile
+and avatar statuses, and an ownership qualifier. It has no verdict, confidence
+or reason codes. The address is hashed locally, and neither address nor hash
+is stored or exported by the panel. The hash remains reproducible by anyone
+who knows or guesses the address. Profile resolution requires the primary
+email; an avatar may exist without a resolved profile. See
+[enrichment cards](enrichment-cards.md#investigator-supplied-gravatar) for
+the public-field allowlist, shared upstream limit, and separate raw-email
+pivot caveat.
 
 Entity-resolution links between results/accounts are human assertions, not
 classifier or clue auto-merges. Each assertion must record `assertedBy: 'human'`,

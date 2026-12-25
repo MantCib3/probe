@@ -317,6 +317,18 @@
       <div class="research-content">
       <p class="section-intro">Search engines look for indexed references. Pivots are manual reference links; only matching email, phone or domain searches are prefilled.</p>
 
+      <section aria-labelledby="gravatarTitle">
+        <h3 class="research-panel-title" id="gravatarTitle">Gravatar (email you supply)</h3>
+        <p>The email is hashed in your browser and the raw address is not sent to PROBE by this panel. The hash is still an identifier: anyone who guesses or already knows the address can reproduce it; this is not anonymous.</p>
+        <form id="gravatarForm" novalidate>
+          <label for="gravatarEmail">Investigator-supplied email</label>
+          <input id="gravatarEmail" type="email" autocomplete="off" maxlength="254" required>
+          <button type="submit" id="gravatarSubmit">Look up Gravatar</button>
+          <button type="button" id="gravatarClear">Clear</button>
+        </form>
+        <div id="gravatarResult" aria-live="polite"></div>
+      </section>
+
       <div class="pivot-shell">
         <div class="pivot-combined">
           <h3 class="research-panel-title">Manual pivots</h3>
@@ -562,6 +574,6 @@
     </div>
   </div>
 
-  <script src="script.min.js?v=49" defer></script>
+  <script src="script.min.js?v=51" defer></script>
 </body>
 </html>
