@@ -91,6 +91,26 @@ test('engine refuses a redirect to a private IP literal without connecting', asy
   assert.deepEqual(target.hits, [], 'the redirect target must never be contacted');
 });
 
+test('recursive guard holds a cross-authority redirect before interpreting it', async t => {
+  allowLocalhost(t);
+  const target = await listener(t, '127.0.0.1');
+  const upstream = http.createServer((req, res) => {
+    res.writeHead(302, { location: `http://127.0.0.1:${target.port}/404` });
+    res.end();
+  });
+  await new Promise(resolve => upstream.listen(0, '127.0.0.1', resolve));
+  t.after(() => new Promise(resolve => upstream.close(resolve)));
+  const guard = () => () => {};
+  guard.sameOriginRedirects = true;
+  const result = await probeWithDeadline({
+    name: 'RecursiveRedirect', category: 'test',
+    url: `http://127.0.0.1:${upstream.address().port}/users/{}`,
+    redirectMeansFound: true,
+  }, 'alice', 5000, { requestGuard: guard }).promise;
+  assert.deepEqual(result.reasonCodes, ['redirect_authority_refused']);
+  assert.deepEqual(target.hits, []);
+});
+
 test('engine refuses a redirect to cloud metadata (169.254.169.254)', async t => {
   allowLocalhost(t);
   const upstream = http.createServer((req, res) => {

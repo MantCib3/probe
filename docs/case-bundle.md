@@ -235,16 +235,19 @@ only when at least one of its four axes is set. New bundle snapshots include
 the complete allowlisted analyst state (`analystVersion`, requirement and
 actions), even when empty. Safe result/capture URLs and
 allowlisted profile picture/profile-link/linked-account fields are retained.
-Full response bodies, `bodyHash`, arbitrary extra fields, clues, enrichment
-outside the profile allowlist and entity links are not retained.
+Full response bodies, `bodyHash`, arbitrary extra fields, clue kinds outside
+the archive/index allowlist, enrichment outside the profile allowlist and entity
+links are not retained.
 
 The v1 exporter does not round-trip screenshot bytes, old unrecognised pin
 fields, unknown fields, full response bodies, server session state or
 server-side case data. Markdown, CSV and current JSON scan exports use separate
 formats and are not imports for this bundle format. Capture metadata previews
-remain separate from JSON bundle content. Clue records and clue state are
-explicitly omitted; analyst actions and grades do not retain, create or score
-clues. An `export` analyst action is appended only after the bundle snapshot
+remain separate from JSON bundle content. The additive `archiveClues` and
+`traceClues` pin fields retain up to 20 validated Wayback and indexed-activity
+clues respectively, including provenance and explicit incomplete-coverage
+labels; other clue records and clue state are omitted. Analyst actions and
+grades do not score clues. An `export` analyst action is appended only after the bundle snapshot
 has been built and downloaded successfully, so that action appears in the
 next bundle export, never in the bundle that triggered it.
 

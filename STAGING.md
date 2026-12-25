@@ -1,5 +1,40 @@
 # Brief B operator gates
 
+## Opt-in rich clues
+
+The authenticated staging probe accepts `captureRichClues: true` for a GitHub
+or Keybase scan. GitHub requires a found, identity-matched public API response,
+then makes at most one guarded request to the
+[public social accounts endpoint](https://docs.github.com/en/rest/users/social-accounts#list-social-accounts-for-a-user).
+It examines at most 100 records, emits at most 12 public self-asserted links,
+and does not fetch or scan those links. A handle is supplied only for a
+recognized service and single-component profile path. HTTPS, public-host and
+sensitive-host suppression apply. Pagination beyond the first page is not
+retrieved, so the total denominator is unknown.
+
+Keybase extracts up to 12 public claims only if the existing, identity-matched
+lookup response already contains `proofs_summary.all`. The current catalog
+requests `fields=basics`, so proofs may be absent and this path does not
+guarantee collection; it does not change the lookup or fetch proof URLs.
+The separate Keybase work remains responsible for its API and display gap.
+
+For an explicit public SSH comparison, send the staging probe an `sshMatch`
+object containing `left` and `right`, each with only `provider` (`GitHub`,
+`GitLab`, or `Codeberg`) and `username`. It fetches at most two fixed-host
+public `.keys` endpoints, with no redirects; each response is limited to 64 KiB
+and 64 lines. It compares structurally valid RSA, Ed25519 and NIST ECDSA
+public keys and returns fingerprints only, not key material. Other key types
+are not covered; an empty result is not proof of no shared keys. Matching
+published keys are a key-control clue, not proof of control or person identity.
+No key material or request is stored by this feature.
+
+Both operations share the staging handler's two concurrent requests and
+hourly limit; at most four new outbound requests can be in flight per host
+through this handler. Each has a five-second timeout and public DNS guard.
+Clues are unscored and do not alter any scan verdict or evidence. No discovered
+handle is automatically probed. These operator-only API paths do not add a
+browser panel or change production or paid behavior.
+
 These are operator-only dashboard actions, not completed by this change. Do not
 share secret values, monitor URLs, or screenshots. Paid features remain disabled;
 do not change repository visibility or run campaigns to validate these changes.
@@ -626,3 +661,44 @@ independent fixture review and real tool/request manifests pass. Otherwise
 report the blocker on that date rather than publish superiority numbers.
 A full scan/CAPTCHA/scheduling smoke test is still required before release;
 the authenticated single-source harness is not a substitute.
+# Recursive expansion API
+
+`POST /api/recursive-expansion` is available only with `PROBE_STAGING=1`;
+production also requires `PROBE_SERVICE_NAME=probe-staging` or
+`RENDER_SERVICE_NAME=probe-staging`. `/api/public-config` exposes the same
+gate as `recursiveExpansionEnabled`. Requests require the Turnstile `aux`
+action (with a hostname allowlist), scan rate limit (one scan slot per
+expanded node), and shared scan capacity. The JSON body is
+`{username, seeds, cfToken, limits?}`.
+Each seed is `{value, confirmed: true, label?, provenance?}`. Approval is
+permission to search, not identity verification. `username` identifies the
+original, already-searched handle and is not rescanned.
+
+The optional integer limits and defaults are `maxDepth: 2` (maximum 3),
+`maxBreadth: 5` (10), `maxNodes: 10` (20), `requests: 600` (2400), and
+`perHost: 10` (20); each must be at least one. All outbound scan requests,
+retries, redirects, and PLC lookups share the request and host budgets. A
+cross-origin redirect is held. Expansion terminates when a budget is refused;
+such refusals do not produce a source verdict. No linked URL is fetched for
+discovery. Once scan capacity is granted, a server-enforced five-minute
+deadline cancels the in-flight probe and finishes partially with
+`deadline_exceeded`; the capacity slot is then released.
+
+Responses are SSE `data:` JSON events:
+
+* `start`: `username`, `caps`, `plannedSourcesPerNode`, `deadlineMs`.
+* `node`: `node` contains `id`, `value`, `depth`, `path`, `parent`, `label`,
+  `discoveryKind`, `provenance`, `vetting`, `verdictContribution`, and
+  `warning`. Discovered nodes are unvetted leads, not proof of identity.
+* `result`: `node`, unchanged scan `result`, `done`, and current planned
+  `total` (which can grow as nodes are discovered).
+* `finish`: `partial`, `reasons`, `stopDepth`, `budget`, and `counts`.
+  Counts include `nodes`, `completedSources`, `plannedSources`,
+  `unprobedSources`, `unprobedNodes` (zero source results), `incompleteNodes`,
+  and `omittedNodes` (observed candidates omitted by a cap, including repeat
+  observations). Denominators cover accepted nodes only; undiscovered leads
+  and omitted nodes are not assigned source results.
+
+Validation, verification, rate and capacity failures return JSON errors before
+streaming. Disconnecting cancels in-flight probes. No searches or results are
+persisted by this endpoint.

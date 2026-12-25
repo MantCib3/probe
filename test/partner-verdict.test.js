@@ -124,6 +124,32 @@ test('nested enrichment URLs use the HTTPS and private-host guard', () => {
   assert.deepEqual(result.enrichment.fields.links.value, ['https://example.test/ok']);
 });
 
+test('partner enrichment preserves safe per-field follow-up provenance only', () => {
+  const result = buildPartnerEnvelope({ results: [{ status: 'found', enrichment: {
+    kind: 'profile_enrichment', verdictContribution: 'none',
+    fields: {
+      githubUsername: { value: 'alice-gh', provenance: {
+        epistemicState: 'observed', schema: 'account_json',
+        source: { host: 'dev.to' }, observedAt: '2026-12-25T10:00:00Z',
+        fetchedUrl: 'https://dev.to/api/users/alice', tier: 'follow_up',
+        identityVerification: 'verified-identity', visibilityVerification: 'unverified-visibility',
+      } },
+      twitterUsername: { value: 'alice-x', provenance: {
+        epistemicState: 'observed', schema: 'account_json',
+        source: { host: 'dev.to' }, fetchedUrl: 'https://other.example/private',
+        tier: 'follow_up', identityVerification: 'spoofed',
+      } },
+    },
+  } }] }).results[0];
+  assert.deepEqual(result.enrichment.fields.githubUsername.provenance, {
+    epistemicState: 'observed', schema: 'account_json', observedAt: '2026-12-25T10:00:00Z',
+    source: { host: 'dev.to' }, tier: 'follow_up', identityVerification: 'verified-identity',
+    visibilityVerification: 'unverified-visibility', fetchedUrl: 'https://dev.to/api/users/alice',
+  });
+  assert.equal(result.enrichment.fields.twitterUsername.provenance.fetchedUrl, undefined);
+  assert.equal(result.enrichment.fields.twitterUsername.provenance.identityVerification, undefined);
+});
+
 test('distinct states are counted separately and never collapsed into unknown', () => {
   const envelope = buildPartnerEnvelope({ results: [
     { status: 'timeout' }, { status: 'error' }, { status: 'auth_required' },
