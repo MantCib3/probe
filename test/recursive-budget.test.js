@@ -29,3 +29,15 @@ test('recursive request budget rejects invalid limits, unsafe URLs and cancelled
   assert.throws(() => budget.reserve('https://example.test/', controller.signal), { code: 'cancelled' });
   assert.equal(budget.snapshot().used, 0);
 });
+
+test('scan request guard charges at send time, including cancellation while queued', () => {
+  const budget = createRecursiveBudget({ requests: 1, perHost: 1 });
+  const controller = new AbortController();
+  const cancelled = budget.guard({ url: 'https://example.test/', signal: controller.signal });
+  controller.abort();
+  assert.throws(cancelled, { code: 'cancelled' });
+  assert.equal(budget.snapshot().used, 0);
+  const send = budget.guard({ url: 'https://example.test/' });
+  send();
+  assert.throws(send, { code: 'budget_exhausted' });
+});
