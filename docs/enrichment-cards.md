@@ -8,6 +8,17 @@ the verdict, status confidence, reason codes, or evidence. Status confidence
 is confidence in one source's status only; it does not show that accounts
 belong to the same person.
 
+Keybase's single user-lookup request asks for `basics,proofs_summary`.
+Keybase's [lookup API documentation](https://keybase.io/docs/api/1.0/call/user/lookup)
+lists `proofs_summary` as a selectable `fields` value and documents `null`
+entries for usernames not found. The captured proof summary is limited to 12
+deduplicated public type/service, nametag, and safe HTTPS URL triples from the
+already-fetched response. The shared profile-field registry now contains 28
+fields. These proofs are public claims listed by Keybase, captured
+as clues only—not independently verified by PROBE, and not evidence that
+accounts belong to the same person. No proof or service URL is fetched, and
+nametags are never automatically scanned.
+
 Except for the Bluesky PLC lookup below, scans do not fetch follow-up endpoints:
 fields mapped only there, such as
 Mastodon `mastodonFields`, Dev.to `twitterUsername`/`githubUsername`, and

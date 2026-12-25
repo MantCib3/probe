@@ -79,6 +79,7 @@ test('registry-driven normalization retains profile shape and legacy value rules
     twitterUsername: null,
     githubUsername: null,
     mastodonFields: null,
+    keybaseProofs: null,
     linkedAccounts: [],
   });
 

@@ -18,7 +18,7 @@ const PROFILE_PROVENANCE_ORDER = Object.freeze([
   'posts', 'verified', 'accountId', 'lastActive', 'lastPosted', 'trustLevel',
   'badgeCount', 'groups', 'pronouns', 'timezone', 'title', 'profileViews',
   'timeRead', 'isAdmin', 'isModerator', 'contactEmail', 'links',
-  'twitterUsername', 'githubUsername', 'mastodonFields',
+  'twitterUsername', 'githubUsername', 'mastodonFields', 'keybaseProofs',
 ]);
 
 let linkMatchers = [];
@@ -106,6 +106,23 @@ function normaliseProfileField(field, rawValue) {
     const values = [...new Set(rawValue.map(value =>
       (meta.stripControls ? stripControls(value) : value).trim().slice(0, meta.maxLength)).filter(Boolean))]
       .slice(0, meta.maxItems);
+    return values.length ? values : null;
+  }
+  if (meta.kind === 'keybaseProofs') {
+    if (!Array.isArray(rawValue)) return null;
+    const values = [], seen = new Set();
+    for (const item of rawValue) {
+      if (!item || typeof item.service !== 'string' || typeof item.nametag !== 'string') continue;
+      const service = stripControls(item.service).trim().slice(0, meta.maxLength);
+      const nametag = stripControls(item.nametag).trim().slice(0, meta.maxLength);
+      const url = httpsUrl(item.url);
+      if (!service || !nametag || !url) continue;
+      const key = JSON.stringify([service, nametag, url]);
+      if (seen.has(key)) continue;
+      seen.add(key);
+      values.push({ service, nametag, url });
+      if (values.length === meta.maxItems) break;
+    }
     return values.length ? values : null;
   }
   if (meta.kind === 'profileFields') {
