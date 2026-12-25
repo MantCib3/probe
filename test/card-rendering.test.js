@@ -132,6 +132,26 @@ for (const filename of ['script.js', 'script.min.js']) {
     assert.equal(Object.keys(download).some(key => /overall|average|score|ranking/i.test(key)), false);
   });
 
+  test(`${filename}: Bluesky former-handle clues show dated provenance and a reuse warning`, () => {
+    const did = `did:plc:${'a'.repeat(24)}`;
+    const clue = { kind: 'former_username',
+      payload: { did, formerHandle: 'former.example', firstSeen: '2024-01-01T00:00:00.000Z',
+        superseded: '2024-01-02T00:00:00.000Z', firstCid: 'cid1', supersededCid: 'cid2' },
+      provenance: { extractionMethod: 'plc_audit_log', sourceUrl: `https://plc.directory/${did}/log/audit` } };
+    const render = value => vm.runInContext(`makeCard(${JSON.stringify(value)}).innerHTML`, context);
+    const result = { name: 'Bluesky', category: 'social', status: 'found', clues: [clue] };
+    const html = render(result);
+    assert.match(html, /former\.example/);
+    assert.match(html, /2024-01-01T00:00:00\.000Z/);
+    assert.match(html, /cid1, cid2/);
+    assert.match(html, /May now belong to someone else — lead only, not identity proof/);
+    assert.ok(html.includes(`https://plc.directory/${did}/log/audit`));
+    assert.doesNotMatch(render({ ...result, status: 'unknown' }), /Former handle:/);
+    assert.doesNotMatch(render({ ...result, name: 'Other' }), /Former handle:/);
+    assert.doesNotMatch(render({ ...result, clues: [{ ...clue, provenance: { ...clue.provenance, sourceUrl: 'https://evil.example/' } }] }), /Former handle:/);
+    assert.doesNotMatch(render({ ...result, clues: [{ ...clue, payload: { ...clue.payload, formerHandle: '<script>' } }] }), /<script>/i);
+  });
+
   test(`${filename}: categories use short labels without losing full accessible names`, () => {
     const categories = ['social', 'developer', 'gaming', 'content', 'forum', 'professional', 'shopping', 'misc', 'intel'];
     for (const category of categories) {
