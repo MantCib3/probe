@@ -2628,6 +2628,71 @@ function exportProvenance(provenance) {
   return Object.keys(out).length ? out : null;
 }
 
+function sanitiseAuthoredActivity(value, pin = null) {
+  if (!value || typeof value !== 'object' || Array.isArray(value) || value.schemaVersion !== 1 ||
+      typeof value.sourceId !== 'string' || value.sourceId.length > 100 ||
+      typeof value.handle !== 'string' || !/^[A-Za-z0-9._-]{1,50}$/.test(value.handle) ||
+      !isIsoTimestamp(value.observedAt) || !value.coverage || typeof value.coverage !== 'object' ||
+      value.coverage.label !== 'Public/indexed only, never all' ||
+      !Number.isSafeInteger(value.coverage.returned) || value.coverage.returned < 0 ||
+      value.coverage.returned > 20 ||
+      !(value.coverage.total === null ||
+        (Number.isSafeInteger(value.coverage.total) && value.coverage.total >= 0)) ||
+      !['unknown', 'endpoint total'].includes(value.coverage.denominator) ||
+      (value.coverage.total === null) !== (value.coverage.denominator === 'unknown') ||
+      !Array.isArray(value.items) || value.items.length > 10) return null;
+  if (pin && (value.handle.toLowerCase() !== String(pin.username || '').toLowerCase() ||
+      value.sourceId !== pin.sourceId)) return null;
+  const cleanUrl = raw => typeof raw === 'string' && safeCaseUrl(raw) !== '#'
+    ? stripControls(raw, 2000) : null;
+  const items = [];
+  for (const item of value.items) {
+    const clue = item && item.clue;
+    const target = clue && clue.target;
+    const payload = clue && clue.payload;
+    const provenance = clue && clue.provenance;
+    const permalink = cleanUrl(item && item.permalink);
+    const sourceUrl = cleanUrl(provenance && provenance.sourceUrl);
+    const timestamp = payload && isIsoTimestamp(payload.timestamp) ? payload.timestamp : null;
+    if (!clue || clue.schemaVersion !== 1 || !/^[a-f0-9]{64}$/.test(clue.id || '') ||
+        clue.kind !== 'activity_trace' || clue.epistemicState !== 'extracted' ||
+        clue.vettingState !== 'unvetted' || item.tier !== 'B' ||
+        clue.verdictContribution !== 'none' || !target || target.handle !== value.handle ||
+        target.sourceId !== value.sourceId || !payload || payload.activity !== 'authored' ||
+        payload.authorMarker !== value.handle || !timestamp ||
+        cleanUrl(payload.corroborationUrl) !== permalink || !sourceUrl ||
+        !isIsoTimestamp(provenance.observedAt) ||
+        provenance.extractionMethod !== 'discourse_user_actions' ||
+        typeof item.source !== 'string' || !item.source.trim() ||
+        !timestamp || !isIsoTimestamp(item.timestamp) || item.timestamp !== timestamp ||
+        !item.provenance || item.provenance.tier !== 'B' ||
+        item.provenance.epistemicState !== 'extracted' ||
+        cleanUrl(item.provenance.url) !== permalink) continue;
+    items.push({
+      clue: {
+        schemaVersion: 1, id: clue.id, kind: 'activity_trace', epistemicState: 'extracted',
+        vettingState: 'unvetted', verdictContribution: 'none',
+        target: { handle: value.handle, sourceId: value.sourceId },
+        payload: { activity: 'authored', authorMarker: value.handle, timestamp,
+          corroborationUrl: permalink },
+        provenance: { sourceUrl, observedAt: provenance.observedAt,
+          extractionMethod: 'discourse_user_actions', evidenceHash: null,
+          classifierVersion: null, catalogueHash: null, validFrom: null, validTo: null },
+      },
+      tier: 'B', source: stripControls(item.source, 120), permalink,
+      context: typeof item.context === 'string' ? stripControls(item.context, 160) : '',
+      excerpt: typeof item.excerpt === 'string' ? stripControls(item.excerpt, 280) : '',
+      timestamp,
+      provenance: { source: stripControls(item.source, 120), url: permalink,
+        observedAt: provenance.observedAt, tier: 'B', epistemicState: 'extracted',
+        coverage: { label: value.coverage.label, returned: value.coverage.returned,
+          total: value.coverage.total, denominator: value.coverage.denominator } },
+    });
+  }
+  return { schemaVersion: 1, sourceId: value.sourceId, handle: value.handle,
+    observedAt: value.observedAt, coverage: { ...value.coverage }, items };
+}
+
 function exportResult(result) {
   if (!result || typeof result !== 'object' || Array.isArray(result)) return null;
   const out = {};
@@ -2643,6 +2708,9 @@ function exportResult(result) {
   }
   out.url = typeof result.url === 'string' && safeCaseUrl(result.url) !== '#' ? stripControls(result.url, 2000) : null;
   out.profile = exportProfile(result.profile);
+  const authoredActivity = typeof sanitiseAuthoredActivity === 'function'
+    ? sanitiseAuthoredActivity(result.authoredActivity, result) : null;
+  if (authoredActivity) out.authoredActivity = authoredActivity;
   const view = typeof profileView === 'function'
     ? profileView({ profile: out.profile, enrichment: result.enrichment }) : null;
   const profile = view?.profile || result.profile;

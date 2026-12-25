@@ -35,6 +35,7 @@ const {
 const { handlePostEndpoint } = require('./lib/routes/contact');
 const { handleLabProbe, handleScan, handleQuickCheck } = require('./lib/routes/scan');
 const { handleEmailCheck, handlePhoneCheck, handleDomainCheck, handleLinkGraph, handleAvatarHash, handleGravatar } = require('./lib/routes/intel');
+const { handleDiscourseActivity } = require('./lib/routes/discourse-activity');
 const {
   handleLinkPreview, handleVerify, handleOgImage, handleFetchPage, handleSnapshot,
 } = require('./lib/routes/page-tools');
@@ -44,7 +45,8 @@ const { createBillingHandler } = require('./lib/routes/billing');
 const handleBilling = createBillingHandler();
 
 function publicConfig(env = process.env) {
-  return { turnstileSitekey: env.TURNSTILE_SITEKEY || '0x4AAAAAADFTcr011fUWBkXS' };
+  return { turnstileSitekey: env.TURNSTILE_SITEKEY || '0x4AAAAAADFTcr011fUWBkXS',
+    authoredActivityEnabled: env.PROBE_STAGING === '1' };
 }
 
 function dispatchAux(pathname, req, res, urlObj) {
@@ -139,7 +141,18 @@ const server = http.createServer((req, res) => {
 
   // Route POST requests to dedicated handlers
   if (req.method === 'POST') {
-    if (pathname === '/api/link-graph') {
+    if (pathname === '/api/discourse-activity') {
+      if (process.env.PROBE_STAGING !== '1') {
+        res.writeHead(404, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
+        return res.end(JSON.stringify({ error: 'Not found.' }));
+      }
+      handleDiscourseActivity(req, res).catch(() => {
+        if (!res.writableEnded && !res.destroyed) {
+          res.writeHead(500, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
+          res.end(JSON.stringify({ error: 'Public activity is unavailable.' }));
+        }
+      });
+    } else if (pathname === '/api/link-graph') {
       handleLinkGraph(req, res).catch(() => {
         if (!res.writableEnded && !res.destroyed) { res.writeHead(500); res.end('Internal Server Error'); }
       });
