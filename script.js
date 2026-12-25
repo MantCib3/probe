@@ -875,7 +875,10 @@ let lastScannedTarget = ''; // current dork panel target
 let activeDorkEngine  = 'google'; // active tab in dork panel
 let activePivotMode = 'email';
 let dorkResults = [];
+<<<<<<< HEAD
 let dorkProvider = '';
+=======
+>>>>>>> origin/main
 const dorkResultsCache = new Map();
 let dorkSearchGeneration = 0;
 let activeStatusFilter = null; // null = no filter, else a status string
@@ -3358,9 +3361,13 @@ async function runDorkSearch() {
   const target = lastScannedTarget;
   const engine = activeDorkEngine;
   const generation = ++dorkSearchGeneration;
+<<<<<<< HEAD
   if (dorkSearchBtn) dorkSearchBtn.disabled = true;
   if (dorkTabs) dorkTabs.querySelectorAll('.dork-tab').forEach(button => button.disabled = true);
   dorkStatus.textContent = `Searching for ${target}. This sends the username to an external search provider…`;
+=======
+  dorkStatus.textContent = `Searching ${engine}…`;
+>>>>>>> origin/main
   try {
     const response = await fetch(`/api/dork-search?target=${encodeURIComponent(target)}&engine=${encodeURIComponent(engine)}`, {
       signal: AbortSignal.timeout(15000),
@@ -3372,6 +3379,7 @@ async function runDorkSearch() {
       title: item.title || `Result ${idx + 1}`,
       url: item.url,
       snippet: item.snippet || '',
+<<<<<<< HEAD
       provider: item.provider || payload.provider || '',
     }));
     const provider = results.length ? payload.provider || results[0].provider : '';
@@ -3393,6 +3401,20 @@ async function runDorkSearch() {
       if (dorkSearchBtn) dorkSearchBtn.disabled = !lastScannedTarget;
       if (dorkTabs) dorkTabs.querySelectorAll('.dork-tab').forEach(button => button.disabled = !lastScannedTarget);
     }
+=======
+      engine: item.engine || engine,
+    }));
+    dorkResultsCache.set(`${target}\n${engine}`, results);
+    if (activeDorkEngine === engine) {
+      dorkResults = results;
+      renderDorkResults(true);
+    }
+  } catch (err) {
+    if (lastScannedTarget !== target || dorkSearchGeneration !== generation || activeDorkEngine !== engine) return;
+    dorkResults = [];
+    dorkStatus.textContent = (err && err.name === 'TimeoutError') ? 'Dork lookup timed out.' : 'Dork lookup failed.';
+    renderDorkResults(true);
+>>>>>>> origin/main
   }
 }
 
@@ -4712,6 +4734,7 @@ function initEvents() {
       if (!tab || tab.disabled) return;
       activeDorkEngine = tab.dataset.engine || 'google';
       dorkTabs.querySelectorAll('.dork-tab').forEach(btn => btn.classList.toggle('active', btn === tab));
+<<<<<<< HEAD
       updateDorkPanel(lastScannedTarget);
       const cacheKey = `${lastScannedTarget}\n${activeDorkEngine}`;
       const searched = dorkResultsCache.has(cacheKey);
@@ -4719,6 +4742,13 @@ function initEvents() {
       dorkResults = cached?.results || [];
       dorkProvider = cached?.provider || '';
       renderDorkResults(searched, false);
+=======
+      const cacheKey = `${lastScannedTarget}\n${activeDorkEngine}`;
+      if (dorkResultsCache.has(cacheKey)) {
+        dorkResults = dorkResultsCache.get(cacheKey);
+        renderDorkResults(true, false);
+      } else if (lastScannedTarget) runDorkSearch();
+>>>>>>> origin/main
     });
   }
   if (dorkSearchBtn) dorkSearchBtn.addEventListener('click', () => { void runDorkSearch(); });
@@ -5064,10 +5094,14 @@ document.addEventListener('DOMContentLoaded', () => {
     .catch(() => {
       // Fallback counts — update if the automatic/manual site totals change.
       document.querySelectorAll('#heroCount, #siteCount, .step-count').forEach(el => {
+<<<<<<< HEAD
         el.textContent = '373';
       });
       document.querySelectorAll('.manual-count').forEach(el => {
         el.textContent = '51';
+=======
+        el.textContent = '424';
+>>>>>>> origin/main
       });
     });
 

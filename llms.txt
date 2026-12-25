@@ -16,7 +16,11 @@ PROBE is intended for lawful research using publicly reachable information. A re
 - [Profile details pilot](https://usernameprobe.com/blog/profile-details-pilot): How PROBE shows public profile details (picture, name, bio) on found results, proving each value against two real accounts and a made-up control before showing it, without storing anything.
 - [October 2026 accuracy update](https://usernameprobe.com/blog/checking-the-checks): How re-testing evaluation labels separated fixes from catalog changes.
 - [Why results can be unknown](https://usernameprobe.com/blog/why-probe-abstains): Why blocked or ambiguous responses are not forced into found or not-found classifications.
+<<<<<<< HEAD
 - [Maintaining a source catalog](https://usernameprobe.com/blog/maintaining-a-source-catalog): How sources are maintained.
+=======
+- [Maintaining 424 sources](https://usernameprobe.com/blog/maintaining-a-source-catalog): How the 373 automatic checks and 51 manual-only links are maintained.
+>>>>>>> origin/main
 - [Roadmap](https://usernameprobe.com/roadmap): Shipped capabilities and planned reliability work.
 - [Privacy and acceptable use](https://usernameprobe.com/privacy): Data handling, local notes, submissions, and usage restrictions.
 - [Blog index](https://usernameprobe.com/blog/): All published PROBE technical articles.
