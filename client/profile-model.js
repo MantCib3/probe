@@ -216,6 +216,9 @@ function normaliseEnrichment(raw, profile) {
     const value = normalizedFieldValue(field, entry.value);
     if (value === null || value === undefined || value === '' ||
         JSON.stringify(value) !== JSON.stringify(profile[field])) continue;
+    const rawFieldUrl = httpsUrl(provenance.fetchedUrl);
+    const fieldUrl = rawFieldUrl && new URL(rawFieldUrl).hostname === host && !new URL(rawFieldUrl).port
+      ? rawFieldUrl : null;
     fields[field] = {
       value,
       provenance: {
@@ -228,6 +231,12 @@ function normaliseEnrichment(raw, profile) {
         },
         observedAt,
         fetchedAt: observedAt,
+        ...(fieldUrl ? { fetchedUrl: fieldUrl } : {}),
+        ...(provenance.tier === 'follow_up' && fieldUrl ? { tier: 'follow_up' } : {}),
+        ...(['verified-identity', 'unverified-identity'].includes(provenance.identityVerification)
+          ? { identityVerification: provenance.identityVerification } : {}),
+        ...(['verified-public', 'unverified-visibility'].includes(provenance.visibilityVerification)
+          ? { visibilityVerification: provenance.visibilityVerification } : {}),
         ...(['account_json', 'discourse:/u/{}.json'].includes(provenance.endpoint) ? { endpoint: provenance.endpoint } : {}),
       },
     };
@@ -261,11 +270,16 @@ function profileProvenanceHtml(profile, enrichment, isCurrentCapture = false) {
       missingProvenance = true;
       continue;
     }
-    const { epistemicState, schema, source, observedAt, fetchedAt } = entry.provenance;
+    const { epistemicState, schema, source, observedAt, fetchedAt, fetchedUrl, tier,
+      identityVerification, visibilityVerification } = entry.provenance;
     const parts = [enrichmentStateLabel(epistemicState), schema, provenanceSourceLabel(source)];
+    if (tier === 'follow_up') parts.push('follow-up');
+    if (identityVerification) parts.push(identityVerification);
+    if (visibilityVerification) parts.push(visibilityVerification);
     const observed = formatObservedAt(observedAt || fetchedAt);
     if (observed) parts.push(`observed ${observed}`);
-    lines.push(`<li>${escHtml(label)} — ${parts.filter(Boolean).map(escHtml).join(' · ')}</li>`);
+    const link = fetchedUrl ? ` · <a href="${escHtml(fetchedUrl)}" target="_blank" rel="noopener noreferrer">Captured URL</a>` : '';
+    lines.push(`<li>${escHtml(label)} — ${parts.filter(Boolean).map(escHtml).join(' · ')}${link}</li>`);
   }
   if (profile.linkedAccounts.length && enrichment?.fields?.links) {
     const linksProvenance = enrichment.fields.links.provenance;

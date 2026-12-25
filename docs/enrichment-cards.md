@@ -1,22 +1,107 @@
 # Enrichment cards
 
 Enrichment is available only for found results and contains observed/extracted
-clues from the identity-matched, hinted body already captured by the scan. It
-does not generally make follow-up requests, expand APIs or oEmbed, perform generic
-extraction, or backfill missing fields. Clues do not contribute to or change
+clues from a hinted body captured by the scan or from the explicitly labelled
+staging follow-ups below. It does not perform generic extraction or expand
+arbitrary APIs or oEmbed. Clues do not contribute to or change
 the verdict, status confidence, reason codes, or evidence. Status confidence
 is confidence in one source's status only; it does not show that accounts
 belong to the same person.
 
-Except for the Bluesky PLC lookup below, scans do not fetch follow-up endpoints:
-fields mapped only there, such as
-Mastodon `mastodonFields`, Dev.to `twitterUsername`/`githubUsername`, and
-Gravatar `accountId`/`contactEmail`, are not collected from their normal HTML
-scan responses. The mappings exist, but follow-up fetching is deferred pending
-the field-precision audit. If a scan body is already matching JSON, its
-follow-up account mapping can be reused without another request. Profile and
-enrichment capture is suppressed for `forum.breastcancernow.org` and
-`www.sextfun.com`; verdicts are unaffected.
+### Staging scan follow-ups
+
+The `probe-staging` service with `PROBE_STAGING=1` enables missing fields from
+all 49 `followUp` mappings in `metadata-hints.json`, after a found,
+non-browser-resolved result. Existing fields are not overwritten. These fields
+are unscored clues; they never create or change verdicts. The allowlist is
+mapping-driven and each source and field has an opt-out. GitHub and Lichess
+continue to use their existing in-scan data and are not fetched again.
+
+Verification labels are per field. `verified-identity` means the configured
+account-object identity key or page identity selector matched; otherwise the
+label is `unverified-identity`. Visibility is `unverified-visibility` unless a
+source explicitly marks a field public. Gravatar `contactEmail` is captured
+only when the matching public profile explicitly marks that email public;
+unmarked/private addresses are omitted. Gravatar identity is matched by its
+configured `preferredUsername`. Mastodon responses must identify the local
+requested account (`acct` matches the requested username); remote accounts are
+rejected. Account-object endpoints must return JSON and page-rule endpoints
+must return HTML. Returned content without a verified visibility signal
+remains labelled rather than silently treated as verified public data.
+
+Every mapped follow-up source is enabled; the exact per-source field inventory
+and labels are generated from the committed mappings:
+
+| Source | Collected fields and verification labels |
+| --- | --- |
+| Arduino (Forum) | picture (unverified-identity, unverified-visibility) |
+| Bunpro | picture (verified-identity, unverified-visibility) |
+| cfx.re | picture (unverified-identity, unverified-visibility) |
+| Dev.to | location, joined, accountId, name, bio, picture, links, twitterUsername, githubUsername (verified-identity, unverified-visibility) |
+| Discourse | picture (unverified-identity, unverified-visibility) |
+| Docker Hub | picture, name, location, links, joined, accountId (verified-identity, unverified-visibility) |
+| Dribbble | bio, location, joined, followers, following (verified-identity, unverified-visibility) |
+| Duolingo | name (unverified-identity, unverified-visibility) |
+| Fandom | posts (verified-identity, unverified-visibility) |
+| Freelancer | name, bio, location, joined, accountId (unverified-identity, unverified-visibility) |
+| Gettr | picture, bio, joined, followers (unverified-identity, unverified-visibility) |
+| Gitee | name, picture, bio, followers, joined, links (verified-identity, unverified-visibility) |
+| GitLab | bio, location, joined, links (verified-identity, unverified-visibility) |
+| Gravatar | contactEmail (verified-identity, verified-public); picture, name, bio, location, links, accountId (verified-identity, unverified-visibility) |
+| HuggingFace | picture, name, bio, joined, followers, following, accountId (verified-identity, unverified-visibility) |
+| JSFiddle | name, location, links (verified-identity, unverified-visibility) |
+| Keybase | picture, name, bio, location, accountId (verified-identity, unverified-visibility) |
+| Kick | picture, bio, followers (verified-identity, unverified-visibility) |
+| Linktree | bio, links (unverified-identity, unverified-visibility) |
+| Mixcloud | picture (unverified-identity, unverified-visibility) |
+| Opencollective | name, bio (unverified-identity, unverified-visibility) |
+| Patreon | picture, name, bio (verified-identity, unverified-visibility) |
+| Paypal | picture, name, bio (verified-identity, unverified-visibility) |
+| Pravda.me | picture, name, bio, links, joined, followers, following, posts, accountId, lastActive (verified-identity, unverified-visibility) |
+| Privacy Guides | picture, bio (unverified-identity, unverified-visibility) |
+| Rarible | name, bio (unverified-identity, unverified-visibility) |
+| Roblox | picture, bio, accountId (verified-identity, unverified-visibility) |
+| RubyGems.org | picture, links, posts (verified-identity, unverified-visibility) |
+| ScoutWiki | joined, posts, accountId (verified-identity, unverified-visibility) |
+| slides | links (verified-identity, unverified-visibility) |
+| SoundCloud | picture, name, bio, location, joined, followers, following, posts, verified, accountId (verified-identity, unverified-visibility) |
+| Speedrun.com | picture, accountId (unverified-identity, unverified-visibility) |
+| Steam | picture, name, bio, location, accountId (verified-identity, unverified-visibility) |
+| StreamLabs | picture (unverified-identity, unverified-visibility) |
+| Substack | picture, name, bio, joined, accountId (verified-identity, unverified-visibility) |
+| WordPress.com (Public) | picture (unverified-identity, unverified-visibility) |
+| YouNow | bio, followers, following, posts, joined, links, accountId (verified-identity, unverified-visibility) |
+| Mastodon | bio, followers, following, posts, joined, lastActive, accountId, mastodonFields (verified-identity, unverified-visibility) |
+| Pronouns.Page | picture, name, bio, links, accountId (verified-identity, unverified-visibility) |
+| LiveJournal | picture, name, bio, location, joined, lastActive, posts, accountId (verified-identity, unverified-visibility) |
+| Dailymotion | picture, name, bio, links, joined, followers, following, posts, verified, accountId (verified-identity, unverified-visibility) |
+| Disqus | picture, name, bio, location, links, joined, followers, following, posts, accountId (verified-identity, unverified-visibility) |
+| Wikipedia | joined, posts (verified-identity, unverified-visibility) |
+| BoardGameGeek | picture, location, joined, accountId (verified-identity, unverified-visibility) |
+| Scratch | picture, bio, location, joined, accountId (verified-identity, unverified-visibility) |
+| Naver | picture, name, bio (verified-identity, unverified-visibility) |
+| Meta-Wiki (Wikimedia) | joined, posts, accountId (verified-identity, unverified-visibility) |
+| shopify | name, bio, location, accountId (unverified-identity, unverified-visibility) |
+| Wishlistr | picture, name, bio, location, links, followers, following (verified-identity, unverified-visibility) |
+
+The collector makes at most 49 requests per scan and two requests per host per
+scan (redirects count against both), accepts at most 64 KiB per response, and
+times out after five seconds. Requests are HTTPS-only, DNS-guarded, restricted
+to the configured endpoint's exact origin across redirects, and use a shared
+per-process host limiter (one active request per host, 250 ms spacing). There
+is no cross-process coordination. A scan cancelled by the client aborts its
+follow-up. Sensitive-host profile capture remains suppressed for
+`forum.breastcancernow.org` and `www.sextfun.com`.
+
+Operators can disable all scan follow-ups with `PROBE_SCAN_FOLLOW_UPS=0`, a
+source with `PROBE_FOLLOW_UP_<SOURCE_KEY>=0`, or a mapped field with
+`PROBE_FOLLOW_UP_<SOURCE_KEY>_<FIELD_KEY>=0`. Source and field keys use the
+upper-snake-case source name and field name, e.g.
+`PROBE_FOLLOW_UP_DEV_TO_GITHUB_USERNAME=0`.
+
+Coverage denominators, fill rates, and wrong-account rates are not reported by
+this collector yet. The fetch capacity is enabled in staging while measurement
+is developed independently; these labels do not imply passing accuracy rates.
 
 ### Investigator-supplied Gravatar
 
@@ -75,7 +160,8 @@ The `profile_enrichment` envelope has `schemaVersion`, `kind`,
 captured-page instant, kept for v1 consumers), `source`, and `fields`. Each
 field contains its value and provenance with `epistemicState`, `schema`,
 `source` (`sourceId`, `name`, `host`), and `observedAt`/`fetchedAt`. The
-source also records the profile and fetched URLs. Legacy pins may lack
+source also records the profile and fetched URLs. Follow-up fields additionally
+record their fetched URL and `follow_up` tier per item. Legacy pins may lack
 provenance, and legacy envelopes may carry only `fetchedAt`; the client
 normalises both names to the same instant and drops any field whose
 provenance lacks a source host or a valid observation time.
@@ -103,7 +189,7 @@ proof. Third-party text is escaped for display and Markdown export, CSV
 formulas are neutralised, and enrichment URLs require HTTPS without credentials
 or private/loopback hostnames and address literals.
 
-Deferred: Tier-1 follow-up (pending the ≥98% field-precision audit), Tier-2
-API/oEmbed, Tier-3 generic extraction, other former usernames, comment/dork clues,
+Deferred: Tier-2 API/oEmbed, Tier-3 generic extraction, other former usernames,
+comment/dork clues,
 entity resolution, avatar proxy, paid/engine enrichment, and production
 promotion.
