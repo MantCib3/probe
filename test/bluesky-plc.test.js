@@ -125,6 +125,7 @@ test('failed or malformed lookups leave the verdict and clues unchanged', async 
 
 test('HTTP audit fetch rejects non-200, oversized, malformed and aborted responses', async () => {
   for (const scenario of ['non200', 'oversized', 'malformed', 'abort', 'ok']) {
+    let destroyed = false;
     const get = mock.method(https, 'get', (_url, options, callback) => {
       assert.equal(options.agent, false);
       assert.equal(typeof options.lookup, 'function');
@@ -135,7 +136,7 @@ test('HTTP audit fetch rejects non-200, oversized, malformed and aborted respons
         res.statusCode = scenario === 'non200' ? 503 : 200;
         res.complete = true;
         res.resume = () => {};
-        res.destroy = () => { res.complete = false; };
+        res.destroy = () => { destroyed = true; res.complete = false; };
         callback(res);
         if (scenario === 'abort') return controller.abort();
         if (scenario === 'non200') return;
@@ -147,6 +148,7 @@ test('HTTP audit fetch rejects non-200, oversized, malformed and aborted respons
     const controller = new AbortController();
     const value = await fetchAudit(auditUrl(did), controller.signal);
     assert.deepEqual(value, scenario === 'ok' ? [] : null);
+    if (scenario === 'non200' || scenario === 'oversized') assert.equal(destroyed, true);
     assert.equal(get.mock.calls.length, 1);
     get.mock.restore();
   }
