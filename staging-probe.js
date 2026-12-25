@@ -3,6 +3,7 @@
 const crypto = require('node:crypto');
 const { HONEST_USER_AGENT } = require('./source-request-adapter');
 const { githubSocialClues } = require('./lib/staging-social-clues');
+const { keyUrl, comparePublicKeys } = require('./lib/staging-ssh-clues');
 const census = require('./tools/census-observe');
 const {
   isGuardedControlSource, isVerificationCandidate, isJsonIdentityCandidate,
@@ -408,6 +409,20 @@ function createStagingHandler(options) {
         return send(tooLarge ? 413 : 400, { ok: false, error: tooLarge ? 'Request body is too large.' : 'Invalid JSON body.' });
       } finally {
         req.setTimeout(0);
+      }
+      if (body && Object.hasOwn(body, 'sshMatch')) {
+        const request = body.sshMatch;
+        if (Object.keys(body).length !== 1 || !request || typeof request !== 'object' ||
+            Array.isArray(request) || Object.keys(request).sort().join(',') !== 'left,right' ||
+            !keyUrl(request.left) || !keyUrl(request.right) ||
+            keyUrl(request.left).toLowerCase() === keyUrl(request.right).toLowerCase()) {
+          return send(400, { ok: false, error: 'Invalid public SSH key comparison.' });
+        }
+        const controller = new AbortController();
+        probe = { cancel: () => controller.abort() };
+        const comparison = await comparePublicKeys({ ...request, signal: controller.signal });
+        return send(200, { ok: true, sshMatch: { ...comparison,
+          note: 'Matching public SSH keys are a key-control clue, not proof of control or person identity.' } });
       }
       if (body && Object.hasOwn(body, 'guardedCampaign')) {
         if (!options.censusCampaign) return send(404, { ok: false, error: 'Guarded campaign is disabled.' });

@@ -350,6 +350,50 @@ test('rich clues are opt-in, authenticated and do not alter the staging verdict'
   } finally { get.mock.restore(); }
 });
 
+test('public SSH comparison requires authentication and accepts only two bounded account selectors', async () => {
+  const https = require('node:https');
+  const field = value => {
+    const bytes = Buffer.from(value), length = Buffer.alloc(4);
+    length.writeUInt32BE(bytes.length);
+    return Buffer.concat([length, bytes]);
+  };
+  const publicKey = `ssh-ed25519 ${Buffer.concat([field('ssh-ed25519'), field(Buffer.alloc(32, 7))]).toString('base64')}`;
+  let fetches = 0;
+  const get = test.mock.method(https, 'get', (_url, _options, callback) => {
+    fetches++;
+    const req = new EventEmitter();
+    req.destroy = () => {};
+    queueMicrotask(() => {
+      const res = new EventEmitter();
+      res.statusCode = 200;
+      res.complete = true;
+      res.destroy = () => {};
+      callback(res);
+      res.emit('data', Buffer.from(publicKey));
+      res.emit('end');
+    });
+    return req;
+  });
+  try {
+    const fixture = setup();
+    const body = JSON.stringify({ sshMatch: {
+      left: { provider: 'GitHub', username: 'fixture1' },
+      right: { provider: 'GitLab', username: 'fixture2' },
+    } });
+    assert.equal((await fixture.request({ body, authorization: '' })).status, 401);
+    assert.equal(fetches, 0);
+    const response = await fixture.request({ body });
+    assert.equal(response.status, 200);
+    assert.equal(fetches, 2);
+    assert.equal(fixture.calls(), 0);
+    assert.equal(response.payload.sshMatch.clues[0].verdictContribution, 'none');
+    assert.match(response.payload.sshMatch.note, /not proof of control or person identity/);
+    assert.equal(JSON.stringify(response.payload).includes(publicKey), false);
+    assert.equal((await fixture.request({ body: body.replace('"fixture1"', '"../admin"') })).status, 400);
+    assert.equal(fetches, 2);
+  } finally { get.mock.restore(); }
+});
+
 test('body retention cleanup is authenticated and remains separate from paid execution', async () => {
   let calls = 0;
   const fixture = setup({ bodyRetention: async () => { calls++; return { deleted: 2 }; } });
