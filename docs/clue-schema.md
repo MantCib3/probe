@@ -41,10 +41,10 @@ These additive kinds carry `verdictContribution: "none"`. The staging archive
 lookup requests at most 20 Wayback CDX rows in one request for a selected pin;
 its denominator is unknown. A capture's HTTP status describes that capture,
 not the account's current state. The indexed trace control submits at most
-three exact-site searches (Instagram, X and Reddit) through the currently
-selected search engine. It does not silently substitute engines. Search
-snippets are excerpts, and the index denominator is unknown unless returned
-by the index. Explicit-author clues require author attribution in the snippet
+eight exact-site searches (Instagram, X, Reddit, TikTok, Threads, Bluesky,
+Tumblr and Medium) through the currently selected search engine. It does not
+silently substitute engines. Search snippets are excerpts, and the index
+denominator is unknown unless returned by the index. Explicit-author clues require author attribution in the snippet
 or an X status URL whose author path matches the searched handle.
 
 States are `deleted`, `suspended`, `deactivated`, `private`, `reassigned`,

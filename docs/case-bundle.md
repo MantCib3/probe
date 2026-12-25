@@ -235,8 +235,9 @@ only when at least one of its four axes is set. New bundle snapshots include
 the complete allowlisted analyst state (`analystVersion`, requirement and
 actions), even when empty. Safe result/capture URLs and
 allowlisted profile picture/profile-link/linked-account fields are retained.
-Full response bodies, `bodyHash`, arbitrary extra fields, other clues, enrichment
-outside the profile allowlist and entity links are not retained.
+Full response bodies, `bodyHash`, arbitrary extra fields, clue kinds outside
+the archive/index allowlist, enrichment outside the profile allowlist and entity
+links are not retained.
 
 The v1 exporter does not round-trip screenshot bytes, old unrecognised pin
 fields, unknown fields, full response bodies, server session state or

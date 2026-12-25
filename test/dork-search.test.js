@@ -178,6 +178,25 @@ test('indexed trace requests are exact-site, selected-engine clues with unknown 
   assert.equal(bad.status, 400);
 });
 
+test('indexed trace site allowlist includes the additional public platforms', async () => {
+  const calls = [];
+  fetchStub = async (...args) => {
+    calls.push(args);
+    return '## [Alice on Threads](https://www.threads.net/@alice/post/123)\nPosted by @alice';
+  };
+  const res = await new Promise(resolve => {
+    const response = {
+      writeHead(status) { this.status = status; },
+      end(body) { resolve({ status: this.status, body: JSON.parse(body) }); },
+    };
+    handleDorkSearch(response, new URL('https://probe.test/?target=alice&engine=google&site=threads.net&sourceId=threads'));
+  });
+  assert.equal(calls.length, 1);
+  assert.match(calls[0][0], /site%3Athreads\.net/);
+  assert.equal(res.body.clues[0].payload.source, 'Threads');
+  assert.equal(res.body.clues[0].kind, 'indexed_authored');
+});
+
 const root = path.join(__dirname, '..');
 const script = fs.readFileSync(path.join(root, 'script.js'), 'utf8');
 const route = fs.readFileSync(path.join(root, 'lib/routes/dork-search.js'), 'utf8');

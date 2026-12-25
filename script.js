@@ -1686,7 +1686,8 @@ async function lookupIndexedTraces() {
     status.textContent = 'Select a pin and enter an exact handle.';
     return;
   }
-  const platforms = ['instagram.com', 'x.com', 'reddit.com'];
+  const platforms = ['instagram.com', 'x.com', 'reddit.com', 'tiktok.com',
+    'threads.net', 'bsky.app', 'tumblr.com', 'medium.com'];
   const engine = activeDorkEngine;
   button.disabled = true;
   status.textContent = `This batch makes up to ${platforms.length} requests to ${engine}; one selected engine per platform.`;
