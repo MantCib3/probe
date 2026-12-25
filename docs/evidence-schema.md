@@ -27,9 +27,15 @@ reason rewrites. It does not interpret clues or change a verdict.
 
 `confidence` is confidence in this source's status only. It does not show that
 accounts belong to the same person.
-Evidence v2 and its `confidence` key remain unchanged; scan JSON and
-case-bundle exports carry a qualifying note at the
-export root.
+Evidence v2 and its `confidence` key remain unchanged. Exports state that they
+record what a page showed at check time and do not establish who controlled an
+account. Scan JSON carries `observationNote`; case bundles include the wording
+in their informational `notes`; Markdown starts with the wording; CSV starts
+with a `#` note line before its unchanged header and data rows. For
+`not_found`, `unknown` and `blocked` results, these formats retain the result's
+`reasonCodes` and, when available, `evidence.checkedAt` so the status, deciding
+signal and check time remain visible. CSV readers should ignore the initial
+`#` note line when reading the table; its columns are unchanged.
 
 `buildProvenance` reads method, status code and body hash from evidence, with
 nullish fallback to top-level fields (`method` or `detectionMethod` for method).
