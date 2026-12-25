@@ -23,6 +23,9 @@ Output is `{schemaVersion: 1, id, kind, epistemicState, vettingState:
 are ignored. Payload text has controls and bidi controls stripped and is
 capped at 280 characters; source IDs in payload are capped at 100. Invalid
 provided optional values are rejected, not silently trusted.
+Staging-only public account and SSH-key kinds additionally require provenance
+`sourceTier: "first_party_public"`. Archive and indexed trace kinds also carry
+`verdictContribution: "none"` and never affect scan verdicts.
 
 | Kind | Payload | Promotion eligibility |
 |---|---|---|
@@ -36,8 +39,10 @@ provided optional values are rejected, not silently trusted.
 | `bio_text_overlap` | `overlapText` | Human vetting only; fork candidate |
 | `archived_snapshot` | Exact original and archived HTTPS URLs, capture time, source, tier, coverage, label and optional capture HTTP status | Human vetting only; a capture does not establish current state |
 | `indexed_authored`, `indexed_mention` | Result URL, source, tier, coverage, label, optional excerpt and timestamp | Human vetting only; excerpts are incomplete |
+| `public_account_claim` | `service`, HTTPS `linkUrl`, optional `linkedHandle`, `assertion: "self_asserted"` | Human vetting only; a source's public claim, not identity proof |
+| `ssh_key_match` | public SHA-256 `fingerprint`, `peerHandle`, `peerSourceId`, HTTPS `peerUrl` | Human vetting only; matching published keys are not proof of control or person identity |
 
-These additive kinds carry `verdictContribution: "none"`. The staging archive
+The archive and index clue kinds carry `verdictContribution: "none"`. The staging archive
 lookup requests at most 20 Wayback CDX rows in one request for a selected pin;
 its denominator is unknown. A capture's HTTP status describes that capture,
 not the account's current state. The indexed trace control submits at most

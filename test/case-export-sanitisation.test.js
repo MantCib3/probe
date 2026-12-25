@@ -180,6 +180,8 @@ test('widened profile fields are sanitised and round-trip with matching provenan
     provenance: { schema: 'meta', epistemicState: 'extracted',
       source: { host: 'example.test' }, observedAt: '2026-12-22T00:00:00Z' },
   }]));
+  fields.githubUsername.provenance.fetchedUrl = 'https://example.test/api/alice';
+  fields.githubUsername.provenance.tier = 'follow_up';
   const result = context.exportResult({
     name: 'Example', status: 'found', profile: rawProfile,
     enrichment: { schemaVersion: 1, kind: 'profile_enrichment', verdictContribution: 'none',
@@ -192,6 +194,10 @@ test('widened profile fields are sanitised and round-trip with matching provenan
     pins: [result], captures: [],
   });
   const imported = context.parseCaseBundle(bundle).pins[0];
+  assert.equal(imported.enrichment.fields.githubUsername.provenance.fetchedUrl, 'https://example.test/api/alice');
+  assert.equal(imported.enrichment.fields.githubUsername.provenance.tier, 'follow_up');
+  vm.runInContext([functionSlice('csvCell'), functionSlice('buildCsvRows')].join('\n'), context);
+  assert.match(context.buildCsvRows([result]), /tier=follow_up:url=https:\/\/example\.test\/api\/alice/);
   for (const field of Object.keys(rawProfile)) {
     assert.deepEqual(JSON.parse(JSON.stringify(imported.profile[field])),
       JSON.parse(JSON.stringify(expectedProfile[field])), field);
@@ -227,6 +233,15 @@ test('case Markdown export treats pinned fields and URLs as untrusted text', asy
     captures: {},
     document: { createElement: () => ({ click() {} }) },
   });
+  context.pinnedItems.push({
+    name: 'Dev.to', status: 'found', profile: { githubUsername: 'alice-gh' },
+    enrichment: { schemaVersion: 1, kind: 'profile_enrichment', verdictContribution: 'none',
+      observedAt: '2026-12-22T00:00:00Z', source: { host: 'dev.to' },
+      fields: { githubUsername: { value: 'alice-gh', provenance: {
+        epistemicState: 'observed', schema: 'account_json', source: { host: 'dev.to' },
+        observedAt: '2026-12-22T00:00:00Z', fetchedUrl: 'https://dev.to/api/users?url=alice', tier: 'follow_up',
+      } } } },
+  });
   context.pinnedItems.push(...negativePins);
   let blob;
   context.URL = class extends URL {};
@@ -240,6 +255,7 @@ test('case Markdown export treats pinned fields and URLs as untrusted text', asy
     between('function exportMarkdown(', '\nfunction exportAllImages('), context);
   vm.runInContext('exportMarkdown()', context);
   const text = await blob.text();
+  assert.match(text, /follow-up, captured URL https:\/\/dev\.to\/api\/users\?url=alice/);
   assert.match(text, /This export records what a page showed at the time of the check; it does not establish who controlled the account\./);
   for (const [index, pin] of negativePins.entries()) {
     assert.ok(text.includes(`[${context.markdownText(pin.status.toUpperCase())}]`));

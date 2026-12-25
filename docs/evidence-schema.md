@@ -190,13 +190,16 @@ Mastodon profile fields retain their text, HTTPS URLs and the source-reported
 field verification timestamp together; the timestamp does not verify a
 particular URL or the person's identity. These remain clues only.
 
-Scans do not fetch follow-up endpoints today. Follow-up-only mappings exist for
-Mastodon `mastodonFields`, Dev.to `twitterUsername`/`githubUsername`, and
-Gravatar `accountId`/`contactEmail`, but their normal HTML scan responses do
-not collect those fields. Follow-up fetching is deferred pending the
-field-precision audit; an already-captured matching JSON body can reuse the
-mapping without a fetch. Profile and enrichment capture is suppressed for
+Staging scans can fetch all 49 configured follow-up mappings when fields are
+missing. Each emitted field is tagged with its `follow_up` tier, capture URL,
+timestamp, epistemic state, and identity/visibility verification labels.
+Unverified fields are labelled rather than elevated to verdict evidence.
+Gravatar `contactEmail` is emitted only when the matching profile marks it
+public. Follow-up data remains outside `evidenceHash` and `verdictProjection`.
+Profile and enrichment capture is suppressed for
 `forum.breastcancernow.org` and `www.sextfun.com`, without changing verdicts.
+See [enrichment cards](enrichment-cards.md#staging-scan-follow-ups) for
+per-source fields, labels, and caps.
 
 The standalone investigator-supplied Gravatar panel is not a scan result or an
 evidence-envelope entry. Its unscored response records source `gravatar`,

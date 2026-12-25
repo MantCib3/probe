@@ -3312,7 +3312,11 @@ function exportMarkdown(mode = null) {
             const source = markdownText(provenanceSourceLabel(provenance.source));
             const observed = formatObservedAt(provenance.observedAt || provenance.fetchedAt);
             const observedText = observed ? `, observed ${markdownText(observed)}` : '';
-            lines.push(`  - Provenance ${label}: ${state} via ${schema} from ${source}${observedText}; clue only, not identity proof`);
+            const tierText = provenance.tier === 'follow_up' ? ', follow-up' : '';
+            const identityText = provenance.identityVerification ? `, ${markdownText(provenance.identityVerification)}` : '';
+            const visibilityText = provenance.visibilityVerification ? `, ${markdownText(provenance.visibilityVerification)}` : '';
+            const urlText = provenance.fetchedUrl ? `, captured URL ${mdUrl(provenance.fetchedUrl)}` : '';
+            lines.push(`  - Provenance ${label}: ${state} via ${schema} from ${source}${observedText}${tierText}${identityText}${visibilityText}${urlText}; clue only, not identity proof`);
           }
           if (profile.linkedAccounts.length && enrichment.fields.links) {
             const linksProvenance = enrichment.fields.links.provenance;
@@ -4751,7 +4755,11 @@ function buildCsvRows(subset) {
     const fetchedAt = enrichment && validEnrichmentDate(enrichment.observedAt || enrichment.fetchedAt);
     const fieldProvenance = enrichment
       ? Object.entries(enrichment.fields).map(([field, entry]) =>
-        `${field}:${enrichmentStateLabel(entry.provenance.epistemicState)}:${entry.provenance.schema}@${entry.provenance.source.host}:${entry.provenance.observedAt || entry.provenance.fetchedAt || ''}`).join('|')
+        `${field}:${enrichmentStateLabel(entry.provenance.epistemicState)}:${entry.provenance.schema}@${entry.provenance.source.host}:${entry.provenance.observedAt || entry.provenance.fetchedAt || ''}` +
+          (entry.provenance.tier === 'follow_up' ? ':tier=follow_up' : '') +
+          (entry.provenance.identityVerification ? ':identity=' + entry.provenance.identityVerification : '') +
+          (entry.provenance.visibilityVerification ? ':visibility=' + entry.provenance.visibilityVerification : '') +
+          (entry.provenance.fetchedUrl ? ':url=' + entry.provenance.fetchedUrl : '')).join('|')
       : '';
     return [r.name, r.category, r.status,
      typeof r.confidence === 'number' ? Math.round(r.confidence * 100) : '',

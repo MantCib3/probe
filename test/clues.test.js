@@ -7,7 +7,8 @@ const { stripClues, verdictProjection } = require('../lib/evidence-envelope');
 
 const base = {
   epistemicState: 'observed', target: { handle: 'alice', sourceId: 'site' },
-  provenance: { sourceUrl: 'https://example.test/a', observedAt: '2026-01-01T00:00:00Z', extractionMethod: 'fixture' },
+  provenance: { sourceUrl: 'https://example.test/a', observedAt: '2026-01-01T00:00:00Z',
+    extractionMethod: 'fixture', sourceTier: 'first_party_public' },
 };
 const payloads = {
   former_username: { formerHandle: 'old', proofLevel: 'F1' },
@@ -23,6 +24,8 @@ const payloads = {
     timestamp: '2020-01-01T00:00:00Z', source: 'Wayback', label: 'archived', tier: 'archive_capture', coverage: 'denominator unknown' },
   indexed_authored: { url: 'https://example.test/post', source: 'index', label: 'index-only', tier: 'explicit_author', coverage: 'denominator unknown' },
   indexed_mention: { url: 'https://example.test/post', source: 'index', label: 'index-only', tier: 'mention', coverage: 'denominator unknown' },
+  public_account_claim: { service: 'twitter', linkUrl: 'https://other.test/a', assertion: 'self_asserted' },
+  ssh_key_match: { fingerprint: `SHA256:${'A'.repeat(43)}`, peerHandle: 'bob', peerSourceId: 'GitLab', peerUrl: 'https://gitlab.com/bob.keys' },
 };
 const make = (kind, payload = payloads[kind], overrides = {}) => createClue({ ...base, kind, payload, ...overrides });
 
@@ -66,7 +69,8 @@ test('promotion requires kind-specific corroboration without mutation', () => {
       ? { provenance: { ...base.provenance, validFrom: '2025-01-01T00:00:00Z' } } : {});
     const before = structuredClone(clue);
     assert.equal(assessCluePromotion(clue).eligible,
-      !['handle_lead', 'friend_list_member', 'bio_text_overlap', 'archived_snapshot', 'indexed_authored', 'indexed_mention'].includes(kind), kind);
+      !['handle_lead', 'friend_list_member', 'bio_text_overlap', 'archived_snapshot', 'indexed_authored',
+        'indexed_mention', 'public_account_claim', 'ssh_key_match'].includes(kind), kind);
     assert.deepEqual(clue, before);
   }
   for (const proofLevel of ['count_only', 'redirect_only', 'snippet_only']) {
