@@ -6,6 +6,15 @@ does not make follow-up requests, expand APIs or oEmbed, perform generic
 extraction, or backfill missing fields. Clues do not contribute to or change
 the verdict, confidence, reason codes, or evidence.
 
+Scans do not fetch follow-up endpoints today: fields mapped only there, such as
+Mastodon `mastodonFields`, Dev.to `twitterUsername`/`githubUsername`, and
+Gravatar `accountId`/`contactEmail`, are not collected from their normal HTML
+scan responses. The mappings exist, but follow-up fetching is deferred pending
+the field-precision audit. If a scan body is already matching JSON, its
+follow-up account mapping can be reused without another request. Profile and
+enrichment capture is suppressed for `forum.breastcancernow.org` and
+`www.sextfun.com`; verdicts are unaffected.
+
 The `profile_enrichment` envelope has `schemaVersion`, `kind`,
 `verdictContribution: "none"`, `observedAt`, `fetchedAt` (the same
 captured-page instant, kept for v1 consumers), `source`, and `fields`. Each
