@@ -19,6 +19,10 @@ const payloads = {
   friend_list_member: { memberHandle: 'bob' },
   image_hash_match: { hashDistance: 1, threshold: 2 },
   bio_text_overlap: { overlapText: 'text' },
+  archived_snapshot: { originalUrl: 'https://example.test/a', archivedUrl: 'https://web.archive.org/web/20200101000000/https://example.test/a',
+    timestamp: '2020-01-01T00:00:00Z', source: 'Wayback', label: 'archived', tier: 'archive_capture', coverage: 'denominator unknown' },
+  indexed_authored: { url: 'https://example.test/post', source: 'index', label: 'index-only', tier: 'explicit_author', coverage: 'denominator unknown' },
+  indexed_mention: { url: 'https://example.test/post', source: 'index', label: 'index-only', tier: 'mention', coverage: 'denominator unknown' },
 };
 const make = (kind, payload = payloads[kind], overrides = {}) => createClue({ ...base, kind, payload, ...overrides });
 
@@ -62,7 +66,7 @@ test('promotion requires kind-specific corroboration without mutation', () => {
       ? { provenance: { ...base.provenance, validFrom: '2025-01-01T00:00:00Z' } } : {});
     const before = structuredClone(clue);
     assert.equal(assessCluePromotion(clue).eligible,
-      !['handle_lead', 'friend_list_member', 'bio_text_overlap'].includes(kind), kind);
+      !['handle_lead', 'friend_list_member', 'bio_text_overlap', 'archived_snapshot', 'indexed_authored', 'indexed_mention'].includes(kind), kind);
     assert.deepEqual(clue, before);
   }
   for (const proofLevel of ['count_only', 'redirect_only', 'snippet_only']) {
