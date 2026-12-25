@@ -109,7 +109,8 @@ for (const filename of ['script.js', 'script.min.js']) {
     }
 
     const csv = vm.runInContext(`buildCsvRows(${JSON.stringify(fixtures)})`, context);
-    const [header, ...rows] = csv.split('\r\n');
+    const [note, header, ...rows] = csv.split('\r\n');
+    assert.match(note, /^# This export records what a page showed at the time of the check;/);
     assert.match(header, /Status confidence \(%\)/);
     assert.equal(rows.length, fixtures.length);
     assert.doesNotMatch(header, /overall|average|aggregate|identity.?score|match.?score/i);
