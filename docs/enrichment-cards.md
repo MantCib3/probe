@@ -1,22 +1,53 @@
 # Enrichment cards
 
 Enrichment is available only for found results and contains observed/extracted
-clues from the identity-matched, hinted body already captured by the scan. It
-does not generally make follow-up requests, expand APIs or oEmbed, perform generic
-extraction, or backfill missing fields. Clues do not contribute to or change
+clues from the identity-matched, hinted body captured by the scan or from the
+staging follow-ups below. It does not perform generic extraction or expand
+arbitrary APIs or oEmbed. Clues do not contribute to or change
 the verdict, status confidence, reason codes, or evidence. Status confidence
 is confidence in one source's status only; it does not show that accounts
 belong to the same person.
 
-Except for the Bluesky PLC lookup below, scans do not fetch follow-up endpoints:
-fields mapped only there, such as
-Mastodon `mastodonFields`, Dev.to `twitterUsername`/`githubUsername`, and
-Gravatar `accountId`/`contactEmail`, are not collected from their normal HTML
-scan responses. The mappings exist, but follow-up fetching is deferred pending
-the field-precision audit. If a scan body is already matching JSON, its
-follow-up account mapping can be reused without another request. Profile and
-enrichment capture is suppressed for `forum.breastcancernow.org` and
-`www.sextfun.com`; verdicts are unaffected.
+### Staging scan follow-ups
+
+The `probe-staging` service with `PROBE_STAGING=1` can collect missing
+Mastodon `mastodonFields` and Dev.to `twitterUsername`/`githubUsername` from
+their identity-matched public API
+responses after a found, non-browser result. Existing fields are not overwritten.
+These are unscored clues, not identity matches. Follow-up collection
+is separate from verdict detection; a failed fetch leaves the verdict unchanged.
+GitHub and Lichess continue to use their existing in-scan data, without a
+duplicate follow-up. Gravatar follow-up and contact-email widening are disabled;
+the separate investigator-supplied lookup is described below.
+
+The per-scan budget is four requests total and two per host, including
+redirects. Follow-ups are HTTPS-only, restricted to the configured exact
+authority, guarded at DNS lookup, capped at 64 KiB and five seconds, and
+limited across scans in each server process to one active request per host
+with at least 250 ms between starts. A busy host is skipped rather than queued.
+There is no cross-process coordination. These budgets
+does not report source fill or wrong-account rates or per-source coverage
+denominators.
+
+Operators can disable all scan follow-ups with `PROBE_SCAN_FOLLOW_UPS=0`, a
+source with `PROBE_FOLLOW_UP_MASTODON=0` or `PROBE_FOLLOW_UP_DEVTO=0`, and
+individual fields with `PROBE_FOLLOW_UP_MASTODON_FIELDS=0`,
+`PROBE_FOLLOW_UP_DEVTO_TWITTER_USERNAME=0`, or
+`PROBE_FOLLOW_UP_DEVTO_GITHUB_USERNAME=0`. These switches allow a source or
+field to be dropped back after re-measurement.
+
+The other mapped sources are not collected by this follow-up path:
+Arduino (Forum), Bunpro, cfx.re, Discourse, Docker Hub, Dribbble, Duolingo, Fandom,
+Freelancer, Gettr, Gitee, GitLab, Gravatar, HuggingFace, JSFiddle, Keybase,
+Kick, Linktree, Mixcloud, Opencollective, Patreon, Paypal, Pravda.me,
+Privacy Guides, Rarible, Roblox, RubyGems.org, ScoutWiki, slides, SoundCloud,
+Speedrun.com, Steam, StreamLabs, Substack, WordPress.com (Public), YouNow,
+Pronouns.Page, LiveJournal, Dailymotion, Disqus, Wikipedia, BoardGameGeek,
+Scratch, Naver, Meta-Wiki (Wikimedia), shopify, and Wishlistr. Other mapped
+fields on Mastodon and Dev.to are also not collected by this path. Mapped is
+not the same as collected; already-captured matching JSON can still use its
+existing mapping without an additional request. Profile and enrichment capture
+remains suppressed for `forum.breastcancernow.org` and `www.sextfun.com`.
 
 ### Investigator-supplied Gravatar
 
@@ -75,7 +106,8 @@ The `profile_enrichment` envelope has `schemaVersion`, `kind`,
 captured-page instant, kept for v1 consumers), `source`, and `fields`. Each
 field contains its value and provenance with `epistemicState`, `schema`,
 `source` (`sourceId`, `name`, `host`), and `observedAt`/`fetchedAt`. The
-source also records the profile and fetched URLs. Legacy pins may lack
+source also records the profile and fetched URLs. Follow-up fields additionally
+record their fetched URL and `follow_up` tier per item. Legacy pins may lack
 provenance, and legacy envelopes may carry only `fetchedAt`; the client
 normalises both names to the same instant and drops any field whose
 provenance lacks a source host or a valid observation time.
@@ -103,7 +135,7 @@ proof. Third-party text is escaped for display and Markdown export, CSV
 formulas are neutralised, and enrichment URLs require HTTPS without credentials
 or private/loopback hostnames and address literals.
 
-Deferred: Tier-1 follow-up (pending the ≥98% field-precision audit), Tier-2
-API/oEmbed, Tier-3 generic extraction, other former usernames, comment/dork clues,
+Deferred: other follow-up fields, Tier-2 API/oEmbed, Tier-3 generic
+extraction, other former usernames, comment/dork clues,
 entity resolution, avatar proxy, paid/engine enrichment, and production
 promotion.

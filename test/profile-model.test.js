@@ -108,6 +108,31 @@ test('captured handles and Mastodon field verification survive normalization and
     assert.equal(view.profile.links.length, 0);
 });
 
+test('per-field capture URL survives normalization and renders safely for its own host', () => {
+  const context = modelContext();
+  const observedAt = '2026-12-22T13:00:00Z';
+  const raw = url => ({
+    profile: { githubUsername: 'alice-gh' },
+    enrichment: { schemaVersion: 1, kind: 'profile_enrichment', verdictContribution: 'none', observedAt,
+      source: { host: 'dev.to', fetchedUrl: 'https://dev.to/alice' },
+      fields: { githubUsername: { value: 'alice-gh', provenance: {
+        epistemicState: 'observed', schema: 'account_json', source: { host: 'dev.to' }, observedAt, fetchedUrl: url, tier: 'follow_up',
+      } } } },
+  });
+  const url = 'https://dev.to/api/users/by_username?url=alice&x=1';
+  const view = context.profileView(raw(url));
+  assert.equal(view.enrichment.source.fetchedUrl, 'https://dev.to/alice');
+  assert.equal(view.enrichment.fields.githubUsername.provenance.fetchedUrl, url);
+  assert.equal(view.enrichment.fields.githubUsername.provenance.tier, 'follow_up');
+  assert.match(context.profileProvenanceHtml(view.profile, view.enrichment), /follow-up/);
+  assert.match(context.profileProvenanceHtml(view.profile, view.enrichment), /href="https:\/\/dev\.to\/api\/users\/by_username\?url=alice&amp;x=1"/);
+  for (const bad of ['https://other.example/x', 'https://dev.to:444/x', 'javascript:alert(1)', 'https://user@dev.to/x']) {
+    const invalid = context.profileView(raw(bad));
+    assert.equal(invalid.enrichment.fields.githubUsername.provenance.fetchedUrl, undefined);
+    assert.equal(invalid.enrichment.fields.githubUsername.provenance.tier, undefined);
+  }
+});
+
 test('profileView normalizes containers without imposing a status policy', () => {
   const context = modelContext();
   assert.equal(context.profileView({ status: 'found', profile: { name: 'Alice' } }).profile.name, 'Alice');
