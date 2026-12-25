@@ -43,31 +43,33 @@
   if (typeof module !== 'undefined' && module.exports) module.exports = { usernameVariants };
   if (typeof document === 'undefined') return;
 
-  const input = document.getElementById('usernameInput');
-  const button = document.getElementById('usernameVariantsButton');
-  const list = document.getElementById('usernameVariantsList');
-  if (!input || !button || !list) return;
+  document.addEventListener('DOMContentLoaded', () => {
+    const input = document.getElementById('usernameInput');
+    const button = document.getElementById('usernameVariantsButton');
+    const list = document.getElementById('usernameVariantsList');
+    if (!input || !button || !list) return;
 
-  input.addEventListener('input', () => { list.replaceChildren(); });
-  button.addEventListener('click', () => {
-    list.replaceChildren();
-    const variants = usernameVariants(input.value).filter(value => value.length <= input.maxLength);
-    if (!variants.length) {
-      list.textContent = 'No variants available for this input.';
-      return;
-    }
-    for (const variant of variants) {
-      const item = document.createElement('li');
-      const action = document.createElement('button');
-      action.type = 'button';
-      action.textContent = `Use ${variant} in search`;
-      action.addEventListener('click', () => {
-        input.value = variant;
-        list.replaceChildren();
-        input.focus();
-      });
-      item.append(action);
-      list.append(item);
-    }
+    input.addEventListener('input', () => { list.replaceChildren(); });
+    button.addEventListener('click', () => {
+      list.replaceChildren();
+      const variants = usernameVariants(input.value).filter(value => value.length <= input.maxLength);
+      if (!variants.length) {
+        list.textContent = 'No variants available for this input.';
+        return;
+      }
+      for (const variant of variants) {
+        const item = document.createElement('li');
+        const action = document.createElement('button');
+        action.type = 'button';
+        action.textContent = `Use ${variant} in search`;
+        action.addEventListener('click', () => {
+          input.value = variant;
+          list.replaceChildren();
+          input.focus();
+        });
+        item.append(action);
+        list.append(item);
+      }
+    });
   });
 }());
