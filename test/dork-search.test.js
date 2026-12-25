@@ -126,12 +126,14 @@ test('all engines try Lite, Bing HTML, then proxy and keep their requested engin
     assert.equal(bing.body.results[0].url, 'https://example.org/a');
     assert.equal(bing.calls.length, 2);
   }
-  for (const [engine, html, provider] of [['ddg', fixture, 'lite-ddg'], ['bing', bingFixture, 'bing-html']]) {
-    const result = await request(engine, [html]);
-    assert.equal(result.calls.length, 1);
-    assert.equal(result.body.provider, provider);
-    assert.equal(result.body.results[0].provider, provider);
-  }
+  const lite = await request('ddg', [fixture]);
+  assert.equal(lite.calls.length, 1);
+  assert.equal(lite.body.provider, 'lite-ddg');
+  assert.equal(lite.body.results[0].provider, 'lite-ddg');
+  const bing = await request('bing', ['<html>No results found</html>', bingFixture]);
+  assert.equal(bing.calls.length, 2);
+  assert.equal(bing.body.provider, 'bing-html');
+  assert.equal(bing.body.results[0].provider, 'bing-html');
 });
 
 test('all failed attempts produce 502, but a genuine empty page is not a failure', async () => {
