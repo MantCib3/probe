@@ -144,6 +144,7 @@ The avatar request is fixed to `gravatar.com`, the canonical host shown in
 [Gravatar's AvatarURLCalculator documentation](https://github.com/Automattic/Gravatar-SDK-iOS/blob/f403855fbafb2cc820e3f92bd19ad71cf8148e3c/Sources/Gravatar/Gravatar.docc/5.%20AvatarURLCalculator.md).
 The existing auxiliary scheduler limits this route to 20 requests per hour
 per client IP and shares weighted global and per-client concurrency caps.
+
 For a found Bluesky result, the normal `getProfile` JSON response can contain
 the account's DID. When its captured handle matches the requested default
 `bsky.social` handle and the DID is a valid `did:plc:`, the scan makes one
