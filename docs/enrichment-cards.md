@@ -18,6 +18,37 @@ follow-up account mapping can be reused without another request. Profile and
 enrichment capture is suppressed for `forum.breastcancernow.org` and
 `www.sextfun.com`; verdicts are unaffected.
 
+### Investigator-supplied Gravatar
+
+The separate Gravatar panel accepts only an address typed by the investigator.
+It trims and lowercases the address and hashes it with SHA-256 in the browser;
+the raw address is not sent to PROBE by this panel. The hash is an identifier:
+anyone who knows or guesses the address can reproduce it, so this is not
+anonymous. The hash is sent in a POST body, not a URL. Neither the address nor
+hash is saved, logged by the application, pinned, or exported. Results stay in
+the browser until cleared or the page is closed; the panel is not connected to
+case pins or exports.
+
+The proxy requests only the unauthenticated profile and avatar. It exposes
+display name, Gravatar profile URL, avatar alt text, location, description,
+job title, company, pronunciation, pronouns, and up to four visible verified
+accounts (type, label, and safe URL). Other fields are discarded, and no
+returned links or icons are fetched. Profile lookup resolves only for the
+account's primary email: a secondary address may yield an avatar without a
+profile. A missing result does not establish that the address is invalid or
+unused. All results are unscored clues, not identity or ownership findings.
+
+Gravatar's unauthenticated profile limit of 100 requests per hour is shared
+across PROBE users behind the proxy's egress IP. An API key and authenticated
+fields are outside this feature. The separate existing email pivots still
+receive the raw email when used; the local-hashing guarantee applies only to
+this panel. Application logging excludes request bodies and query strings for
+this endpoint; external infrastructure logging configuration is separate.
+The avatar request is fixed to `gravatar.com`, the canonical host shown in
+[Gravatar's AvatarURLCalculator documentation](https://github.com/Automattic/Gravatar-SDK-iOS/blob/f403855fbafb2cc820e3f92bd19ad71cf8148e3c/Sources/Gravatar/Gravatar.docc/5.%20AvatarURLCalculator.md).
+The existing auxiliary scheduler limits this route to 20 requests per hour
+per client IP and shares weighted global and per-client concurrency caps.
+
 For a found Bluesky result, the normal `getProfile` JSON response can contain
 the account's DID. When its captured handle matches the requested default
 `bsky.social` handle and the DID is a valid `did:plc:`, the scan makes one
