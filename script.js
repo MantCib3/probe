@@ -2797,7 +2797,7 @@ async function importCaseBundle(file) {
         pin.analystHandling ? { code: pin.analystHandling, note: pin.analystHandlingNote } : null);
       const cluster = sanitiseAnalystClusterRef(existing.analystCluster)
         || sanitiseAnalystClusterRef(pin.analystCluster);
-      pinMerges.push({ existing, handling, cluster });
+      pinMerges.push({ existing, handling, cluster, imported: pin });
     } else pinIdMap.set(pin.localId, pin.localId);
   }
   let mergedAnalyst = null;
@@ -2964,6 +2964,11 @@ async function importCaseBundle(file) {
     merge.existing.analystHandling = merge.handling.code;
     merge.existing.analystHandlingNote = merge.handling.note;
     merge.existing.analystCluster = merge.cluster;
+    if (typeof sanitiseArchiveClues === 'function') {
+      const combined = sanitiseArchiveClues(merge.existing.archiveClues, merge.existing.url)
+        .concat(sanitiseArchiveClues(merge.imported.archiveClues, merge.existing.url));
+      merge.existing.archiveClues = [...new Map(combined.map(clue => [clue.id, clue])).values()].slice(0, 20);
+    }
     pinStore.putPin(merge.existing);
   }
   for (const pin of importedPins) {

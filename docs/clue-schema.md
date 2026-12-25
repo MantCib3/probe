@@ -34,6 +34,14 @@ provided optional values are rejected, not silently trusted.
 | `friend_list_member` | `memberHandle` | Human vetting only; fork candidate |
 | `image_hash_match` | nonnegative finite `hashDistance`, positive finite `threshold` | Distance at most threshold; visual similarity only, not facial recognition or biometrics |
 | `bio_text_overlap` | `overlapText` | Human vetting only; fork candidate |
+| `archived_snapshot` | Exact original and archived HTTPS URLs, capture time, source, tier, coverage, label and optional capture HTTP status | Human vetting only; a capture does not establish current state |
+| `indexed_authored`, `indexed_mention` | Result URL, source, tier, coverage, label, optional excerpt and timestamp | Human vetting only; excerpts are incomplete |
+
+These additive kinds carry `verdictContribution: "none"`. The staging archive
+lookup requests at most 20 Wayback CDX rows in one request for a selected pin;
+its denominator is unknown. A capture's HTTP status describes that capture,
+not the account's current state. The indexed parser is fixture-backed only;
+it is not yet connected to a public-index lookup or case interface.
 
 States are `deleted`, `suspended`, `deactivated`, `private`, `reassigned`,
 `verified`; activities are `authored`, `mentioned`, `quoted`.
