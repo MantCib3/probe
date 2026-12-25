@@ -2,6 +2,9 @@
 
 const crypto = require('node:crypto');
 const { HONEST_USER_AGENT } = require('./source-request-adapter');
+const { githubSocialClues } = require('./lib/staging-social-clues');
+const { keybaseClues } = require('./lib/staging-keybase-clues');
+const { keyUrl, comparePublicKeys } = require('./lib/staging-ssh-clues');
 const census = require('./tools/census-observe');
 const {
   isGuardedControlSource, isVerificationCandidate, isJsonIdentityCandidate,
@@ -408,6 +411,20 @@ function createStagingHandler(options) {
       } finally {
         req.setTimeout(0);
       }
+      if (body && Object.hasOwn(body, 'sshMatch')) {
+        const request = body.sshMatch;
+        if (Object.keys(body).length !== 1 || !request || typeof request !== 'object' ||
+            Array.isArray(request) || Object.keys(request).sort().join(',') !== 'left,right' ||
+            !keyUrl(request.left) || !keyUrl(request.right) ||
+            keyUrl(request.left).toLowerCase() === keyUrl(request.right).toLowerCase()) {
+          return send(400, { ok: false, error: 'Invalid public SSH key comparison.' });
+        }
+        const controller = new AbortController();
+        probe = { cancel: () => controller.abort() };
+        const comparison = await comparePublicKeys({ ...request, signal: controller.signal });
+        return send(200, { ok: true, sshMatch: { ...comparison,
+          note: 'Matching public SSH keys are a key-control clue, not proof of control or person identity.' } });
+      }
       if (body && Object.hasOwn(body, 'guardedCampaign')) {
         if (!options.censusCampaign) return send(404, { ok: false, error: 'Guarded campaign is disabled.' });
         if (Object.keys(body).length !== 1) return send(400, { ok: false, error: 'Conflicting campaign fields.' });
@@ -459,6 +476,7 @@ function createStagingHandler(options) {
         : baseSite);
       if (!site || typeof body.username !== 'string' || !isValidUsername(body.username) ||
           (body.captureLabBody !== undefined && typeof body.captureLabBody !== 'boolean') ||
+          (body.captureRichClues !== undefined && typeof body.captureRichClues !== 'boolean') ||
           (body.captureControlMarkers !== undefined && typeof body.captureControlMarkers !== 'boolean') ||
           (body.captureControlMarkers !== undefined && !isControl) ||
           (body.controlIdentityEvidence !== undefined && !isControl) ||
@@ -467,13 +485,17 @@ function createStagingHandler(options) {
       }
       if (body.guardedCensus === true &&
           (!options.censusCampaign || site.engineId || site.credential || site.requiresAuth ||
-           body.captureLabBody === true || body.captureControlMarkers === true ||
+           body.captureLabBody === true || body.captureRichClues === true || body.captureControlMarkers === true ||
            body.controlIdentityEvidence !== undefined || body.variant !== undefined)) {
         return send(400, { ok: false, error: 'Source is not eligible for guarded census.' });
       }
       if (isControl && (!options.controlCampaign || site.engineId || site.credential || site.requiresAuth ||
           (body.captureControlMarkers === true && !isVerificationCandidate(site.name)))) {
         return send(400, { ok: false, error: 'Source is not eligible for guarded controls.' });
+      }
+      if (body.captureRichClues === true &&
+          (body.variant !== undefined || isControl || !['GitHub', 'Keybase'].includes(site.name))) {
+        return send(400, { ok: false, error: 'Rich clue capture is unavailable for this source or mode.' });
       }
       if (res.destroyed) return;
       const startedProbe = performance.now();
@@ -486,13 +508,21 @@ function createStagingHandler(options) {
         requestGuard: isControl ? publicControlGuard(campaignProbe.requestGuard) : campaignProbe.requestGuard,
         ...(isControl && body.captureControlMarkers === true ? { captureLabBody: true } : {}),
       }
-        : body.captureLabBody === true ? { captureLabBody: true } : undefined;
+        : body.captureLabBody === true || body.captureRichClues === true ? { captureLabBody: true } : undefined;
       probe = probeWithDeadline(site, body.username, deadlineMs, probeOptions);
       const result = await probe.promise;
       const probeDurationMs = performance.now() - startedProbe;
       let labBody;
       let captureWaitMs;
       let controlMarkers;
+      let richClues = [];
+      if (body.captureRichClues === true) {
+        const captured = result.status === 'found' ? await probe.labBody : null;
+        richClues = site.name === 'GitHub'
+          ? await githubSocialClues({ result, site, username: body.username, capture: captured,
+            signal: probe.controller?.signal })
+          : keybaseClues({ result, site, username: body.username, capture: captured });
+      }
       if (body.captureLabBody === true) {
         const startedWaiting = performance.now();
         const captured = await probe.labBody;
@@ -503,9 +533,10 @@ function createStagingHandler(options) {
         const captured = result.status === 'found' ? await probe.labBody : null;
         controlMarkers = extractControlMarkerEvidence(captured, body.username);
       }
+      const normalized = options.normalizeResult(result, { catalogueHash: runtimeFingerprint?.catalogueHash,
+        metadataHintsHash: runtimeFingerprint?.metadataHintsSha256, sourceId: site.sourceId, handle: body.username });
       send(200, { ok: true, runtimeFingerprint, variant: body.variant || 'catalog',
-        result: options.normalizeResult(result, { catalogueHash: runtimeFingerprint?.catalogueHash,
-          metadataHintsHash: runtimeFingerprint?.metadataHintsSha256, sourceId: site.sourceId, handle: body.username }),
+        result: richClues.length ? { ...normalized, clues: [...(normalized.clues || []), ...richClues] } : normalized,
         ...(campaignProbe ? isControl ? { guardedControls: options.controlCampaign.status(body) }
           : { guardedCampaign: options.censusCampaign.status(body) } : {}),
         ...(controlMarkers ? { controlMarkerEvidence: controlMarkers } : {}),

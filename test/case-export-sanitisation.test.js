@@ -180,6 +180,8 @@ test('widened profile fields are sanitised and round-trip with matching provenan
     provenance: { schema: 'meta', epistemicState: 'extracted',
       source: { host: 'example.test' }, observedAt: '2026-12-22T00:00:00Z' },
   }]));
+  fields.githubUsername.provenance.fetchedUrl = 'https://example.test/api/alice';
+  fields.githubUsername.provenance.tier = 'follow_up';
   const result = context.exportResult({
     name: 'Example', status: 'found', profile: rawProfile,
     enrichment: { schemaVersion: 1, kind: 'profile_enrichment', verdictContribution: 'none',
@@ -192,6 +194,10 @@ test('widened profile fields are sanitised and round-trip with matching provenan
     pins: [result], captures: [],
   });
   const imported = context.parseCaseBundle(bundle).pins[0];
+  assert.equal(imported.enrichment.fields.githubUsername.provenance.fetchedUrl, 'https://example.test/api/alice');
+  assert.equal(imported.enrichment.fields.githubUsername.provenance.tier, 'follow_up');
+  vm.runInContext([functionSlice('csvCell'), functionSlice('buildCsvRows')].join('\n'), context);
+  assert.match(context.buildCsvRows([result]), /tier=follow_up:url=https:\/\/example\.test\/api\/alice/);
   for (const field of Object.keys(rawProfile)) {
     assert.deepEqual(JSON.parse(JSON.stringify(imported.profile[field])),
       JSON.parse(JSON.stringify(expectedProfile[field])), field);
@@ -201,6 +207,12 @@ test('widened profile fields are sanitised and round-trip with matching provenan
 });
 
 test('case Markdown export treats pinned fields and URLs as untrusted text', async () => {
+  const negativePins = ['not_found', 'unknown', 'blocked'].map((status, index) => ({
+    name: `Fixture ${status}`,
+    status,
+    reasonCodes: [`fixture_${status}`],
+    evidence: { checkedAt: `2026-12-25T08:0${index}:00.000Z`, method: 'http', statusCode: 404 },
+  }));
   const context = makeContext({
     $: id => id === 'npTitle'
       ? { value: '# forged\n[bad](javascript:alert(1))' }
@@ -221,6 +233,16 @@ test('case Markdown export treats pinned fields and URLs as untrusted text', asy
     captures: {},
     document: { createElement: () => ({ click() {} }) },
   });
+  context.pinnedItems.push({
+    name: 'Dev.to', status: 'found', profile: { githubUsername: 'alice-gh' },
+    enrichment: { schemaVersion: 1, kind: 'profile_enrichment', verdictContribution: 'none',
+      observedAt: '2026-12-22T00:00:00Z', source: { host: 'dev.to' },
+      fields: { githubUsername: { value: 'alice-gh', provenance: {
+        epistemicState: 'observed', schema: 'account_json', source: { host: 'dev.to' },
+        observedAt: '2026-12-22T00:00:00Z', fetchedUrl: 'https://dev.to/api/users?url=alice', tier: 'follow_up',
+      } } } },
+  });
+  context.pinnedItems.push(...negativePins);
   let blob;
   context.URL = class extends URL {};
   context.URL.createObjectURL = value => { blob = value; return 'blob:fixture'; };
@@ -233,6 +255,13 @@ test('case Markdown export treats pinned fields and URLs as untrusted text', asy
     between('function exportMarkdown(', '\nfunction exportAllImages('), context);
   vm.runInContext('exportMarkdown()', context);
   const text = await blob.text();
+  assert.match(text, /follow-up, captured URL https:\/\/dev\.to\/api\/users\?url=alice/);
+  assert.match(text, /This export records what a page showed at the time of the check; it does not establish who controlled the account\./);
+  for (const [index, pin] of negativePins.entries()) {
+    assert.ok(text.includes(`[${context.markdownText(pin.status.toUpperCase())}]`));
+    assert.ok(text.includes(context.markdownText(pin.reasonCodes[0])));
+    assert.ok(text.includes(context.markdownText(pin.evidence.checkedAt)));
+  }
   assert.doesNotMatch(text, /\[[^\]]+\]\(javascript:[^)]+\)/);
   assert.doesNotMatch(text, /  - Link: javascript:/);
   assert.doesNotMatch(text, /\n## forged|\n# forged/);
@@ -243,6 +272,60 @@ test('case Markdown export treats pinned fields and URLs as untrusted text', asy
     'Profile views: 0', 'Time read: 3', 'Admin: no', 'Moderator: no']) {
     assert.ok(text.includes(line), `${line}\n${text}`);
   }
+});
+
+test('CSV and scan JSON exports qualify page observations and retain negative-result signal and time', () => {
+  const negativeResults = ['not_found', 'unknown', 'blocked'].map((status, index) => ({
+    name: `Fixture ${status}`,
+    category: 'social',
+    status,
+    reasonCodes: [`fixture_${status}`],
+    evidence: { checkedAt: `2026-12-25T08:0${index}:00.000Z`, method: 'http', statusCode: 404 },
+  }));
+  const csvContext = makeContext({
+    safeCaseUrl: () => '#',
+    results: negativeResults,
+  });
+  vm.runInContext([
+    functionSlice('stripControls'), functionSlice('csvCell'), functionSlice('buildCsvRows'),
+  ].join('\n'), csvContext);
+  const csv = csvContext.buildCsvRows(negativeResults);
+  assert.match(csv, /^# This export records what a page showed at the time of the check; it does not establish who controlled the account\./);
+  for (const [index, result] of negativeResults.entries()) {
+    assert.match(csv, new RegExp(result.status));
+    assert.match(csv, new RegExp(result.reasonCodes[0]));
+    assert.match(csv, new RegExp(result.evidence.checkedAt));
+  }
+
+  let downloaded;
+  const jsonContext = makeContext({
+    currentMode: 'username',
+    usernameInput: { value: 'fixture' },
+    currentCaseId: 'case-fixture',
+    ensureCurrentCaseId: () => 'case-fixture',
+    safeFilenameSlug: value => value,
+    results: negativeResults,
+    downloadText: content => { downloaded = JSON.parse(content); },
+  });
+  vm.runInContext([
+    functionSlice('stripControls'), functionSlice('safeCaseUrl'), functionSlice('exportEvidence'),
+    functionSlice('exportProfile'), functionSlice('exportProvenance'), functionSlice('exportResult'),
+    functionSlice('exportJson'),
+  ].join('\n'), jsonContext);
+  jsonContext.exportJson();
+  assert.match(downloaded.observationNote, /page showed at the time of the check/);
+  for (const [index, result] of negativeResults.entries()) {
+    const exported = downloaded.results[index];
+    assert.equal(exported.status, result.status);
+    assert.deepEqual(Array.from(exported.reasonCodes), result.reasonCodes);
+    assert.equal(exported.evidence.checkedAt, result.evidence.checkedAt);
+  }
+
+  const foundResult = { name: 'Fixture found', status: 'found', reasonCodes: ['fixture_found'] };
+  jsonContext.results = [foundResult];
+  vm.runInContext(functionSlice('exportJsonFound'), jsonContext);
+  jsonContext.exportJsonFound();
+  assert.match(downloaded.observationNote, /page showed at the time of the check/);
 });
 
 test('togglePin copies provenance for the local case without mutating the result', () => {
@@ -283,7 +366,8 @@ test('case bundle builder and parser use the exact v1 shape and preserve closed 
   context.currentCaseId = 'case-fixture';
   const slices = [
     'localId', 'stripControls', 'safeUrl', 'safeCaseUrl', 'safeImageMime', 'caseExportFilename',
-    'exportEvidence', 'exportProfile', 'exportProvenance', 'exportResult',
+    'exportEvidence', 'exportProfile', 'exportProvenance', 'safeTraceUrl', 'sanitiseTraceClues',
+    'sanitiseArchiveClues', 'exportResult',
     'exportMetadata', 'isIsoTimestamp', 'exportCapture', 'ensureCurrentCaseId', 'ensurePinId',
     'sanitizeRichHtml', 'buildCaseBundle', 'validateCaseBundle', 'parseCaseBundle',
   ];
@@ -300,7 +384,7 @@ test('case bundle builder and parser use the exact v1 shape and preserve closed 
   assert.equal(built.caseId, 'case-fixture');
   assert.equal(built.title, 'Fixture case');
   assert.equal(built.notesText, 'Offline notes');
-  assert.equal(built.notes, "Screenshots are omitted from case bundles. Confidence in this source's status only. It does not show that accounts belong to the same person.");
+  assert.equal(built.notes, "Screenshots are omitted from case bundles. This export records what a page showed at the time of the check; it does not establish who controlled the account. Confidence in this source's status only. It does not show that accounts belong to the same person.");
   assert.equal(built.pins.length, 0);
   assert.equal(built.captures.length, 0);
 
@@ -313,6 +397,9 @@ test('case bundle builder and parser use the exact v1 shape and preserve closed 
       caseId: 'case-fixture', decision: { status: 'found', confidence: 0.75, reasonCodes: ['match'] },
       futureProvenance: { drop: true } },
     futureField: { drop: true },
+  }, {
+    name: 'Missing fixture', status: 'not_found', reasonCodes: ['fixture_not_found'],
+    evidence: { checkedAt: '2026-12-25T08:05:00.000Z', method: 'http', statusCode: 404 },
   }])}; pinnedItems[0].url = 'javascript:alert(1)';`, context);
   context.captures['https://example.test/alice'] = {
     captureId: 'capture-1', capturedAt: 123, mimeType: 'image/png', screenshot: 'aW1hZ2U=',
@@ -332,6 +419,9 @@ test('case bundle builder and parser use the exact v1 shape and preserve closed 
   assert.equal(parsed.pins[0].evidence.schemaVersion, 1);
   assert.equal(parsed.pins[0].evidence.classifierVersion, '1.0.0');
   assert.equal(parsed.pins[0].evidence.statusCode, 200);
+  assert.equal(parsed.pins[1].status, 'not_found');
+  assert.deepEqual(Array.from(parsed.pins[1].reasonCodes), ['fixture_not_found']);
+  assert.equal(parsed.pins[1].evidence.checkedAt, '2026-12-25T08:05:00.000Z');
   assert.equal(parsed.pins[0].provenance.decision.confidence, 0.75);
   assert.equal('futureField' in parsed.pins[0], false);
   assert.equal('futureProvenance' in parsed.pins[0].provenance, false);
@@ -346,6 +436,34 @@ test('case bundle builder and parser use the exact v1 shape and preserve closed 
   assert.equal(parsed.captures[1].screenshotOmitted, true);
   assert.equal('screenshot' in parsed.captures[1], false);
   assert.equal(parsed.notes, 'Screenshots are omitted from case bundles.');
+
+  vm.runInContext(`pinnedItems[0].url = 'https://example.test/alice';
+    pinnedItems[0].archiveClues = [{
+      schemaVersion: 1, id: '${'a'.repeat(64)}', kind: 'archived_snapshot', epistemicState: 'observed',
+      verdictContribution: 'none', target: { handle: 'alice', sourceId: 'fixture' },
+      payload: { originalUrl: 'https://example.test/alice',
+        archivedUrl: 'https://web.archive.org/web/20200102030405id_/https://example.test/alice',
+        timestamp: '2020-01-02T03:04:05.000Z', source: 'Wayback CDX', tier: 'archive_capture',
+        coverage: 'denominator unknown', label: 'archived public capture — page as archived on 2020-01-02T03:04:05.000Z, not current state' },
+      provenance: { sourceUrl: 'https://web.archive.org/cdx/search/cdx', observedAt: '2026-01-01T00:00:00.000Z', extractionMethod: 'wayback_cdx' }
+    }];
+    pinnedItems[0].traceClues = [{
+      schemaVersion: 1, id: '${'b'.repeat(64)}', kind: 'indexed_authored', epistemicState: 'extracted',
+      verdictContribution: 'none', target: { handle: 'alice', sourceId: 'fixture' },
+      payload: { url: 'https://x.com/alice/status/123', source: 'X', tier: 'explicit_author',
+        coverage: '1 results returned; denominator unknown; public/indexed only, never all',
+        label: 'index-only, incomplete — explicit author attribution; excerpt, not full text' },
+      provenance: { sourceUrl: 'https://www.google.com/search?q=x', observedAt: '2026-01-01T00:00:00.000Z', extractionMethod: 'public_index' }
+    }];`, context);
+  const traces = vm.runInContext('buildCaseBundle()', context);
+  assert.equal(traces.pins[0].archiveClues.length, 1);
+  assert.equal(traces.pins[0].traceClues.length, 1);
+  const traceRoundTrip = vm.runInContext(`parseCaseBundle(${JSON.stringify(JSON.stringify(traces))})`, context);
+  assert.equal(traceRoundTrip.pins[0].archiveClues[0].verdictContribution, 'none');
+  assert.equal(traceRoundTrip.pins[0].traceClues[0].payload.url, 'https://x.com/alice/status/123');
+  traces.pins[0].traceClues[0].payload.url = 'javascript:alert(1)';
+  const hostileTraces = vm.runInContext(`parseCaseBundle(${JSON.stringify(JSON.stringify(traces))})`, context);
+  assert.equal((hostileTraces.pins[0].traceClues || []).length, 0);
 
   vm.runInContext(`pinnedItems = Array.from({ length: 2000 }, (_, i) => ({
     name: 'User ' + i, url: 'https://example.test/u/' + i, status: 'found', category: 'social',

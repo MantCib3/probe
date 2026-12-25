@@ -346,7 +346,8 @@ test('CSV retains evidence and field provenance alongside format rules', () => {
     }),
   };
   const csv = vm.runInContext('buildCsvRows([result])', context);
-  const [header, row] = csv.split('\r\n');
+  const [note, header, row] = csv.split('\r\n');
+  assert.match(note, /^# This export records what a page showed at the time of the check;/);
   const widenedColumns = ['Last posted', 'Trust level', 'Badge count', 'Groups', 'Pronouns',
     'Timezone', 'Title', 'Profile views', 'Time read', 'Admin', 'Moderator',
     'Twitter username', 'GitHub username', 'Mastodon profile fields'];

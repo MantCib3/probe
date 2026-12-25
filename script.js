@@ -30,6 +30,117 @@ function paidCapMicros(value) {
   const [whole, decimal = ''] = text.split('.');
   return Number(BigInt(whole) * 1000000n + BigInt(decimal.padEnd(2, '0')) * 10000n);
 }
+document.addEventListener('DOMContentLoaded', () => {
+  const form = document.getElementById('gravatarForm');
+  const input = document.getElementById('gravatarEmail');
+  const submit = document.getElementById('gravatarSubmit');
+  const clear = document.getElementById('gravatarClear');
+  const output = document.getElementById('gravatarResult');
+  if (!form || !input || !submit || !clear || !output) return;
+  let generation = 0;
+  let pending = null;
+  const available = Boolean(window.isSecureContext && window.crypto && window.crypto.subtle);
+  if (!available) {
+    input.disabled = true;
+    submit.disabled = true;
+    output.textContent = 'Gravatar is unavailable: browser WebCrypto requires a secure context.';
+  }
+  function line(text) {
+    const element = document.createElement('p');
+    element.textContent = text;
+    output.appendChild(element);
+  }
+  function link(label, value) {
+    try {
+      const url = new URL(value);
+      if (url.protocol !== 'https:' || url.username || url.password) return;
+      const element = document.createElement('a');
+      element.href = url.href;
+      element.target = '_blank';
+      element.rel = 'noopener noreferrer';
+      element.textContent = label;
+      output.appendChild(element);
+    } catch (_) {}
+  }
+  clear.addEventListener('click', () => {
+    generation++;
+    if (pending) pending.abort();
+    pending = null;
+    input.value = '';
+    output.replaceChildren();
+    if (available) submit.disabled = false;
+    else output.textContent = 'Gravatar is unavailable: browser WebCrypto requires a secure context.';
+  });
+  form.addEventListener('submit', async event => {
+    event.preventDefault();
+    if (!available) return;
+    let email = input.value.trim().toLowerCase();
+    if (email.length > 254 || !/^[^\s@\u0000-\u001f\u007f-\u009f]+@[^\s@\u0000-\u001f\u007f-\u009f]+$/.test(email)) {
+      output.textContent = 'Enter a valid email address.';
+      return;
+    }
+    const current = ++generation;
+    if (pending) pending.abort();
+    pending = new AbortController();
+    const controller = pending;
+    submit.disabled = true;
+    output.textContent = 'Looking up Gravatar…';
+    const bytes = new TextEncoder().encode(email);
+    email = '';
+    input.value = '';
+    let hash = '';
+    try {
+      const digest = await window.crypto.subtle.digest('SHA-256', bytes);
+      bytes.fill(0);
+      if (current !== generation) return;
+      hash = Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, '0')).join('');
+      const response = await fetch('/api/gravatar/profile', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ hash }), cache: 'no-store', signal: controller.signal,
+      });
+      hash = '';
+      if (!response.ok) throw new Error('Unavailable');
+      const result = await response.json();
+      if (current !== generation) return;
+      output.replaceChildren();
+      const messages = {
+        profile_found: 'A public Gravatar profile resolved for this hash.',
+        avatar_only: 'A public Gravatar avatar exists for this hash, but no public profile resolved. Profile lookup only resolves for an account’s primary email, so this can happen for a secondary address.',
+        no_public_result: 'No public Gravatar profile or avatar was found for this hash. That does not show the email address is invalid or unused.',
+        unavailable: 'Gravatar is unavailable or the lookup was inconclusive. Try again later.',
+      };
+      line(messages[result.state] || messages.unavailable);
+      if (result.avatarState === 'unavailable') line('Avatar unavailable.');
+      if (result.retryHint) line(result.retryHint);
+      if (typeof result.avatar === 'string' && /^data:image\/(?:png|jpeg|gif|webp);base64,/.test(result.avatar)) {
+        const image = document.createElement('img');
+        image.src = result.avatar;
+        image.alt = result.profile?.avatar_alt_text || 'Public Gravatar avatar';
+        image.width = 128;
+        image.height = 128;
+        output.appendChild(image);
+      }
+      const profile = result.profile || {};
+      for (const key of ['display_name', 'location', 'description', 'job_title', 'company', 'pronunciation', 'pronouns']) {
+        if (typeof profile[key] === 'string') line(`${key.replace(/_/g, ' ')}: ${profile[key]}`);
+      }
+      if (profile.profile_url) link('Open Gravatar profile', profile.profile_url);
+      if (Array.isArray(profile.verified_accounts)) {
+        for (const account of profile.verified_accounts) link(account.service_label || account.service_type || 'Verified account', account.url);
+      }
+      const provenance = result.provenance || {};
+      line(`Source: ${provenance.source || 'gravatar'}; method: ${provenance.method || 'investigator_supplied_email_hash'}; observed: ${provenance.observedAt || 'unknown'}; profile HTTP: ${provenance.profileStatus ?? 'unavailable'}; avatar HTTP: ${provenance.avatarStatus ?? 'unavailable'}.`);
+      line(provenance.qualifier || 'A clue only; this does not show that an account belongs to any person.');
+    } catch (_) {
+      if (current === generation) output.textContent = 'Gravatar is unavailable or the lookup was inconclusive. Try again later.';
+    } finally {
+      bytes.fill(0);
+      hash = '';
+      if (current === generation) { pending = null; submit.disabled = false; }
+    }
+  });
+});
+
 document.addEventListener('DOMContentLoaded', async () => {
   const panel = document.getElementById('paid');
   if (!panel) return;
@@ -1394,6 +1505,7 @@ function renderNextProbe() {
 }
 
 let resolvedPivotLinks = [];
+let discourseActivityPending = false;
 
 function renderPivotLeads() {
   const list = $('npPivotLeadsList');
@@ -1506,6 +1618,107 @@ function probePivotHandle(handle) {
   scanBtn.click();
 }
 
+function renderArchiveClues() {
+  const select = $('npArchivePin');
+  const list = $('npArchiveList');
+  if (!select || !list) return;
+  const selected = select.value;
+  select.innerHTML = pinnedItems.filter(pin => pin.url && safeCaseUrl(pin.url) !== '#')
+    .map(pin => `<option value="${escHtml(ensurePinId(pin))}">${escHtml(pin.name || pin.url)}</option>`).join('');
+  if (selected && [...select.options].some(option => option.value === selected)) select.value = selected;
+  list.innerHTML = pinnedItems.flatMap(pin => sanitiseArchiveClues(pin.archiveClues, pin.url).map(clue => {
+    const p = clue.payload;
+    return `<article class="np-nextprobe-card"><strong>${escHtml(pin.name || 'Pinned profile')}</strong>
+      <p>${escHtml(p.label)}</p><p>${escHtml(p.source)} · ${escHtml(p.tier)} · ${escHtml(clue.epistemicState)} · ${escHtml(p.coverage)}</p>
+      <p>Original: ${escHtml(p.originalUrl)} · ${p.captureStatus ? `capture HTTP ${escHtml(p.captureStatus)} · ` : ''}observed ${escHtml(clue.provenance.observedAt)} · index <a href="${escHtml(clue.provenance.sourceUrl)}" target="_blank" rel="noopener noreferrer">provenance</a></p>
+      <a href="${escHtml(p.archivedUrl)}" target="_blank" rel="noopener noreferrer">Archived URL</a></article>`;
+  })).join('');
+  const indexedList = $('npIndexedList');
+  if (indexedList) indexedList.innerHTML = pinnedItems.flatMap(pin =>
+    sanitiseTraceClues(pin.traceClues).map(clue => {
+      const p = clue.payload;
+      return `<article class="np-nextprobe-card"><strong>${escHtml(pin.name || 'Pinned item')} · ${escHtml(p.source)}</strong>
+        <p>${escHtml(p.label)}</p><p>${escHtml(p.coverage)} · ${escHtml(clue.epistemicState)} · ${escHtml(clue.provenance.observedAt)}</p>
+        ${p.timestamp ? `<p>Indexed timestamp: ${escHtml(p.timestamp)}</p>` : ''}
+        ${p.excerpt ? `<blockquote>${escHtml(p.excerpt)}</blockquote>` : ''}
+        <a href="${escHtml(p.url)}" target="_blank" rel="noopener noreferrer">Public indexed result</a> ·
+        <a href="${escHtml(clue.provenance.sourceUrl)}" target="_blank" rel="noopener noreferrer">Index query provenance</a></article>`;
+    })).join('');
+}
+
+async function lookupArchiveClues() {
+  const button = $('npArchiveLookup');
+  const status = $('npArchiveStatus');
+  const pin = pinnedItems.find(item => item.localId === $('npArchivePin')?.value);
+  const handle = ($('npArchiveHandle')?.value || '').trim();
+  if (!button || !status || button.disabled) return;
+  if (!pin || !/^[A-Za-z0-9._-]{1,50}$/.test(handle)) {
+    status.textContent = 'Select a pin and enter an exact handle.';
+    return;
+  }
+  const profileUrl = pin.url;
+  const overrideHost = $('npArchiveOverride')?.checked ? new URL(profileUrl).hostname.toLowerCase() : null;
+  button.disabled = true;
+  status.textContent = 'Complete the security check for one archive index request.';
+  try {
+    const cfToken = await acquireTurnstileToken('aux', 'turnstileContainerAux');
+    if (!cfToken) throw new Error('Security check failed or timed out.');
+    const response = await fetch('/api/trace-archive', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ profileUrl, handle, sourceId: pin.sourceId || 'manual', ...(overrideHost ? { overrideHost } : {}), cfToken }) });
+    const data = await readApiResponse(response);
+    if (!response.ok || !Array.isArray(data.clues)) throw new Error(data.error || 'Archive lookup unavailable.');
+    if (!pinnedItems.includes(pin) || pin.url !== profileUrl) return;
+    pin.archiveClues = sanitiseArchiveClues(data.clues, profileUrl);
+    await pinStore.putPin(pin);
+    status.textContent = `${pin.archiveClues.length} captures returned; denominator unknown.`;
+    renderArchiveClues();
+  } catch (error) {
+    status.textContent = error.message || 'Archive lookup unavailable.';
+  } finally { button.disabled = false; }
+}
+
+async function lookupIndexedTraces() {
+  const button = $('npIndexedLookup');
+  const status = $('npIndexedStatus');
+  const pin = pinnedItems.find(item => item.localId === $('npArchivePin')?.value);
+  const handle = ($('npArchiveHandle')?.value || '').trim();
+  if (!button || !status || button.disabled) return;
+  if (!pin || !/^[A-Za-z0-9._-]{1,50}$/.test(handle)) {
+    status.textContent = 'Select a pin and enter an exact handle.';
+    return;
+  }
+  const platforms = ['instagram.com', 'x.com', 'reddit.com', 'tiktok.com',
+    'threads.net', 'bsky.app', 'tumblr.com', 'medium.com'];
+  const engine = activeDorkEngine;
+  button.disabled = true;
+  status.textContent = `This batch makes up to ${platforms.length} requests to ${engine}; one selected engine per platform.`;
+  const clues = [];
+  let requests = 0;
+  try {
+    for (const site of platforms) {
+      if (!pinnedItems.includes(pin)) throw new Error('Selected pin was removed.');
+      const query = new URLSearchParams({ target: handle, engine, site, sourceId: pin.sourceId || 'manual' });
+      const response = await fetch(`/api/dork-search?${query}`, { signal: AbortSignal.timeout(15000) });
+      requests++;
+      const data = await response.json();
+      if (!response.ok || !data.ok) throw new Error(data.error || `${site} lookup failed.`);
+      if (data.requestedEngine !== engine || data.engine !== engine || data.site !== site) {
+        throw new Error(`${site} result was unavailable from the selected engine.`);
+      }
+      if (Array.isArray(data.clues)) clues.push(...data.clues);
+    }
+    if (!pinnedItems.includes(pin)) return;
+    pin.traceClues = typeof sanitiseTraceClues === 'function'
+      ? sanitiseTraceClues((pin.traceClues || []).concat(clues)) : [];
+    pin.indexedHandle = handle;
+    await pinStore.putPin(pin);
+    status.textContent = `${requests} of ${platforms.length} requests completed; ${clues.length} clue candidates, public/indexed only, never all; denominator unknown unless stated.`;
+    renderArchiveClues();
+  } catch (error) {
+    status.textContent = `${error.message || 'Index lookup unavailable.'} Completed ${requests} of ${platforms.length}; no result is treated as an empty index if unavailable.`;
+  } finally { button.disabled = false; }
+}
+
 async function resolvePivotLinks() {
   const button = $('npResolveLinks');
   const status = $('npResolveLinksStatus');
@@ -1543,6 +1756,109 @@ async function resolvePivotLinks() {
   } catch (error) {
     status.textContent = `${error.message || 'Unable to resolve links.'} Please retry.`;
   } finally { button.disabled = false; }
+}
+
+function isPinnedDiscourseProfile(pin) {
+  if (!pin || pin.status !== 'found' || typeof pin.username !== 'string') return false;
+  const url = httpsUrl(pin.url);
+  if (!url) return false;
+  try {
+    const parsed = new URL(url);
+    if (parsed.search || parsed.hash) return false;
+    if (/discourse/i.test(pin.name || '')) {
+      return typeof (pin.sourceId || pin.name) === 'string' &&
+        parsed.pathname === `/u/${encodeURIComponent(pin.username)}`;
+    }
+    return (pin.sourceId || pin.name) === 'Reddit' && parsed.origin === 'https://www.reddit.com' &&
+      parsed.pathname === `/user/${encodeURIComponent(pin.username)}`;
+  } catch (_) { return false; }
+}
+
+function renderDiscourseActivity() {
+  const select = $('npDiscoursePinSelect');
+  const button = $('npFetchDiscourseActivity');
+  const list = $('npDiscourseActivityList');
+  if (!select || !button || !list) return;
+  const eligible = pinnedItems.filter(isPinnedDiscourseProfile);
+  const previous = select.value;
+  select.innerHTML = eligible.map(pin =>
+    `<option value="${escHtml(pin.localId)}">${escHtml(pin.name)} — ${escHtml(pin.username)}</option>`).join('');
+  if (eligible.some(pin => pin.localId === previous)) select.value = previous;
+  button.disabled = !eligible.length || discourseActivityPending;
+  const pin = eligible.find(item => item.localId === select.value) || eligible[0];
+  if (!pin) {
+    list.innerHTML = '<p class="np-empty">Pin a found Discourse or Reddit profile before requesting authored activity.</p>';
+    return;
+  }
+  const activity = typeof sanitiseAuthoredActivity === 'function'
+    ? sanitiseAuthoredActivity(pin.authoredActivity, pin) : null;
+  if (!activity) {
+    list.innerHTML = '<p class="np-empty">No activity clues saved for this pinned profile.</p>';
+    return;
+  }
+  const denominator = activity.coverage.total === null
+    ? `${activity.coverage.returned} returned; denominator unknown`
+    : `${activity.coverage.returned} returned; endpoint total ${activity.coverage.total}`;
+  list.innerHTML = `<p class="np-analyst-note">${escHtml(activity.coverage.label)} · ${escHtml(denominator)} · observed ${escHtml(activity.observedAt)}</p>
+    ${activity.items.length ? activity.items.map(item => {
+      const href = safeUrl(item.permalink);
+      return `<article class="np-nextprobe-card">
+        <strong>Authored public activity · ${escHtml(item.acquisitionClass)} · Tier B · verdictContribution: none</strong>
+        ${item.context ? `<p>${escHtml(item.context)}</p>` : ''}
+        ${item.excerpt ? `<p>${escHtml(item.excerpt)}</p>` : '<p>No bounded excerpt was returned.</p>'}
+        <time datetime="${escHtml(item.timestamp)}">${escHtml(item.timestamp)}</time>
+        <p>${escHtml(item.provenance.source)} · ${escHtml(item.provenance.epistemicState)} · ${escHtml(item.provenance.url)}</p>
+        ${href !== '#' ? `<a href="${escHtml(href)}" target="_blank" rel="noopener noreferrer">Open public post</a>` : ''}
+      </article>`;
+    }).join('') : '<p class="np-empty">No explicitly attributed authored posts were returned.</p>'}`;
+}
+
+async function loadDiscourseActivityConfig() {
+  const section = $('npAuthoredActivity');
+  if (!section) return;
+  try {
+    const response = await fetch('/api/public-config', {
+      cache: 'no-store', signal: AbortSignal.timeout(2500),
+    });
+    const config = response.ok ? await response.json() : null;
+    section.hidden = config?.authoredActivityEnabled !== true;
+  } catch (_) {
+    section.hidden = true;
+  }
+}
+
+async function fetchPinnedDiscourseActivity() {
+  const select = $('npDiscoursePinSelect');
+  const button = $('npFetchDiscourseActivity');
+  const status = $('npDiscourseActivityStatus');
+  const pin = pinnedItems.find(item => item.localId === select?.value && isPinnedDiscourseProfile(item));
+  if (!pin || !button || !status || discourseActivityPending) return;
+  discourseActivityPending = true;
+  button.disabled = true;
+  status.textContent = 'Complete the auxiliary security check to request public activity.';
+  try {
+    const cfToken = await acquireTurnstileToken('aux', 'turnstileContainerAux');
+    if (!cfToken) throw new Error('Security check failed.');
+    status.textContent = 'Requesting one capped public activity page…';
+    const response = await fetch('/api/discourse-activity', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ sourceId: pin.sourceId || pin.name, username: pin.username, profileUrl: pin.url, cfToken }),
+    });
+    const data = await readApiResponse(response);
+    const activity = response.ok && typeof sanitiseAuthoredActivity === 'function'
+      ? sanitiseAuthoredActivity(data, pin) : null;
+    if (!activity) throw new Error(data?.error || 'Public activity could not be verified for this pin.');
+    pin.authoredActivity = activity;
+    await pinStore.putPin(pin);
+    status.textContent = `Saved ${activity.items.length} unscored authored clue(s) in this browser.`;
+    renderDiscourseActivity();
+  } catch (error) {
+    status.textContent = error.message || 'Public activity is unavailable.';
+  } finally {
+    discourseActivityPending = false;
+    button.disabled = false;
+    renderDiscourseActivity();
+  }
 }
 
 async function compareAvatars() {
@@ -1779,6 +2095,8 @@ function updateNotepad() {
   if (typeof renderAnalystLog === 'function') renderAnalystLog();
   if (typeof renderPivotLeads === 'function') renderPivotLeads();
   if (typeof renderContentClues === 'function') renderContentClues();
+  if (typeof renderDiscourseActivity === 'function') renderDiscourseActivity();
+  if (typeof renderArchiveClues === 'function') renderArchiveClues();
   if (typeof renderNextProbe === 'function') renderNextProbe();
   if (typeof renderClusters === 'function') renderClusters();
   if (typeof renderHandling === 'function') renderHandling();
@@ -2638,7 +2956,7 @@ async function importCaseBundle(file) {
         pin.analystHandling ? { code: pin.analystHandling, note: pin.analystHandlingNote } : null);
       const cluster = sanitiseAnalystClusterRef(existing.analystCluster)
         || sanitiseAnalystClusterRef(pin.analystCluster);
-      pinMerges.push({ existing, handling, cluster });
+      pinMerges.push({ existing, handling, cluster, imported: pin });
     } else pinIdMap.set(pin.localId, pin.localId);
   }
   let mergedAnalyst = null;
@@ -2805,6 +3123,16 @@ async function importCaseBundle(file) {
     merge.existing.analystHandling = merge.handling.code;
     merge.existing.analystHandlingNote = merge.handling.note;
     merge.existing.analystCluster = merge.cluster;
+    if (typeof sanitiseArchiveClues === 'function') {
+      const combined = sanitiseArchiveClues(merge.existing.archiveClues, merge.existing.url)
+        .concat(sanitiseArchiveClues(merge.imported.archiveClues, merge.existing.url));
+      merge.existing.archiveClues = [...new Map(combined.map(clue => [clue.id, clue])).values()].slice(0, 20);
+    }
+    if (typeof sanitiseTraceClues === 'function') {
+      const combined = sanitiseTraceClues(merge.existing.traceClues)
+        .concat(sanitiseTraceClues(merge.imported.traceClues));
+      merge.existing.traceClues = [...new Map(combined.map(clue => [clue.id, clue])).values()].slice(0, 20);
+    }
     pinStore.putPin(merge.existing);
   }
   for (const pin of importedPins) {
@@ -2927,9 +3255,21 @@ function exportMarkdown(mode = null) {
   const title   = ($('npTitle') || {}).value || '';
   const content = ($('npEditor') || {}).innerText || '';
   const lines   = [];
+  lines.push('This export records what a page showed at the time of the check; it does not establish who controlled the account.', '');
   if (title)   lines.push(`# ${markdownText(stripControls(title, 200))}`, '');
   if (content) {
     lines.push(...stripControls(content, 100000).split('\n').map(line => markdownText(line)));
+    lines.push('');
+  }
+  const indexed = typeof sanitiseTraceClues === 'function'
+    ? exportPins.flatMap(pin => sanitiseTraceClues(pin.traceClues).map(clue => ({ pin, clue }))) : [];
+  if (indexed.length) {
+    lines.push('## Indexed public activity — clues only', '',
+      'Public/indexed only, never all. Search snippets are excerpts and are not full text. These clues do not change verdicts.', '');
+    for (const { pin, clue } of indexed) {
+      const p = clue.payload;
+      lines.push(`- ${markdownText(pin.name || 'Pinned item')} · ${markdownText(p.source)}: ${markdownText(p.label)}; ${markdownText(p.coverage)}; ${markdownText(clue.epistemicState)}; observed ${markdownText(clue.provenance.observedAt)}${p.timestamp ? `; indexed timestamp ${markdownText(p.timestamp)}` : ''}; result ${mdUrl(p.url)}; index query ${mdUrl(clue.provenance.sourceUrl)}${p.excerpt ? `; excerpt: ${markdownText(p.excerpt)}` : ''}`);
+    }
     lines.push('');
   }
   if (exportPins.some(pin => typeof pin.confidence === 'number')) {
@@ -3083,7 +3423,11 @@ function exportMarkdown(mode = null) {
             const source = markdownText(provenanceSourceLabel(provenance.source));
             const observed = formatObservedAt(provenance.observedAt || provenance.fetchedAt);
             const observedText = observed ? `, observed ${markdownText(observed)}` : '';
-            lines.push(`  - Provenance ${label}: ${state} via ${schema} from ${source}${observedText}; clue only, not identity proof`);
+            const tierText = provenance.tier === 'follow_up' ? ', follow-up' : '';
+            const identityText = provenance.identityVerification ? `, ${markdownText(provenance.identityVerification)}` : '';
+            const visibilityText = provenance.visibilityVerification ? `, ${markdownText(provenance.visibilityVerification)}` : '';
+            const urlText = provenance.fetchedUrl ? `, captured URL ${mdUrl(provenance.fetchedUrl)}` : '';
+            lines.push(`  - Provenance ${label}: ${state} via ${schema} from ${source}${observedText}${tierText}${identityText}${visibilityText}${urlText}; clue only, not identity proof`);
           }
           if (profile.linkedAccounts.length && enrichment.fields.links) {
             const linksProvenance = enrichment.fields.links.provenance;
@@ -3170,6 +3514,16 @@ function exportMarkdown(mode = null) {
       lines.push(`- ${markdownText(clue.kind)} ${markdownText(clue.detail)}; sources: ${clue.pinLabels.map(markdownText).join(', ')}`);
     }
     if (!clues.totalClues) lines.push('No shared content clues.');
+    lines.push('');
+  }
+  const archived = typeof sanitiseArchiveClues === 'function'
+    ? exportPins.flatMap(pin => sanitiseArchiveClues(pin.archiveClues, pin.url).map(clue => ({ pin, clue }))) : [];
+  if (archived.length) {
+    lines.push('## Archived public captures — clues only', '');
+    for (const { pin, clue } of archived) {
+      const p = clue.payload;
+      lines.push(`- ${markdownText(pin.name || 'Pinned profile')}: ${markdownText(p.label)}; ${markdownText(p.source)}; ${markdownText(p.tier)}; ${markdownText(clue.epistemicState)}; ${markdownText(p.coverage)}; observed ${markdownText(clue.provenance.observedAt)}; original ${markdownText(p.originalUrl)}; archived ${markdownText(p.archivedUrl)}; archive index ${mdUrl(clue.provenance.sourceUrl)}${p.captureStatus ? `; capture HTTP ${p.captureStatus}` : ''}`);
+    }
     lines.push('');
   }
   lines.push('## Suggested next manual checks', '',
@@ -3885,21 +4239,25 @@ function attachProfileAvatar(card, picture) {
 }
 
 /* ── Card creation ───────────────────────────────────────────────────── */
-function blueskyFormerCluesHtml(result) {
-  if (result.name !== 'Bluesky' || result.status !== 'found' || !Array.isArray(result.clues)) return '';
+function formerHandleCluesHtml(result) {
+  if (result.status !== 'found' || !Array.isArray(result.clues)) return '';
   return result.clues.flatMap(clue => {
     const p = clue?.payload;
     const provenance = clue?.provenance;
-    if (clue?.kind !== 'former_username' || provenance?.extractionMethod !== 'plc_audit_log' ||
-        !p || typeof p.did !== 'string' || !/^did:plc:[a-z2-7]{24}$/.test(p.did) ||
+    const firstSeen = p?.firstSeen || provenance?.validFrom;
+    const superseded = p?.superseded || provenance?.validTo;
+    if (clue?.kind !== 'former_username' || !p ||
         typeof p.formerHandle !== 'string' || p.formerHandle.length > 253 ||
-        !/^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(p.formerHandle) ||
-        typeof p.firstSeen !== 'string' || typeof p.superseded !== 'string' ||
-        !/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$/.test(p.firstSeen) ||
-        !/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$/.test(p.superseded) ||
-        p.firstSeen > p.superseded || provenance.sourceUrl !== `https://plc.directory/${p.did}/log/audit`) return [];
+        !(/^[A-Za-z0-9._-]{1,50}$/.test(p.formerHandle) ||
+          /^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z](?:[a-z0-9-]{0,61}[a-z0-9])?$/i.test(p.formerHandle)) ||
+        typeof firstSeen !== 'string' || typeof superseded !== 'string' ||
+        !/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$/.test(firstSeen) ||
+        !/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$/.test(superseded) ||
+        firstSeen > superseded || typeof safeTraceUrl !== 'function' || !safeTraceUrl(provenance?.sourceUrl)) return [];
     const cids = [p.firstCid, p.supersededCid].filter(cid => typeof cid === 'string' && /^[a-zA-Z0-9]{1,128}$/.test(cid));
-    return [`<div class="reason-codes">Former handle: ${escHtml(p.formerHandle)} — formerly used by ${escHtml(p.did)} between PLC operation timestamps ${escHtml(p.firstSeen)} and ${escHtml(p.superseded)}. May now belong to someone else — lead only, not identity proof. <a href="${escHtml(provenance.sourceUrl)}" target="_blank" rel="noopener noreferrer">PLC audit log</a>${cids.length ? ` (operation CIDs: ${escHtml(cids.join(', '))})` : ''}</div>`];
+    const formerSource = p.did && /^did:plc:[a-z2-7]{24}$/.test(p.did) ? `formerly used by ${escHtml(p.did)}` : 'former handle lead';
+    const caveat = `May now belong to someone else — lead only, not identity proof. Handle reuse after deletion or rename is possible.${typeof p.caveat === 'string' ? ` ${escHtml(p.caveat)}` : ''}`;
+    return [`<div class="reason-codes"><strong>Former-handle provenance clue, not verdict evidence:</strong> ${escHtml(p.formerHandle)} — ${formerSource} between ${escHtml(firstSeen)} and ${escHtml(superseded)}. ${caveat} <a href="${escHtml(safeTraceUrl(provenance.sourceUrl))}" target="_blank" rel="noopener noreferrer">Source record</a>${cids.length ? ` (operation CIDs: ${escHtml(cids.join(', '))})` : ''}</div>`];
   }).join('');
 }
 
@@ -3958,7 +4316,7 @@ function makeCard(r, animDelay = 0) {
     </div>
     ${displayNameHtml}
     ${profileHtml}
-    ${blueskyFormerCluesHtml(r)}
+    ${formerHandleCluesHtml(r)}
     ${reasonHtml}
     ${confidenceHtml}
     ${badgeHtml}
@@ -4213,6 +4571,7 @@ function resetScanState() {
  * kicking off async verification). */
 function startScan(username, cfToken) {
   if (scanActive) return;
+  if (typeof notifyRecursiveScanStarted === 'function') notifyRecursiveScanStarted();
   scanActive = true;
   document.body.classList.add('scan-running');
   setResearchOpen(true);
@@ -4363,6 +4722,8 @@ function startDomainScan(_domain) {
 }
 
 function finishScan(username, done, total, { partial = false } = {}) {
+  const recursiveGeneration = typeof recursiveBaseScanGeneration === 'number'
+    ? recursiveBaseScanGeneration : null;
   if (evtSource) { evtSource.close(); evtSource = null; }
   progressBarFill.parentElement.classList.remove('scanning');
   progressBarFill.style.width = partial
@@ -4396,6 +4757,9 @@ function finishScan(username, done, total, { partial = false } = {}) {
     if (cvEl) cvEl.remove();
     populateManualPanel();
     updateStats();
+    if (!partial && recursiveGeneration !== null && typeof notifyRecursiveScanComplete === 'function') {
+      notifyRecursiveScanComplete(username, recursiveGeneration);
+    }
   });
 }
 
@@ -4515,7 +4879,11 @@ function buildCsvRows(subset) {
     const fetchedAt = enrichment && validEnrichmentDate(enrichment.observedAt || enrichment.fetchedAt);
     const fieldProvenance = enrichment
       ? Object.entries(enrichment.fields).map(([field, entry]) =>
-        `${field}:${enrichmentStateLabel(entry.provenance.epistemicState)}:${entry.provenance.schema}@${entry.provenance.source.host}:${entry.provenance.observedAt || entry.provenance.fetchedAt || ''}`).join('|')
+        `${field}:${enrichmentStateLabel(entry.provenance.epistemicState)}:${entry.provenance.schema}@${entry.provenance.source.host}:${entry.provenance.observedAt || entry.provenance.fetchedAt || ''}` +
+          (entry.provenance.tier === 'follow_up' ? ':tier=follow_up' : '') +
+          (entry.provenance.identityVerification ? ':identity=' + entry.provenance.identityVerification : '') +
+          (entry.provenance.visibilityVerification ? ':visibility=' + entry.provenance.visibilityVerification : '') +
+          (entry.provenance.fetchedUrl ? ':url=' + entry.provenance.fetchedUrl : '')).join('|')
       : '';
     return [r.name, r.category, r.status,
      typeof r.confidence === 'number' ? Math.round(r.confidence * 100) : '',
@@ -4536,7 +4904,8 @@ function buildCsvRows(subset) {
       .map(csvCell)
       .join(',');
   });
-  return [header, ...rows].join('\r\n');
+  return ['# This export records what a page showed at the time of the check; it does not establish who controlled the account.',
+    header, ...rows].join('\r\n');
 }
 
 function exportCsv() {
@@ -4554,6 +4923,7 @@ function exportJson() {
   const payload = {
     schemaVersion: 1,
     evidenceSchemaVersion: 2,
+    observationNote: 'This export records what a page showed at the time of the check; it does not establish who controlled the account.',
     statusConfidenceNote: "Confidence in this source's status only. It does not show that accounts belong to the same person.",
     caseId: ensureCurrentCaseId(),
     query: currentMode === 'email'
@@ -4590,6 +4960,7 @@ function exportJsonFound() {
   const payload = {
     schemaVersion: 1,
     evidenceSchemaVersion: 2,
+    observationNote: 'This export records what a page showed at the time of the check; it does not establish who controlled the account.',
     statusConfidenceNote: "Confidence in this source's status only. It does not show that accounts belong to the same person.",
     caseId: ensureCurrentCaseId(),
     query,
@@ -5064,7 +5435,21 @@ document.addEventListener('DOMContentLoaded', () => {
   initContactForm();
   $('npResolveLinks')?.addEventListener('click', resolvePivotLinks);
   $('npCompareAvatars')?.addEventListener('click', compareAvatars);
+  $('npFetchDiscourseActivity')?.addEventListener('click', fetchPinnedDiscourseActivity);
+  $('npDiscoursePinSelect')?.addEventListener('change', renderDiscourseActivity);
+  initRecursiveExpansionUI();
+  $('npArchiveLookup')?.addEventListener('click', lookupArchiveClues);
+  $('npIndexedLookup')?.addEventListener('click', lookupIndexedTraces);
+  $('npArchivePin')?.addEventListener('change', () => {
+    const pin = pinnedItems.find(item => item.localId === $('npArchivePin').value);
+    if ($('npArchiveHandle')) $('npArchiveHandle').value = pin?.username || '';
+  });
+  fetch('/api/public-config', { cache: 'no-store' }).then(response => response.ok ? response.json() : null)
+    .then(config => { if (config?.archiveTraceEnabled && $('npArchiveSection')) $('npArchiveSection').hidden = false; })
+    .catch(() => {});
   renderPivotSources();
+  renderDiscourseActivity();
+  void loadDiscourseActivityConfig();
 
   // Fetch the sitekey ahead of time so it's ready the moment the widget
   // needs to be rendered (on Scan click) — the widget itself is mounted

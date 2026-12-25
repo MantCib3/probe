@@ -2628,6 +2628,150 @@ function exportProvenance(provenance) {
   return Object.keys(out).length ? out : null;
 }
 
+function sanitiseAuthoredActivity(value, pin = null) {
+  if (!value || typeof value !== 'object' || Array.isArray(value) || value.schemaVersion !== 1 ||
+      typeof value.sourceId !== 'string' || value.sourceId.length > 100 ||
+      typeof value.handle !== 'string' || !/^[A-Za-z0-9._-]{1,50}$/.test(value.handle) ||
+      !isIsoTimestamp(value.observedAt) || !value.coverage || typeof value.coverage !== 'object' ||
+      value.coverage.label !== 'Public/indexed only, never all' ||
+      !Number.isSafeInteger(value.coverage.returned) || value.coverage.returned < 0 ||
+      value.coverage.returned > 25 ||
+      !(value.coverage.total === null ||
+        (Number.isSafeInteger(value.coverage.total) && value.coverage.total >= 0)) ||
+      !['unknown', 'endpoint total'].includes(value.coverage.denominator) ||
+      (value.coverage.total === null) !== (value.coverage.denominator === 'unknown') ||
+      !Array.isArray(value.items) || value.items.length > 25) return null;
+  if (pin && (value.handle.toLowerCase() !== String(pin.username || '').toLowerCase() ||
+      value.sourceId !== (pin.sourceId || pin.name))) return null;
+  const cleanUrl = raw => typeof raw === 'string' && safeCaseUrl(raw) !== '#'
+    ? stripControls(raw, 2000) : null;
+  const items = [];
+  for (const item of value.items) {
+    const clue = item && item.clue;
+    const target = clue && clue.target;
+    const payload = clue && clue.payload;
+    const provenance = clue && clue.provenance;
+    const permalink = cleanUrl(item && item.permalink);
+    const sourceUrl = cleanUrl(provenance && provenance.sourceUrl);
+    const timestamp = payload && isIsoTimestamp(payload.timestamp) ? payload.timestamp : null;
+    const legacyDiscourse = provenance?.extractionMethod === 'discourse_user_actions' &&
+      item?.acquisitionClass === undefined && item?.provenance?.acquisitionClass === undefined;
+    const acquisitionClass = legacyDiscourse ? 'first-party' : item?.acquisitionClass;
+    if (!clue || clue.schemaVersion !== 1 || !/^[a-f0-9]{64}$/.test(clue.id || '') ||
+        clue.kind !== 'activity_trace' || clue.epistemicState !== 'extracted' ||
+        clue.vettingState !== 'unvetted' || item.tier !== 'B' ||
+        clue.verdictContribution !== 'none' || !target || target.handle !== value.handle ||
+        target.sourceId !== value.sourceId || !payload || payload.activity !== 'authored' ||
+        payload.authorMarker !== value.handle || !timestamp ||
+        cleanUrl(payload.corroborationUrl) !== permalink || !sourceUrl ||
+        !isIsoTimestamp(provenance.observedAt) ||
+        !['discourse_user_actions', 'reddit_public_overview'].includes(provenance.extractionMethod) ||
+        acquisitionClass !== 'first-party' ||
+        typeof item.source !== 'string' || !item.source.trim() ||
+        !timestamp || !isIsoTimestamp(item.timestamp) || item.timestamp !== timestamp ||
+        !item.provenance || item.provenance.tier !== 'B' ||
+        item.provenance.epistemicState !== 'extracted' ||
+        (!legacyDiscourse && item.provenance.acquisitionClass !== acquisitionClass) ||
+        cleanUrl(item.provenance.url) !== permalink) continue;
+    items.push({
+      clue: {
+        schemaVersion: 1, id: clue.id, kind: 'activity_trace', epistemicState: 'extracted',
+        vettingState: 'unvetted', verdictContribution: 'none',
+        target: { handle: value.handle, sourceId: value.sourceId },
+        payload: { activity: 'authored', authorMarker: value.handle, timestamp,
+          corroborationUrl: permalink },
+        provenance: { sourceUrl, observedAt: provenance.observedAt,
+          extractionMethod: provenance.extractionMethod, evidenceHash: null,
+          classifierVersion: null, catalogueHash: null, validFrom: null, validTo: null },
+      },
+      tier: 'B', source: stripControls(item.source, 120), permalink, acquisitionClass,
+      context: typeof item.context === 'string' ? stripControls(item.context, 160) : '',
+      excerpt: typeof item.excerpt === 'string' ? stripControls(item.excerpt, 280) : '',
+      timestamp,
+      provenance: { source: stripControls(item.source, 120), url: permalink,
+        observedAt: provenance.observedAt, tier: 'B', epistemicState: 'extracted', acquisitionClass,
+        coverage: { label: value.coverage.label, returned: value.coverage.returned,
+          total: value.coverage.total, denominator: value.coverage.denominator } },
+    });
+  }
+  return { schemaVersion: 1, sourceId: value.sourceId, handle: value.handle,
+    observedAt: value.observedAt, coverage: { ...value.coverage }, items };
+}
+
+function safeTraceUrl(value) {
+  if (typeof value !== 'string' || value.length > 2048 || safeCaseUrl(value) === '#') return null;
+  try {
+    const url = new URL(value);
+    const host = url.hostname.toLowerCase().replace(/\.$/, '');
+    if (url.protocol !== 'https:' || url.username || url.password || url.port || url.hash ||
+        !host.includes('.') || host === 'localhost' || host.endsWith('.localhost') ||
+        host.endsWith('.local') || host.endsWith('.internal') || host.endsWith('.home.arpa') ||
+        /^\d{1,3}(?:\.\d{1,3}){3}$/.test(host) || host.includes(':')) return null;
+    return url.href;
+  } catch (_) { return null; }
+}
+
+function sanitiseTraceClues(value, pinUrl) {
+  if (!Array.isArray(value)) return [];
+  return value.slice(0, 20).flatMap(clue => {
+    const p = clue?.payload;
+    const provenance = clue?.provenance;
+    if (clue?.schemaVersion !== 1 || !['archived_snapshot', 'indexed_authored', 'indexed_mention'].includes(clue.kind) ||
+        clue.verdictContribution !== 'none' || !['observed', 'extracted'].includes(clue.epistemicState) ||
+        !/^[a-f0-9]{64}$/.test(clue.id || '') || !p || !isIsoTimestamp(provenance?.observedAt) ||
+        !/^[A-Za-z0-9._-]{1,50}$/.test(clue.target?.handle || '') ||
+        typeof clue.target?.sourceId !== 'string' || !clue.target.sourceId.trim() || clue.target.sourceId.length > 100) return [];
+    const target = { handle: clue.target.handle, sourceId: stripControls(clue.target.sourceId, 100) };
+    const cleanProvenance = { observedAt: new Date(provenance.observedAt).toISOString(),
+      sourceUrl: safeTraceUrl(provenance.sourceUrl), extractionMethod: provenance.extractionMethod };
+    if (!cleanProvenance.sourceUrl) return [];
+    if (clue.kind === 'archived_snapshot') {
+      if (clue.epistemicState !== 'observed' || p.originalUrl !== pinUrl || !isIsoTimestamp(p.timestamp) ||
+          p.source !== 'Wayback CDX' || p.tier !== 'archive_capture' ||
+          cleanProvenance.sourceUrl !== 'https://web.archive.org/cdx/search/cdx' ||
+          cleanProvenance.extractionMethod !== 'wayback_cdx') return [];
+      const timestamp = new Date(p.timestamp).toISOString();
+      const stamp = timestamp.replace(/[-:T]/g, '').slice(0, 14);
+      if (p.archivedUrl !== `https://web.archive.org/web/${stamp}id_/${pinUrl}` ||
+          safeTraceUrl(pinUrl) !== pinUrl) return [];
+      return [{
+        schemaVersion: 1, id: clue.id, kind: clue.kind, epistemicState: clue.epistemicState,
+        vettingState: 'unvetted', verdictContribution: 'none', target,
+        payload: { originalUrl: pinUrl, archivedUrl: p.archivedUrl, timestamp, source: p.source,
+          tier: p.tier, coverage: 'denominator unknown',
+          label: `archived public capture — page as archived on ${timestamp}, not current state; deleted/archived state is not established${/\; session-only sensitive-host override: (?:forum\.breastcancernow\.org|www\.sextfun\.com)$/.test(p.label || '') && new URL(pinUrl).hostname === p.label.slice(p.label.lastIndexOf(': ') + 2) ? p.label.slice(p.label.lastIndexOf('; ')) : ''}`,
+          ...(/^[1-5]\d\d$/.test(p.captureStatus || '') ? { captureStatus: p.captureStatus } : {}) },
+        provenance: { ...cleanProvenance,
+        extractionMethod: 'wayback_cdx', evidenceHash: null, classifierVersion: null, catalogueHash: null,
+        validFrom: timestamp, validTo: null },
+      }];
+    }
+    const resultUrl = safeTraceUrl(p.url);
+    const indexedSource = ['Instagram', 'X', 'Reddit'].includes(p.source);
+    const validTier = clue.kind === 'indexed_authored' ? p.tier === 'explicit_author' : p.tier === 'mention';
+    const coverage = typeof p.coverage === 'string' && p.coverage.length <= 180 &&
+      /results returned; (?:index total \d+|denominator unknown); public\/indexed only, never all/.test(p.coverage)
+      ? stripControls(p.coverage, 180) : null;
+    if (clue.epistemicState !== 'extracted' || !resultUrl || !indexedSource || !validTier ||
+        !coverage || cleanProvenance.extractionMethod !== 'public_index' ||
+        (p.timestamp != null && !isIsoTimestamp(p.timestamp))) return [];
+    return [{
+      schemaVersion: 1, id: clue.id, kind: clue.kind, epistemicState: clue.epistemicState,
+      vettingState: 'unvetted', verdictContribution: 'none', target,
+      payload: { url: resultUrl, source: p.source, tier: p.tier,
+        label: `index-only, incomplete — ${p.tier === 'explicit_author' ? 'explicit author attribution' : 'mention'}; excerpt, not full text`,
+        coverage, ...(p.timestamp ? { timestamp: new Date(p.timestamp).toISOString() } : {}),
+        ...(typeof p.excerpt === 'string' ? { excerpt: stripControls(p.excerpt, 280) } : {}) },
+      provenance: { ...cleanProvenance, extractionMethod: 'public_index',
+        evidenceHash: null, classifierVersion: null, catalogueHash: null, validFrom: null, validTo: null },
+    }];
+  });
+}
+
+function sanitiseArchiveClues(value, pinUrl) {
+  return sanitiseTraceClues(value, pinUrl).filter(clue => clue.kind === 'archived_snapshot');
+}
+
 function exportResult(result) {
   if (!result || typeof result !== 'object' || Array.isArray(result)) return null;
   const out = {};
@@ -2642,7 +2786,14 @@ function exportResult(result) {
     }
   }
   out.url = typeof result.url === 'string' && safeCaseUrl(result.url) !== '#' ? stripControls(result.url, 2000) : null;
+  const archiveClues = typeof sanitiseArchiveClues === 'function' ? sanitiseArchiveClues(result.archiveClues, out.url) : [];
+  if (archiveClues.length) out.archiveClues = archiveClues;
+  const traceClues = typeof sanitiseTraceClues === 'function' ? sanitiseTraceClues(result.traceClues) : [];
+  if (traceClues.length) out.traceClues = traceClues;
   out.profile = exportProfile(result.profile);
+  const authoredActivity = typeof sanitiseAuthoredActivity === 'function'
+    ? sanitiseAuthoredActivity(result.authoredActivity, result) : null;
+  if (authoredActivity) out.authoredActivity = authoredActivity;
   const view = typeof profileView === 'function'
     ? profileView({ profile: out.profile, enrichment: result.enrichment }) : null;
   const profile = view?.profile || result.profile;
@@ -2719,6 +2870,7 @@ function exportMetadata(metadata) {
 
 function buildCaseBundle(mode = 'full') {
   const screenshotOmissionNotice = 'Screenshots are omitted from case bundles.';
+  const observationNote = 'This export records what a page showed at the time of the check; it does not establish who controlled the account.';
   if (!['full', 'redacted'].includes(mode)) throw new Error('Unsupported export mode.');
   const hasAnalystState = typeof analystState !== 'undefined'
     && typeof sanitiseAnalystState === 'function';
@@ -2766,7 +2918,7 @@ function buildCaseBundle(mode = 'full') {
     generatedAt: new Date().toISOString(),
     pins,
     captures: captureEntries,
-    notes: `${screenshotOmissionNotice} Confidence in this source's status only. It does not show that accounts belong to the same person.`,
+    notes: `${screenshotOmissionNotice} ${observationNote} Confidence in this source's status only. It does not show that accounts belong to the same person.`,
   };
   if (exportAnalyst) bundle.analyst = exportAnalyst;
   return bundle;

@@ -24,7 +24,7 @@
     "isPartOf": { "@type": "WebSite", "name": "PROBE", "url": "https://usernameprobe.com/" }
   }
   </script>
-  <link rel="stylesheet" href="/styles.min.css?v=33">
+  <link rel="stylesheet" href="/styles.min.css?v=34">
 </head>
 <body>
   <nav class="navbar">
@@ -40,6 +40,7 @@
     <p>In general, automatic HTTP checks currently use browser-style headers by default. Some source-specific adapters explicitly identify as PROBE, so the user-agent may vary by source.</p>
     <p>Results are passed to your browser and are not retained server-side for reuse. When a source is found, PROBE may show basic public profile details read from the same public page; profile pictures load directly from the source site. Pinning a link sends its URL to PROBE's link-preview endpoint, which fetches page metadata.</p>
     <p>Case titles and notes are stored in your browser's localStorage. They do not expire in PROBE, and there is no in-app control to clear them; clear this site's browser data to remove them. Pinned links and captures are stored in this browser's IndexedDB and expire after 90 days; anyone with access to this device and browser profile may see them. Each screenshot is limited to about 2 MiB, and the oldest screenshots may be evicted toward a soft 25 MiB target. Metadata can exceed that target, so it is not a hard storage limit. Browser quota or storage errors may prevent a save and may not be reported; download important captures.</p>
+    <p>The Gravatar panel hashes the email you supply in your browser and sends only the hash to PROBE. The hash is an identifier that someone who knows or guesses the address can reproduce; it is not anonymous. The panel does not save or export the address or hash. Other, separate email pivots still receive the raw email if you use them.</p>
 
     <h2>Payments and paid services</h2>
     <p>Stripe hosts payment and card-entry forms. PROBE does not store card details. A pseudonymous guest billing session may store hashed credentials and recovery-code hashes, your consent, credit balance and ledger, and Stripe references. An optional recovery email is used only to restore access to your balance. A new email is pending for up to 72 hours; recovery links are single-use and expire after 30 minutes.</p>
