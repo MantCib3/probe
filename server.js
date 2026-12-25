@@ -45,7 +45,8 @@ const { createBillingHandler } = require('./lib/routes/billing');
 const handleBilling = createBillingHandler();
 
 function publicConfig(env = process.env) {
-  return { turnstileSitekey: env.TURNSTILE_SITEKEY || '0x4AAAAAADFTcr011fUWBkXS' };
+  return { turnstileSitekey: env.TURNSTILE_SITEKEY || '0x4AAAAAADFTcr011fUWBkXS',
+    ...(env.PROBE_STAGING === '1' ? { archiveTraceEnabled: true } : {}) };
 }
 
 function dispatchAux(pathname, req, res, urlObj) {

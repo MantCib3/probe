@@ -7,6 +7,9 @@ const { createClue, assessCluePromotion } = require('../lib/clues');
 const { cdxUrl, fetchCdx } = require('../lib/routes/trace-archive');
 const https = require('node:https');
 const { EventEmitter } = require('node:events');
+const fs = require('node:fs');
+const vm = require('node:vm');
+const { verdictProjection } = require('../lib/evidence-envelope');
 
 const observedAt = '2026-12-25T00:00:00.000Z';
 const context = { profileUrl: 'https://example.com/alice', handle: 'alice', sourceId: 'example', observedAt };
@@ -73,4 +76,36 @@ test('CDX requests have exact authority, bounded results and reject redirects', 
     return request;
   });
   await assert.rejects(fetchCdx(url.href, new AbortController().signal));
+});
+
+test('archive clues round-trip through the case allowlist, rejecting substituted links', () => {
+  const source = fs.readFileSync(require.resolve('../client/analyst-core.js'), 'utf8');
+  const start = source.indexOf('function sanitiseArchiveClues(');
+  const end = source.indexOf('\nfunction exportResult(', start);
+  assert.ok(start >= 0 && end > start);
+  const sandbox = vm.createContext({ Date,
+    isIsoTimestamp: value => typeof value === 'string' && Number.isFinite(Date.parse(value)),
+    safeCaseUrl: value => value.startsWith('https://') ? value : '#',
+    stripControls: value => value });
+  vm.runInContext(source.slice(start, end), sandbox);
+  const [clue] = parseCdx([['timestamp', 'original'], ['20200102030405', context.profileUrl]], context);
+  const clean = sandbox.sanitiseArchiveClues([clue], context.profileUrl);
+  assert.equal(clean.length, 1);
+  assert.equal(clean[0].payload.archivedUrl, clue.payload.archivedUrl);
+  assert.equal(clean[0].verdictContribution, 'none');
+  const hostile = structuredClone(clue);
+  hostile.payload.archivedUrl = 'https://evil.example/';
+  assert.equal(sandbox.sanitiseArchiveClues([hostile], context.profileUrl).length, 0);
+  assert.equal(sandbox.sanitiseArchiveClues([clue], 'https://example.com/other').length, 0);
+});
+
+test('archive and index clues do not change any verdict projection', () => {
+  const [archive] = parseCdx([['timestamp', 'original'], ['20200102030405', context.profileUrl]], context);
+  const [indexed] = parseIndexedResults([{ url: 'https://example.com/post', snippet: 'hello @alice' }],
+    { handle: 'alice', sourceId: 'example', observedAt, source: 'index', sourceUrl: 'https://example.com/search' });
+  for (const status of ['found', 'not_found', 'unknown', 'blocked']) {
+    const result = { status, confidence: 0.5, reasonCodes: ['fixture'], evidence: { checkedAt: observedAt } };
+    assert.equal(JSON.stringify(verdictProjection({ ...result, clues: [archive, indexed] })),
+      JSON.stringify(verdictProjection(result)));
+  }
 });

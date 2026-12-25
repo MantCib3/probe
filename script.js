@@ -1617,6 +1617,53 @@ function probePivotHandle(handle) {
   scanBtn.click();
 }
 
+function renderArchiveClues() {
+  const select = $('npArchivePin');
+  const list = $('npArchiveList');
+  if (!select || !list) return;
+  const selected = select.value;
+  select.innerHTML = pinnedItems.filter(pin => pin.url && safeCaseUrl(pin.url) !== '#')
+    .map(pin => `<option value="${escHtml(ensurePinId(pin))}">${escHtml(pin.name || pin.url)}</option>`).join('');
+  if (selected && [...select.options].some(option => option.value === selected)) select.value = selected;
+  list.innerHTML = pinnedItems.flatMap(pin => sanitiseArchiveClues(pin.archiveClues, pin.url).map(clue => {
+    const p = clue.payload;
+    return `<article class="np-nextprobe-card"><strong>${escHtml(pin.name || 'Pinned profile')}</strong>
+      <p>${escHtml(p.label)}</p><p>${escHtml(p.source)} · ${escHtml(p.tier)} · ${escHtml(clue.epistemicState)} · ${escHtml(p.coverage)}</p>
+      <p>Original: ${escHtml(p.originalUrl)} · ${p.captureStatus ? `capture HTTP ${escHtml(p.captureStatus)} · ` : ''}observed ${escHtml(clue.provenance.observedAt)}</p>
+      <a href="${escHtml(p.archivedUrl)}" target="_blank" rel="noopener noreferrer">Archived URL</a></article>`;
+  })).join('');
+}
+
+async function lookupArchiveClues() {
+  const button = $('npArchiveLookup');
+  const status = $('npArchiveStatus');
+  const pin = pinnedItems.find(item => item.localId === $('npArchivePin')?.value);
+  const handle = ($('npArchiveHandle')?.value || '').trim();
+  if (!button || !status || button.disabled) return;
+  if (!pin || !/^[A-Za-z0-9._-]{1,50}$/.test(handle)) {
+    status.textContent = 'Select a pin and enter an exact handle.';
+    return;
+  }
+  const profileUrl = pin.url;
+  button.disabled = true;
+  status.textContent = 'Complete the security check for one archive index request.';
+  try {
+    const cfToken = await acquireTurnstileToken('aux', 'turnstileContainerAux');
+    if (!cfToken) throw new Error('Security check failed or timed out.');
+    const response = await fetch('/api/trace-archive', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ profileUrl, handle, sourceId: pin.sourceId || 'manual', cfToken }) });
+    const data = await readApiResponse(response);
+    if (!response.ok || !Array.isArray(data.clues)) throw new Error(data.error || 'Archive lookup unavailable.');
+    if (!pinnedItems.includes(pin) || pin.url !== profileUrl) return;
+    pin.archiveClues = sanitiseArchiveClues(data.clues, profileUrl);
+    await pinStore.putPin(pin);
+    status.textContent = `${pin.archiveClues.length} captures returned; denominator unknown.`;
+    renderArchiveClues();
+  } catch (error) {
+    status.textContent = error.message || 'Archive lookup unavailable.';
+  } finally { button.disabled = false; }
+}
+
 async function resolvePivotLinks() {
   const button = $('npResolveLinks');
   const status = $('npResolveLinksStatus');
@@ -1890,6 +1937,7 @@ function updateNotepad() {
   if (typeof renderAnalystLog === 'function') renderAnalystLog();
   if (typeof renderPivotLeads === 'function') renderPivotLeads();
   if (typeof renderContentClues === 'function') renderContentClues();
+  if (typeof renderArchiveClues === 'function') renderArchiveClues();
   if (typeof renderNextProbe === 'function') renderNextProbe();
   if (typeof renderClusters === 'function') renderClusters();
   if (typeof renderHandling === 'function') renderHandling();
@@ -3276,6 +3324,16 @@ function exportMarkdown(mode = null) {
       lines.push(`- ${markdownText(clue.kind)} ${markdownText(clue.detail)}; sources: ${clue.pinLabels.map(markdownText).join(', ')}`);
     }
     if (!clues.totalClues) lines.push('No shared content clues.');
+    lines.push('');
+  }
+  const archived = typeof sanitiseArchiveClues === 'function'
+    ? exportPins.flatMap(pin => sanitiseArchiveClues(pin.archiveClues, pin.url).map(clue => ({ pin, clue }))) : [];
+  if (archived.length) {
+    lines.push('## Archived public captures — clues only', '');
+    for (const { pin, clue } of archived) {
+      const p = clue.payload;
+      lines.push(`- ${markdownText(pin.name || 'Pinned profile')}: ${markdownText(p.label)}; ${markdownText(p.source)}; ${markdownText(p.tier)}; ${markdownText(clue.epistemicState)}; ${markdownText(p.coverage)}; observed ${markdownText(clue.provenance.observedAt)}; original ${markdownText(p.originalUrl)}; archived ${markdownText(p.archivedUrl)}${p.captureStatus ? `; capture HTTP ${p.captureStatus}` : ''}`);
+    }
     lines.push('');
   }
   lines.push('## Suggested next manual checks', '',
@@ -5166,6 +5224,14 @@ document.addEventListener('DOMContentLoaded', () => {
   initContactForm();
   $('npResolveLinks')?.addEventListener('click', resolvePivotLinks);
   $('npCompareAvatars')?.addEventListener('click', compareAvatars);
+  $('npArchiveLookup')?.addEventListener('click', lookupArchiveClues);
+  $('npArchivePin')?.addEventListener('change', () => {
+    const pin = pinnedItems.find(item => item.localId === $('npArchivePin').value);
+    if ($('npArchiveHandle')) $('npArchiveHandle').value = pin?.username || '';
+  });
+  fetch('/api/public-config', { cache: 'no-store' }).then(response => response.ok ? response.json() : null)
+    .then(config => { if (config?.archiveTraceEnabled && $('npArchiveSection')) $('npArchiveSection').hidden = false; })
+    .catch(() => {});
   renderPivotSources();
 
   // Fetch the sitekey ahead of time so it's ready the moment the widget

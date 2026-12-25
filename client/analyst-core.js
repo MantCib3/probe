@@ -2628,6 +2628,38 @@ function exportProvenance(provenance) {
   return Object.keys(out).length ? out : null;
 }
 
+function sanitiseArchiveClues(value, pinUrl) {
+  if (!Array.isArray(value) || typeof pinUrl !== 'string') return [];
+  return value.slice(0, 20).flatMap(clue => {
+    const p = clue?.payload;
+    const provenance = clue?.provenance;
+    if (clue?.schemaVersion !== 1 || clue.kind !== 'archived_snapshot' || clue.verdictContribution !== 'none' ||
+        clue.epistemicState !== 'observed' || !/^[a-f0-9]{64}$/.test(clue.id || '') ||
+        !p || p.originalUrl !== pinUrl || !isIsoTimestamp(p.timestamp) ||
+        p.source !== 'Wayback CDX' || p.tier !== 'archive_capture' ||
+        provenance?.sourceUrl !== 'https://web.archive.org/cdx/search/cdx' ||
+        provenance.extractionMethod !== 'wayback_cdx' || !isIsoTimestamp(provenance.observedAt) ||
+        !/^[A-Za-z0-9._-]{1,50}$/.test(clue.target?.handle || '') ||
+        typeof clue.target?.sourceId !== 'string' || !clue.target.sourceId.trim() || clue.target.sourceId.length > 100) return [];
+    const timestamp = new Date(p.timestamp).toISOString();
+    const stamp = timestamp.replace(/[-:T]/g, '').slice(0, 14);
+    if (p.archivedUrl !== `https://web.archive.org/web/${stamp}id_/${pinUrl}` ||
+        safeCaseUrl(pinUrl) === '#') return [];
+    return [{
+      schemaVersion: 1, id: clue.id, kind: 'archived_snapshot', epistemicState: 'observed',
+      vettingState: 'unvetted', verdictContribution: 'none',
+      target: { handle: clue.target.handle, sourceId: stripControls(clue.target.sourceId, 100) },
+      payload: { originalUrl: pinUrl, archivedUrl: p.archivedUrl, timestamp, source: 'Wayback CDX',
+        tier: 'archive_capture', coverage: 'denominator unknown',
+        label: `archived public capture — page as archived on ${timestamp}, not current state; deleted/archived state is not established`,
+        ...(/^[1-5]\d\d$/.test(p.captureStatus || '') ? { captureStatus: p.captureStatus } : {}) },
+      provenance: { sourceUrl: provenance.sourceUrl, observedAt: new Date(provenance.observedAt).toISOString(),
+        extractionMethod: 'wayback_cdx', evidenceHash: null, classifierVersion: null, catalogueHash: null,
+        validFrom: timestamp, validTo: null },
+    }];
+  });
+}
+
 function exportResult(result) {
   if (!result || typeof result !== 'object' || Array.isArray(result)) return null;
   const out = {};
@@ -2642,6 +2674,8 @@ function exportResult(result) {
     }
   }
   out.url = typeof result.url === 'string' && safeCaseUrl(result.url) !== '#' ? stripControls(result.url, 2000) : null;
+  const archiveClues = typeof sanitiseArchiveClues === 'function' ? sanitiseArchiveClues(result.archiveClues, out.url) : [];
+  if (archiveClues.length) out.archiveClues = archiveClues;
   out.profile = exportProfile(result.profile);
   const view = typeof profileView === 'function'
     ? profileView({ profile: out.profile, enrichment: result.enrichment }) : null;
