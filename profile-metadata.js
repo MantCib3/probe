@@ -14,7 +14,7 @@
 
 const fs = require('fs');
 const path = require('path');
-const { FIELDS, COUNT_FIELDS, SCHEMA_EPISTEMIC_STATE, validHttpsUrl, validIso } = require('./lib/enrichment');
+const { FIELDS, COUNT_FIELDS, SCHEMA_EPISTEMIC_STATE, validHttpsUrl, validIso, accountIdProvenance } = require('./lib/enrichment');
 
 let cheerio = null;
 const loadCheerio = () => (cheerio = cheerio || require('cheerio'));
@@ -66,6 +66,8 @@ const normKey = key => String(key).toLowerCase().replace(/[^a-z0-9]/g, '');
 
 function scalarFor(field, value) {
   if (value === null || value === undefined) return null;
+  if (field === 'accountId') return typeof value === 'string' && value.length > 0 && value.length <= 64 &&
+    !/[\u0000-\u001f\u007f-\u009f]/.test(value) ? value : null;
   if (field === 'groups' && !Array.isArray(value)) return null;
   if ((field === 'pronouns' || field === 'timezone') && typeof value !== 'string') return null;
   if (field === 'verified') return value === true || value === 'true' || value === 1 ? 'true' : null;
@@ -114,20 +116,43 @@ function findUserObject(root, username) {
   const target = username.toLowerCase();
   let best = null;
   let visited = 0;
-  const walk = (node, depth) => {
+  const walk = (node, depth, path) => {
     if (!node || typeof node !== 'object' || depth > 14 || visited > 60000) return;
     visited++;
-    if (Array.isArray(node)) { node.slice(0, 200).forEach(child => walk(child, depth + 1)); return; }
+    if (Array.isArray(node)) { node.slice(0, 200).forEach((child, i) => walk(child, depth + 1, [...path, String(i)])); return; }
     const hasUsername = Object.entries(node).some(([k, v]) => typeof v === 'string' && v.toLowerCase().replace(/^@/, '') === target && USERNAME_KEYS.has(normKey(k)));
     if (hasUsername) {
       const mapped = mapObject(node);
-      const score = Object.keys(mapped).length;
-      if (!best || score > best.score) best = { score, mapped, object: node };
+      const numericId = !mapped.accountId && Object.entries(node).some(([key, value]) =>
+        KEY_LOOKUP[normKey(key)] === 'accountId' && typeof value === 'number' &&
+        Number.isFinite(value) && /^[A-Za-z0-9_:.-]{1,64}$/.test(String(value)));
+      const score = Object.keys(mapped).length + (numericId ? 1 : 0);
+      if (!best || score > best.score) best = { score, mapped, object: node, path };
     }
-    for (const child of Object.values(node)) if (child && typeof child === 'object') walk(child, depth + 1);
+    for (const [key, child] of Object.entries(node)) if (child && typeof child === 'object') walk(child, depth + 1, [...path, key]);
   };
-  walk(root, 0);
+  walk(root, 0, []);
   return best;
+}
+
+function parseLossless(text) {
+  return JSON.parse(text, (_key, value, context) =>
+    typeof value === 'number' ? context.source : value);
+}
+
+function atPath(root, path) {
+  return path.reduce((node, key) => node && typeof node === 'object' && Object.hasOwn(node, key) ? node[key] : undefined, root);
+}
+
+function fullFieldPath(path) {
+  return path.every(key => /^[A-Za-z0-9_$-]+$/.test(key)) ? path.join('.') : null;
+}
+
+function captureMappedId(mapped, root, path) {
+  const object = atPath(root, path);
+  if (!object || typeof object !== 'object') return;
+  const entry = mapObject(object).accountId;
+  if (entry) mapped.accountId = { ...entry, fieldPath: fullFieldPath([...path, entry.key]) };
 }
 
 /* ── Schema extractors ─────────────────────────────────────────────── */
@@ -141,14 +166,14 @@ function isSelfLink(link, siteHost) {
 
 function extractAll(body, contentType, username, siteHost = '') {
   const schemas = {};
-  const put = (schema, field, value, detail) => {
+  const put = (schema, field, value, detail, fieldPath) => {
     let text = scalarFor(field, value);
     if (text && field === 'links') {
       text = text.split(' | ').filter(link => !isSelfLink(link, siteHost)).join(' | ') || null;
     }
     if (!text) return;
     schemas[schema] = schemas[schema] || {};
-    if (!schemas[schema][field]) schemas[schema][field] = { value: text, ...(detail ? { detail } : {}) };
+    if (!schemas[schema][field]) schemas[schema][field] = { value: text, ...(detail ? { detail } : {}), ...(fieldPath ? { fieldPath } : {}) };
   };
 
   const trimmed = body.trimStart();
@@ -157,7 +182,9 @@ function extractAll(body, contentType, username, siteHost = '') {
       const json = JSON.parse(trimmed);
       const user = findUserObject(json, username);
       const mapped = user ? user.mapped : (json && typeof json === 'object' && !Array.isArray(json) ? mapObject(json.data && typeof json.data === 'object' ? json.data : json) : {});
-      for (const [field, entry] of Object.entries(mapped)) put('json_api', field, entry.value, entry.key);
+      const objectPath = user ? user.path : (json?.data && typeof json.data === 'object' ? ['data'] : []);
+      captureMappedId(mapped, parseLossless(trimmed), objectPath);
+      for (const [field, entry] of Object.entries(mapped)) put('json_api', field, entry.value, entry.key, entry.fieldPath);
       return { schemas, signals: { isJson: true, userObjectMatched: Boolean(user) } };
     } catch (_) { /* fall through to HTML */ }
   }
@@ -234,14 +261,17 @@ function extractAll(body, contentType, username, siteHost = '') {
   const embeddedSources = [];
   $('script#__NEXT_DATA__, script[type="application/json"], script#__UNIVERSAL_DATA_FOR_REHYDRATION__, script#__NUXT_DATA__').each((_, el) => {
     const id = $(el).attr('id') || $(el).attr('data-target') || 'application/json';
-    try { embeddedSources.push({ id, json: JSON.parse($(el).contents().text()) }); } catch (_) { /* ignore */ }
+    try { const text = $(el).contents().text(); embeddedSources.push({ id, json: JSON.parse(text), lossless: parseLossless(text) }); } catch (_) { /* ignore */ }
   });
   let embeddedMatched = null;
   for (const source of embeddedSources) {
     const user = findUserObject(source.json, username);
-    if (user && (!embeddedMatched || user.score > embeddedMatched.score)) embeddedMatched = { ...user, id: source.id };
+    if (user && (!embeddedMatched || user.score > embeddedMatched.score)) {
+      captureMappedId(user.mapped, source.lossless, user.path);
+      embeddedMatched = { ...user, id: source.id };
+    }
   }
-  if (embeddedMatched) for (const [field, entry] of Object.entries(embeddedMatched.mapped)) put('embedded_json', field, entry.value, `${embeddedMatched.id}:${entry.key}`);
+  if (embeddedMatched) for (const [field, entry] of Object.entries(embeddedMatched.mapped)) put('embedded_json', field, entry.value, `${embeddedMatched.id}:${entry.key}`, entry.fieldPath);
 
   const html = body;
   const signals = {
@@ -380,6 +410,7 @@ function normaliseCount(raw) {
 
 function finalise(field, raw, rule, ctx) {
   if (field === 'mastodonFields') return raw;
+  if (field === 'accountId') return scalarFor(field, raw);
   if (field === 'groups') {
     if (!Array.isArray(raw) || raw.some(item => typeof item !== 'string')) return null;
     const groups = [...new Set(raw.map(item => stripTags(item.replace(/[\u0000-\u001f\u007f-\u009f]/g, '')).slice(0, 40)).filter(Boolean))].slice(0, 10);
@@ -480,13 +511,20 @@ function extractProfileWithProvenance(site, username, body, contentType, pageUrl
   const discourse = isDiscourse(site);
   if (!body || (!discourse && !hint?.accountObject)) return extracted;
   let account;
+  let accountPath;
+  let lossless;
   try {
     const json = JSON.parse(body);
+    lossless = parseLossless(body);
     if (hint?.accountObject && !hint.accountObject.source) {
       validateAccountObjectRule(hint.accountObject);
-      account = selectAccountObject(json, username, hint.accountObject);
+      const selected = selectAccountObject(json, username, hint.accountObject, true);
+      account = selected?.object;
+      accountPath = selected?.path;
     } else if (discourse) {
-      account = findUserObject(json, username)?.object;
+      const selected = findUserObject(json, username);
+      account = selected?.object;
+      accountPath = selected?.path;
     }
   } catch (_) { return extracted; }
   if (!account) return extracted;
@@ -495,6 +533,7 @@ function extractProfileWithProvenance(site, username, body, contentType, pageUrl
   const endpoint = discourse ? 'discourse:/u/{}.json' : 'account_json';
   const mapped = mapObject(Object.fromEntries(Object.entries(account)
     .filter(([key]) => !['title', 'status'].includes(normKey(key)))));
+  captureMappedId(mapped, lossless, accountPath);
   if (discourse) {
     delete mapped.name;
     if (typeof account.name === 'string') mapped.name = { value: account.name, key: 'name' };
@@ -531,8 +570,10 @@ function extractProfileWithProvenance(site, username, body, contentType, pageUrl
     const value = discourse && field === 'picture' && entry.key === 'avatar_template'
       ? raw : finalise(field, raw, {}, ctx);
     if (value !== null && value !== undefined) {
+      const idMeta = field === 'accountId' ? accountIdProvenance(site, 'account_json', endpoint, entry.fieldPath) : null;
+      if (field === 'accountId' && !idMeta) continue;
       result.profile[field] = value;
-      result.fields[field] = { schema: 'account_json', epistemicState: 'observed', endpoint };
+      result.fields[field] = { schema: 'account_json', epistemicState: 'observed', endpoint, ...(idMeta || {}) };
     }
   }
   for (const meta of Object.values(result.fields)) {
@@ -613,13 +654,18 @@ function extractWith(hint, site, username, body, contentType, pageUrl, withProve
     const rules = hint.fields[field];
     if (!Array.isArray(rules)) continue;
     for (const rule of rules) {
-      const raw = schemas[rule.schema] && schemas[rule.schema][field] && schemas[rule.schema][field].value;
+      const entry = schemas[rule.schema] && schemas[rule.schema][field];
+      const raw = entry && entry.value;
       if (!raw) continue;
       const value = finalise(field, raw, rule, ctx);
       if (value !== null && value !== undefined) {
+        const endpoint = rule.schema === 'account_json' ? (isDiscourse(site) ? 'discourse:/u/{}.json' : 'account_json') : undefined;
+        const idMeta = field === 'accountId' ? accountIdProvenance(site, rule.schema, endpoint, entry.fieldPath) : null;
+        if (field === 'accountId' && !idMeta) continue;
         profile[field] = value;
         if (Object.hasOwn(SCHEMA_EPISTEMIC_STATE, rule.schema)) {
-          fields[field] = { schema: rule.schema, epistemicState: SCHEMA_EPISTEMIC_STATE[rule.schema] };
+          fields[field] = { schema: rule.schema, epistemicState: SCHEMA_EPISTEMIC_STATE[rule.schema],
+            ...(field === 'accountId' && endpoint ? { endpoint } : {}), ...(idMeta || {}) };
         }
         break;
       }
@@ -681,13 +727,16 @@ function identityMatches(value, username, rule) {
 }
 
 function extractAccountObject(body, username, rule) {
-  const selected = selectAccountObject(loadAccountSource(body, rule.source), username, rule);
-  if (!selected) return {};
+  const selection = selectAccountObject(loadAccountSource(body, rule.source), username, rule, true);
+  if (!selection) return {};
+  const selected = selection.object;
+  const exact = atPath(loadAccountSource(body, rule.source, true), selection.path);
   const fields = {};
   for (const [field, spec] of Object.entries(rule.fields)) {
     const flag = rule.requireTrue && rule.requireTrue[field];
     if (flag && readKeyPath(selected, flag) !== true) continue;
-    let raw = Array.isArray(spec) ? spec.map(keyPath => readKeyPath(selected, keyPath)).filter(Boolean) : readKeyPath(selected, spec);
+    let raw = Array.isArray(spec) ? spec.map(keyPath => readKeyPath(selected, keyPath)).filter(Boolean) :
+      readKeyPath(field === 'accountId' ? exact : selected, spec);
     if (raw === undefined) continue;
     if (field === 'links' && rule.linksValueObjects && Array.isArray(raw)) {
       raw = raw.flat().map(item => item && typeof item === 'object' && typeof item.value === 'string'
@@ -717,7 +766,7 @@ function extractAccountObject(body, username, rule) {
         ? links.map(validHttpsUrl).filter(Boolean)
         : links.filter(link => /^https?:\/\//i.test(link))).join(' | ') || null;
     }
-    if (value) fields[field] = { value };
+    if (value) fields[field] = { value, ...(field === 'accountId' ? { fieldPath: fullFieldPath([...selection.path, ...spec.split('.')]) } : {}) };
   }
   if (rule.linksFromHtml) {
     const html = selected[rule.linksFromHtml];
@@ -731,14 +780,17 @@ function extractAccountObject(body, username, rule) {
   return { account_json: fields };
 }
 
-function selectAccountObject(account, username, rule) {
+function selectAccountObject(account, username, rule, withPath = false) {
+  const path = [];
   for (const key of rule.path) {
     if (!account || typeof account !== 'object') { account = null; break; }
     if (key === USERNAME_SEGMENT) {
       // Keyed-by-username maps: accept only one exact (case-insensitive) key.
       const keys = Object.keys(account).filter(candidate => candidate.toLowerCase() === username.toLowerCase());
+      if (keys.length === 1) path.push(keys[0]);
       account = keys.length === 1 ? account[keys[0]] : null;
     } else {
+      path.push(key);
       account = Object.hasOwn(account, key) ? account[key] : null;
     }
   }
@@ -749,7 +801,8 @@ function selectAccountObject(account, username, rule) {
   if (matches.length !== 1) return null;
   const selected = matches[0];
   if (rule.skipWhenTrue && readKeyPath(selected, rule.skipWhenTrue) === true) return null;
-  return selected;
+  if (Array.isArray(account)) path.push(String(account.indexOf(selected)));
+  return withPath ? { object: selected, path } : selected;
 }
 
 function hostOf(site) {
@@ -782,11 +835,12 @@ function balancedJson(text, start) {
 
 /* Account JSON source: the whole body (default), a <script> element's JSON
  * text, or a `NAME = {…}` / `NAME = JSON.parse("…")` assignment in a script. */
-function loadAccountSource(body, source) {
-  if (!source) return JSON.parse(body);
+function loadAccountSource(body, source, lossless = false) {
+  const parse = lossless ? parseLossless : JSON.parse;
+  if (!source) return parse(body);
   if (source.script) {
     const text = loadCheerio().load(body)(source.script).first().contents().text();
-    return JSON.parse(text);
+    return parse(text);
   }
   if (source.assignment) {
     const name = source.assignment.replace(/[.$]/g, '\\$&');
@@ -797,11 +851,11 @@ function loadAccountSource(body, source) {
       const quoted = /^("(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*')/.exec(body.slice(at, at + 3000000));
       if (!quoted) throw new SyntaxError('JSON.parse argument not a string literal');
       const literal = quoted[1][0] === "'" ? `"${quoted[1].slice(1, -1).replace(/\\'/g, "'").replace(/"/g, '\\"')}"` : quoted[1];
-      return JSON.parse(JSON.parse(literal));
+      return parse(JSON.parse(literal));
     }
     const json = balancedJson(body, at);
     if (!json) throw new SyntaxError('assignment value is not JSON');
-    return JSON.parse(json);
+    return parse(json);
   }
   throw new TypeError('unknown account source');
 }
@@ -835,16 +889,18 @@ function validatePageRule(rule) {
   }
 }
 
-function pageValue($, spec, all = false) {
+function pageValue($, spec, all = false, exact = false) {
   const nodes = $(spec.selector);
   if (!nodes.length) return null;
   const read = el => {
     const raw = spec.attr ? $(el).attr(spec.attr) : $(el).text();
     if (typeof raw !== 'string') return null;
-    const text = raw.replace(/\s+/g, ' ').trim().slice(0, 2000);
+    const text = exact ? (spec.pattern ? raw.slice(0, 2000) : raw) : raw.replace(/\s+/g, ' ').trim().slice(0, 2000);
     if (!spec.pattern) return text || null;
     const match = new RegExp(spec.pattern, 'i').exec(text);
-    return match ? (match[1] !== undefined ? match[1] : match[0]).trim() || null : null;
+    if (!match || (exact && raw.length > text.length && match.index + match[0].length === text.length)) return null;
+    const value = match[1] !== undefined ? match[1] : match[0];
+    return (exact ? value : value.trim()) || null;
   };
   if (all) return nodes.toArray().slice(0, 20).map(read).filter(Boolean);
   return read(nodes.first());
@@ -866,8 +922,10 @@ function extractPage(body, username, rule) {
       if (links.length) fields.links = { value: [...new Set(links)].slice(0, 5).join(' | ') };
       continue;
     }
-    const value = pageValue($, spec);
-    if (value) fields[field] = { value };
+    const value = pageValue($, spec, false, field === 'accountId');
+    if (value) fields[field] = { value, ...(field === 'accountId' ? {
+      fieldPath: `dom:${encodeURIComponent(spec.selector)}@${spec.attr ? `attr:${spec.attr}` : 'text'}`,
+    } : {}) };
   }
   return fields;
 }

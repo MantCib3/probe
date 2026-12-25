@@ -22,7 +22,25 @@ const PROFILE_PROVENANCE_ORDER = Object.freeze([
 ]);
 
 let linkMatchers = [];
+let catalogueRecheckSources = new Map();
 function buildLinkMatchers(sites) {
+  catalogueRecheckSources = new Map();
+  for (const site of Array.isArray(sites) ? sites : []) {
+    if (!site || site.defunct || typeof site.name !== 'string' || typeof site.url !== 'string' ||
+        !site.url.includes('{}')) continue;
+    try {
+      const marker = 'recheckplaceholder';
+      const profile = new URL(site.url.replace(/\{\}/g, marker));
+      const main = new URL((site.urlMain || site.url).replace(/\{\}/g, marker));
+      if (profile.protocol !== 'https:' || main.protocol !== 'https:' ||
+          !safeProvenanceHost(main.hostname)) continue;
+      const hostPattern = profile.hostname.split(marker)
+        .map(part => part.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('[a-z0-9-]+');
+      const source = { host: main.hostname, profileHostPattern: new RegExp(`^${hostPattern}$`) };
+      if (catalogueRecheckSources.has(site.name)) catalogueRecheckSources.set(site.name, null);
+      else catalogueRecheckSources.set(site.name, source);
+    } catch (_) {}
+  }
   linkMatchers = (Array.isArray(sites) ? sites : []).filter(site => site && !site.defunct && typeof site.url === 'string' && site.url.includes('{}'))
     .map(site => {
       try {
@@ -93,7 +111,8 @@ function normaliseProfileField(field, rawValue) {
   }
   if (meta.kind === 'verified') return rawValue === true;
   if (meta.kind === 'accountId') {
-    return typeof rawValue === 'string' && new RegExp(`^[A-Za-z0-9_:.-]{1,${meta.maxLength}}$`).test(rawValue)
+    return typeof rawValue === 'string' && rawValue.length > 0 && rawValue.length <= meta.maxLength &&
+      !/[\u0000-\u001f\u007f-\u009f]/.test(rawValue)
       ? rawValue : null;
   }
   if (meta.kind === 'email') {
@@ -185,6 +204,85 @@ function safeProvenanceHost(value) {
   } catch (_) { return null; }
 }
 
+// Only catalog sources with tested account-ID capture contracts are eligible.
+const STABLE_ID_SOURCES = Object.freeze({
+  'GitHub': { host: 'github.com', profile: /^\/[^/]+\/?$/, captureHost: 'api.github.com',
+    capture: /^\/users\/[^/]+\/?$/, endpoint: 'account_json', fieldPath: /^id$/ },
+  'Codeberg': { host: 'codeberg.org', profile: /^\/[^/]+\/?$/, captureHost: 'codeberg.org',
+    capture: /^\/api\/v1\/users\/[^/]+\/?$/, endpoint: 'account_json', fieldPath: /^id$/ },
+  'Discourse': { host: 'meta.discourse.org', profile: /^\/u\/[^/]+\/?$/, captureHost: 'meta.discourse.org',
+    capture: /^\/u\/[^/]+\/summary\.json$/, endpoint: 'account_json', fieldPath: /^users\.\d+\.id$/ },
+  'discuss.python.org forum': { host: 'discuss.python.org', profile: /^\/u\/[^/]+\/?$/, captureHost: 'discuss.python.org',
+    capture: /^\/u\/[^/]+\.json$/, endpoint: 'discourse:/u/{}.json', fieldPath: /^user\.id$/ },
+  'Lichess': { host: 'lichess.org', profile: /^\/@\/[^/]+\/?$/ },
+  'Gravatar': { host: 'gravatar.com', profileHost: 'en.gravatar.com', profile: /^\/[^/]+\/?$/ },
+});
+
+function stableIdSource(container) {
+  if (!container || typeof container.name !== 'string' ||
+      !Object.hasOwn(STABLE_ID_SOURCES, container.name)) return null;
+  const source = STABLE_ID_SOURCES[container.name];
+  try {
+    const url = new URL(container.url);
+    if (url.protocol !== 'https:' || url.username || url.password || url.port ||
+        url.hostname !== (source.profileHost || source.host) || !source.profile.test(url.pathname) ||
+        url.search || url.hash) return null;
+    return source;
+  } catch (_) { return null; }
+}
+
+function recheckIdSource(container) {
+  const known = stableIdSource(container);
+  if (known) return known;
+  const source = catalogueRecheckSources.get(container?.name);
+  if (!source) return null;
+  try {
+    const url = new URL(container.url);
+    return url.protocol === 'https:' && !url.username && !url.password && !url.port &&
+      source.profileHostPattern.test(url.hostname) && !url.search && !url.hash ? source : null;
+  } catch (_) { return null; }
+}
+
+function stableAccountId(container) {
+  const source = stableIdSource(container);
+  if (!source?.fieldPath || container.status !== 'found') return null;
+  const view = profileView(container);
+  const enrichment = view.enrichment;
+  const entry = enrichment?.fields?.accountId;
+  const provenance = entry?.provenance;
+  if (!entry || provenance.stability !== 'stable' || provenance.namespace !== source.host ||
+      provenance.schema !== 'account_json' || provenance.endpoint !== source.endpoint ||
+      !source.fieldPath.test(provenance.fieldPath || '') ||
+      provenance.source.host !== source.captureHost || enrichment.source.host !== source.captureHost) return null;
+  try {
+    const profileUrl = new URL(enrichment.source.profileUrl);
+    const fetchedUrl = new URL(enrichment.source.fetchedUrl);
+    if (profileUrl.href !== new URL(container.url).href || fetchedUrl.hostname !== source.captureHost ||
+        fetchedUrl.protocol !== 'https:' || fetchedUrl.port || fetchedUrl.search || fetchedUrl.hash ||
+        !source.capture.test(fetchedUrl.pathname)) return null;
+    const profileHandle = profileUrl.pathname.split('/').filter(Boolean).pop();
+    const fetchedHandle = fetchedUrl.pathname.split('/').filter(Boolean)[source.host === 'codeberg.org' ? 3 : 1]
+      ?.replace(/\.json$/, '');
+    if (!profileHandle || !fetchedHandle || profileHandle.toLowerCase() !== fetchedHandle.toLowerCase()) return null;
+  } catch (_) { return null; }
+  return entry.value;
+}
+
+function validAccountIdFieldPath(value, schema) {
+  if (typeof value !== 'string') return false;
+  if (schema === 'page_dom') {
+    if (value.length > 1200) return false;
+    const match = /^dom:([^@]+)@(text|attr:[a-z][a-z0-9:_-]{0,40})$/i.exec(value);
+    try {
+      const selector = match && decodeURIComponent(match[1]);
+      return Boolean(selector && selector.length <= 240 &&
+        !/[\u0000-\u001f\u007f-\u009f]/.test(selector) && encodeURIComponent(selector) === match[1]);
+    } catch (_) { return false; }
+  }
+  return value.length <= 240 && /^[A-Za-z0-9_$-]+(?:\.[A-Za-z0-9_$-]+)*$/.test(value) &&
+    !value.split('.').some(key => ['__proto__', 'prototype', 'constructor'].includes(key));
+}
+
 function normaliseEnrichment(raw, profile) {
   if (!profile || !raw || typeof raw !== 'object' || Array.isArray(raw) ||
       raw.schemaVersion !== 1 || raw.kind !== 'profile_enrichment' ||
@@ -229,6 +327,10 @@ function normaliseEnrichment(raw, profile) {
         observedAt,
         fetchedAt: observedAt,
         ...(['account_json', 'discourse:/u/{}.json'].includes(provenance.endpoint) ? { endpoint: provenance.endpoint } : {}),
+        ...(field === 'accountId' && validAccountIdFieldPath(provenance.fieldPath, provenance.schema) &&
+          safeProvenanceHost(provenance.namespace) === provenance.namespace &&
+          ['stable', 'derived', 'unverified'].includes(provenance.stability)
+          ? { fieldPath: provenance.fieldPath, namespace: provenance.namespace, stability: provenance.stability } : {}),
       },
     };
   }

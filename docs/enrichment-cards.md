@@ -18,6 +18,101 @@ follow-up account mapping can be reused without another request. Profile and
 enrichment capture is suppressed for `forum.breastcancernow.org` and
 `www.sextfun.com`; verdicts are unaffected.
 
+## Account ID inventory
+
+A mapping is not proof of normal-body delivery or that an ID is stable across
+handle changes. Unless independently fixture-proven below, mapped sources are
+unverified and are not continuity-recheck evidence. Engine sources never produce
+profile fields. Suppressed sources produce no profile or ID.
+
+Synthetic normal-body fixtures cover delivery for GitHub, Codeberg, Discourse
+(meta.discourse.org), discuss.python.org forum and Lichess. The first four use
+account identifiers eligible for continuity rechecks, compared only within the
+same source namespace. Lichess `accountId` is derived from the handle, not
+stable independently of the handle, and is never used for continuity matching.
+Arduino (Forum) and Itch.io also have fixture-proven normal-body delivery, but
+their ID stability is unverified here and they are not eligible for matching.
+Other sources have no established `accountId` delivery through this path;
+the separate Bluesky PLC clue path is described below.
+
+Follow-up-only ID mappings (not collected from their normal HTML bodies):
+Mastodon, LiveJournal, Dev.to, Keybase, HuggingFace, Steam, Roblox, SoundCloud,
+Disqus, Gravatar, BoardGameGeek, Scratch, Meta-Wiki (Wikimedia), Pravda.me,
+Pronouns.Page, ScoutWiki and shopify.
+
+For an already-captured matching JSON body, account-object fallback can also
+implicitly map an ID for TikTok, Bitbucket, npm, Hacker News, Keybase,
+SourceForge, Last.fm, Wattpad, Zepeto, Codeforces, Bugcrowd, Mixcloud, diigo,
+freeCodeCamp, HackAdvisor, Revolut, RuneScape, W3Schools and YesWeHack. This is
+not evidence that their normal bodies deliver one; stability is unverified.
+
+The following other active non-Discourse sources have primary ID mappings;
+normal-body delivery and stability are not established by the mapping alone:
+Instagram, Minds, Plurk, GitLab, CodeWars, Chess.com, Speedrun.com, Kongregate,
+Kick, Rumble, Substack, Vimeo, Dailymotion, Imgur, Slashdot,
+Freelancer, Linktree, Wikipedia, Slideshare, Goodreads, Instructables,
+Duolingo, Docker Hub, AniList, MyAnimeList, Gettr, OpenStreetMap, Truth Social,
+Wikidot, YouNow, Trello, LINE, Fandom, Game Jolt, GOG, Habbo.com,
+MCUUID (Minecraft), Mod DB, BIGO Live, TETR.IO, Wakatime, HackerRank,
+Codecademy, devRant, Monkeytype, RubyGems.org, Discogs, Bandlab,
+WordPress.com (Public), Arduino (Project Hub), Cameo, codementor,
+Hackaday.io, ifunny, inaturalist, Intigriti, Liberapay, Microsoft Learn,
+Mixlr, mssg.me, MyFitnessPal Community, Nifty Gateway, Nightbot, ok.ru,
+Opencollective, OpenSource, Origins.Habbo.com, Paypal, Picsart, pixelfed.social,
+Poe.com, Poll Everywhere, Pronouny, Rarible, rsi, Sepia Search (PeerTube),
+slides, Snipfeed, Statuspage, StreamElements, StreamLabs, Subscribestar,
+Tinder, TRAKTRAIN, Venmo, WeTransfer, youpic and Zenn. Some also have deferred
+follow-up mappings; those do not cause a follow-up fetch.
+
+Active Discourse JSON endpoints additionally have an identity-matched ID
+mapping, but an endpoint or mapping alone does not establish delivery:
+Bunpro, cfx.re, Privacy Guides, discuss.ai.google.dev forum,
+community.doctolib.fr forum, forums.unrealengine.com forum, forum.trae.cn forum,
+community.openai.com forum, www.uscardforum.com forum, forum.ewelink.cc forum,
+discuss.codechef.com forum, forum.bambulab.com forum, community.doctolib.de forum,
+community.norton.com forum, forum.leasehackr.com forum, forums.steinberg.net forum,
+forum.inderes.com forum, forum.linxea.com forum, forum.choiceofgames.com forum,
+forum.intervals.icu forum, community.shopify.com forum, forum.cursor.com forum,
+worldguessr.forum forum, community.homey.app forum, krita-artists.org forum,
+community.appinventor.mit.edu forum, forum.valuepickr.com forum,
+community.simon42.com forum, forumschinese.quectel.com forum, forum.asana.com forum,
+forums.eveonline.com forum, discourse.stashapp.cc forum, dastereo.ru forum,
+community.smartthings.com forum, blenderartists.org forum, discourse.mcneel.com forum,
+community.ankihub.net forum, answers.netlify.com forum, xpeng-fahrer.de forum,
+community.wayfarer.scopely.com forum, meta-edge.appinn.com forum,
+forum.codingame.com forum, forum.webostv.developer.lge.com forum,
+community.victronenergy.com forum, discuss.cachyos.org forum, community.frame.work forum,
+talk.zabanshenas.com forum, forum.godotengine.org forum, community.brave.app forum,
+discourse.nixos.org forum, forums.talkingpointsmemo.com forum, forums.sketchup.com forum,
+club.faxianai.com forum, discourse.threejs.org forum, discuss.rapid7.com forum,
+forum.creality.com forum, discourse.ubuntu.com forum, wowlazymacros.com forum,
+forum.vmp.ir forum, forums.remodelai.app forum, community.escapecollective.com forum,
+forum.uit.edu.vn forum, discuss.huggingface.co forum,
+forum.inaturalist.org forum, forums.wyze.com forum, forum.inductiveautomation.com forum,
+discuss.kde.org forum, forum.gl-inet.com forum, community.netwrix.com forum,
+forum.hacf.fr forum, discussion.fedoraproject.org forum, forum.revopoint3d.com forum,
+feuniverse.us forum, devtalk.kakao.com forum, www.epiusers.help forum, bcharts.com.br forum,
+forums.gregmat.com forum, devcommunity.amd.com forum, forum.breadtopia.com forum,
+forum.mx5oc.co.uk forum, forums.ankiweb.net forum, forumcdn.freemdict.com forum,
+community.w2g.tv forum, forum.freemdict.com forum, forums.chaos.com forum,
+community.algoriddim.com forum, ask.vrchat.com forum, community.stayforever.de forum,
+community.e.foundation forum, forums.jag-lovers.com forum, discourse.llvm.org forum,
+forums.pega.com forum, discourse.shapr3d.com forum, forum.casinoworld.com forum,
+forums.truenas.com forum, forum.navigraph.com forum, users.rust-lang.org forum,
+ziggit.dev forum, forum.playinzoi.com forum and forum.becomealivinggod.com forum.
+`forum.breastcancernow.org forum` and `www.sextfun.com forum` are suppressed.
+
+Account ID provenance includes the source namespace, field path, capture time
+and stability classification. A browser-local recheck compares eligible IDs
+against saved pins from the same namespace; it does not change the verdict or
+send a comparison to the server. An equal ID is a clue about the platform
+account, not proof of a person. A different ID is a warning, with recycling,
+transfer or rename among the possible explanations. A missing, derived or
+unverified ID is unknown, not different. Legacy pins without eligible
+provenance cannot establish continuity.
+
+## Bluesky PLC clues
+
 For a found Bluesky result, the normal `getProfile` JSON response can contain
 the account's DID. When its captured handle matches the requested default
 `bsky.social` handle and the DID is a valid `did:plc:`, the scan makes one
@@ -38,6 +133,8 @@ describe the audit endpoint; the
 shows its array of `did`, `operation`, `cid`, `nullified`, and `createdAt`.
 The specification duplicates the audit path for the valid-only log; the
 reference server implements that log at `/log` and the audit at `/log/audit`.
+
+## Enrichment envelope
 
 The `profile_enrichment` envelope has `schemaVersion`, `kind`,
 `verdictContribution: "none"`, `observedAt`, `fetchedAt` (the same

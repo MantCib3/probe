@@ -686,6 +686,23 @@ function clusterSuggestionKey(basis, pins) {
   return `${basis}|${keys.join(',')}`;
 }
 
+function recheckStableAccountIds(result, pins) {
+  const source = recheckIdSource(result);
+  if (!source) return [];
+  const matchingPins = (Array.isArray(pins) ? pins : [])
+    .map((pin, index) => ({ pin, index }))
+    .filter(({ pin }) => pin.name === result.name && recheckIdSource(pin)?.host === source.host);
+  if (!matchingPins.length) return [{ outcome: 'no-saved-id', pinIndex: null }];
+  const currentId = stableAccountId(result);
+  return matchingPins.map(({ pin, index }) => {
+    const savedId = stableAccountId(pin);
+    const hasSavedClue = Boolean(profileView(pin).profile?.accountId);
+    return { pinIndex: index, outcome: !savedId
+      ? (!currentId && hasSavedClue ? 'id-absent' : 'no-saved-id')
+      : !currentId ? 'id-absent' : savedId === currentId ? 'same-id' : 'different-id' };
+  });
+}
+
 function computeClusterSuggestions(pins, analystStateValue) {
   const list = Array.isArray(pins) ? pins : [];
   const state = sanitiseAnalystState(analystStateValue);
@@ -715,11 +732,10 @@ function computeClusterSuggestions(pins, analystStateValue) {
         byHost.get(host).push(pin);
       }
     } catch (_) {}
-    const accountId = profileViews.get(pin)?.profile?.accountId;
-    const source = (typeof pin.sourceId === 'string' && pin.sourceId.trim())
-      || (typeof pin.name === 'string' && pin.name.trim()) || '';
-    if (source && typeof accountId === 'string' && accountId.trim()) {
-      const key = JSON.stringify([source.toLowerCase(), accountId.trim()]);
+    const accountId = typeof stableAccountId === 'function' ? stableAccountId(pin) : null;
+    const source = typeof stableIdSource === 'function' ? stableIdSource(pin) : null;
+    if (source && accountId !== null) {
+      const key = JSON.stringify([source.host, accountId]);
       if (!byAccount.has(key)) byAccount.set(key, []);
       byAccount.get(key).push(pin);
     }
@@ -2582,6 +2598,9 @@ function exportProfile(profile) {
       if (typeof value === 'string') out[key] = stripControls(value).trim().slice(0, meta.maxLength);
     } else if (meta.kind === 'boolean') {
       if (typeof value === 'boolean') out[key] = value;
+    } else if (meta.kind === 'accountId') {
+      const id = normaliseProfileField(key, value);
+      if (id !== null) out[key] = id;
     } else if (typeof value === 'string') {
       out[key] = stripControls(value, key === 'bio' ? 10000 : 1000);
     } else if (typeof value === 'number' || typeof value === 'boolean') {

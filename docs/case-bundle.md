@@ -95,6 +95,12 @@ through: profile display fields, a safe picture URL, up to 100 safe profile
 links and up to 100 linked-account objects may be retained. Unknown objects,
 functions and future fields are dropped.
 
+Captured account IDs are included in pinned profile enrichment with their
+source namespace, field path, stability classification and capture time when
+available. They are opaque platform data, not proof of a person's identity.
+Older readers may discard the additional provenance. Rechecks use the local
+case and current scan only; no case or comparison is stored on the server.
+
 This sanitisation is for safer local export/import, not an authenticity,
 encryption or identity guarantee. Markdown rendering strips control characters,
 escapes Markdown syntax and emits only safe HTTP(S) links. CSV rendering quotes

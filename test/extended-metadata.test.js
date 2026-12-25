@@ -16,11 +16,12 @@ test('extended fields are extracted from an identity-bound JSON account object',
   assert.deepEqual(profile, { followers: 12, following: 3, posts: 40, verified: true, accountId: '583231', lastActive: '2026-10-30', contactEmail: 'alice@example.com' });
 });
 
-test('extended fields reject unsafe or meaningless values', t => {
+test('extended fields preserve opaque IDs and reject meaningless values', t => {
   const accountObject = { path: ['user'], identityKey: 'login', fields: { verified: 'verified', accountId: 'id', contactEmail: 'email', following: 'following' } };
   metadata.setHints({ sites: { X: { accountObject, fields: Object.fromEntries(Object.keys(accountObject.fields).map(f => [f, [{ schema: 'account_json' }]])) } } });
   t.after(() => metadata.setHints(null));
   const body = JSON.stringify({ user: { login: 'alice', verified: 'no', id: 'a b<script>', email: 'not-an-email', following: 'many' } });
-  assert.equal(metadata.extractProfile({ name: 'X', url: 'https://x.test/{}' }, 'alice', body, 'application/json'), null);
+  assert.deepEqual(metadata.extractProfile({ name: 'X', url: 'https://x.test/{}' }, 'alice', body, 'application/json'),
+    { accountId: 'a b<script>' });
   assert.ok(metadata.FIELDS.includes('contactEmail'));
 });

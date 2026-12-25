@@ -3047,7 +3047,7 @@ function exportMarkdown(mode = null) {
         for (const [key, label] of [
           ['name', 'Name'], ['bio', 'Bio'], ['location', 'Location'], ['joined', 'Joined'],
           ['followers', 'Followers'], ['following', 'Following'], ['posts', 'Posts'],
-          ['accountId', 'Account ID'], ['lastActive', 'Last active'], ['lastPosted', 'Last posted'],
+          ['lastActive', 'Last active'], ['lastPosted', 'Last posted'],
           ['trustLevel', 'Trust level'], ['badgeCount', 'Badge count'], ['groups', 'Groups'],
           ['pronouns', 'Pronouns'], ['timezone', 'Timezone'], ['title', 'Title'],
           ['profileViews', 'Profile views'], ['timeRead', 'Time read'], ['contactEmail', 'Contact email'],
@@ -3890,6 +3890,23 @@ function blueskyFormerCluesHtml(result) {
   }).join('');
 }
 
+function stableIdRecheckHtml(result, pins) {
+  const outcomes = recheckStableAccountIds(result, pins);
+  if (!outcomes.length) return '';
+  const labels = {
+    'same-id': 'Same source-reported stable ID: same platform account as this pin, not proof of the same person.',
+    'different-id': '<strong>Warning: different source-reported stable ID.</strong> This could reflect handle recycling, transfer, or rename; it does not establish who controls either account.',
+    'id-absent': 'Current stable ID absent or unknown for comparison with this pin.',
+    'no-saved-id': 'Saved stable ID absent or unknown; no comparable saved ID.',
+  };
+  const rows = outcomes.map(({ outcome, pinIndex }) => {
+    const pin = pinIndex === null ? null : pins[pinIndex];
+    const label = pin ? `${pin.name || 'Source'}${pin.username ? ` @${pin.username}` : ''}` : '';
+    return `<li>${label ? `${escHtml(label)} — ` : ''}${labels[outcome]}</li>`;
+  }).join('');
+  return `<div class="reason-codes">Local case recheck · source IDs are clues, not identity proof.<ul>${rows}</ul></div>`;
+}
+
 function makeCard(r, animDelay = 0) {
   const card = document.createElement('div');
   card.className = `result-card ${r.status}`;
@@ -3945,6 +3962,7 @@ function makeCard(r, animDelay = 0) {
     </div>
     ${displayNameHtml}
     ${profileHtml}
+    ${stableIdRecheckHtml(r, pinnedItems)}
     ${blueskyFormerCluesHtml(r)}
     ${reasonHtml}
     ${confidenceHtml}
@@ -4491,7 +4509,7 @@ function csvCell(value) {
 }
 
 function buildCsvRows(subset) {
-  const header = 'Name,Category,Status,Status confidence (%),Reasons,URL,Profile name,Bio,Picture,Location,Joined,Followers,Links,Format rule,Method,Following,Posts,Verified,Account ID,Last active,Public email,Linked accounts,Evidence hash,Classifier version,Catalogue hash,Checked at,Enrichment fetched,Field provenance,Last posted,Trust level,Badge count,Groups,Pronouns,Timezone,Title,Profile views,Time read,Admin,Moderator,Twitter username,GitHub username,Mastodon profile fields';
+  const header = 'Name,Category,Status,Status confidence (%),Reasons,URL,Profile name,Bio,Picture,Location,Joined,Followers,Links,Format rule,Method,Following,Posts,Verified,Last active,Public email,Linked accounts,Evidence hash,Classifier version,Catalogue hash,Checked at,Enrichment fetched,Field provenance,Last posted,Trust level,Badge count,Groups,Pronouns,Timezone,Title,Profile views,Time read,Admin,Moderator,Twitter username,GitHub username,Mastodon profile fields';
   const rows = subset.map(r => {
     const view = r.status === 'found' ? profileView(r) : null;
     const profile = view?.profile || null;
@@ -4511,7 +4529,7 @@ function buildCsvRows(subset) {
      p.name || '', p.bio || '', (safeCaseUrl(p.picture) === '#' ? '' : safeCaseUrl(p.picture)), p.location || '', p.joined || '',
      p.followers ?? '', Array.isArray(p.links) ? p.links.map(v => safeCaseUrl(v)).filter(v => v !== '#').join(' ') : '',
      r.formatReason || '', r.detectionMethod || '',
-     p.following ?? '', p.posts ?? '', p.verified ? 'yes' : '', p.accountId || '', p.lastActive || '', p.contactEmail || '',
+     p.following ?? '', p.posts ?? '', p.verified ? 'yes' : '', p.lastActive || '', p.contactEmail || '',
      Array.isArray(p.linkedAccounts) ? p.linkedAccounts.map(a => `${a.site}:${a.username}:${safeCaseUrl(a.url) === '#' ? '' : safeCaseUrl(a.url)}`).join(' ') : '',
      provenance.evidenceHash || e.evidenceHash || '', provenance.classifierVersion || e.classifierVersion || '',
      provenance.catalogueHash || e.catalogueHash || '', e.checkedAt || provenance.observedAt || '',
@@ -4537,6 +4555,13 @@ function exportCsvFound() {
   downloadText(csv, `probe_${safeFilenameSlug(usernameInput ? usernameInput.value : '', 'scan')}_found_${Date.now()}.csv`, 'text/csv');
 }
 
+function exportScanResult(result) {
+  const exported = exportResult(result);
+  if (exported?.profile) delete exported.profile.accountId;
+  if (exported?.enrichment?.fields) delete exported.enrichment.fields.accountId;
+  return exported;
+}
+
 function exportJson() {
   const payload = {
     schemaVersion: 1,
@@ -4560,7 +4585,7 @@ function exportJson() {
       skipped: results.filter(r => r.status === 'skipped').length,
       unknown: results.filter(r => r.status === 'unknown').length,
     },
-    results: results.map(exportResult).filter(Boolean),
+    results: results.map(exportScanResult).filter(Boolean),
   };
   downloadText(JSON.stringify(payload, null, 2), `probe_${safeFilenameSlug(payload.query, 'scan')}_all_${Date.now()}.json`, 'application/json');
 }
@@ -4583,7 +4608,7 @@ function exportJsonFound() {
     mode: currentMode,
     generatedAt: new Date().toISOString(),
     totals: { found: found.filter(r => r.status === 'found').length, deleted: found.filter(r => r.status === 'deleted').length },
-    results: found.map(exportResult).filter(Boolean),
+    results: found.map(exportScanResult).filter(Boolean),
   };
   downloadText(JSON.stringify(payload, null, 2), `probe_${safeFilenameSlug(payload.query, 'scan')}_found_${Date.now()}.json`, 'application/json');
 }

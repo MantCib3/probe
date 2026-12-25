@@ -84,7 +84,7 @@ test('registry-driven normalization retains profile shape and legacy value rules
 
   assert.equal(context.normaliseProfile({ verified: false }), null);
   assert.equal(context.normaliseProfile({ isAdmin: false }).isAdmin, false);
-  assert.equal(context.normaliseProfile({ name: 'Only a name', accountId: 'invalid id' }).accountId, null);
+  assert.equal(context.normaliseProfile({ name: 'Only a name', accountId: 'invalid\u0000id' }).accountId, null);
 });
 
 test('captured handles and Mastodon field verification survive normalization and provenance', () => {
