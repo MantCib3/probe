@@ -233,6 +233,10 @@ function normaliseEnrichment(raw, profile) {
         fetchedAt: observedAt,
         ...(fieldUrl ? { fetchedUrl: fieldUrl } : {}),
         ...(provenance.tier === 'follow_up' && fieldUrl ? { tier: 'follow_up' } : {}),
+        ...(['verified-identity', 'unverified-identity'].includes(provenance.identityVerification)
+          ? { identityVerification: provenance.identityVerification } : {}),
+        ...(['verified-public', 'unverified-visibility'].includes(provenance.visibilityVerification)
+          ? { visibilityVerification: provenance.visibilityVerification } : {}),
         ...(['account_json', 'discourse:/u/{}.json'].includes(provenance.endpoint) ? { endpoint: provenance.endpoint } : {}),
       },
     };
@@ -266,9 +270,12 @@ function profileProvenanceHtml(profile, enrichment, isCurrentCapture = false) {
       missingProvenance = true;
       continue;
     }
-    const { epistemicState, schema, source, observedAt, fetchedAt, fetchedUrl, tier } = entry.provenance;
+    const { epistemicState, schema, source, observedAt, fetchedAt, fetchedUrl, tier,
+      identityVerification, visibilityVerification } = entry.provenance;
     const parts = [enrichmentStateLabel(epistemicState), schema, provenanceSourceLabel(source)];
     if (tier === 'follow_up') parts.push('follow-up');
+    if (identityVerification) parts.push(identityVerification);
+    if (visibilityVerification) parts.push(visibilityVerification);
     const observed = formatObservedAt(observedAt || fetchedAt);
     if (observed) parts.push(`observed ${observed}`);
     const link = fetchedUrl ? ` · <a href="${escHtml(fetchedUrl)}" target="_blank" rel="noopener noreferrer">Captured URL</a>` : '';

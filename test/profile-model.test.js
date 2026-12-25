@@ -117,6 +117,7 @@ test('per-field capture URL survives normalization and renders safely for its ow
       source: { host: 'dev.to', fetchedUrl: 'https://dev.to/alice' },
       fields: { githubUsername: { value: 'alice-gh', provenance: {
         epistemicState: 'observed', schema: 'account_json', source: { host: 'dev.to' }, observedAt, fetchedUrl: url, tier: 'follow_up',
+        identityVerification: 'unverified-identity', visibilityVerification: 'unverified-visibility',
       } } } },
   });
   const url = 'https://dev.to/api/users/by_username?url=alice&x=1';
@@ -124,7 +125,10 @@ test('per-field capture URL survives normalization and renders safely for its ow
   assert.equal(view.enrichment.source.fetchedUrl, 'https://dev.to/alice');
   assert.equal(view.enrichment.fields.githubUsername.provenance.fetchedUrl, url);
   assert.equal(view.enrichment.fields.githubUsername.provenance.tier, 'follow_up');
+  assert.equal(view.enrichment.fields.githubUsername.provenance.identityVerification, 'unverified-identity');
+  assert.equal(view.enrichment.fields.githubUsername.provenance.visibilityVerification, 'unverified-visibility');
   assert.match(context.profileProvenanceHtml(view.profile, view.enrichment), /follow-up/);
+  assert.match(context.profileProvenanceHtml(view.profile, view.enrichment), /unverified-identity/);
   assert.match(context.profileProvenanceHtml(view.profile, view.enrichment), /href="https:\/\/dev\.to\/api\/users\/by_username\?url=alice&amp;x=1"/);
   for (const bad of ['https://other.example/x', 'https://dev.to:444/x', 'javascript:alert(1)', 'https://user@dev.to/x']) {
     const invalid = context.profileView(raw(bad));

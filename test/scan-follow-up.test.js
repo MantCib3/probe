@@ -3,9 +3,14 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { EventEmitter } = require('node:events');
-const { createScanFollowUp, createHostLimiter, safeTarget, stagingEnabled } = require('../lib/scan-follow-up');
+const {
+  createScanFollowUp, createHostLimiter, safeTarget, stagingEnabled, configuredFields, sourceKey, fieldKey,
+  verificationFor, publicGravatarEmail, safeProvenanceUrl,
+} = require('../lib/scan-follow-up');
 const { publicLookup, setLookupOverride } = require('../lib/net-guard');
 const { verdictProjection } = require('../lib/evidence-envelope');
+const catalogSites = require('../sites.json');
+const metadataHints = require('../metadata-hints.json');
 
 const dev = { name: 'Dev.to', sourceId: 'dev', url: 'https://dev.to/{}' };
 const mastodon = { name: 'Mastodon', sourceId: 'mastodon', url: 'https://mastodon.social/@{}' };
@@ -57,7 +62,7 @@ test('fixture-verified fields retain per-field source URL and verdict, existing 
   const result = await mock.collect(original, dev, 'alice');
   assert.deepEqual(verdictProjection(result), verdictProjection(original));
   assert.deepEqual(result.profile, { name: 'Alice', twitterUsername: 'already', githubUsername: 'alice-gh' });
-  assert.equal(result.enrichment.source.fetchedUrl, 'https://dev.to/alice');
+  assert.equal(result.enrichment.source.fetchedUrl, 'https://dev.to/api/users/by_username?url=alice');
   assert.equal(result.enrichment.fields.githubUsername.provenance.fetchedUrl, 'https://dev.to/api/users/by_username?url=alice');
   assert.equal(result.enrichment.fields.githubUsername.provenance.tier, 'follow_up');
   assert.equal(result.enrichment.fields.githubUsername.provenance.source.host, 'dev.to');
@@ -84,22 +89,33 @@ test('identity mismatch, suspended or remote Mastodon accounts and unknown sourc
   assert.equal(mock.calls.length, 0);
 });
 
-test('Mastodon verified fields retain item data, with no email or unverified mapped fields', async () => {
+test('Mastodon fields remain unscored and carry explicit identity and visibility labels', async () => {
   const mock = setup([json({ username: 'alice', acct: 'alice', email: 'a@example.com', followers_count: 7,
     fields: [{ name: 'Site', value: '<a href="https://alice.example/">Alice</a>', verified_at: '2024-01-02T03:04:05Z' }] })]);
   const result = await mock.collect(found(), mastodon, 'alice');
-  assert.deepEqual(Object.keys(result.profile), ['mastodonFields']);
+  assert.deepEqual(verdictProjection(result), verdictProjection(found()));
+  assert.deepEqual(Object.keys(result.profile), ['followers', 'mastodonFields']);
+  assert.equal(result.profile.followers, 7);
+  assert.equal(result.profile.contactEmail, undefined);
+  assert.equal(result.enrichment.verdictContribution, 'none');
   assert.equal(result.profile.mastodonFields[0].verifiedAt, '2024-01-02T03:04:05.000Z');
   assert.equal(result.enrichment.fields.mastodonFields.provenance.fetchedUrl,
     'https://mastodon.social/api/v1/accounts/lookup?acct=alice');
+  assert.equal(result.enrichment.fields.mastodonFields.provenance.identityVerification, 'verified-identity');
+  assert.equal(result.enrichment.fields.mastodonFields.provenance.visibilityVerification, 'unverified-visibility');
 });
 
 test('staging and granular source/field switches fail closed', async () => {
+  const devSourceSwitch = `PROBE_FOLLOW_UP_${sourceKey(dev)}`;
+  const devTwitterSwitch = `${devSourceSwitch}_${fieldKey('twitterUsername')}`;
+  const devGithubSwitch = `${devSourceSwitch}_${fieldKey('githubUsername')}`;
+  const allDevFieldsOff = Object.fromEntries(configuredFields(dev, env())
+    .map(field => [`${devSourceSwitch}_${fieldKey(field)}`, '0']));
   for (const changes of [
     { PROBE_STAGING: '0' }, { PROBE_SCAN_FOLLOW_UPS: '0' },
     { PROBE_SERVICE_NAME: 'production' }, { PROBE_SERVICE_NAME: undefined },
-    { PROBE_FOLLOW_UP_DEVTO: '0' },
-    { PROBE_FOLLOW_UP_DEVTO_TWITTER_USERNAME: '0', PROBE_FOLLOW_UP_DEVTO_GITHUB_USERNAME: '0' },
+    { [devSourceSwitch]: '0' },
+    allDevFieldsOff,
   ]) {
     const mock = setup([], { env: { ...env(), ...changes } }), original = found();
     assert.strictEqual(await mock.collect(original, dev, 'alice'), original);
@@ -107,7 +123,7 @@ test('staging and granular source/field switches fail closed', async () => {
   }
   assert.equal(stagingEnabled({ ...env(), RENDER_SERVICE_NAME: 'production' }, true), false);
   const mock = setup([json({ username: 'alice', twitter_username: 'x', github_username: 'y' })],
-    { env: { ...env(), PROBE_FOLLOW_UP_DEVTO_TWITTER_USERNAME: '0' } });
+    { env: { ...env(), [devTwitterSwitch]: '0' } });
   assert.deepEqual((await mock.collect(found(), dev, 'alice')).profile, { githubUsername: 'y' });
 });
 
@@ -125,6 +141,12 @@ test('redirects must retain exact HTTPS authority and each hop consumes host bud
   assert.equal(safeTarget('https://dev.to:444/a', 'https://dev.to'), null);
 });
 
+test('provenance URLs redact sensitive query parameters', () => {
+  assert.equal(safeProvenanceUrl('https://example.test/api?username=alice&api_key=secret&access_token=token'),
+    'https://example.test/api?username=alice&api_key=%5Bredacted%5D&access_token=%5Bredacted%5D');
+  assert.equal(safeProvenanceUrl('https://example.test/api#access_token=secret'), 'https://example.test/api');
+});
+
 test('scan and host budgets are shared only within each collector', async () => {
   const mock = setup(Array.from({ length: 5 }, () => json({ username: 'alice' })));
   for (const site of [dev, dev, dev, mastodon, mastodon, mastodon]) await mock.collect(found(), site, 'alice');
@@ -136,11 +158,11 @@ test('scan and host budgets are shared only within each collector', async () => 
 });
 
 test('suppression, abort, transport errors, invalid or oversized responses preserve the verdict', async () => {
-  for (const response of ['error', { body: '{' }, { body: 'x'.repeat(65537) },
+  for (const [index, response] of ['error', { body: '{' }, { body: 'x'.repeat(65537) },
     { ...json({ username: 'alice', github_username: 'x' }), complete: false },
-    { ...json({ username: 'alice', github_username: 'x' }), headers: { 'content-type': 'text/html' } }]) {
+    { ...json({ username: 'alice', github_username: 'x' }), headers: { 'content-type': 'text/html' } }].entries()) {
     const mock = setup([response]), original = found();
-    assert.strictEqual(await mock.collect(original, dev, 'alice'), original);
+    assert.strictEqual(await mock.collect(original, dev, 'alice'), original, `invalid response fixture ${index}`);
   }
   const suppressed = setup([], { isSuppressed: () => true }), original = found();
   assert.strictEqual(await suppressed.collect(original, dev, 'alice'), original);
@@ -179,4 +201,57 @@ test('DNS guard rejects private answers even on an allowed hostname', async t =>
   t.after(() => setLookupOverride(null));
   await assert.rejects(new Promise((resolve, reject) =>
     publicLookup('dev.to', {}, (error, address) => error ? reject(error) : resolve(address))));
+});
+
+test('all 49 mapped source allowlists and field kill switches are enabled by default', () => {
+  const mapped = Object.entries(metadataHints.sites).filter(([, hint]) => hint.followUp);
+  assert.equal(mapped.length, 49);
+  for (const [name, hint] of mapped) {
+    const site = catalogSites.find(candidate => candidate.name === name);
+    assert.ok(site, `missing catalogue source ${name}`);
+    const fields = Object.keys(hint.followUp.fields);
+    assert.deepEqual(configuredFields(site, env()), fields, name);
+    for (const field of fields) {
+      const sourceSwitch = `PROBE_FOLLOW_UP_${sourceKey(site)}`;
+      const fieldSwitch = `${sourceSwitch}_${fieldKey(field)}`;
+      assert.deepEqual(configuredFields(site, { ...env(), [sourceSwitch]: '0' }), [], `${name} source kill switch`);
+      assert.equal(configuredFields(site, { ...env(), [fieldSwitch]: '0' }).includes(field), false,
+        `${name}.${field} field kill switch`);
+      const labels = verificationFor(site, field);
+      assert.ok(['verified-identity', 'unverified-identity'].includes(labels.identity));
+      assert.ok(['verified-public', 'unverified-visibility'].includes(labels.visibility));
+    }
+  }
+});
+
+test('all mapped sources reject wrong-account fixture responses without changing verdicts', async () => {
+  const mapped = Object.entries(metadataHints.sites).filter(([, hint]) => hint.followUp);
+  for (const [name] of mapped) {
+    const site = catalogSites.find(candidate => candidate.name === name);
+    const mock = setup([json({ username: 'wrong-account', preferredUsername: 'wrong-account' })]);
+    const original = found();
+    assert.strictEqual(await mock.collect(original, site, 'alice'), original, name);
+    assert.equal(mock.calls.length, 1, name);
+  }
+});
+
+test('Gravatar captures only explicitly public contact email from the matching public profile', async () => {
+  const profile = emails => JSON.stringify({ entry: [{ preferredUsername: 'alice', displayName: 'Alice', emails }] });
+  assert.equal(publicGravatarEmail(profile([
+    { value: 'public@example.test', public: true }, { value: 'private@example.test', public: false },
+  ]), 'alice'), 'public@example.test');
+  assert.equal(publicGravatarEmail(profile([{ value: 'private@example.test' }]), 'alice'), null);
+  assert.equal(publicGravatarEmail(profile([{ value: 'public@example.test', public: true }])
+    .replace('alice', 'bob'), 'alice'), null);
+
+  const gravatar = catalogSites.find(site => site.name === 'Gravatar');
+  const mock = setup([json({ entry: [{
+    preferredUsername: 'alice', displayName: 'Alice',
+    emails: [{ value: 'public@example.test', public: true }, { value: 'private@example.test', public: false }],
+  }] })]);
+  const result = await mock.collect(found(), gravatar, 'alice');
+  assert.equal(result.profile.contactEmail, 'public@example.test');
+  assert.equal(result.enrichment.verdictContribution, 'none');
+  assert.equal(result.enrichment.fields.contactEmail.provenance.visibilityVerification, 'verified-public');
+  assert.equal(result.enrichment.fields.contactEmail.provenance.identityVerification, 'verified-identity');
 });
