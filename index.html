@@ -560,6 +560,17 @@
         </details>
       </section>
       <section class="np-analyst-section">
+        <details id="npAuthoredActivity" hidden>
+          <summary>Public authored-activity clues</summary>
+          <p class="np-analyst-note">User-initiated per pinned, found Discourse or Reddit profile only. Public/indexed only, never all; at most 25 bounded clues per request. Results stay in this browser and case export. These are Tier B observations, not identity proof and never affect a verdict. Sensitive hosts are suppressed; robots rules, per-host limits and the auxiliary security check apply. An initial access-policy check may require you to request activity again.</p>
+          <label for="npDiscoursePinSelect">Pinned public profile</label>
+          <select id="npDiscoursePinSelect"></select>
+          <button type="button" id="npFetchDiscourseActivity">Fetch public authored activity</button>
+          <p id="npDiscourseActivityStatus" aria-live="polite"></p>
+          <div id="npDiscourseActivityList"></div>
+        </details>
+      </section>
+      <section class="np-analyst-section">
         <details id="npNextProbe">
           <summary>Next probe</summary>
           <p class="np-analyst-note">Suggested next manual checks, ordered by how much a result could change the picture. PROBE does not fetch or open these sources; opening a source is a visit from your browser and may be visible to that source. Order is a heuristic, not a probability that an account exists.</p>
@@ -615,6 +626,6 @@
     </div>
   </div>
 
-  <script src="script.min.js?v=56" defer></script>
+  <script src="script.min.js?v=57" defer></script>
 </body>
 </html>
