@@ -2,13 +2,14 @@
 
 Enrichment is available only for found results and contains observed/extracted
 clues from the identity-matched, hinted body already captured by the scan. It
-does not make follow-up requests, expand APIs or oEmbed, perform generic
+does not generally make follow-up requests, expand APIs or oEmbed, perform generic
 extraction, or backfill missing fields. Clues do not contribute to or change
 the verdict, status confidence, reason codes, or evidence. Status confidence
 is confidence in one source's status only; it does not show that accounts
 belong to the same person.
 
-Scans do not fetch follow-up endpoints today: fields mapped only there, such as
+Except for the Bluesky PLC lookup below, scans do not fetch follow-up endpoints:
+fields mapped only there, such as
 Mastodon `mastodonFields`, Dev.to `twitterUsername`/`githubUsername`, and
 Gravatar `accountId`/`contactEmail`, are not collected from their normal HTML
 scan responses. The mappings exist, but follow-up fetching is deferred pending
@@ -16,6 +17,27 @@ the field-precision audit. If a scan body is already matching JSON, its
 follow-up account mapping can be reused without another request. Profile and
 enrichment capture is suppressed for `forum.breastcancernow.org` and
 `www.sextfun.com`; verdicts are unaffected.
+
+For a found Bluesky result, the normal `getProfile` JSON response can contain
+the account's DID. When its captured handle matches the requested default
+`bsky.social` handle and the DID is a valid `did:plc:`, the scan makes one
+public request to `https://plc.directory/<did>/log/audit`. It emits unscored
+former-username clues from non-nullified operations, with the DID, audit URL,
+operation CIDs when present, and the first-seen and superseding operation
+timestamps. The timestamps are directory acceptance times, not proof of
+account creation or first use. A former handle may now belong to someone else:
+it is a lead, not identity proof, and is never automatically probed. Current
+handles are excluded. No DID means no lookup; `did:web:` and other DIDs are
+unsupported. A failed, blocked, incomplete, oversized, or malformed lookup
+emits no clue and does not establish that no former handles exist.
+
+The [PLC specification](https://github.com/did-method-plc/plc-spec/blob/e0b3b956e33365a78f7db8fe18f0fea519bd3e3d/plc.md#L201-L207)
+and [reference server](https://github.com/did-method-plc/did-method-plc/blob/0a286ed74ef605348a18e664691450cf98094e51/packages/server/src/routes.ts#L210-L243)
+describe the audit endpoint; the
+[reference fixture](https://github.com/did-method-plc/did-method-plc/blob/0a286ed74ef605348a18e664691450cf98094e51/interop_tests/audit_log/valid/log_bskyapp.json)
+shows its array of `did`, `operation`, `cid`, `nullified`, and `createdAt`.
+The specification duplicates the audit path for the valid-only log; the
+reference server implements that log at `/log` and the audit at `/log/audit`.
 
 The `profile_enrichment` envelope has `schemaVersion`, `kind`,
 `verdictContribution: "none"`, `observedAt`, `fetchedAt` (the same
@@ -51,6 +73,6 @@ formulas are neutralised, and enrichment URLs require HTTPS without credentials
 or private/loopback hostnames and address literals.
 
 Deferred: Tier-1 follow-up (pending the ≥98% field-precision audit), Tier-2
-API/oEmbed, Tier-3 generic extraction, former usernames, comment/dork clues,
+API/oEmbed, Tier-3 generic extraction, other former usernames, comment/dork clues,
 entity resolution, avatar proxy, paid/engine enrichment, and production
 promotion.
