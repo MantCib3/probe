@@ -32,7 +32,6 @@
       <p class="editorial-deck">This page describes what PROBE does now, what is being tested and what is not planned. It will be updated as work moves from development into production.</p>
       <p>Figures on this page are as at 18 December 2026.</p>
     </header>
-<<<<<<< HEAD
     <div class="article-copy">
       <h2>Available in production</h2>
       <p>As at 18 December 2026, PROBE searches a username across 425 active sources in production. Of these, 382 can be checked automatically and 43 require a manual check. Staging, a separate test system, had 424 active sources, including 50 manual-only sources, on the same date; the figures describe different systems.</p>
@@ -55,61 +54,6 @@
       <p>An application programming interface (API) will be considered last, after the meaning of results and evidence records is stable. Any partner access would be subject to separate terms and controls.</p>
       <h2>Accuracy information</h2>
       <p>Accuracy figures will be published with the test date, the number of cases tested and the method used. A single percentage without that information does not describe the reliability of the service.</p>
-=======
-
-    <div class="roadmap-track">
-      <svg class="roadmap-line" viewBox="0 0 150 1200" preserveAspectRatio="none" aria-hidden="true"><path d="M75 0 C10 80 140 130 75 210 S10 340 75 420 S140 550 75 630 S10 760 75 840 S140 970 75 1050 S30 1150 75 1200"/></svg>
-      <div class="roadmap-list">
-        <article class="roadmap-stop">
-          <button class="milestone" aria-expanded="false" aria-controls="roadmap-core"><span class="milestone-top"><span class="milestone-state shipped">Shipped</span><span class="milestone-toggle" aria-hidden="true">+</span></span><span class="milestone-title">Core search and live evidence</span></button>
-          <div class="milestone-detail" id="roadmap-core" hidden><p>424 active sources: 373 automatic checks and 51 deliberate manual-only links. Results stream live with category and status filters, reason codes, and CSV/JSON export.</p></div>
-        </article>
-        <article class="roadmap-stop">
-          <button class="milestone" aria-expanded="false" aria-controls="roadmap-reliability"><span class="milestone-top"><span class="milestone-state shipped">Shipped</span><span class="milestone-toggle" aria-hidden="true">+</span></span><span class="milestone-title">Careful result checking</span></button>
-          <div class="milestone-detail" id="roadmap-reliability" hidden><p>Each site has its own rules for response codes, page wording, redirects, and challenge pages. When the evidence is unclear or blocked, PROBE says so instead of guessing.</p></div>
-        </article>
-        <article class="roadmap-stop">
-          <button class="milestone" aria-expanded="false" aria-controls="roadmap-workspace"><span class="milestone-top"><span class="milestone-state shipped">Shipped</span><span class="milestone-toggle" aria-hidden="true">+</span></span><span class="milestone-title">Investigation workspace</span></button>
-          <div class="milestone-detail" id="roadmap-workspace" hidden><p>Case notes, pinned profiles, manual pivots, evidence inspection, downloadable results, and result-reporting are available in the current interface.</p></div>
-        </article>
-        <article class="roadmap-stop">
-          <button class="milestone" aria-expanded="false" aria-controls="roadmap-baseline"><span class="milestone-top"><span class="milestone-state shipped">Shipped</span><span class="milestone-toggle" aria-hidden="true">+</span></span><span class="milestone-title">A measured starting point</span></button>
-          <div class="milestone-detail" id="roadmap-baseline" hidden><p>Across 947 tests, PROBE was correct in 95.34% of the cases where it gave a clear answer. It reached a clear answer 72.44% of the time and produced no false matches in the test set.</p></div>
-        </article>
-        <article class="roadmap-stop">
-          <button class="milestone" aria-expanded="false" aria-controls="roadmap-hardening"><span class="milestone-top"><span class="milestone-state progress">In progress</span><span class="milestone-toggle" aria-hidden="true">+</span></span><span class="milestone-title">Fixing unreliable site checks</span></button>
-          <div class="milestone-detail" id="roadmap-hardening" hidden><p>We are reviewing apparent missed accounts and testing alternative routes for sites that block or limit requests. Forty-two blocked sources are being retained as candidates for targeted proxy testing; other persistently blocked sources have been removed from the active catalog rather than repeatedly scanned.</p></div>
-        </article>
-        <article class="roadmap-stop">
-          <button class="milestone" aria-expanded="false" aria-controls="roadmap-profile"><span class="milestone-top"><span class="milestone-state pilot">Pilot</span><span class="milestone-toggle" aria-hidden="true">+</span></span><span class="milestone-title">Profile details on found results</span></button>
-          <div class="milestone-detail" id="roadmap-profile" hidden><p>Found results can now show a profile picture, name, short bio, and a few public facts, read from the page the scan already loads or one follow-up page. Each source’s rules are tested against real and made-up accounts first, and nothing is stored. Coverage is still partial while we watch how it behaves on live traffic.</p></div>
-        </article>
-        <article class="roadmap-stop">
-          <button class="milestone" aria-expanded="false" aria-controls="roadmap-health"><span class="milestone-top"><span class="milestone-state next">Next</span><span class="milestone-toggle" aria-hidden="true">+</span></span><span class="milestone-title">Automatic source checks</span></button>
-          <div class="milestone-detail" id="roadmap-health" hidden><p>Run known real and missing usernames on a schedule, watch for changes in site responses, and create a review list when tests go stale. The aim is to catch site changes before users have to report them.</p></div>
-        </article>
-        <article class="roadmap-stop">
-          <button class="milestone" aria-expanded="false" aria-controls="roadmap-infra"><span class="milestone-top"><span class="milestone-state next">Next</span><span class="milestone-toggle" aria-hidden="true">+</span></span><span class="milestone-title">More reliable scan handling</span></button>
-          <div class="milestone-detail" id="roadmap-infra" hidden><p>Move long-running scans and usage limits out of a single server process. Add proper job queues, cancellation, shared limits, and short-term result caching before supporting heavier use.</p></div>
-        </article>
-        <article class="roadmap-stop">
-          <button class="milestone" aria-expanded="false" aria-controls="roadmap-bulk"><span class="milestone-top"><span class="milestone-state next">Next</span><span class="milestone-toggle" aria-hidden="true">+</span></span><span class="milestone-title">Batch search and API access</span></button>
-          <div class="milestone-detail" id="roadmap-bulk" hidden><p>Search a limited list of usernames, follow each job’s progress, and export the combined results. A documented API would provide secure access with clear usage limits and a stable response format.</p></div>
-        </article>
-        <article class="roadmap-stop">
-          <button class="milestone" aria-expanded="false" aria-controls="roadmap-collect"><span class="milestone-top"><span class="milestone-state">Exploring</span><span class="milestone-toggle" aria-hidden="true">+</span></span>          <span class="milestone-title">Deeper profile details and screenshots</span></button>
-                    <div class="milestone-detail" id="roadmap-collect" hidden><p>Reach details that need a full browser to appear, such as pages built by scripts or sites that block normal requests, with optional screenshots. This would run only when someone asks for it on a specific result.</p></div>
-        </article>
-        <article class="roadmap-stop">
-          <button class="milestone" aria-expanded="false" aria-controls="roadmap-community"><span class="milestone-top"><span class="milestone-state">Exploring</span><span class="milestone-toggle" aria-hidden="true">+</span></span><span class="milestone-title">Community suggestions and access plans</span></button>
-          <div class="milestone-detail" id="roadmap-community" hidden><p>Let people suggest new sites, then test each suggestion before adding it. Free and expanded access plans will only be considered once running costs, abuse prevention, and reliability are understood.</p></div>
-        </article>
-        <article class="roadmap-stop">
-          <button class="milestone" aria-expanded="false" aria-controls="roadmap-long"><span class="milestone-top"><span class="milestone-state">Long term</span><span class="milestone-toggle" aria-hidden="true">+</span></span><span class="milestone-title">Account connection research</span></button>
-          <div class="milestone-detail" id="roadmap-long" hidden><p>Looking for signs that accounts may belong to the same person would be a separate phase, not a small addition to username search. It would need clear rules for consent, data retention, safety, legal review, and human verification before any release.</p></div>
-        </article>
-      </div>
->>>>>>> origin/main
     </div>
   </main>
   <footer class="footer"><div class="container footer-inner"><div class="footer-brand"><span class="footer-logo">PROBE</span><p>Open-source username research with evidence-aware results.</p></div><nav class="footer-links" aria-label="Footer navigation"><div><span class="footer-label">Explore</span><a href="/#search">Search</a><a href="/#about">About</a><a href="/#sites">Platforms</a></div><div><span class="footer-label">Follow the work</span><a href="/blog/">Blog</a><a href="/roadmap" aria-current="page">Roadmap</a></div><div><span class="footer-label">Use responsibly</span><a href="/privacy">Privacy &amp; acceptable use</a><a href="/terms">Terms</a><a href="/#contact">Contact</a></div></nav></div><div class="container footer-bottom"><span>Public data is a lead, not proof. Verify before drawing conclusions.</span><span>&copy; 2026 PROBE</span></div></footer>

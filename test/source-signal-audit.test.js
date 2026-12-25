@@ -112,10 +112,7 @@ test('real catalogue parses and tiers do not exceed automatic sources', () => {
   assert.deepEqual({ active: audit.active, automatic: audit.automatic, manual: audit.manual },
     { active: 424, automatic: 373, manual: 51 });
   assert.deepEqual(audit.tiers, { 1: 0, 2: 36, 3: 144 });
-<<<<<<< HEAD
   assert.equal(audit.rows.some(row => row.name === 'Wikimapia'), false);
-=======
->>>>>>> origin/main
   assert.deepEqual(audit.rows.filter(row => row.tier === 1).map(row => row.name), []);
   const exercism = sites.filter(site => site.name === 'Exercism');
   assert.equal(exercism.length, 1);

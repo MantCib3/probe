@@ -11,14 +11,9 @@ const suppression = require('../lib/suppression');
 const originalFetch = fetchModule.fetchText;
 const originalSuppressed = suppression.isSuppressed;
 let fetchStub;
-<<<<<<< HEAD
 let suppressed = false;
 fetchModule.fetchText = (...args) => fetchStub(...args);
 suppression.isSuppressed = () => suppressed;
-=======
-fetchModule.fetchText = (...args) => fetchStub(...args);
-suppression.isSuppressed = () => false;
->>>>>>> origin/main
 const { handleDorkSearch, extractLiteEntries, extractBingEntries, isUpstreamFailureBody } = require('../lib/routes/dork-search');
 fetchModule.fetchText = originalFetch;
 suppression.isSuppressed = originalSuppressed;
@@ -109,31 +104,6 @@ function request(engine, responses) {
   });
 }
 
-<<<<<<< HEAD
-test('each tab queries only its own engine, in provider order', async () => {
-  for (const [engine, urls, provider, resultUrl] of [
-    ['google', ['https://r.jina.ai/https://www.google.com/search?q=%22torvalds%22'], 'proxy-google', 'https://example.org/a'],
-    ['yandex', ['https://r.jina.ai/http://yandex.com/search/?text=%22torvalds%22'], 'proxy-yandex', 'https://example.org/a'],
-    ['ddg', ['https://lite.duckduckgo.com/lite/?q=%22torvalds%22', 'https://r.jina.ai/https://duckduckgo.com/html/?q=%22torvalds%22'], 'proxy-ddg', 'https://duckduckgo.com/l/?uddg=https%3A%2F%2Fexample.org%2Fa'],
-    ['bing', ['https://www.bing.com/search?q=%22torvalds%22&setlang=en-US&cc=US', 'https://r.jina.ai/http://www.bing.com/search?q=%22torvalds%22'], 'proxy-bing', bingLink('https://example.org/a').replace(/&amp;/g, '&')],
-  ]) {
-    const result = await request(engine, [...Array(urls.length - 1).fill('{"code":429}'), `## [Result](${resultUrl})\nSnippet`]);
-    assert.equal(result.status, 200);
-    assert.equal(result.body.results[0].engine, engine);
-    assert.equal(result.body.requestedEngine, engine);
-    assert.equal(result.body.results[0].requestedEngine, engine);
-    assert.equal(result.body.provider, provider);
-    assert.equal(result.body.results[0].provider, provider);
-    assert.equal(result.body.results[0].url, 'https://example.org/a');
-    assert.deepEqual(result.calls.map(call => call[0]), urls);
-    for (const call of result.calls) assert.deepEqual(call.slice(1), [6500, 4, {}]);
-  }
-  for (const [engine, html, provider] of [['ddg', fixture, 'lite-ddg'], ['bing', bingFixture, 'bing-html']]) {
-    const result = await request(engine, [html]);
-    assert.equal(result.calls.length, 1);
-    assert.equal(result.body.provider, provider);
-    assert.equal(result.body.results[0].provider, provider);
-=======
 test('all engines try Lite, Bing HTML, then proxy and keep their requested engine', async () => {
   for (const engine of ['google', 'ddg', 'bing', 'yandex']) {
     const url = engine === 'bing' ? bingLink('https://example.org/a').replace(/&amp;/g, '&')
@@ -144,6 +114,8 @@ test('all engines try Lite, Bing HTML, then proxy and keep their requested engin
     assert.equal(result.status, 200);
     assert.equal(result.body.results[0].engine, engine);
     assert.equal(result.body.results[0].url, 'https://example.org/a');
+    assert.equal(result.body.provider, `proxy-${engine}`);
+    assert.equal(result.body.results[0].provider, `proxy-${engine}`);
     assert.equal(result.calls.length, 3);
     assert.equal(result.calls[0][0], 'https://lite.duckduckgo.com/lite/?q=%22torvalds%22');
     assert.equal(result.calls[1][0], 'https://www.bing.com/search?q=%22torvalds%22&setlang=en-US&cc=US');
@@ -153,28 +125,16 @@ test('all engines try Lite, Bing HTML, then proxy and keep their requested engin
     assert.equal(bing.body.results[0].engine, engine);
     assert.equal(bing.body.results[0].url, 'https://example.org/a');
     assert.equal(bing.calls.length, 2);
->>>>>>> origin/main
+  }
+  for (const [engine, html, provider] of [['ddg', fixture, 'lite-ddg'], ['bing', bingFixture, 'bing-html']]) {
+    const result = await request(engine, [html]);
+    assert.equal(result.calls.length, 1);
+    assert.equal(result.body.provider, provider);
+    assert.equal(result.body.results[0].provider, provider);
   }
 });
 
 test('all failed attempts produce 502, but a genuine empty page is not a failure', async () => {
-<<<<<<< HEAD
-  const failure = await request('google', ['{"code":429}']);
-  assert.equal(failure.status, 502);
-  assert.deepEqual(failure.body, { ok: false, error: 'Dork lookup failed.' });
-  const unmarked = await request('google', ['<html>bot wall</html>']);
-  assert.equal(unmarked.status, 502);
-  assert.deepEqual(unmarked.body, { ok: false, error: 'Dork lookup failed.' });
-  const empty = await request('bing', ['<html>No results found</html>', '{"code":429}']);
-  assert.equal(empty.status, 200);
-  assert.deepEqual(empty.body, { ok: true, results: [] });
-  suppressed = true;
-  const hidden = await request('bing', []);
-  suppressed = false;
-  assert.equal(hidden.calls.length, 0);
-  assert.deepEqual(hidden.body, empty.body);
-  const recovered = await request('bing', ['<html>No results found</html>', `## [Result](${bingLink('https://example.org/a').replace(/&amp;/g, '&')})\nSnippet`]);
-=======
   const failure = await request('google', ['{"code":429}', new Error('unavailable'), '{"status":42903}']);
   assert.equal(failure.status, 502);
   assert.deepEqual(failure.body, { ok: false, error: 'Dork lookup failed.' });
@@ -184,8 +144,12 @@ test('all failed attempts produce 502, but a genuine empty page is not a failure
   const empty = await request('bing', ['<html>No results found</html>', '{"code":429}', '<html>bot wall</html>']);
   assert.equal(empty.status, 200);
   assert.deepEqual(empty.body.results, []);
+  suppressed = true;
+  const hidden = await request('bing', []);
+  suppressed = false;
+  assert.equal(hidden.calls.length, 0);
+  assert.deepEqual(hidden.body, empty.body);
   const recovered = await request('google', ['<html>No results found</html>', bingFixture]);
->>>>>>> origin/main
   assert.equal(recovered.body.results[0].url, 'https://example.org/a');
 });
 
@@ -199,7 +163,6 @@ function between(source, start, end) {
   return source.slice(from, to);
 }
 
-<<<<<<< HEAD
 test('route and tab handler preserve failure handling and explicit-search consent', () => {
   assert.match(route, /lite\.duckduckgo\.com\/lite/);
   assert.match(route, /if \(!receivedPage && lastError\) throw lastError/);
@@ -209,17 +172,6 @@ test('route and tab handler preserve failure handling and explicit-search consen
   assert.match(tabs, /renderDorkResults\(searched, false\)/);
   assert.doesNotMatch(tabs, /\bfetch\s*\(|\brunDorkSearch\s*\(/);
   assert.equal((script.match(/\brunDorkSearch\(\)/g) || []).length, 2);
-=======
-test('route and tab handler preserve failure handling and search on cache miss', () => {
-  assert.match(route, /lite\.duckduckgo\.com\/lite/);
-  assert.match(route, /if \(!receivedPage && lastError\) throw lastError/);
-  assert.match(route, /ok: false, error: 'Dork lookup failed\.'/);
-  const tabs = between(script, 'if (dorkTabs) {', '\n  // Cancel / Done button');
-  assert.match(tabs, /dorkResultsCache\.has\(cacheKey\)/);
-  assert.match(tabs, /renderDorkResults\(true, false\)/);
-  assert.match(tabs, /else if \(lastScannedTarget\) runDorkSearch\(\)/);
-  assert.doesNotMatch(tabs, /\bfetch\s*\(/);
->>>>>>> origin/main
 });
 
 test('search caches empty results and drops responses from a new scan', async () => {
@@ -229,7 +181,6 @@ test('search caches empty results and drops responses from a new scan', async ()
   const context = vm.createContext({
     fetch: () => new Promise(resolve => { resolveFetch = resolve; }),
     AbortSignal,
-<<<<<<< HEAD
     dorkSearchBtn: {},
     dorkTabs: null,
     dorkStatus: {},
@@ -237,12 +188,6 @@ test('search caches empty results and drops responses from a new scan', async ()
     renderDorkResults: searched => rendered.push(searched),
   });
   vm.runInContext("let lastScannedTarget = 'alice', activeDorkEngine = 'google', dorkResults = [], dorkProvider = '', dorkSearchGeneration = 0; const dorkResultsCache = new Map();", context);
-=======
-    dorkStatus: {},
-    renderDorkResults: searched => rendered.push(searched),
-  });
-  vm.runInContext("let lastScannedTarget = 'alice', activeDorkEngine = 'google', dorkResults = [], dorkSearchGeneration = 0; const dorkResultsCache = new Map();", context);
->>>>>>> origin/main
   vm.runInContext(search, context);
   let pending = vm.runInContext('runDorkSearch()', context);
   resolveFetch({ ok: true, json: async () => ({ ok: true, results: [] }) });
@@ -258,41 +203,25 @@ test('search caches empty results and drops responses from a new scan', async ()
   assert.deepEqual(rendered, [true]);
 });
 
-<<<<<<< HEAD
 test('switching tabs restores cached results without searching', () => {
   const tabs = between(script, 'if (dorkTabs) {', '\n  if (dorkSearchBtn)');
   let click;
   const rendered = [];
-=======
-test('switching tabs restores cached results and searches on cache miss', () => {
-  const tabs = between(script, 'if (dorkTabs) {', '\n  // Cancel / Done button');
-  let click;
-  const rendered = [];
-  const searched = [];
->>>>>>> origin/main
   const context = vm.createContext({
     dorkTabs: {
       addEventListener: (_, handler) => { click = handler; },
       querySelectorAll: () => [],
     },
-<<<<<<< HEAD
     updateDorkPanel() {},
     renderDorkResults: (searched, previews) => rendered.push({ searched, previews, count: vm.runInContext('dorkResults.length', context) }),
   });
   vm.runInContext("let lastScannedTarget = 'alice', activeDorkEngine = 'google', dorkResults = [], dorkProvider = ''; const dorkResultsCache = new Map([['alice\\ngoogle', {results: [{url: 'https://example.org'}], provider: 'proxy-google'}], ['alice\\nddg', {results: [], provider: ''}]]);", context);
-=======
-    runDorkSearch: () => searched.push(vm.runInContext('activeDorkEngine', context)),
-    renderDorkResults: (searched, previews) => rendered.push({ searched, previews, count: vm.runInContext('dorkResults.length', context) }),
-  });
-  vm.runInContext("let lastScannedTarget = 'alice', activeDorkEngine = 'google', dorkResults = []; const dorkResultsCache = new Map([['alice\\ngoogle', [{url: 'https://example.org'}]], ['alice\\nddg', []]]);", context);
->>>>>>> origin/main
   vm.runInContext(tabs, context);
   for (const engine of ['ddg', 'bing', 'google']) {
     click({ target: { closest: () => ({ disabled: false, dataset: { engine } }) } });
   }
   assert.deepEqual(rendered, [
     { searched: true, previews: false, count: 0 },
-<<<<<<< HEAD
     { searched: false, previews: false, count: 0 },
     { searched: true, previews: false, count: 1 },
   ]);
@@ -334,9 +263,3 @@ for (const filename of ['script.js', 'script.min.js']) {
     assert.equal(vm.runInContext("dorkResultsCache.get('alice\\ngoogle').provider", context), 'proxy-google');
   });
 }
-=======
-    { searched: true, previews: false, count: 1 },
-  ]);
-  assert.deepEqual(searched, ['bing']);
-});
->>>>>>> origin/main
