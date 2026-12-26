@@ -145,7 +145,7 @@ test('paid panel stays hidden until either paid feature flag is enabled', () => 
 });
 
 test('case-file storage disclosure identifies the soft cap and visible failure warning', () => {
-  assert.match(read('index.html'), /soft 25 MiB target; metadata can exceed it/);
+  assert.match(read('index.html'), /soft 25-megabyte \(MiB\) target; profile details \(metadata\) can exceed it/);
   assert.match(read('index.html'), /Browser storage failures show a visible warning/);
   assert.match(read('index.html'), /download screenshots separately/);
   assert.match(read('index.html'), /id="npCaseWarning" role="alert"/);
