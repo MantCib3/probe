@@ -1,5 +1,8 @@
 'use strict';
 
+process.env.NODE_ENV = 'test';
+process.env.PROBE_STAGING = '1';
+
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
@@ -11,6 +14,7 @@ const {
   profileIdentity, authoredAction, requestPublic,
 } = require('../lib/discourse-activity');
 const { handleDiscourseActivity } = require('../lib/routes/discourse-activity');
+const { createEliteFixture } = require('./helpers/elite-access-fixture');
 const { classify } = require('../lib/classifier');
 const root = path.join(__dirname, '..');
 const analystCore = fs.readFileSync(path.join(root, 'client', 'analyst-core.js'), 'utf8');
@@ -192,8 +196,9 @@ test('cold policy check and subsequent fetch each obey the two-request per-actio
 });
 
 test('aux route verifies Turnstile action and emits no-store response', async () => {
+  const gate = await createEliteFixture();
   const req = Readable.from([Buffer.from(JSON.stringify({ ...input, cfToken: 'token' }))]);
-  req.headers = {};
+  req.headers = { 'x-probe-elite-token': gate.token };
   req.socket = { remoteAddress: '127.0.0.1' };
   const res = {
     destroyed: false, writableEnded: false, headers: {},
@@ -203,6 +208,7 @@ test('aux route verifies Turnstile action and emits no-store response', async ()
   };
   let verifyArgs;
   await handleDiscourseActivity(req, res, {
+    eliteAccess: gate.access,
     reserve: () => ({ ok: true, release() {}, refund() {} }),
     verify: async (...args) => { verifyArgs = args; return true; },
     fetchActivity: async target => ({ handle: target.username, items: [] }),

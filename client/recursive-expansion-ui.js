@@ -476,7 +476,8 @@ async function runRecursiveExpansion() {
       method: 'POST',
       credentials: 'same-origin',
       cache: 'no-store',
-      headers: { 'Content-Type': 'application/json' },
+      headers: typeof probeEliteHeaders === 'function'
+        ? probeEliteHeaders({ 'Content-Type': 'application/json' }) : { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         username: String(lastScannedTarget || ''),
         seeds,

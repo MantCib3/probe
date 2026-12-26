@@ -50,7 +50,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=Outfit:wght@400;500;600;700&family=Bebas+Neue&display=swap">
-  <link rel="stylesheet" href="styles.min.css?v=34">
+  <link rel="stylesheet" href="styles.min.css?v=35">
   <!-- Cloudflare Turnstile — replace data-sitekey with your own key from dash.cloudflare.com -->
   <script src="https://challenges.cloudflare.com/turnstile/v0/api.js" defer></script>
 </head>
@@ -327,6 +327,45 @@
         <p id="recursiveExpansionProgress" role="status" aria-live="polite"></p>
         <p id="recursiveExpansionStatus" role="status" aria-live="polite"></p>
         <div id="recursiveExpansionNodes" class="recursive-expansion-nodes" aria-live="polite"></div>
+      </section>
+
+      <section id="eliteAccessPanel" class="elite-access-panel" aria-labelledby="eliteAccessHeading" hidden>
+        <h2 id="eliteAccessHeading">Staging research access application</h2>
+        <p>This staging-only review applies to authored activity, archive trace, and recursive expansion. Approval does not bypass source policy, rate limits, suppression, or the security challenge. No email address is requested. Applications and audit records remain until an operator explicitly purges them; there is no automatic deletion in this slice.</p>
+        <div class="elite-access-columns">
+          <form id="eliteApplicationForm">
+            <label for="eliteApplicantName">Applicant name</label>
+            <input id="eliteApplicantName" name="name" maxlength="100" required autocomplete="name">
+            <label for="eliteApplicantOrganisation">Organisation</label>
+            <input id="eliteApplicantOrganisation" name="organisation" maxlength="120" required autocomplete="organization">
+            <label for="eliteApplicantPurpose">Purpose and use case</label>
+            <textarea id="eliteApplicantPurpose" name="purpose" maxlength="1000" rows="4" required></textarea>
+            <label class="elite-access-acknowledgement">
+              <input id="eliteApplicantAcknowledgement" type="checkbox" required>
+              I will not use this access for people-by-name searches, face identification, private or login-walled content, breach/stealer data, impersonation or moles, or WAF/access-control bypass.
+            </label>
+            <button type="submit" class="btn">Submit application</button>
+          </form>
+          <div>
+            <h3>Out-of-scope uses</h3>
+            <ul>
+              <li>People-by-name search</li>
+              <li>Face identification</li>
+              <li>Private or login-walled content</li>
+              <li>Breach or stealer data</li>
+              <li>Impersonation or moles</li>
+              <li>WAF or access-control bypass</li>
+            </ul>
+            <label for="eliteSessionToken">Applicant token for this browser tab</label>
+            <input id="eliteSessionToken" type="password" maxlength="128" autocomplete="off" spellcheck="false">
+            <div class="elite-access-actions">
+              <button id="eliteCheckStatus" type="button" class="btn">Check application status</button>
+              <button id="eliteViewAudit" type="button" class="btn">View my audit records</button>
+              <button id="eliteClearToken" type="button" class="btn">Clear token</button>
+            </div>
+            <p id="eliteAccessStatus" role="status" aria-live="polite"></p>
+          </div>
+        </div>
       </section>
 
     </div>
@@ -626,6 +665,6 @@
     </div>
   </div>
 
-  <script src="script.min.js?v=59" defer></script>
+  <script src="script.min.js?v=60" defer></script>
 </body>
 </html>

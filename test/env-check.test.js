@@ -34,4 +34,10 @@ test('public config exposes only the configured sitekey or production fallback',
     recursiveExpansionEnabled: false, authoredActivityEnabled: false });
   assert.equal(publicConfig({ PROBE_STAGING: '1' }).authoredActivityEnabled, true);
   assert.equal(publicConfig({ PROBE_STAGING: '1' }).archiveTraceEnabled, true);
+  assert.equal(publicConfig({ PROBE_DEV: '1', PROBE_STAGING: '1' }).eliteAccessEnabled, false);
+  assert.equal(publicConfig({ NODE_ENV: 'production', PROBE_STAGING: '1',
+    DATABASE_URL: 'postgres://fixture', STAGING_PROBE_KEY: 's'.repeat(40) }).eliteAccessEnabled, undefined);
+  assert.equal(publicConfig({ NODE_ENV: 'production', PROBE_STAGING: '1',
+    PROBE_SERVICE_NAME: 'probe-staging', DATABASE_URL: 'postgres://fixture',
+    STAGING_PROBE_KEY: 's'.repeat(40) }).eliteAccessEnabled, true);
 });
