@@ -391,30 +391,32 @@ function profileProvenanceHtml(profile, enrichment, isCurrentCapture = false) {
     }
     const { epistemicState, schema, source, observedAt, fetchedAt, fetchedUrl, tier,
       identityVerification, visibilityVerification } = entry.provenance;
-    const parts = [enrichmentStateLabel(epistemicState), schema, provenanceSourceLabel(source)];
-    if (tier === 'follow_up') parts.push('follow-up');
+    const stateLabel = enrichmentStateLabel(epistemicState);
+    const plainState = { captured: 'seen on the page (captured)', extracted: 'taken from page data (extracted)', inferred: 'worked out from a link (inferred)' }[stateLabel] || stateLabel;
+    const parts = [plainState, schema, provenanceSourceLabel(source)];
+    if (tier === 'follow_up') parts.push('from a follow-up check (follow-up collection)');
     if (identityVerification) parts.push(identityVerification);
     if (visibilityVerification) parts.push(visibilityVerification);
     const observed = formatObservedAt(observedAt || fetchedAt);
-    if (observed) parts.push(`observed ${observed}`);
-    const link = fetchedUrl ? ` · <a href="${escHtml(fetchedUrl)}" target="_blank" rel="noopener noreferrer">Captured URL</a>` : '';
+    if (observed) parts.push(`seen ${observed}`);
+    const link = fetchedUrl ? ` · <a href="${escHtml(fetchedUrl)}" target="_blank" rel="noopener noreferrer">Page this came from (captured URL)</a>` : '';
     lines.push(`<li>${escHtml(label)} — ${parts.filter(Boolean).map(escHtml).join(' · ')}${link}</li>`);
   }
   if (profile.linkedAccounts.length && enrichment?.fields?.links) {
     const linksProvenance = enrichment.fields.links.provenance;
-    const parts = ['inferred', 'derived from profile link',
+    const parts = ['worked out from a link (inferred)', 'from a link on the profile',
       provenanceSourceLabel(linksProvenance.source)];
     const observed = formatObservedAt(linksProvenance.observedAt || linksProvenance.fetchedAt);
-    if (observed) parts.push(`observed ${observed}`);
+    if (observed) parts.push(`seen ${observed}`);
     lines.push(`<li>Linked accounts — ${parts.filter(Boolean).map(escHtml).join(' · ')}</li>`);
   }
   if (profile.linkedAccounts.length && !enrichment?.fields?.links) missingProvenance = true;
   if (missingProvenance) {
     lines.push(isCurrentCapture
-      ? '<li>Provenance unavailable — one or more displayed fields lack matching captured-field provenance; treat as an unverified clue.</li>'
-      : '<li>Provenance unavailable — pinned before provenance tracking; treat as an unverified clue.</li>');
+      ? '<li>Where this came from is unavailable (provenance unavailable) — one or more details shown have no matching source record; treat as an unverified clue.</li>'
+      : '<li>Where this came from is unavailable (provenance unavailable) — saved before source tracking began; treat as an unverified clue.</li>');
   }
   return lines.length
-    ? `<details class="profile-provenance"><summary>Field provenance · clues only, not identity proof</summary><ul>${lines.join('')}</ul></details>`
+    ? `<details class="profile-provenance"><summary>Where each detail came from (field provenance) · clues only, not proof of identity</summary><ul>${lines.join('')}</ul></details>`
     : '';
 }

@@ -1249,7 +1249,7 @@ test('handling checkpoint opens only for a pending export and remains closed aft
   assert.equal(checkpoint.innerHTML, '');
   assert.equal(context.exportCaseBundle(), null);
   assert.equal(checkpoint.dataset.exportKind, 'bundle');
-  assert.match(checkpoint.innerHTML, /Export handling checkpoint/);
+  assert.match(checkpoint.innerHTML, /Before you export: sharing rules \(handling checkpoint\)/);
   cancel.handler();
   context.renderHandling();
   assert.equal(checkpoint.dataset.exportKind, undefined);

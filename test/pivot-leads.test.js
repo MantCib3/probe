@@ -35,6 +35,7 @@ function context() {
     ['function httpsUrl(', '\nfunction isPrivateProfileHost('],
     ['function isPrivateProfileHost(', '\nfunction compactCount('],
     ['function assessHandleRarity(', '\nfunction planHandlingExport(', analystCore],
+    ['function plainEpistemicState(', '\nfunction renderPivotLeads('],
     ['function renderPivotLeads(', '\nfunction ',],
     ['function probePivotHandle(', '\nfunction ',],
   ]) vm.runInContext(between(start, end, source), ctx);
@@ -178,10 +179,10 @@ test('caps leads and sources deterministically without hiding truncation', () =>
 test('renders escaped, unverified leads without network actions', () => {
   const { ctx, list } = context();
   ctx.renderPivotLeads();
-  assert.match(list.innerHTML, /Pin a found result/);
+  assert.match(list.innerHTML, /Save \(pin\) a Found result/);
   ctx.pinnedItems = [pin('1', { bio: '@other', links: ['https://example.test/another'] }, { name: '<img src=x>' })];
   ctx.renderPivotLeads();
-  assert.match(list.innerHTML, /provenance unavailable — unverified clue/);
+  assert.match(list.innerHTML, /provenance unavailable\) — unverified clue/);
   assert.match(list.innerHTML, /&lt;img src=x&gt;/);
   assert.doesNotMatch(list.innerHTML, /<img|<script/);
   assert.match(list.innerHTML, /target="_blank" rel="noopener noreferrer"/);
@@ -189,6 +190,19 @@ test('renders escaped, unverified leads without network actions', () => {
     + between('function renderPivotLeads(', '\nfunction probePivotHandle(');
   assert.doesNotMatch(code, /\bfetch\s*\(|XMLHttpRequest|window\.open|prefetch/i);
   assert.match(code, /safeUrl\(/);
+});
+
+test('provenance labels are display-only and preserve unknown states', () => {
+  const { ctx } = context();
+  const provenance = { epistemicState: 'extracted', schema: 'meta', host: 'example.test', observedAt: '2026-01-03T04:05:06.000Z' };
+  assert.equal(ctx.plainEpistemicState('observed'), 'seen on the page');
+  assert.equal(ctx.plainEpistemicState('inferred'), 'worked out from a link');
+  assert.equal(ctx.plainEpistemicState('other'), '(other)');
+  assert.equal(ctx.plainEpistemicState('__proto__'), '(__proto__)');
+  assert.match(ctx.displayClueProvenance(provenance), /where this came from \(provenance\): taken from page data · meta · example\.test · seen/);
+  assert.equal(provenance.epistemicState, 'extracted');
+  assert.equal(ctx.displayCoverage('public/indexed only, never all; denominator unknown'),
+    'public pages found by search engines only, never all (public/indexed only); total unknown (denominator unknown)');
 });
 
 test('reciprocal wording requires a rel=me backlink for that resolved profile', () => {
@@ -199,15 +213,15 @@ test('reciprocal wording requires a rel=me backlink for that resolved profile', 
     reciprocal: false }];
   ctx.renderPivotLeads();
   assert.match(list.innerHTML, /linked from profile \(unverified, could be anyone\)/);
-  assert.doesNotMatch(list.innerHTML, /reciprocally linked/);
+  assert.doesNotMatch(list.innerHTML, /reciprocal rel=me link/);
   ctx.resolvedPivotLinks[0].sameAsBacklink = true;
   ctx.renderPivotLeads();
-  assert.match(list.innerHTML, /sameAs backlink observed \(unverified, could be anyone\)/);
-  assert.doesNotMatch(list.innerHTML, /rel=me verified/);
+  assert.match(list.innerHTML, /the linked page names this profile back \(sameAs backlink; unverified, could be anyone\)/);
+  assert.doesNotMatch(list.innerHTML, /reciprocal rel=me link, verified/);
   ctx.resolvedPivotLinks[0].reciprocal = true;
   ctx.resolvedPivotLinks[0].relMe = ['https://origin.test/alice'];
   ctx.renderPivotLeads();
-  assert.match(list.innerHTML, /reciprocally linked \(rel=me verified\)/);
+  assert.match(list.innerHTML, /both profiles link to each other \(reciprocal rel=me link, verified\)/);
 });
 
 test('external links retain the strongest resolution evidence and failed links stay unverified', () => {
@@ -220,13 +234,13 @@ test('external links retain the strongest resolution evidence and failed links s
     url: 'https://failed.test/', error: 'Unable to resolve link' }];
   for (const [flags, wording] of [
     [{}, 'linked from profile (unverified, could be anyone)'],
-    [{ sameAsBacklink: true }, 'sameAs backlink observed (unverified, could be anyone)'],
-    [{ reciprocal: true }, 'reciprocally linked (rel=me verified)'],
+    [{ sameAsBacklink: true }, 'the linked page names this profile back (sameAs backlink; unverified, could be anyone)'],
+    [{ reciprocal: true }, 'both profiles link to each other (reciprocal rel=me link, verified)'],
   ]) {
     Object.assign(result, { reciprocal: false, sameAsBacklink: false }, flags);
     ctx.renderPivotLeads();
     assert.ok(list.innerHTML.includes(wording));
-    assert.ok(list.innerHTML.includes('link not resolved — unverified'));
+    assert.ok(list.innerHTML.includes('link not checked yet (not resolved) — unverified'));
   }
   ctx.resolvedPivotLinks.push({ ...result, reciprocal: false, sameAsBacklink: false });
   const lead = ctx.computePivotLeads(ctx.pinnedItems, { resolved: ctx.resolvedPivotLinks }).leads

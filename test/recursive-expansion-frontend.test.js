@@ -262,8 +262,8 @@ test('offline UI uses only explicit, confirmed recursive seeds and preserves iso
   assert.match(candidates, /@bob/);
   assert.match(candidates, /former-name\.example/);
   assert.doesNotMatch(candidates, /@custom-person|@alice$/m, 'unrecognized custom-domain and non-account URL paths are not inferred as handles');
-  assert.match(await page.locator('#recursiveExpansionEstimate').innerText(), /1 known source slots per scan/);
-  assert.match(await page.locator('#recursiveExpansionEstimate').innerText(), /10 node probes × 1/);
+  assert.match(await page.locator('#recursiveExpansionEstimate').innerText(), /1 sources per scan/);
+  assert.match(await page.locator('#recursiveExpansionEstimate').innerText(), /10 usernames \(nodes\) × 1/);
 
   const candidateLabels = page.locator('#recursiveExpansionCandidates label');
   await candidateLabels.filter({ hasText: '@bob' }).locator('input').check();
@@ -297,7 +297,7 @@ test('offline UI uses only explicit, confirmed recursive seeds and preserves iso
   assert.ok(manual.provenance.recordedAt);
   assert.equal('sourceUrl' in manual.provenance, false);
 
-  assert.match(await page.locator('#recursiveExpansionDenominator').innerText(), /20 planned source checks/);
+  assert.match(await page.locator('#recursiveExpansionDenominator').innerText(), /up to 20 source checks/);
   assert.match(await page.locator('#recursiveExpansionDenominator').innerText(), /maximum runtime: 5 minutes/);
   assert.match(await page.locator('#recursiveExpansionProgress').innerText(), /for this expansion/);
   assert.equal(await page.locator('#recursiveExpansionNodes .recursive-node').count(), 4);
@@ -321,12 +321,12 @@ test('offline UI uses only explicit, confirmed recursive seeds and preserves iso
     /discovered lead — not shown to be the same person/);
   assert.match(await page.locator('#recursiveExpansionNodes [data-node-id="charlie"] .recursive-node-path').innerText(),
     /@alice → @bob → @charlie/);
-  assert.match(await page.locator('#recursiveExpansionStatus').innerText(), /Partial recursive expansion/);
+  assert.match(await page.locator('#recursiveExpansionStatus').innerText(), /Follow-up check partly done \(partial recursive expansion\)/);
   assert.match(await page.locator('#recursiveExpansionStatus').innerText(), /depth 2 of 2/);
-  assert.match(await page.locator('#recursiveExpansionStatus').innerText(), /3 discovered nodes were not probed/);
+  assert.match(await page.locator('#recursiveExpansionStatus').innerText(), /3 discovered usernames \(nodes\) were not checked \(unprobed\)/);
   assert.match(await page.locator('#recursiveExpansionStatus').innerText(), /max depth, budget exhausted, deadline exceeded/);
   assert.match(await page.locator('#recursiveExpansionStatus').innerText(), /server time limit was reached; returned results are partial/);
-  assert.match(await page.locator('#recursiveExpansionStatus').innerText(), /unknown, not evidence/);
+  assert.match(await page.locator('#recursiveExpansionStatus').innerText(), /Unknown — that is not evidence a username is absent/);
   assert.equal(await page.locator('#resultsGrid .result-card').count(), 1);
   assert.equal(await page.locator('#statChecked').innerText(), '1');
   assert.equal(await page.locator('#statTotal').innerText(), '1');

@@ -642,12 +642,12 @@ const CATEGORY_SHORT = {
 
 const REASON_LABEL = {
   requires_authentication: 'Requires login — manual check needed',
-  datacenter_ip_blocked: 'IP blocked by platform — check via CF Worker',
-  blocked_http_403: 'HTTP 403 — access denied from server IP',
-  blocked_http_429: 'Rate-limited from server IP',
-  source_cooldown: 'Recently blocked from server IP — skipped briefly to avoid repeated requests',
-  title_blocked_pattern: 'CF/bot protection page detected',
-  body_blocked_pattern: 'CF/bot protection content detected',
+  datacenter_ip_blocked: "Blocked from PROBE's server — check this one by hand",
+  blocked_http_403: "The site refused PROBE's server (HTTP 403 — access denied)",
+  blocked_http_429: 'The site asked PROBE to slow down (HTTP 429 — rate-limited)',
+  source_cooldown: "Recently blocked from PROBE's server — skipped briefly to avoid repeated requests",
+  title_blocked_pattern: 'Bot-check page detected (Cloudflare or similar)',
+  body_blocked_pattern: 'Bot-check content detected (Cloudflare or similar)',
   client_side_check_pending: 'Server skipped — browser will verify directly',
   username_format_incompatible: 'Username format not valid for this platform',
   probe_timeout: 'Site did not respond within 15 seconds',
@@ -670,14 +670,14 @@ const REASON_LABEL = {
   body_rate_limited: 'Page reports rate limiting',
   site_auth_redirect_found: 'Source-specific login redirect confirms the account',
   site_auth_redirect_not_found: 'Source-specific login redirect confirms the account is missing',
-  adapter_json_positive: 'Source-specific JSON account-present evidence matched',
-  adapter_json_negative: 'Source-specific JSON account-missing evidence matched',
-  adapter_predicate_conflict: 'Conflicting JSON account evidence',
-  adapter_json_inconclusive: 'JSON response did not establish whether the account exists',
-  adapter_json_invalid: 'Source returned incomplete or invalid JSON',
-  adapter_head_without_body_evidence: 'Header-only response did not provide account evidence',
-  adapter_head_expected_status: 'Header-only response matched the verified source status',
-  adapter_head_status_unexpected: 'Header-only response did not match the verified source status',
+  adapter_json_positive: "The site's data feed showed the account exists (JSON evidence matched)",
+  adapter_json_negative: "The site's data feed showed the account does not exist (JSON evidence matched)",
+  adapter_predicate_conflict: "Conflicting evidence in the site's data feed (JSON)",
+  adapter_json_inconclusive: "The site's data feed did not show whether the account exists (JSON inconclusive)",
+  adapter_json_invalid: 'The site returned incomplete or invalid data (JSON)',
+  adapter_head_without_body_evidence: 'Header-only reply gave no evidence about the account',
+  adapter_head_expected_status: 'Header-only reply matched the verified status for this site',
+  adapter_head_status_unexpected: 'Header-only reply did not match the verified status for this site',
   invalid_source_request: 'Source request configuration could not be used',
   skip_body_check_enabled: 'Direct profile response accepted',
   username_present_in_body: 'Username explicitly present in page content',
@@ -687,12 +687,12 @@ const REASON_LABEL = {
   body_deleted_pattern: 'Page content indicates a deleted or suspended account',
   redirect_auth_login: 'Redirected to login or auth flow',
   redirect_reachable: 'Profile URL remained reachable after redirect',
-  title_blocked_pattern: 'Challenge or bot-check page detected',
-  body_blocked_pattern: 'Bot-protection content detected',
+  title_blocked_pattern: 'Bot-check page detected (Cloudflare or similar)',
+  body_blocked_pattern: 'Bot-check content detected (Cloudflare or similar)',
   browser_fallback: 'Resolved after browser rendering',
   site_specific_not_found_status: 'Site returned a known not-found status',
-  http_404: 'Profile returned HTTP 404',
-  http_410: 'Profile returned HTTP 410',
+  http_404: 'Profile page not found (HTTP 404)',
+  http_410: 'Profile page gone (HTTP 410)',
   site_error_message: 'Site-specific missing-account message matched',
   request_timeout: 'Request timed out',
   request_error: 'Request failed',
@@ -703,8 +703,8 @@ const REASON_LABEL = {
   domain_mx_present: 'Mail exchange records were found for this domain',
   domain_mx_missing: 'No mail exchange records were detected for this domain',
   manual_breach_lookup: 'Open a breach search for this email',
-  manual_search_pivot: 'Open a web-search pivot for this email',
-  manual_intel_pivot: 'Open deeper investigation pivot',
+  manual_search_pivot: 'Open a web search for this email (search pivot)',
+  manual_intel_pivot: 'Open a deeper investigation link (intel pivot)',
   hibp_page_pwned: 'Breach page indicates exposure',
   hibp_page_no_pwnage: 'Breach page indicates no known pwnage',
   hibp_page_inconclusive: 'Breach page could not be classified automatically',
@@ -788,7 +788,8 @@ function showCaseWarning(message) {
   caseStorageWarning = String(message || '');
   const warning = typeof $ === 'function' ? $('npCaseWarning') : null;
   if (warning) {
-    warning.textContent = caseStorageWarning;
+    warning.textContent = caseStorageWarning === 'Not saved in this browser — export your case bundle.'
+      ? 'Not saved in this browser — export your case file (case bundle).' : caseStorageWarning;
     warning.style.display = caseStorageWarning ? '' : 'none';
   }
 }
@@ -850,7 +851,7 @@ const pinStore = (() => {
         await tx('pins', 'readwrite', st => st.put({ ...pin, key: pinKey(pin), pinnedAt: pin.pinnedAt || Date.now() }));
         return { ok: true };
       } catch (error) {
-        caseStorageWarning = 'Not saved in this browser — export your case bundle.';
+        caseStorageWarning = 'Not saved in this browser — export your case file (case bundle).';
         showCaseWarning(caseStorageWarning);
         return { ok: false, error };
       }
@@ -860,7 +861,7 @@ const pinStore = (() => {
         await tx('pins', 'readwrite', st => st.delete(pin.key || pin.localId || pin.id));
         return { ok: true };
       } catch (error) {
-        caseStorageWarning = 'Not saved in this browser — export your case bundle.';
+        caseStorageWarning = 'Not saved in this browser — export your case file (case bundle).';
         showCaseWarning(caseStorageWarning);
         return { ok: false, error };
       }
@@ -875,7 +876,7 @@ const pinStore = (() => {
         });
         return { ok: true };
       } catch (error) {
-        showCaseWarning('Not saved in this browser — export your case bundle.');
+        showCaseWarning('Not saved in this browser — export your case file (case bundle).');
         return { ok: false, error };
       }
     },
@@ -916,14 +917,14 @@ const pinStore = (() => {
             if (onTooLarge) onTooLarge();
             capture.screenshot = '';
             capture.screenshotEvicted = true;
-              caseStorageWarning = 'Not saved in this browser — export your case bundle.';
+              caseStorageWarning = 'Not saved in this browser — export your case file (case bundle).';
               showCaseWarning(caseStorageWarning);
               return { ok: true, screenshotEvicted: true };
             } else throw e;
         }
         return { ok: true, screenshotEvicted: record.screenshotEvicted };
       } catch (_) { /* persistence failure never fails a capture */ }
-        caseStorageWarning = 'Not saved in this browser — export your case bundle.';
+        caseStorageWarning = 'Not saved in this browser — export your case file (case bundle).';
         showCaseWarning(caseStorageWarning);
         return { ok: false, screenshotEvicted: !!capture.screenshotEvicted };
     },
@@ -977,7 +978,7 @@ async function restorePins() {
     }
     updateNotepad();
   } catch (_) {
-    showCaseWarning('Saved pins and captures could not be restored. Browser storage may be unavailable.');
+    showCaseWarning('Saved items and page copies (pins and captures) could not be restored. Browser storage may be unavailable.');
   }
 }
 document.addEventListener('DOMContentLoaded', restorePins);
@@ -1189,7 +1190,7 @@ const searchHint        = $('searchHint');
 function saveCaseNotes(html) {
   const saved = sanitizeRichHtml(html);
   if (saved === null) {
-    showCaseWarning('Notes exceed 100 KiB after formatting and were not saved in this browser. Export your case bundle or shorten the notes.');
+    showCaseWarning('Notes exceed 100 KiB after formatting and were not saved in this browser. Export your case file (case bundle) or shorten the notes.');
     return false;
   }
   const previous = localStorage.getItem('probe_case_content');
@@ -1223,7 +1224,7 @@ function renderEvidenceForResult(index) {
   if (!evidencePanel) return;
   const r = results[index];
   if (!r) {
-    evidencePanel.textContent = 'Select a result card to inspect evidence.';
+    evidencePanel.textContent = 'Select a result card to see the evidence behind it.';
     return;
   }
 
@@ -1231,17 +1232,17 @@ function renderEvidenceForResult(index) {
   if (r.formatReason) reasons.push(r.formatReason);
   const lines = [
     `Source: ${r.name}`,
-    `Status: ${r.status}`,
+    `Result (status): ${r.status}`,
     ...(typeof r.confidence === 'number' ? [
       `Status confidence: ${Math.round(r.confidence * 100)}%`,
       "Confidence in this source's status only. It does not show that accounts belong to the same person.",
     ] : []),
     `URL: ${r.url || ''}`,
-    `Reason(s): ${reasons.join(' | ') || 'n/a'}`,
+    `Why (reasons): ${reasons.join(' | ') || 'n/a'}`,
     `Checked: ${r.evidence && r.evidence.checkedAt ? r.evidence.checkedAt : 'n/a'}`,
-    `Method: ${r.evidence && r.evidence.method ? r.evidence.method : 'n/a'}`,
-    `HTTP: ${r.evidence && typeof r.evidence.statusCode !== 'undefined' ? r.evidence.statusCode : 'n/a'}`,
-    `Body Hash: ${r.evidence && r.evidence.bodyHash ? r.evidence.bodyHash : 'n/a'}`,
+    `How it was checked (method): ${r.evidence && r.evidence.method ? r.evidence.method : 'n/a'}`,
+    `Site response code (HTTP): ${r.evidence && typeof r.evidence.statusCode !== 'undefined' ? r.evidence.statusCode : 'n/a'}`,
+    `Page fingerprint (body hash): ${r.evidence && r.evidence.bodyHash ? r.evidence.bodyHash : 'n/a'}`,
   ];
   evidencePanel.textContent = lines.join('\n');
 }
@@ -1410,7 +1411,7 @@ function renderNextProbe() {
       || (typeof results !== 'undefined' && results.length)
       || (typeof manualResults !== 'undefined' && manualResults.length));
     if (!hasScan) list.innerHTML = '<p class="np-empty">Run a scan to see suggested next checks.</p>';
-    else if (!computed.totalCandidates) list.innerHTML = '<p class="np-empty">No untested, manual, or undecided sources remain from the current scan.</p>';
+    else if (!computed.totalCandidates) list.innerHTML = '<p class="np-empty">No unchecked, manual-check, or undecided sources remain from the current scan.</p>';
     else {
       list.innerHTML = `${computed.totalCandidates > 10
         ? `<p class="np-analyst-note">Showing 10 of ${computed.totalCandidates} candidates.</p>` : ''}
@@ -1423,9 +1424,9 @@ function renderNextProbe() {
             <span>${escHtml(item.category)} · ${escHtml(item.status.charAt(0).toUpperCase() + item.status.slice(1))}</span>
             <ul>${item.reasons.map(reason => `<li>${escHtml(reason)}</li>`).join('')}</ul>
             <div class="np-analyst-actions">
-              <button type="button" data-next-task="${escHtml(item.sourceKey)}">Task for manual check</button>
+              <button type="button" data-next-task="${escHtml(item.sourceKey)}">Add manual-check task</button>
               <button type="button" data-next-dismiss="${escHtml(item.sourceKey)}">Dismiss</button>
-              <button type="button" data-next-annotate="${escHtml(item.sourceKey)}">Annotate</button>
+              <button type="button" data-next-annotate="${escHtml(item.sourceKey)}">Add note</button>
               ${link}
             </div>
             <span class="np-visually-hidden" data-next-label="${escHtml(candidateLabel)}"></span>
@@ -1450,7 +1451,7 @@ function renderNextProbe() {
       list.querySelectorAll('[data-next-annotate]').forEach(button => button.addEventListener('click', () => {
         const item = findCandidate(button.dataset.nextAnnotate);
         if (!item) return;
-        const note = window.prompt('Analyst note:');
+        const note = window.prompt('Your note (analyst note):');
         if (!note || !note.trim()) return;
         recordAnalystAction({ type: 'annotate', targetLabel: `${item.name} @${normaliseProbeUsername(username)}`,
           reason: stripControls(note, 1000).trim() });
@@ -1507,6 +1508,26 @@ function renderNextProbe() {
 let resolvedPivotLinks = [];
 let discourseActivityPending = false;
 
+function plainEpistemicState(state) {
+  switch (state) {
+    case 'observed': return 'seen on the page';
+    case 'extracted': return 'taken from page data';
+    case 'inferred': return 'worked out from a link';
+    default: return `(${state})`;
+  }
+}
+
+function displayClueProvenance(provenance) {
+  return provenance
+    ? `where this came from (provenance): ${plainEpistemicState(provenance.epistemicState)} · ${provenance.schema} · ${provenance.host} · seen ${formatObservedAt(provenance.observedAt)}`
+    : 'where this came from is unavailable (provenance unavailable) — unverified clue';
+}
+
+function displayCoverage(coverage) {
+  return String(coverage || '').replace('public/indexed only, never all', 'public pages found by search engines only, never all (public/indexed only)')
+    .replace('denominator unknown', 'total unknown (denominator unknown)');
+}
+
 function renderPivotLeads() {
   const list = $('npPivotLeadsList');
   if (!list) return;
@@ -1514,37 +1535,35 @@ function renderPivotLeads() {
     reviews: typeof analystState !== 'undefined' ? analystState.pivotLeadReviews : [],
     resolved: typeof resolvedPivotLinks !== 'undefined' ? resolvedPivotLinks : [] });
   if (!pinnedItems.length) {
-    list.innerHTML = '<p class="np-empty">Pin a found result to see pivot leads from its captured profile.</p>';
+    list.innerHTML = '<p class="np-empty">Save (pin) a Found result to see other accounts to check (pivot leads) from its saved profile.</p>';
     return;
   }
   if (!computed.totalLeads && !computed.totalRejected) {
-    list.innerHTML = '<p class="np-empty">No pivot leads in pinned profiles yet. Leads come only from captured profile links and bios.</p>';
+    list.innerHTML = '<p class="np-empty">No other accounts to check (pivot leads) in saved profiles yet. Leads come only from saved profile links and bios.</p>';
     return;
   }
   const labels = { linked_handle: 'Linked handle', external_domain: 'External domain', bio_mention: 'Mentioned in bio' };
-  list.innerHTML = `<p class="np-analyst-note">Vetted means you judged a lead worth probing, not that identity, existence, or same-person status is verified. Rarity is a spelling-pattern heuristic, not measured frequency.</p>
+  list.innerHTML = `<p class="np-analyst-note">“Worth checking” (vetted) means you judged a lead worth scanning — it does not verify identity, existence, or that accounts belong to the same person. Rarity is a rough guide from the spelling pattern (heuristic), not measured frequency.</p>
     ${computed.totalLeads > 20 ? `<p class="np-analyst-note">Showing 20 of ${computed.totalLeads} leads.</p>` : ''}
     ${computed.leads.map(lead => {
       const href = lead.url ? safeUrl(lead.url) : '#';
       const link = href !== '#' ? `<a href="${escHtml(href)}" target="_blank" rel="noopener noreferrer">Open ${lead.kind === 'external_domain' ? 'domain' : 'profile'}</a>` : '';
       return `<article class="np-nextprobe-card">
         <strong>${escHtml(labels[lead.kind])}: ${escHtml(lead.handle ? `@${lead.handle}` : lead.domain)}</strong>
-        ${lead.kind !== 'bio_mention' ? `<p>${lead.reciprocal ? 'reciprocally linked (rel=me verified)' : lead.sameAsBacklink ? 'sameAs backlink observed (unverified, could be anyone)' : lead.resolved ? 'linked from profile (unverified, could be anyone)' : 'link not resolved — unverified'}</p>` : ''}
-        <p>${lead.vettingState === 'vetted' ? 'Vetted by you' : 'Unreviewed'}</p>
-        ${lead.rarity ? `<p>${escHtml(({ distinctive: 'Distinctive', ordinary: 'Ordinary', common_looking: 'Common-looking' })[lead.rarity.category])} spelling — ${escHtml(lead.rarity.reasons.join(', '))}. Spelling heuristic only, not measured frequency.</p>` : ''}
+        ${lead.kind !== 'bio_mention' ? `<p>${lead.reciprocal ? 'both profiles link to each other (reciprocal rel=me link, verified)' : lead.sameAsBacklink ? 'the linked page names this profile back (sameAs backlink; unverified, could be anyone)' : lead.resolved ? 'linked from profile (unverified, could be anyone)' : 'link not checked yet (not resolved) — unverified'}</p>` : ''}
+        <p>${lead.vettingState === 'vetted' ? 'Marked by you as worth checking (vetted)' : 'Not reviewed yet'}</p>
+        ${lead.rarity ? `<p>${escHtml(({ distinctive: 'Distinctive', ordinary: 'Ordinary', common_looking: 'Common-looking' })[lead.rarity.category])} spelling — ${escHtml(lead.rarity.reasons.join(', '))}. Spelling guide only (heuristic), not measured frequency.</p>` : ''}
         ${lead.reviewReason ? `<p>Review reason: ${escHtml(lead.reviewReason)}</p>` : ''}
         <ul>${lead.sources.map(source => {
-          const provenance = source.provenance
-            ? `${source.provenance.epistemicState} · ${source.provenance.schema} · ${source.provenance.host} · observed ${formatObservedAt(source.provenance.observedAt)}`
-            : 'provenance unavailable — unverified clue';
+          const provenance = displayClueProvenance(source.provenance);
           return `<li>from ${escHtml(source.pinLabel)} · ${escHtml(source.field)} · ${escHtml(provenance)}</li>`;
         }).join('')}</ul>
         ${lead.sourcesTruncated ? '<span>Additional sources omitted.</span>' : ''}
         <div class="np-analyst-actions">
-          <button type="button" data-pivot-review="${escHtml(lead.key)}" data-pivot-state="vetted">Mark vetted</button>
+          <button type="button" data-pivot-review="${escHtml(lead.key)}" data-pivot-state="vetted">Mark as worth checking (vetted)</button>
           <button type="button" data-pivot-review="${escHtml(lead.key)}" data-pivot-state="rejected">Reject</button>
           ${lead.vettingState !== 'unreviewed' ? `<button type="button" data-pivot-review="${escHtml(lead.key)}" data-pivot-state="clear">Clear review</button>` : ''}
-          ${lead.handle ? `<button type="button" data-pivot-probe="${escHtml(lead.handle)}">Probe @${escHtml(lead.handle)}</button>` : ''}
+          ${lead.handle ? `<button type="button" data-pivot-probe="${escHtml(lead.handle)}">Scan @${escHtml(lead.handle)}</button>` : ''}
           ${link}
         </div>
       </article>`;
@@ -1553,7 +1572,7 @@ function renderPivotLeads() {
       ${computed.rejectedLeads.map(lead => `<article class="np-nextprobe-card">
         <strong>${escHtml(labels[lead.kind])}: ${escHtml(lead.handle ? `@${lead.handle}` : lead.domain)}</strong>
         <p>Rejected${lead.reviewReason ? `: ${escHtml(lead.reviewReason)}` : ''}</p>
-        ${lead.rarity ? `<p>${escHtml(({ distinctive: 'Distinctive', ordinary: 'Ordinary', common_looking: 'Common-looking' })[lead.rarity.category])} spelling — ${escHtml(lead.rarity.reasons.join(', '))}. Spelling heuristic only, not measured frequency.</p>` : ''}
+        ${lead.rarity ? `<p>${escHtml(({ distinctive: 'Distinctive', ordinary: 'Ordinary', common_looking: 'Common-looking' })[lead.rarity.category])} spelling — ${escHtml(lead.rarity.reasons.join(', '))}. Spelling guide only (heuristic), not measured frequency.</p>` : ''}
         <ul>${lead.sources.map(source => `<li>from ${escHtml(source.pinLabel)} · ${escHtml(source.field)}</li>`).join('')}</ul>
         <button type="button" data-pivot-review="${escHtml(lead.key)}" data-pivot-state="clear">Restore</button>
       </article>`).join('')}</details>` : ''}`;
@@ -1575,37 +1594,35 @@ function renderContentClues() {
   if (!list) return;
   const computed = computeContentClues(pinnedItems);
   if (!pinnedItems.length) {
-    list.innerHTML = '<p class="np-empty">Pin found results to compare their captured profile content.</p>';
+    list.innerHTML = '<p class="np-empty">Save (pin) Found results to compare their saved profile content.</p>';
     return;
   }
   if (computed.pinsConsidered < 2) {
-    list.innerHTML = '<p class="np-empty">Pin at least two found profiles to compare content.</p>';
+    list.innerHTML = '<p class="np-empty">Save (pin) at least two Found profiles to compare.</p>';
     return;
   }
   const notices = `${computed.totalClues > 50 ? '<p class="np-analyst-note">Showing 50 of ' + computed.totalClues + ' clues.</p>' : ''}
-    ${computed.pinsTruncated ? '<p class="np-analyst-note">Comparison limited to the first 100 eligible pinned profiles.</p>' : ''}`;
+    ${computed.pinsTruncated ? '<p class="np-analyst-note">Comparison limited to the first 100 eligible saved profiles (pins).</p>' : ''}`;
   if (!computed.totalClues) {
-    list.innerHTML = `${notices}<p class="np-empty">No shared content clues across pinned profiles yet.</p>`;
+    list.innerHTML = `${notices}<p class="np-empty">No matching words or pictures (shared content clues) across saved profiles yet.</p>`;
     return;
   }
   const labels = {
     image_hash_match: 'Same or near-same avatar image',
-    same_picture_reference: 'Same picture reference',
+    same_picture_reference: 'Same profile-picture link (picture reference)',
     shared_bio_phrase: 'Shared bio phrase',
     shared_display_name: 'Shared display name',
     shared_location: 'Shared location',
     shared_hashtags: 'Shared hashtag',
     shared_bio_terms: 'Shared bio terms',
-    default_picture_reference: 'Default-looking picture reference',
+    default_picture_reference: 'Default-looking profile-picture link (picture reference)',
   };
   list.innerHTML = `${notices}
     ${computed.clues.map(clue => `<article class="np-nextprobe-card">
       <strong>${escHtml(labels[clue.kind])}</strong>
       <p>${escHtml(clue.detail)}</p>
       <ul>${clue.sources.map(source => {
-        const provenance = source.provenance
-          ? `${source.provenance.epistemicState} · ${source.provenance.schema} · ${source.provenance.host} · observed ${formatObservedAt(source.provenance.observedAt)}`
-          : 'provenance unavailable — unverified clue';
+        const provenance = displayClueProvenance(source.provenance);
         return `<li>${escHtml(source.pinLabel)} · ${escHtml(source.field)} · ${escHtml(provenance)}</li>`;
       }).join('')}</ul>
       ${clue.sourcesTruncated ? '<span>Additional sources omitted.</span>' : ''}
@@ -1629,20 +1646,20 @@ function renderArchiveClues() {
   list.innerHTML = pinnedItems.flatMap(pin => sanitiseArchiveClues(pin.archiveClues, pin.url).map(clue => {
     const p = clue.payload;
     return `<article class="np-nextprobe-card"><strong>${escHtml(pin.name || 'Pinned profile')}</strong>
-      <p>${escHtml(p.label)}</p><p>${escHtml(p.source)} · ${escHtml(p.tier)} · ${escHtml(clue.epistemicState)} · ${escHtml(p.coverage)}</p>
-      <p>Original: ${escHtml(p.originalUrl)} · ${p.captureStatus ? `capture HTTP ${escHtml(p.captureStatus)} · ` : ''}observed ${escHtml(clue.provenance.observedAt)} · index <a href="${escHtml(clue.provenance.sourceUrl)}" target="_blank" rel="noopener noreferrer">provenance</a></p>
-      <a href="${escHtml(p.archivedUrl)}" target="_blank" rel="noopener noreferrer">Archived URL</a></article>`;
+      <p>${escHtml(p.label)}</p><p>${escHtml(p.source)} · ${escHtml(p.tier === 'archive_capture' ? 'old saved copy (archive capture)' : /^[A-Za-z]$/.test(p.tier) ? `supporting clue (Tier ${p.tier})` : p.tier)} · ${escHtml(plainEpistemicState(clue.epistemicState))} · ${escHtml(displayCoverage(p.coverage))}</p>
+      <p>Original: ${escHtml(p.originalUrl)} · ${p.captureStatus ? `saved-copy status (capture HTTP ${escHtml(p.captureStatus)}) · ` : ''}observed ${escHtml(clue.provenance.observedAt)} · index <a href="${escHtml(clue.provenance.sourceUrl)}" target="_blank" rel="noopener noreferrer">where this came from (provenance)</a></p>
+      <a href="${escHtml(p.archivedUrl)}" target="_blank" rel="noopener noreferrer">Old saved copy (archived URL)</a></article>`;
   })).join('');
   const indexedList = $('npIndexedList');
   if (indexedList) indexedList.innerHTML = pinnedItems.flatMap(pin =>
     sanitiseTraceClues(pin.traceClues).map(clue => {
       const p = clue.payload;
       return `<article class="np-nextprobe-card"><strong>${escHtml(pin.name || 'Pinned item')} · ${escHtml(p.source)}</strong>
-        <p>${escHtml(p.label)}</p><p>${escHtml(p.coverage)} · ${escHtml(clue.epistemicState)} · ${escHtml(clue.provenance.observedAt)}</p>
-        ${p.timestamp ? `<p>Indexed timestamp: ${escHtml(p.timestamp)}</p>` : ''}
+        <p>${escHtml(p.label)}</p><p>${escHtml(displayCoverage(p.coverage))} · ${escHtml(plainEpistemicState(clue.epistemicState))} · ${escHtml(clue.provenance.observedAt)}</p>
+        ${p.timestamp ? `<p>Date in the search index (indexed timestamp): ${escHtml(p.timestamp)}</p>` : ''}
         ${p.excerpt ? `<blockquote>${escHtml(p.excerpt)}</blockquote>` : ''}
-        <a href="${escHtml(p.url)}" target="_blank" rel="noopener noreferrer">Public indexed result</a> ·
-        <a href="${escHtml(clue.provenance.sourceUrl)}" target="_blank" rel="noopener noreferrer">Index query provenance</a></article>`;
+        <a href="${escHtml(p.url)}" target="_blank" rel="noopener noreferrer">Public page found by search engine (indexed result)</a> ·
+        <a href="${escHtml(clue.provenance.sourceUrl)}" target="_blank" rel="noopener noreferrer">Search that found this (index query provenance)</a></article>`;
     })).join('');
 }
 
@@ -1653,7 +1670,7 @@ async function lookupArchiveClues() {
   const handle = ($('npArchiveHandle')?.value || '').trim();
   if (!button || !status || button.disabled) return;
   if (!pin || !/^[A-Za-z0-9._-]{1,50}$/.test(handle)) {
-    status.textContent = 'Select a pin and enter an exact handle.';
+    status.textContent = 'Select a saved profile (pin) and enter an exact username (handle).';
     return;
   }
   const profileUrl = pin.url;
@@ -1670,7 +1687,7 @@ async function lookupArchiveClues() {
     if (!pinnedItems.includes(pin) || pin.url !== profileUrl) return;
     pin.archiveClues = sanitiseArchiveClues(data.clues, profileUrl);
     await pinStore.putPin(pin);
-    status.textContent = `${pin.archiveClues.length} captures returned; denominator unknown.`;
+    status.textContent = `${pin.archiveClues.length} old saved copies returned; total unknown (denominator unknown).`;
     renderArchiveClues();
   } catch (error) {
     status.textContent = error.message || 'Archive lookup unavailable.';
@@ -1684,7 +1701,7 @@ async function lookupIndexedTraces() {
   const handle = ($('npArchiveHandle')?.value || '').trim();
   if (!button || !status || button.disabled) return;
   if (!pin || !/^[A-Za-z0-9._-]{1,50}$/.test(handle)) {
-    status.textContent = 'Select a pin and enter an exact handle.';
+    status.textContent = 'Select a saved profile (pin) and enter an exact username (handle).';
     return;
   }
   const platforms = ['instagram.com', 'x.com', 'reddit.com', 'tiktok.com',
@@ -1712,7 +1729,7 @@ async function lookupIndexedTraces() {
       ? sanitiseTraceClues((pin.traceClues || []).concat(clues)) : [];
     pin.indexedHandle = handle;
     await pinStore.putPin(pin);
-    status.textContent = `${requests} of ${platforms.length} requests completed; ${clues.length} clue candidates, public/indexed only, never all; denominator unknown unless stated.`;
+    status.textContent = `${requests} of ${platforms.length} requests completed; ${clues.length} possible clues, public pages found by search engines only, never all (public/indexed only); total unknown (denominator unknown) unless stated.`;
     renderArchiveClues();
   } catch (error) {
     status.textContent = `${error.message || 'Index lookup unavailable.'} Completed ${requests} of ${platforms.length}; no result is treated as an empty index if unavailable.`;
@@ -1787,30 +1804,30 @@ function renderDiscourseActivity() {
   button.disabled = !eligible.length || discourseActivityPending;
   const pin = eligible.find(item => item.localId === select.value) || eligible[0];
   if (!pin) {
-    list.innerHTML = '<p class="np-empty">Pin a found Discourse or Reddit profile before requesting authored activity.</p>';
+    list.innerHTML = '<p class="np-empty">Save (pin) a Found Discourse or Reddit profile before fetching its public posts (authored activity).</p>';
     return;
   }
   const activity = typeof sanitiseAuthoredActivity === 'function'
     ? sanitiseAuthoredActivity(pin.authoredActivity, pin) : null;
   if (!activity) {
-    list.innerHTML = '<p class="np-empty">No activity clues saved for this pinned profile.</p>';
+    list.innerHTML = '<p class="np-empty">No public-post clues saved for this profile yet.</p>';
     return;
   }
   const denominator = activity.coverage.total === null
-    ? `${activity.coverage.returned} returned; denominator unknown`
-    : `${activity.coverage.returned} returned; endpoint total ${activity.coverage.total}`;
-  list.innerHTML = `<p class="np-analyst-note">${escHtml(activity.coverage.label)} · ${escHtml(denominator)} · observed ${escHtml(activity.observedAt)}</p>
+    ? `${activity.coverage.returned} returned; total unknown (denominator unknown)`
+    : `${activity.coverage.returned} returned; site-reported total (endpoint total) ${activity.coverage.total}`;
+  list.innerHTML = `<p class="np-analyst-note">${escHtml(displayCoverage(activity.coverage.label))} · ${escHtml(denominator)} · seen ${escHtml(activity.observedAt)}</p>
     ${activity.items.length ? activity.items.map(item => {
       const href = safeUrl(item.permalink);
       return `<article class="np-nextprobe-card">
-        <strong>Authored public activity · ${escHtml(item.acquisitionClass)} · Tier B · verdictContribution: none</strong>
+        <strong>Public post by this account (authored activity) · ${escHtml(({ 'first-party': 'from the site itself (first-party)', indexed: 'found via search index (indexed)', 'public-archive': 'from a public archive (public-archive)' })[item.acquisitionClass] || item.acquisitionClass)} · supporting clue only (Tier B) · does not affect any verdict</strong>
         ${item.context ? `<p>${escHtml(item.context)}</p>` : ''}
-        ${item.excerpt ? `<p>${escHtml(item.excerpt)}</p>` : '<p>No bounded excerpt was returned.</p>'}
+        ${item.excerpt ? `<p>${escHtml(item.excerpt)}</p>` : '<p>No excerpt was returned.</p>'}
         <time datetime="${escHtml(item.timestamp)}">${escHtml(item.timestamp)}</time>
-        <p>${escHtml(item.provenance.source)} · ${escHtml(item.provenance.epistemicState)} · ${escHtml(item.provenance.url)}</p>
+        <p>${escHtml(item.provenance.source)} · ${escHtml(plainEpistemicState(item.provenance.epistemicState))} · ${escHtml(item.provenance.url)}</p>
         ${href !== '#' ? `<a href="${escHtml(href)}" target="_blank" rel="noopener noreferrer">Open public post</a>` : ''}
       </article>`;
-    }).join('') : '<p class="np-empty">No explicitly attributed authored posts were returned.</p>'}`;
+    }).join('') : '<p class="np-empty">No public posts clearly attributed to this account were returned.</p>'}`;
 }
 
 async function loadDiscourseActivityConfig() {
@@ -1835,11 +1852,11 @@ async function fetchPinnedDiscourseActivity() {
   if (!pin || !button || !status || discourseActivityPending) return;
   discourseActivityPending = true;
   button.disabled = true;
-  status.textContent = 'Complete the auxiliary security check to request public activity.';
+  status.textContent = 'Complete the extra security check to request public posts.';
   try {
     const cfToken = await acquireTurnstileToken('aux', 'turnstileContainerAux');
     if (!cfToken) throw new Error('Security check failed.');
-    status.textContent = 'Requesting one capped public activity page…';
+    status.textContent = 'Requesting one limited page of public posts…';
     const response = await fetch('/api/discourse-activity', {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ sourceId: pin.sourceId || pin.name, username: pin.username, profileUrl: pin.url, cfToken }),
@@ -1850,7 +1867,7 @@ async function fetchPinnedDiscourseActivity() {
     if (!activity) throw new Error(data?.error || 'Public activity could not be verified for this pin.');
     pin.authoredActivity = activity;
     await pinStore.putPin(pin);
-    status.textContent = `Saved ${activity.items.length} unscored authored clue(s) in this browser.`;
+    status.textContent = `Saved ${activity.items.length} public-post clue(s) in this browser. They are not scored and do not affect any verdict.`;
     renderDiscourseActivity();
   } catch (error) {
     status.textContent = error.message || 'Public activity is unavailable.';
@@ -1882,18 +1899,18 @@ async function compareAvatars() {
     }
     groups[index].pins.push(pin);
   }
-  if (!inputs.length) { status.textContent = 'No eligible public avatar images to compare.'; return; }
+  if (!inputs.length) { status.textContent = 'No eligible public profile pictures (avatars) to compare.'; return; }
   button.disabled = true;
-  status.textContent = 'Complete the security check to compare avatar images.';
+  status.textContent = 'Complete the security check to compare profile pictures (avatar images).';
   try {
     const cfToken = await acquireTurnstileToken('aux', 'turnstileContainerAux');
     if (!cfToken) throw new Error('Security check failed.');
-    status.textContent = 'Comparing avatar images…';
+    status.textContent = 'Comparing profile pictures…';
     const response = await fetch('/api/avatar-hash', { method: 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ items: inputs, cfToken }) });
     const data = await readApiResponse(response);
     if (!response.ok || !Array.isArray(data.results) || data.results.length !== inputs.length) {
-      throw new Error(data.error || 'Unable to compare avatar images.');
+      throw new Error(data.error || 'Unable to compare profile pictures.');
     }
     const counts = { compared: 0, matched: 0, defaultSuppressed: 0, lowInformation: 0, unsupported: 0, unavailable: 0 };
     const hashes = data.results.map(result => result && result.status === 'ok'
@@ -1920,10 +1937,10 @@ async function compareAvatars() {
         await pinStore.putPin(pin);
       }
     }
-    status.textContent = `Compared ${counts.compared}; matched ${counts.matched}; default-suppressed ${counts.defaultSuppressed}; low-information ${counts.lowInformation}; unsupported ${counts.unsupported}; unavailable ${counts.unavailable}.`;
+    status.textContent = `Compared ${counts.compared}; matched ${counts.matched}; skipped as default pictures ${counts.defaultSuppressed}; too little detail to compare ${counts.lowInformation}; unsupported format ${counts.unsupported}; unavailable ${counts.unavailable}.`;
     renderContentClues();
   } catch (error) {
-    status.textContent = error.message || 'Unable to compare avatar images.';
+    status.textContent = error.message || 'Unable to compare profile pictures.';
   } finally { button.disabled = false; }
 }
 
@@ -1934,9 +1951,9 @@ function renderClusters() {
     const dismissedEl = $('npClusterSuggestionDismissals');
     if (!summaryEl || typeof analystState === 'undefined') return;
     const summary = computeClusterSummary(pinnedItems, analystState.clusters);
-    summaryEl.innerHTML = `<p>${summary.clusteredPinCount} pins in ${summary.distinctClusterCount} independence clusters (${summary.unclusteredPinCount} unclustered).</p>
-      ${summary.singleClusterCorroboration ? '<p class="np-analyst-warning">All confirmed pins sit in a single independence cluster. Apparent corroboration may rest on one origin; treat it as one source until independence is established.</p>' : ''}
-      ${summary.unclusteredConfirmed ? `<p class="np-analyst-note">${pinnedItems.filter(pin => pin.analystDisposition === 'confirmed' && !pin.analystCluster?.id).length} confirmed pin(s) have no independence cluster. Corroboration counts are incomplete until they are clustered or marked independent.</p>` : ''}`;
+    summaryEl.innerHTML = `<p>${summary.clusteredPinCount} saved items (pins) in ${summary.distinctClusterCount} groups that may share one source (independence clusters); ${summary.unclusteredPinCount} not grouped (unclustered).</p>
+      ${summary.singleClusterCorroboration ? '<p class="np-analyst-warning">All confirmed saved items sit in one group (independence cluster). The supporting evidence (corroboration) may rest on one origin; treat it as one source until independence is established.</p>' : ''}
+      ${summary.unclusteredConfirmed ? `<p class="np-analyst-note">${pinnedItems.filter(pin => pin.analystDisposition === 'confirmed' && !pin.analystCluster?.id).length} confirmed saved item(s) are not in a group yet. Supporting-evidence counts (corroboration) are incomplete until they are grouped or marked independent.</p>` : ''}`;
     if (listEl) {
       listEl.innerHTML = analystState.clusters.map(cluster => {
         const members = pinnedItems.filter(pin => pin.analystCluster?.id === cluster.id);
@@ -1944,11 +1961,11 @@ function renderClusters() {
           <span>${members.length} pin(s)</span>
           <ul>${members.map(pin => `<li>${escHtml(`${pin.name || 'Source'}${pin.username ? ` @${pin.username}` : ''}`)}</li>`).join('')}</ul>
           <button type="button" data-cluster-rename="${escHtml(cluster.id)}">Rename</button></article>`;
-      }).join('') || '<p class="np-empty">No clusters yet.</p>';
+      }).join('') || '<p class="np-empty">No groups (clusters) yet.</p>';
       listEl.querySelectorAll('[data-cluster-rename]').forEach(button => button.addEventListener('click', () => {
         const cluster = analystState.clusters.find(item => item.id === button.dataset.clusterRename);
         if (!cluster) return;
-        const label = window.prompt('Cluster label:', cluster.label);
+        const label = window.prompt('Group label (cluster):', cluster.label);
         if (label === null || !label.trim()) return;
         const reason = window.prompt('Reason for renaming (optional):') || '';
         renameCluster(cluster.id, label, reason);
@@ -1960,11 +1977,11 @@ function renderClusters() {
       suggestionsEl.innerHTML = `<h4>Suggested groupings</h4>${suggestions.length ? suggestions.map(item =>
         `<article class="np-cluster-card"><strong>${escHtml(item.basis.replace(/_/g, ' '))}</strong>
           <p>${escHtml(item.detail)}</p><ul>${item.pinLabels.map(label => `<li>${escHtml(label)}</li>`).join('')}</ul>
-          ${item.mergesClusters ? '<p class="np-analyst-warning">Confirming this suggestion moves pins between existing clusters.</p>' : ''}
-          <p class="np-analyst-note">Suggestion only — shared origin signals do not prove the same person or account. Confirm only if you judge these pins share an origin.</p>
-          <label>Assign to <select data-suggestion-cluster="${escHtml(item.key)}">
-            <option value="">Choose cluster</option>${analystState.clusters.map(cluster => `<option value="${escHtml(cluster.id)}">${escHtml(cluster.label)}</option>`).join('')}
-            <option value="__new__">New cluster…</option></select></label>
+          ${item.mergesClusters ? '<p class="np-analyst-warning">Confirming this suggestion moves saved items (pins) between existing groups (clusters).</p>' : ''}
+          <p class="np-analyst-note">Suggestion only — signals of a shared origin do not prove the same person or account. Confirm only if you judge these pins share an origin.</p>
+          <label>Assign to group <select data-suggestion-cluster="${escHtml(item.key)}">
+            <option value="">Choose group (cluster)</option>${analystState.clusters.map(cluster => `<option value="${escHtml(cluster.id)}">${escHtml(cluster.label)}</option>`).join('')}
+            <option value="__new__">New group (cluster)…</option></select></label>
           <button type="button" data-suggestion-confirm="${escHtml(item.key)}">Confirm grouping</button>
           <button type="button" data-suggestion-dismiss="${escHtml(item.key)}">Dismiss</button>
           <button type="button" data-suggestion-annotate="${escHtml(item.key)}">Annotate</button></article>`).join('')
@@ -1976,7 +1993,7 @@ function renderClusters() {
         if (!item || !select?.value) return;
         let destination = select.value;
         if (destination === '__new__') {
-          destination = window.prompt('New cluster label:') || '';
+          destination = window.prompt('New group label (cluster):') || '';
           if (!destination.trim()) return;
         }
         confirmClusterSuggestion(item, destination);
@@ -1990,7 +2007,7 @@ function renderClusters() {
       }));
       suggestionsEl.querySelectorAll('[data-suggestion-annotate]').forEach(button => button.addEventListener('click', () => {
         const item = byKey(button.dataset.suggestionAnnotate);
-        const reason = window.prompt('Analyst note:');
+        const reason = window.prompt('Your note (analyst note):');
         if (item && reason && reason.trim()) recordAnalystAction({ type: 'annotate',
           targetLabel: item.pinLabels.join(', '), reason: stripControls(reason, 1000).trim() });
         updateNotepad();
@@ -2019,16 +2036,16 @@ function renderHandling() {
     if (select && document.activeElement !== select) select.value = state.caseHandling || '';
     if (note && document.activeElement !== note) note.value = state.caseHandlingNote || '';
     const plan = planHandlingExport(pinnedItems, state);
-    if (summaryEl) summaryEl.innerHTML = `<p>Handling: ${plan.localOnlyPins.length} local-only · ${plan.conditionsPins.length} with conditions · ${plan.shareableCount} shareable · ${plan.unmarkedCount} unmarked.</p>
+    if (summaryEl) summaryEl.innerHTML = `<p>Sharing rules (handling): ${plan.localOnlyPins.length} keep on this device only (local-only) · ${plan.conditionsPins.length} share with conditions · ${plan.shareableCount} shareable · ${plan.unmarkedCount} not marked (unmarked).</p>
       <p class="np-analyst-note">Unmarked does not mean cleared to share. CSV and scan JSON exports are not handling-checked.</p>`;
     if (checkpoint && checkpoint.dataset.exportKind && plan.requiresCheckpoint) {
-      checkpoint.innerHTML = `<div role="group" aria-label="Export handling checkpoint">
+      checkpoint.innerHTML = `<div role="group" aria-label="Before you export: sharing rules (handling checkpoint)">
         <p>${plan.localOnlyPins.length
           ? 'This export includes items marked local only. A full export contains them, marked.'
           : 'No local-only pins are currently marked; review any conditions and the unmarked count before export.'}
-          A redacted export excludes local-only pins, their captures, and log entries about them. Free-text notes, requirement text, and hypothesis text are not scrubbed and may mention excluded items — review them before sharing. Markings are handling instructions, not encryption.</p>
-        <ul>${state.caseHandling ? `<li>Case handling: ${escHtml(state.caseHandling)}</li>` : ''}
-          ${plan.localOnlyPins.map(pin => `<li>Local only: ${escHtml(pin.label)}</li>`).join('')}
+          A redacted export leaves out keep-on-this-device items (local-only pins), their saved page copies, and log entries about them. Free-text notes, “what you need to decide” text (requirement), and possible-explanation text (hypothesis) are not scrubbed and may mention excluded items — review them before sharing. Markings are handling instructions, not encryption.</p>
+        <ul>${state.caseHandling ? `<li>Sharing rule for this case (case handling): ${escHtml(state.caseHandling)}</li>` : ''}
+          ${plan.localOnlyPins.map(pin => `<li>Keep on this device only (local only): ${escHtml(pin.label)}</li>`).join('')}
           ${plan.conditionsPins.map(pin => `<li>${escHtml(pin.label)} — conditions: ${escHtml(pin.note)}</li>`).join('')}
           <li>${plan.unmarkedCount} pin(s) are unmarked; unmarked is not clearance to share.</li></ul>
         <div class="np-analyst-actions">
@@ -2063,7 +2080,7 @@ function renderHandling() {
           conditions = window.prompt('Conditions for sharing (required):', conditions) || '';
           if (!conditions.trim()) { select.value = currentHandling || ''; return; }
         }
-        const reason = window.prompt('Reason for changing case handling (required for restrictive markings or downgrades):') || '';
+        const reason = window.prompt('Reason for changing the sharing rule for this case (case handling) (required for restrictive markings or downgrades):') || '';
         if ((code === 'local_only' || code === 'share_with_conditions'
             || (currentHandling && (!code || handlingRank(code) < handlingRank(currentHandling)))) && !reason.trim()) {
           select.value = currentHandling || '';
@@ -2105,7 +2122,7 @@ function updateNotepad() {
     && typeof sanitiseAnalystGrade === 'function';
   npPinCount.textContent = pinnedItems.length;
   if (!pinnedItems.length) {
-    npPins.innerHTML = '<span class="np-empty">No pins yet — click 📌 on a result card</span>';
+    npPins.innerHTML = '<span class="np-empty">No saved items yet — click 📌 on a result card to save (pin) it</span>';
     const clearBtn = $('npClearSaved');
     const hasAnalystState = hasAnalystStateEntries();
     if (clearBtn) clearBtn.style.display = (Object.keys(captures).length || hasAnalystState) ? '' : 'none';
@@ -2150,8 +2167,8 @@ function updateNotepad() {
     const disposition = analystControlsEnabled && ANALYST_DISPOSITIONS.includes(p.analystDisposition)
       ? p.analystDisposition : 'unreviewed';
     const axisLabels = {
-      sourceReliability: 'Source reliability', observationCredibility: 'Observation credibility',
-      analyticalConfidence: 'Analyst assessment confidence',
+      sourceReliability: 'How reliable the source is (source reliability)', observationCredibility: 'How believable this observation is (observation credibility)',
+      analyticalConfidence: 'Your confidence in this assessment (analyst assessment confidence)',
     };
     const summary = grade ? Object.keys(ANALYST_AXES).filter(axis => grade[axis])
       .map(axis => `${axisLabels[axis]}: ${displayValue(grade[axis])}`) : [];
@@ -2164,29 +2181,29 @@ function updateNotepad() {
       ${profile ? profileBlockHtml(profile, enrichment, Object.prototype.hasOwnProperty.call(p, 'enrichment')) : ''}
       ${typeof p.confidence === 'number' ? `<div class="np-pin-meta"><strong>Status confidence:</strong> ${Math.round(p.confidence * 100)}%. Confidence in this source's status only. It does not show that accounts belong to the same person.</div>` : ''}
       ${evidenceParts.length ? `<div class="np-pin-meta">${evidenceParts.map(escHtml).join(' · ')}</div>` : ''}
-      ${disposition !== 'unreviewed' ? `<div class="np-analyst-note">Analyst disposition: ${escHtml(displayValue(disposition))}</div>` : ''}
+      ${disposition !== 'unreviewed' ? `<div class="np-analyst-note">Your decision on this item (analyst disposition): ${escHtml(displayValue(disposition))}</div>` : ''}
       ${clusterRef ? `<span class="np-cluster-badge">${escHtml(clusterRef.label)}</span>` : ''}
       ${effectiveHandling ? `<span class="np-handling-badge${effectiveHandling === 'local_only' ? ' is-local-only' : ''}">${escHtml(handlingLabel)}</span>` : ''}
       ${summary.length ? `<div class="np-analyst-note">${summary.map(escHtml).join('<br>')}</div>` : ''}
       ${analystControlsEnabled ? `<div class="np-analyst-grade">
         ${Object.entries(ANALYST_AXES).map(([axis, values]) => `<label>${escHtml(axisLabels[axis])}
           <select data-grade-axis="${escHtml(axis)}" data-pin-idx="${i}">
-            <option value="">Ungraded</option>
+            <option value="">Not rated (ungraded)</option>
             ${values.map(value => `<option value="${escHtml(value)}"${grade && grade[axis] === value ? ' selected' : ''}>${escHtml(displayValue(value))}</option>`).join('')}
           </select></label>`).join('')}
       </div>
       <div class="np-analyst-grade np-analyst-markings">
-        <label>Independence cluster
+        <label>Group that may share one source (independence cluster)
           <select data-pin-cluster="${i}">
-            <option value="">No cluster</option>
+            <option value="">No group (cluster)</option>
             ${analystState.clusters.map(cluster => {
               const duplicateLabel = analystState.clusters.filter(item => item.label === cluster.label).length > 1;
               const count = pinnedItems.filter(item => item.analystCluster?.id === cluster.id).length;
               return `<option value="${escHtml(cluster.id)}"${clusterRef?.id === cluster.id ? ' selected' : ''}>${escHtml(cluster.label)} (${count} pins)${duplicateLabel ? ` · ${escHtml(cluster.id.slice(-6))}` : ''}</option>`;
             }).join('')}
-            <option value="__new__">New cluster…</option>
+            <option value="__new__">New group (cluster)…</option>
           </select></label>
-        <label>Handling marking
+        <label>Sharing rule (handling marking)
           <select data-pin-handling="${i}">
             <option value=""${!pinHandling ? ' selected' : ''}>Unmarked</option>
             ${ANALYST_HANDLING.map(code => `<option value="${code}"${pinHandling === code ? ' selected' : ''}>${escHtml(displayValue(code))}</option>`).join('')}
@@ -2238,11 +2255,11 @@ function updateNotepad() {
       let clusterId = select.value || null;
       if (clusterId === '__new__') {
         if (analystState.actions.length + 2 > ANALYST_MAX_ACTIONS) {
-          showCaseWarning('Analyst action limit reached in this browser — export your case bundle before adding more.');
+          showCaseWarning('Analyst action limit reached in this browser — export your case file (case bundle) before adding more.');
           updateNotepad();
           return;
         }
-        const label = window.prompt('New independence cluster label:');
+        const label = window.prompt('New group label (independence cluster):');
         if (label === null || !label.trim()) { updateNotepad(); return; }
         const cluster = createCluster(label);
         if (!cluster) { updateNotepad(); return; }
@@ -2262,7 +2279,7 @@ function updateNotepad() {
         note = window.prompt('Conditions for sharing (required):', note) || '';
         if (!note.trim()) { updateNotepad(); return; }
       }
-      const reason = window.prompt('Reason for changing pin handling (required for restrictive markings or downgrades):') || '';
+      const reason = window.prompt('Reason for changing the sharing rule for this saved item (pin handling) (required for restrictive markings or downgrades):') || '';
       const previous = pin.analystHandling || null;
       if ((code === 'local_only' || code === 'share_with_conditions'
           || (previous && (!code || handlingRank(code) < handlingRank(previous)))) && !reason.trim()) {
@@ -2279,7 +2296,7 @@ function updateNotepad() {
       if (!pin) return;
       let reason = '';
       if (btn.dataset.disposition !== 'unreviewed') {
-        reason = window.prompt('Reason for this analyst disposition:');
+        reason = window.prompt('Reason for this decision (analyst disposition):');
         if (reason === null || !reason.trim()) return;
       }
       setPinDisposition(pin, btn.dataset.disposition, reason);
@@ -2290,7 +2307,7 @@ function updateNotepad() {
     btn.addEventListener('click', () => {
       const pin = pinnedItems[Number(btn.dataset.annotatePin)];
       if (!pin) return;
-      const text = window.prompt('Analyst note:');
+      const text = window.prompt('Your note (analyst note):');
       if (text === null || !text.trim()) return;
       annotatePin(pin, text);
       updateNotepad();
@@ -2325,17 +2342,17 @@ function renderAchWorksheet() {
     const diagnosticity = ach.diagnosticity[id] || '';
     return `<tr><td>${escHtml(label)}${escHtml(verdict)}${ACH_HYPOTHESES.map(hypothesis =>
       `<label>${escHtml(hypothesis.label)}<select data-ach-rating="${escHtml(id)}" data-ach-hypothesis="${escHtml(hypothesis.id)}" aria-label="${escHtml(label)} — ${escHtml(hypothesis.label)}">${ratingOptions(ach.ratings[id]?.[hypothesis.id])}</select></label>`).join('')}
-      <label>Diagnosticity<select data-ach-diagnosticity="${escHtml(id)}" aria-label="${escHtml(label)} diagnosticity"><option value="">Not rated</option>${ACH_DIAGNOSTICITY.map(v =>
+      <label>How much this separates the explanations (diagnosticity)<select data-ach-diagnosticity="${escHtml(id)}" aria-label="${escHtml(label)} — How much this separates the explanations (diagnosticity)"><option value="">Not rated</option>${ACH_DIAGNOSTICITY.map(v =>
         `<option value="${v}"${diagnosticity === v ? ' selected' : ''}>${escHtml(v.charAt(0).toUpperCase() + v.slice(1))}</option>`).join('')}</select></label></td></tr>`;
   }).join('');
   let html = '';
-  if (!pinnedItems.length) html += '<p class="np-empty">Pin evidence first, then rate it against each hypothesis here.</p>';
-  else html += `<p class="np-analyst-note">High means this evidence sits very differently with different hypotheses. Low means it fits most of them about equally.</p>
-    <details><summary>Hypothesis meanings</summary><ul>${ACH_HYPOTHESIS_GLOSSES.map(item => `<li><strong>${escHtml(item.label)}:</strong> ${escHtml(item.gloss)}</li>`).join('')}</ul></details>
+  if (!pinnedItems.length) html += '<p class="np-empty">Save (pin) evidence first, then rate it against each possible explanation (hypothesis) here.</p>';
+  else html += `<p class="np-analyst-note">High means this evidence sits very differently with different possible explanations (hypotheses). Low means it fits most of them about equally.</p>
+    <details><summary>What each explanation means (hypothesis meanings)</summary><ul>${ACH_HYPOTHESIS_GLOSSES.map(item => `<li><strong>${escHtml(item.label)}:</strong> ${escHtml(item.gloss)}</li>`).join('')}</ul></details>
     <div class="np-analyst-log"><table><tbody>${pinRows}</tbody></table></div>
-    <h4>Ratings summary</h4><p class="np-analyst-note">Counts of your ratings over pinned evidence. This is not a score and does not rank the hypotheses.</p>
+    <h4>Ratings summary</h4><p class="np-analyst-note">Counts of your ratings over pinned evidence. This is not a score and does not rank the possible explanations (hypotheses).</p>
     ${achSummaryHtml(ach)}`;
-  html += `<details><summary>Notes on each hypothesis</summary>`;
+  html += `<details><summary>Notes on each possible explanation (hypothesis)</summary>`;
   for (const hypothesis of ACH_HYPOTHESES) {
     html += `<label>${escHtml(hypothesis.label)}<textarea maxlength="2000" data-ach-note="${escHtml(hypothesis.id)}">${escHtml(ach.hypothesisNotes[hypothesis.id] || '')}</textarea></label>
       <button type="button" data-ach-note-save="${escHtml(hypothesis.id)}">Save ${escHtml(hypothesis.label)} note</button>`;
@@ -2348,36 +2365,36 @@ function renderAchWorksheet() {
       <label>Note<input maxlength="1000" data-assumption-note="${escHtml(item.id)}" value="${escHtml(item.note)}"></label>
       <label>Status<select data-assumption-status="${escHtml(item.id)}">${ACH_ASSUMPTION_STATUSES.map(v =>
         `<option value="${v}"${item.status === v ? ' selected' : ''}>${escHtml(v.charAt(0).toUpperCase() + v.slice(1))}</option>`).join('')}</select></label>
-      <details><summary>Basis pins</summary>${pinnedItems.map(pin => `<label><input type="checkbox" data-assumption-basis="${escHtml(item.id)}" value="${escHtml(ensurePinId(pin))}"${item.basisPinIds.includes(ensurePinId(pin)) ? ' checked' : ''}>${escHtml(pin.name || 'Source')}</label>`).join('')}</details>
+      <details><summary>Saved items this rests on (basis pins)</summary>${pinnedItems.map(pin => `<label><input type="checkbox" data-assumption-basis="${escHtml(item.id)}" value="${escHtml(ensurePinId(pin))}"${item.basisPinIds.includes(ensurePinId(pin)) ? ' checked' : ''}>${escHtml(pin.name || 'Source')}</label>`).join('')}</details>
       <button type="button" data-assumption-save="${escHtml(item.id)}">Save assumption</button>
       <button type="button" data-assumption-remove="${escHtml(item.id)}">Remove</button></div>`;
   }
   html += `<form class="np-analyst-form" id="npAchAssumptionForm"><label>Assumption<input name="text" maxlength="1000" required></label>
     <label>Note<input name="note" maxlength="1000"></label><label>Status<select name="status">${ACH_ASSUMPTION_STATUSES.map(v =>
       `<option value="${v}">${escHtml(v.charAt(0).toUpperCase() + v.slice(1))}</option>`).join('')}</select></label>
-    <details><summary>Basis pins</summary>${pinnedItems.map(pin => `<label><input type="checkbox" name="basis" value="${escHtml(ensurePinId(pin))}">${escHtml(pin.name || 'Source')}</label>`).join('')}</details>
+    <details><summary>Saved items this rests on (basis pins)</summary>${pinnedItems.map(pin => `<label><input type="checkbox" name="basis" value="${escHtml(ensurePinId(pin))}">${escHtml(pin.name || 'Source')}</label>`).join('')}</details>
     <button type="submit">Add assumption</button></form></details>`;
-  html += `<details><summary>Sensitivity</summary><p class="np-analyst-note">What would change if key evidence turned out to be wrong or was removed?</p>`;
+  html += `<details><summary>What if key evidence is wrong? (sensitivity)</summary><p class="np-analyst-note">What would change if key evidence turned out to be wrong or was removed?</p>`;
   for (const item of ach.sensitivity) {
     html += `<div class="np-analyst-log-entry" data-sensitivity-entry="${escHtml(item.id)}">
       <label>What if<textarea maxlength="1000" data-sensitivity-text="${escHtml(item.id)}">${escHtml(item.text)}</textarea></label>
       <label>Outcome<select data-sensitivity-outcome="${escHtml(item.id)}">${ACH_SENSITIVITY_OUTCOMES.map(v =>
         `<option value="${v}"${item.outcome === v ? ' selected' : ''}>${escHtml(v.replace(/_/g, ' '))}</option>`).join('')}</select></label>
-      <label>Target pin<select data-sensitivity-target="${escHtml(item.id)}"><option value="">None</option>${pinnedItems.map(pin =>
+      <label>Saved item it targets (target pin)<select data-sensitivity-target="${escHtml(item.id)}"><option value="">None</option>${pinnedItems.map(pin =>
         `<option value="${escHtml(ensurePinId(pin))}"${item.targetPinId === ensurePinId(pin) ? ' selected' : ''}>${escHtml(pin.name || 'Source')}</option>`).join('')}</select></label>
       <label>Assumption<select data-sensitivity-assumption="${escHtml(item.id)}"><option value="">None</option>${ach.assumptions.map(a =>
         `<option value="${escHtml(a.id)}"${item.assumptionId === a.id ? ' selected' : ''}>${escHtml(a.text)}</option>`).join('')}</select></label>
       ${ACH_HYPOTHESES.map(h => `<label><input type="checkbox" data-sensitivity-affected="${escHtml(item.id)}" value="${h.id}"${item.affectedHypothesisIds.includes(h.id) ? ' checked' : ''}>${escHtml(h.label)}</label>`).join('')}
       <label>Note<input maxlength="1000" data-sensitivity-note="${escHtml(item.id)}" value="${escHtml(item.note)}"></label>
-      <button type="button" data-sensitivity-save="${escHtml(item.id)}">Save sensitivity</button>
+      <button type="button" data-sensitivity-save="${escHtml(item.id)}">Save what-if check</button>
       <button type="button" data-sensitivity-remove="${escHtml(item.id)}">Remove</button></div>`;
   }
   html += `<form class="np-analyst-form" id="npAchSensitivityForm"><label>What if<input name="text" maxlength="1000" required></label>
     <label>Outcome<select name="outcome">${ACH_SENSITIVITY_OUTCOMES.map(v => `<option value="${v}">${escHtml(v.replace(/_/g, ' '))}</option>`).join('')}</select></label>
-    <label>Target pin<select name="target"><option value="">None</option>${pinnedItems.map(pin => `<option value="${escHtml(ensurePinId(pin))}">${escHtml(pin.name || 'Source')}</option>`).join('')}</select></label>
+    <label>Saved item it targets (target pin)<select name="target"><option value="">None</option>${pinnedItems.map(pin => `<option value="${escHtml(ensurePinId(pin))}">${escHtml(pin.name || 'Source')}</option>`).join('')}</select></label>
     <label>Assumption<select name="assumption"><option value="">None</option>${ach.assumptions.map(a => `<option value="${escHtml(a.id)}">${escHtml(a.text)}</option>`).join('')}</select></label>
     ${ACH_HYPOTHESES.map(h => `<label><input type="checkbox" name="affected" value="${h.id}">${escHtml(h.label)}</label>`).join('')}
-    <label>Note<input name="note" maxlength="1000"></label><button type="submit">Add sensitivity</button></form></details>`;
+    <label>Note<input name="note" maxlength="1000"></label><button type="submit">Add what-if check (sensitivity)</button></form></details>`;
   container.innerHTML = html;
   bindAchWorksheetEvents(container);
 }
@@ -3177,7 +3194,7 @@ async function importCaseBundle(file) {
     notesNotSaved = !saveCaseNotes(editor ? editor.innerHTML || '' : '');
   } catch (_) {
     localStorageFailed = true;
-    showCaseWarning('Not saved in this browser — export your case bundle.');
+    showCaseWarning('Not saved in this browser — export your case file (case bundle).');
   }
   let storageFailed = false;
   for (const pin of pinnedItems) {
@@ -3190,7 +3207,7 @@ async function importCaseBundle(file) {
   }
   if (!notesNotSaved) {
     if (storageFailed || localStorageFailed) {
-      showCaseWarning('Not saved in this browser — export your case bundle.');
+      showCaseWarning('Not saved in this browser — export your case file (case bundle).');
     } else if (!analystStorageFailed) {
       showCaseWarning('');
     }
@@ -3726,7 +3743,7 @@ async function runDorkSearch() {
       signal: AbortSignal.timeout(15000),
     });
     const payload = await response.json();
-    if (!response.ok || !payload.ok) throw new Error(payload.error || 'Dork lookup failed');
+    if (!response.ok || !payload.ok) throw new Error(payload.error || 'Search-engine lookup failed');
     if (lastScannedTarget !== target || dorkSearchGeneration !== generation) return;
     const results = (Array.isArray(payload.results) ? payload.results : []).slice(0, 8).map((item, idx) => ({
       title: item.title || `Result ${idx + 1}`,
@@ -3745,7 +3762,7 @@ async function runDorkSearch() {
     if (lastScannedTarget === target && dorkSearchGeneration === generation && activeDorkEngine === engine) {
       dorkResults = [];
       dorkProvider = '';
-      dorkStatus.textContent = (err && err.name === 'TimeoutError') ? 'Dork lookup timed out.' : 'Dork lookup failed.';
+      dorkStatus.textContent = (err && err.name === 'TimeoutError') ? 'Search-engine lookup timed out.' : 'Search-engine lookup failed.';
       dorkResultsList.innerHTML = '<div class="wmn-empty">Search failed. Try again when ready.</div>';
     }
   } finally {
@@ -4255,9 +4272,9 @@ function formerHandleCluesHtml(result) {
         !/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$/.test(superseded) ||
         firstSeen > superseded || typeof safeTraceUrl !== 'function' || !safeTraceUrl(provenance?.sourceUrl)) return [];
     const cids = [p.firstCid, p.supersededCid].filter(cid => typeof cid === 'string' && /^[a-zA-Z0-9]{1,128}$/.test(cid));
-    const formerSource = p.did && /^did:plc:[a-z2-7]{24}$/.test(p.did) ? `formerly used by ${escHtml(p.did)}` : 'former handle lead';
+    const formerSource = p.did && /^did:plc:[a-z2-7]{24}$/.test(p.did) ? `formerly used by account ${escHtml(p.did)}` : 'former handle lead';
     const caveat = `May now belong to someone else — lead only, not identity proof. Handle reuse after deletion or rename is possible.${typeof p.caveat === 'string' ? ` ${escHtml(p.caveat)}` : ''}`;
-    return [`<div class="reason-codes"><strong>Former-handle provenance clue, not verdict evidence:</strong> ${escHtml(p.formerHandle)} — ${formerSource} between ${escHtml(firstSeen)} and ${escHtml(superseded)}. ${caveat} <a href="${escHtml(safeTraceUrl(provenance.sourceUrl))}" target="_blank" rel="noopener noreferrer">Source record</a>${cids.length ? ` (operation CIDs: ${escHtml(cids.join(', '))})` : ''}</div>`];
+    return [`<div class="reason-codes"><strong>Old username (former handle) — where this came from (provenance); a clue, not verdict evidence:</strong> ${escHtml(p.formerHandle)} — ${formerSource} between ${escHtml(firstSeen)} and ${escHtml(superseded)}. ${caveat} <a href="${escHtml(safeTraceUrl(provenance.sourceUrl))}" target="_blank" rel="noopener noreferrer">Source record</a>${cids.length ? ` (record IDs (operation CIDs): ${escHtml(cids.join(', '))})` : ''}</div>`];
   }).join('');
 }
 
@@ -4265,17 +4282,17 @@ function stableIdRecheckHtml(result, pins) {
   const outcomes = recheckStableAccountIds(result, pins);
   if (!outcomes.length) return '';
   const labels = {
-    'same-id': 'Same source-reported stable ID: same platform account as this pin, not proof of the same person.',
-    'different-id': '<strong>Warning: different source-reported stable ID.</strong> This could reflect handle recycling, transfer, or rename; it does not establish who controls either account.',
-    'id-absent': 'Current stable ID absent or unknown for comparison with this pin.',
-    'no-saved-id': 'Saved stable ID absent or unknown; no comparable saved ID.',
+    'same-id': 'Same permanent account ID reported by the site (stable ID): the same platform account as this saved item (pin), not proof of the same person.',
+    'different-id': '<strong>Warning: different permanent account ID reported by the site (stable ID).</strong> This could reflect handle recycling, transfer, or rename; it does not establish who controls either account.',
+    'id-absent': 'Current permanent account ID (stable ID) is absent or unknown, so it cannot be compared with this saved item (pin).',
+    'no-saved-id': 'Saved permanent account ID (stable ID) is absent or unknown; nothing comparable was saved.',
   };
   const rows = outcomes.map(({ outcome, pinIndex }) => {
     const pin = pinIndex === null ? null : pins[pinIndex];
     const label = pin ? `${pin.name || 'Source'}${pin.username ? ` @${pin.username}` : ''}` : '';
     return `<li>${label ? `${escHtml(label)} — ` : ''}${labels[outcome]}</li>`;
   }).join('');
-  return `<div class="reason-codes">Local case recheck · source IDs are clues, not identity proof.<ul>${rows}</ul></div>`;
+  return `<div class="reason-codes">Checked against your saved case (local recheck) · account IDs are clues, not proof of identity.<ul>${rows}</ul></div>`;
 }
 
 function makeCard(r, animDelay = 0) {
@@ -4314,7 +4331,7 @@ function makeCard(r, animDelay = 0) {
   const reasons = humanizeReasons(Array.isArray(r.reasonCodes) ? r.reasonCodes.slice(0, 2) : []);
   if (r.formatReason) reasons.push(r.formatReason);
   const reasonHtml = reasons.length
-    ? `<div class="reason-codes" title="Classification signals">${escHtml(reasons.join(' · '))}</div>`
+    ? `<div class="reason-codes" title="Why PROBE reached this result (classification signals)">${escHtml(reasons.join(' · '))}</div>`
     : '';
   const confidenceHtml = typeof r.confidence === 'number'
     ? `<div class="reason-codes status-confidence">Status confidence: ${Math.round(r.confidence * 100)}%. Confidence in this source's status only. It does not show that accounts belong to the same person.</div>`
@@ -4329,7 +4346,7 @@ function makeCard(r, animDelay = 0) {
   card.innerHTML = `
     <div class="card-top">
       ${cardHeadingHtml(r)}
-      <div class="card-top-right">${verificationBadge}${browserBadge}${scBadge}${categoryBadgeHtml(r.category)}<button class="pin-btn${isPinned ? ' pinned' : ''}" data-pin-name="${escHtml(r.name)}" title="Pin to case notepad">📌</button><button class="report-btn" data-report-site="${escHtml(r.name)}" title="Report incorrect result">⚑</button></div>
+      <div class="card-top-right">${verificationBadge}${browserBadge}${scBadge}${categoryBadgeHtml(r.category)}<button class="pin-btn${isPinned ? ' pinned' : ''}" data-pin-name="${escHtml(r.name)}" title="Save to case notes (pin)">📌</button><button class="report-btn" data-report-site="${escHtml(r.name)}" title="Report incorrect result">⚑</button></div>
     </div>
     ${displayNameHtml}
     ${profileHtml}
@@ -4370,7 +4387,7 @@ function makeIntelCard(r, animDelay = 0) {
   const summaryHtml = r.summary ? `<div class="display-name">${escHtml(r.summary)}</div>` : '';
   const detailHtml = r.detail ? `<div class="reason-codes">${escHtml(r.detail)}</div>` : '';
   const linkLabel = r.status === 'link'
-    ? 'Open pivot ↗'
+    ? 'Open link to check by hand (pivot) ↗'
     : (r.status === 'found' ? 'Open source ↗' : escHtml(r.url || ''));
   const linkHtml = urlAttr !== '#'
     ? `<a href="${escHtml(urlAttr)}" target="_blank" rel="noopener noreferrer" class="site-url">${linkLabel}</a>`
@@ -4719,7 +4736,7 @@ async function startEmailScan(email) {
   await runPivotQuery('email', email);
   if (pivotEmailBtn) {
     pivotEmailBtn.disabled = false;
-    pivotEmailBtn.textContent = 'Run email pivot';
+    pivotEmailBtn.textContent = 'Run email check by hand (pivot)';
   }
 }
 async function startPhoneScan(phone) {
@@ -4731,7 +4748,7 @@ async function startPhoneScan(phone) {
   await runPivotQuery('phone', phone);
   if (pivotPhoneBtn) {
     pivotPhoneBtn.disabled = false;
-    pivotPhoneBtn.textContent = 'Run phone pivot';
+    pivotPhoneBtn.textContent = 'Run phone check by hand (pivot)';
   }
 }
 function startDomainScan(_domain) {

@@ -36,6 +36,7 @@ function context() {
     ['function httpsUrl(', '\nfunction isPrivateProfileHost('],
     ['function isPrivateProfileHost(', '\nfunction compactCount('],
     ['function contentNormText(', '\nfunction planHandlingExport(', analystCore],
+    ['function plainEpistemicState(', '\nfunction renderPivotLeads('],
     ['function renderContentClues(', '\nfunction probePivotHandle('],
   ]) vm.runInContext(between(start, end, source), ctx);
   return { ctx, list };
@@ -214,10 +215,10 @@ test('clues are ordered, capped, truncated, and explicitly non-verdict inference
 test('rendering escapes hostile clues and offers no network or action elements', () => {
   const { ctx, list } = context();
   ctx.renderContentClues();
-  assert.match(list.innerHTML, /Pin found results/);
+  assert.match(list.innerHTML, /Save \(pin\) Found results/);
   ctx.pinnedItems = [pin('only', { location: 'Any place' })];
   ctx.renderContentClues();
-  assert.match(list.innerHTML, /Pin at least two found profiles/);
+  assert.match(list.innerHTML, /Save \(pin\) at least two Found profiles/);
   ctx.pinnedItems = [
     pin('1', { name: '<img src=x>' }), pin('2', { name: '<img src=x>' }),
   ];
@@ -237,10 +238,10 @@ test('rendering escapes hostile clues and offers no network or action elements',
 test('HTML includes the opt-in comparison and cache-busted script', () => {
   assert.match(html, /<details id="npContentClues" open>/);
   assert.match(html, /Same picture reference ≠ same image content ≠ same person/);
-  assert.match(html, /images are fetched only when you click Compare avatar images/);
+  assert.match(html, /images are fetched only when you click Compare profile pictures \(avatar images\)/);
   assert.match(html, /not face recognition/);
   assert.match(html, /id="npCompareAvatarsStatus" aria-live="polite"/);
-  assert.match(html, /script\.min\.js\?v=59/);
+  assert.match(html, /script\.min\.js\?v=60/);
 });
 
 function hashPin(id, hash, extra = {}) {
@@ -314,7 +315,7 @@ test('compare is opt-in, deduplicates and caps requests, persists results and re
   assert.equal(saved.length, 13);
   assert.equal(duplicate.avatarHash.hash, '0000000000000000');
   assert.equal(ctx.pinnedItems[3].avatarHash, undefined);
-  assert.match(status.textContent, /Compared 2; matched 2; default-suppressed 2; low-information 2; unsupported 3; unavailable 3/);
+  assert.match(status.textContent, /Compared 2; matched 2; skipped as default pictures 2; too little detail to compare 2; unsupported format 3; unavailable 3/);
   assert.equal(button.disabled, false);
 });
 

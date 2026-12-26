@@ -104,7 +104,7 @@ test('captured handles and Mastodon field verification survive normalization and
     });
     assert.equal(view.profile.mastodonFields[0].verifiedAt, fields[0].verifiedAt);
     assert.ok(view.enrichment.fields.mastodonFields);
-    assert.match(context.profileProvenanceHtml(view.profile, view.enrichment), /Mastodon profile fields — captured/);
+    assert.match(context.profileProvenanceHtml(view.profile, view.enrichment), /Mastodon profile fields — seen on the page \(captured\)/);
     assert.equal(view.profile.verified, false);
     assert.equal(view.profile.links.length, 0);
 });
