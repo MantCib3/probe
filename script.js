@@ -670,6 +670,7 @@ const REASON_LABEL = {
   body_rate_limited: 'Page reports rate limiting',
   site_auth_redirect_found: 'Source-specific login redirect confirms the account',
   site_auth_redirect_not_found: 'Source-specific login redirect confirms the account is missing',
+  control_probe_also_found: 'A made-up username also appeared present on this source, so this result could not be confirmed — manual check needed',
   adapter_json_positive: 'Source-specific JSON account-present evidence matched',
   adapter_json_negative: 'Source-specific JSON account-missing evidence matched',
   adapter_predicate_conflict: 'Conflicting JSON account evidence',
