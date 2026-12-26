@@ -320,7 +320,7 @@ for (const filename of ['script.js', 'script.min.js']) {
     vm.runInContext("lastScannedTarget = 'alice'; activeDorkEngine = 'google'", context);
     response = { ok: false, json: async () => ({ ok: false, error: 'Dork lookup failed.' }) };
     await vm.runInContext('runDorkSearch()', context);
-    assert.equal(status.textContent, 'Dork lookup failed.');
+    assert.equal(status.textContent, 'Search-engine lookup failed.');
     assert.match(list.innerHTML, /Search failed/);
     assert.doesNotMatch(status.textContent + list.innerHTML, /No (?:indexed references|results)/i);
 

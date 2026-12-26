@@ -273,7 +273,7 @@ test('persisted enrichment is rendered with Markdown provenance', async () => {
     { ...result.provenance, caseId: context.pinnedItems[0].caseId });
   assert.deepEqual(context.pinnedItems[0].enrichment, enriched.enrichment);
   vm.runInContext('updateNotepad()', context);
-  assert.match(nodes.npPins.innerHTML, /Bio — extracted · meta · Example \(source\.example\.test\) · observed 2026-01-03 04:05 UTC/);
+  assert.match(nodes.npPins.innerHTML, /Bio — taken from page data \(extracted\) · meta · Example \(source\.example\.test\) · seen 2026-01-03 04:05 UTC/);
 
   let blob;
   context.URL = class extends URL {};
@@ -384,9 +384,9 @@ test('captured zero counters retain provenance in the client and saved pin', () 
   for (const [field, label] of [['followers', 'Followers'], ['following', 'Following'], ['posts', 'Posts']]) {
     assert.equal(saved[0].profile[field], 0);
     assert.equal(saved[0].enrichment.fields[field].value, 0);
-    assert.match(nodes.npPins.innerHTML, new RegExp(`${label} — captured · json_api · Example \\(example\\.test\\) · observed 2026-01-03 04:05 UTC`));
+    assert.match(nodes.npPins.innerHTML, new RegExp(`${label} — seen on the page \\(captured\\) · json_api · Example \\(example\\.test\\) · seen 2026-01-03 04:05 UTC`));
   }
-  assert.doesNotMatch(nodes.npPins.innerHTML, /Provenance unavailable/);
+  assert.doesNotMatch(nodes.npPins.innerHTML, /provenance unavailable/);
 });
 
 test('fresh scans with incomplete provenance are not mislabeled as legacy pins', () => {
@@ -398,9 +398,9 @@ test('fresh scans with incomplete provenance are not mislabeled as legacy pins',
 
   vm.runInContext('updateNotepad()', context);
   assert.match(nodes.npPins.innerHTML,
-    /Provenance unavailable — one or more displayed fields lack matching captured-field provenance; treat as an unverified clue\./);
+    /Where this came from is unavailable \(provenance unavailable\) — one or more details shown have no matching source record; treat as an unverified clue\./);
   assert.match(nodes.npPins.innerHTML,
-    /Provenance unavailable — pinned before provenance tracking; treat as an unverified clue\./);
+    /Where this came from is unavailable \(provenance unavailable\) — saved before source tracking began; treat as an unverified clue\./);
 });
 
 test('provenance UI labels captured/inferred, covers accountId, and rejects relabelled or undated fields', () => {
@@ -419,9 +419,9 @@ test('provenance UI labels captured/inferred, covers accountId, and rejects rela
   context.button = { classList: { add() {}, remove() {} } };
   vm.runInContext('togglePin(result, button); updateNotepad();', context);
   assert.match(nodes.npPins.innerHTML,
-    /Account ID — captured · account_json · Example \(example\.test\) · observed 2026-01-03 04:05 UTC/);
+    /Account ID — seen on the page \(captured\) · account_json · Example \(example\.test\) · seen 2026-01-03 04:05 UTC/);
   assert.match(nodes.npPins.innerHTML,
-    /Linked accounts — inferred · derived from profile link · Example \(example\.test\) · observed 2026-01-03 04:05 UTC/);
+    /Linked accounts — worked out from a link \(inferred\) · from a link on the profile · Example \(example\.test\) · seen 2026-01-03 04:05 UTC/);
 
   // Legacy fetchedAt-only envelopes still normalise, gaining observedAt.
   const legacy = structuredClone(enrichment);

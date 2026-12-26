@@ -158,9 +158,9 @@ for (const filename of ['script.js', 'script.min.js']) {
     assert.match(html, /cid1, cid2/);
     assert.match(html, /May now belong to someone else — lead only, not identity proof/);
     assert.ok(html.includes(`https://plc.directory/${did}/log/audit`));
-    assert.doesNotMatch(render({ ...result, status: 'unknown' }), /Former-handle provenance/);
-    assert.match(render({ ...result, name: 'Other' }), /Former-handle provenance/);
-    assert.doesNotMatch(render({ ...result, clues: [{ ...clue, provenance: { ...clue.provenance, sourceUrl: 'https://127.0.0.1/' } }] }), /Former-handle provenance/);
+    assert.doesNotMatch(render({ ...result, status: 'unknown' }), /Old username \(former handle\) — where this came from \(provenance\)/);
+    assert.match(render({ ...result, name: 'Other' }), /Old username \(former handle\) — where this came from \(provenance\)/);
+    assert.doesNotMatch(render({ ...result, clues: [{ ...clue, provenance: { ...clue.provenance, sourceUrl: 'https://127.0.0.1/' } }] }), /Old username \(former handle\) — where this came from \(provenance\)/);
     assert.doesNotMatch(render({ ...result, clues: [{ ...clue, payload: { ...clue.payload, formerHandle: '<script>' } }] }), /<script>/i);
   });
 
