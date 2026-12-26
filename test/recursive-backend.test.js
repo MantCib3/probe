@@ -179,6 +179,7 @@ test('every admitted node independently requires a scan rate reservation', async
   let reservations = 0;
   const { events, result } = await run({
     sites: [sites[0]],
+    seeds: [{ value: 'seed', confirmed: true }, { value: 'approved', confirmed: true }],
     reserveNode: () => ++reservations === 1,
     startProbe() {
       return { promise: Promise.resolve({ ...found, clues: [{ kind: 'former_username',
@@ -186,8 +187,24 @@ test('every admitted node independently requires a scan rate reservation', async
     },
   });
   assert.equal(reservations, 2);
-  assert.equal(result.stopDepth, 2);
-  assert.equal(result.counts.unprobedNodes, 1);
+  assert.equal(result.stopDepth, 1);
+  assert.equal(result.counts.unprobedNodes, 2);
   assert.ok(result.reasons.includes('scan_rate_limit'));
   assert.equal(events.filter(event => event.type === 'result').length, 1);
+});
+
+test('discovered leads require a fresh decision before any source is probed', async () => {
+  const calls = [];
+  const { events, result } = await run({
+    sites: [sites[0]],
+    startProbe(site, name) {
+      calls.push(name);
+      return { promise: Promise.resolve({ ...found, clues: [{ kind: 'former_username',
+        payload: { formerHandle: 'old' }, provenance: { sourceUrl: 'https://one.example/' } }] }), cancel() {} };
+    },
+  });
+  assert.deepEqual(calls, ['seed']);
+  assert.equal(events.find(event => event.type === 'node' && event.node.value === 'old').node.depth, 2);
+  assert.ok(result.reasons.includes('confirmation_required'));
+  assert.equal(result.counts.unprobedNodes, 1);
 });

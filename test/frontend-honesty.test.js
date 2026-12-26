@@ -10,6 +10,42 @@ const root = path.join(__dirname, '..');
 const read = file => fs.readFileSync(path.join(root, file), 'utf8');
 const script = read('script.js');
 
+test('historical clue cards lead with dates and disclose provenance and uncertainty', () => {
+  const archive = {
+    payload: { timestamp: '2021-01-01', source: 'Wayback CDX', label: 'capture', tier: 'archive',
+      coverage: 'denominator unknown', originalUrl: 'https://example.com/a', archivedUrl: 'https://example.com/archive' },
+    provenance: { observedAt: '2026-01-01', sourceUrl: 'https://archive.example/index' }, epistemicState: 'observed',
+  };
+  const indexed = {
+    payload: { source: 'Example', label: 'indexed', coverage: 'denominator unknown', url: 'https://example.com/post' },
+    provenance: { observedAt: '2026-01-02', sourceUrl: 'https://index.example/search' }, epistemicState: 'extracted',
+  };
+  const select = { value: '', options: [], innerHTML: '' };
+  const elements = { npArchivePin: select, npArchiveList: {}, npIndexedList: {} };
+  const context = vm.createContext({
+    URL, $: id => elements[id], pinnedItems: [{ name: 'Profile', url: 'https://example.com/a' }],
+    safeCaseUrl: value => value, ensurePinId: () => 'pin', escHtml: value => String(value),
+    sanitiseArchiveClues: () => [archive], sanitiseTraceClues: () => [indexed],
+  });
+  vm.runInContext(between(script, 'const HISTORICAL_LIVE_STATE', '\nasync function lookupArchiveClues'), context);
+  vm.runInContext('renderArchiveClues()', context);
+  assert.match(elements.npArchiveList.innerHTML, /<strong>Capture date: 2021-01-01 · Wayback CDX<\/strong>/);
+  assert.match(elements.npIndexedList.innerHTML, /<strong>Index date: unknown · Example<\/strong>/);
+  for (const html of [elements.npArchiveList.innerHTML, elements.npIndexedList.innerHTML]) {
+    assert.match(html, /Live state not rechecked for this historical clue\./);
+    assert.match(html, /Single origin: returned items are not independent corroboration/);
+    assert.match(html, /lookup observed:/);
+  }
+  assert.match(elements.npArchiveList.innerHTML, /handle may now belong to someone else/);
+  const former = between(script, 'function formerHandleCluesHtml(', '\nfunction stableIdRecheckHtml');
+  assert.match(former, /Historical former-handle clue/);
+  assert.match(former, /May now belong to someone else/);
+  assert.match(former, /Source record/);
+  assert.match(script, /deleted\s*:\s*'SOURCE REPORTED DELETED\/SUSPENDED'/);
+  assert.match(script, /not proof of deletion/);
+  assert.doesNotMatch(elements.npArchiveList.innerHTML + elements.npIndexedList.innerHTML, /same.person (?:score|percentage|probability)/i);
+});
+
 function between(source, start, end) {
   const startAt = source.indexOf(start);
   assert.notEqual(startAt, -1, `missing start marker: ${start}`);

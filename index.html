@@ -308,15 +308,16 @@
 
       <section id="recursiveExpansionPanel" class="recursive-expansion-panel" aria-labelledby="recursiveExpansionHeading" hidden>
         <h2 id="recursiveExpansionHeading">Explore linked username clues</h2>
-        <p>Optional, separate follow-up after this scan. Your selected clues and investigator-confirmed variants are starting points; after the run starts, PROBE may automatically check additional leads discovered in each fork result, within the caps below. Those later leads cannot be selected individually before they are discovered. This does not change the scan, its counts, verdicts, or standard exports.</p>
+        <p>Optional, separate follow-up after this scan. Your selected clues and investigator-confirmed variants are starting points. Newly discovered leads are shown but not probed until you make a fresh decision and enter them in a new run. Former handles may now belong to someone else. Each hop can attach to the wrong account; deeper leads are less reliable. This does not change the scan, its counts, verdicts, or standard exports.</p>
         <p>Request budget: up to 600 source requests, at most 10 per host; at most 10 username nodes, depth 2, breadth 5, and five minutes maximum runtime (server-enforced). No paid credits are used. A source may involve zero, one, or multiple requests.</p>
+        <p>Stops include your cancellation, the time or request limits, depth, breadth or node caps, suppression, source restrictions, and a fresh decision required for a discovered lead. Unchecked leads are unknown, not absent.</p>
         <p id="recursiveExpansionEstimate" role="status" aria-live="polite"></p>
         <div id="recursiveExpansionCandidates" class="recursive-expansion-candidates"></div>
         <label for="recursiveExpansionManual">Manual investigator-confirmed variants (optional; one username per line)</label>
         <textarea id="recursiveExpansionManual" maxlength="260" rows="3" autocomplete="off" spellcheck="false"></textarea>
         <label class="recursive-expansion-optin">
           <input type="checkbox" id="recursiveExpansionOptIn">
-          I explicitly want to run this bounded follow-up. I understand the selected clues and confirmed variants are starting points, and PROBE may automatically check additional leads it discovers during this run within the caps above; those leads are not separately selectable before discovery.
+          I explicitly want to run this bounded follow-up for the selected clues and manually confirmed variants. Newly discovered leads require a fresh decision before checking.
         </label>
         <div class="recursive-expansion-actions">
           <button type="button" class="btn" id="recursiveExpansionStart" disabled>Start bounded expansion</button>
@@ -538,7 +539,7 @@
       <section class="np-analyst-section" id="npArchiveSection" hidden>
         <details open>
           <summary>Archived public captures — clues only</summary>
-          <p class="np-analyst-note">One request to the Wayback public index per selected pin, at most 20 captures. Public/indexed only, never all; denominator unknown. Captures do not change verdicts or establish current state. Sensitive hosts are suppressed.</p>
+          <p class="np-analyst-note">One request to the Wayback public index per selected pin, at most 20 returned items. Public/indexed only, never all; denominator unknown. Returned-item counts do not establish independent corroboration or one person. Captures do not change verdicts or establish current state. Sensitive hosts are suppressed.</p>
           <label>Profile pin <select id="npArchivePin"></select></label>
           <label>Exact handle <input id="npArchiveHandle" maxlength="50" autocomplete="off"></label>
           <label><input type="checkbox" id="npArchiveOverride"> Explicit session-only override for this sensitive host</label>
@@ -562,7 +563,7 @@
       <section class="np-analyst-section">
         <details id="npAuthoredActivity" hidden>
           <summary>Public authored-activity clues</summary>
-          <p class="np-analyst-note">User-initiated per pinned, found Discourse or Reddit profile only. Public/indexed only, never all; at most 25 bounded clues per request. Results stay in this browser and case export. These are Tier B observations, not identity proof and never affect a verdict. Sensitive hosts are suppressed; robots rules, per-host limits and the auxiliary security check apply. An initial access-policy check may require you to request activity again.</p>
+          <p class="np-analyst-note">User-initiated per pinned, found Discourse or Reddit profile only. Public/indexed only, never all; at most 25 returned items per request. Returned-item counts do not establish independent corroboration or one person. Results stay in this browser and case export. These are Tier B observations, not identity proof and never affect a verdict. Sensitive hosts are suppressed; robots rules, per-host limits and the auxiliary security check apply. An initial access-policy check may require you to request activity again.</p>
           <label for="npDiscoursePinSelect">Pinned public profile</label>
           <select id="npDiscoursePinSelect"></select>
           <button type="button" id="npFetchDiscourseActivity">Fetch public authored activity</button>
@@ -626,6 +627,6 @@
     </div>
   </div>
 
-  <script src="script.min.js?v=59" defer></script>
+  <script src="script.min.js?v=60" defer></script>
 </body>
 </html>

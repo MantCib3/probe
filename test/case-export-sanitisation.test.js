@@ -458,6 +458,16 @@ test('case bundle builder and parser use the exact v1 shape and preserve closed 
   const traces = vm.runInContext('buildCaseBundle()', context);
   assert.equal(traces.pins[0].archiveClues.length, 1);
   assert.equal(traces.pins[0].traceClues.length, 1);
+  const archivePresentation = traces.pins[0].archiveClues[0].historicalPresentation;
+  assert.equal(archivePresentation.date, '2020-01-02T03:04:05.000Z');
+  assert.equal(archivePresentation.observedAt, '2026-01-01T00:00:00.000Z');
+  assert.equal(archivePresentation.sourceUrl, 'https://web.archive.org/cdx/search/cdx');
+  assert.equal(archivePresentation.coverage, 'denominator unknown');
+  assert.equal(archivePresentation.epistemicState, 'observed');
+  assert.match(archivePresentation.liveState, /Live state not rechecked/);
+  assert.match(archivePresentation.currentHolder, /may now belong to someone else/);
+  assert.equal(traces.pins[0].traceClues[0].historicalPresentation.date, 'unknown');
+  assert.match(traces.notes, /single-origin returned items/);
   const traceRoundTrip = vm.runInContext(`parseCaseBundle(${JSON.stringify(JSON.stringify(traces))})`, context);
   assert.equal(traceRoundTrip.pins[0].archiveClues[0].verdictContribution, 'none');
   assert.equal(traceRoundTrip.pins[0].traceClues[0].payload.url, 'https://x.com/alice/status/123');

@@ -2813,6 +2813,26 @@ function exportResult(result) {
   const authoredActivity = typeof sanitiseAuthoredActivity === 'function'
     ? sanitiseAuthoredActivity(result.authoredActivity, result) : null;
   if (authoredActivity) out.authoredActivity = authoredActivity;
+  for (const clue of [...archiveClues, ...traceClues]) {
+    clue.historicalPresentation = {
+      date: clue.payload.timestamp || 'unknown',
+      dateType: clue.kind === 'archived_snapshot' ? 'capture' : 'index',
+      observedAt: clue.provenance.observedAt || 'unknown',
+      source: clue.payload.source || 'unknown', sourceUrl: clue.provenance.sourceUrl || 'unavailable',
+      coverage: clue.payload.coverage || 'denominator unknown', epistemicState: clue.epistemicState,
+      liveState: 'Live state not rechecked for this historical clue.',
+      ...(clue.kind === 'archived_snapshot' ? { currentHolder: 'The handle may now belong to someone else.' } : {}),
+    };
+  }
+  if (authoredActivity) for (const item of authoredActivity.items) {
+    item.historicalPresentation = {
+      date: item.timestamp || 'unknown', dateType: 'post',
+      observedAt: item.provenance.observedAt || 'unknown', source: item.source || 'unknown',
+      sourceUrl: item.clue.provenance.sourceUrl || 'unavailable', coverage: authoredActivity.coverage,
+      epistemicState: item.provenance.epistemicState,
+      liveState: 'Live state not rechecked for this historical clue.',
+    };
+  }
   const view = typeof profileView === 'function'
     ? profileView({ profile: out.profile, enrichment: result.enrichment }) : null;
   const profile = view?.profile || result.profile;
@@ -2939,6 +2959,16 @@ function buildCaseBundle(mode = 'full') {
     captures: captureEntries,
     notes: `${screenshotOmissionNotice} ${observationNote} Confidence in this source's status only. It does not show that accounts belong to the same person.`,
   };
+  const historicalOrigins = [
+    pins.flatMap(pin => (pin.archiveClues || []).map(clue => clue.provenance.sourceUrl)),
+    pins.flatMap(pin => (pin.traceClues || []).map(clue => clue.provenance.sourceUrl)),
+    pins.flatMap(pin => (pin.authoredActivity?.items || []).map(item => item.clue.provenance.sourceUrl)),
+  ];
+  if (historicalOrigins.some(urls => urls.length && new Set(urls.map(url => {
+    try { return new URL(url).origin; } catch (_) { return 'unknown'; }
+  })).size === 1)) {
+    bundle.notes += ' Historical clues include single-origin returned items; volume is not independent corroboration and does not establish one person.';
+  }
   if (exportAnalyst) bundle.analyst = exportAnalyst;
   return bundle;
 }

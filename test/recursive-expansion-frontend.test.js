@@ -255,8 +255,8 @@ test('offline UI uses only explicit, confirmed recursive seeds and preserves iso
   assert.equal(fixture.requests.scan, 1);
   assert.equal(fixture.requests.recursive.length, 0, 'opening a completed scan does not start another request');
   const consentCopy = await page.locator('#recursiveExpansionPanel').innerText();
-  assert.match(consentCopy, /automatically check additional leads/i);
-  assert.match(consentCopy, /not separately selectable before discovery/i);
+  assert.match(consentCopy, /fresh decision/i);
+  assert.match(consentCopy, /each hop can attach to the wrong account/i);
 
   const candidates = await page.locator('#recursiveExpansionCandidates').innerText();
   assert.match(candidates, /@bob/);
@@ -272,6 +272,7 @@ test('offline UI uses only explicit, confirmed recursive seeds and preserves iso
   await page.locator('#recursiveExpansionOptIn').check();
   assert.equal(fixture.requests.recursive.length, 0, 'opt-in alone does not submit');
   assert.equal(await page.locator('#recursiveExpansionStart').isEnabled(), true);
+  page.once('dialog', dialog => dialog.accept());
   await page.locator('#recursiveExpansionStart').click();
   await page.waitForFunction(() => document.getElementById('recursiveExpansionExport').hidden === false);
 
@@ -313,6 +314,7 @@ test('offline UI uses only explicit, confirmed recursive seeds and preserves iso
   assert.doesNotMatch(await bobNode.locator('.recursive-node-results').innerText(), /Unknown/);
   assert.match(await bobNode.locator('.recursive-node-results').innerText(), /does not contribute to the original scan verdict/);
   assert.match(await bobNode.locator('.recursive-node-path').innerText(), /@alice → @bob/);
+  assert.match(await bobNode.locator('.recursive-node-justification').innerText(), /Why this lead: from @alice/);
   assert.match(await bobNode.locator('.recursive-node-title').innerText(), /from @alice/);
   assert.match(await bobNode.locator('.recursive-node-provenance').innerText(), /discovered lead — not shown to be the same person/);
   assert.match(await page.locator('#recursiveExpansionNodes [data-node-id="former-name.example"] .recursive-node-provenance').innerText(),
@@ -322,6 +324,7 @@ test('offline UI uses only explicit, confirmed recursive seeds and preserves iso
   assert.match(await page.locator('#recursiveExpansionNodes [data-node-id="charlie"] .recursive-node-path').innerText(),
     /@alice → @bob → @charlie/);
   assert.match(await page.locator('#recursiveExpansionStatus').innerText(), /Partial recursive expansion/);
+  assert.match(await page.locator('#recursiveExpansionStatus').innerText(), /deeper leads are less reliable/);
   assert.match(await page.locator('#recursiveExpansionStatus').innerText(), /depth 2 of 2/);
   assert.match(await page.locator('#recursiveExpansionStatus').innerText(), /3 discovered nodes were not probed/);
   assert.match(await page.locator('#recursiveExpansionStatus').innerText(), /max depth, budget exhausted, deadline exceeded/);
