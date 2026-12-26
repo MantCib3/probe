@@ -51,6 +51,11 @@ Tumblr and Medium) through the currently selected search engine. It does not
 silently substitute engines. Search snippets are excerpts, and the index
 denominator is unknown unless returned by the index. Explicit-author clues require author attribution in the snippet
 or an X status URL whose author path matches the searched handle.
+For these trace clues, `evidenceHash` is SHA-256 over canonical JSON of the
+observed CDX timestamp, original URL and status, or indexed URL, title, snippet,
+author and timestamp. `schemaVersion` is the clue schema version; the separate
+`classifierVersion` and `catalogueHash` are `"unknown"` because these
+extractors do not use the verdict classifier or catalogue.
 
 States are `deleted`, `suspended`, `deactivated`, `private`, `reassigned`,
 `verified`; activities are `authored`, `mentioned`, `quoted`.
