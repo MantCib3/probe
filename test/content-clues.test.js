@@ -259,6 +259,25 @@ test('notepad scrolls and both opt-in controls remain inside the panel and wired
   assert.match(css, /\.side-panel\s*\{[^}]*display:\s*flex[^}]*\}[\s\S]*@media\s*\(max-width:\s*900px\)\s*\{\s*\.side-panel\s*\{\s*display:\s*none/);
 });
 
+test('open notepad is fitted into the viewport at each edge and when detached', () => {
+  const code = between('  function fitNotepadInViewport()', "\n  window.addEventListener('resize', fitNotepadInViewport);");
+  for (const [edge, detached, rect, property, expected] of [
+    ['right', false, { top: -50, bottom: 710, height: 760 }, 'top', '380px'],
+    ['left', false, { top: 100, bottom: 860, height: 760 }, 'top', '420px'],
+    ['top', false, { left: -50, right: 250, width: 300 }, 'left', '150px'],
+    ['bottom', false, { left: 1100, right: 1400, width: 300 }, 'left', '1130px'],
+    ['right', true, { top: 300, bottom: 1060, height: 760, left: 1200, right: 1500, width: 300 }, 'top', '40px'],
+  ]) {
+    const panel = { dataset: { edge }, style: {}, getBoundingClientRect: () => rect,
+      classList: { contains: name => name === 'sp-open' || (name === 'detached' && detached) } };
+    const ctx = vm.createContext({ panel, window: { innerWidth: 1280, innerHeight: 800 } });
+    vm.runInContext(code, ctx);
+    ctx.fitNotepadInViewport();
+    assert.equal(panel.style[property], expected);
+    if (detached) assert.equal(panel.style.left, '980px');
+  }
+});
+
 function hashPin(id, hash, extra = {}) {
   const picture = `https://cdn${id}.example.test/avatar.png`;
   return pin(id, { picture }, { sourceId: `source${id}`, avatarHash: {

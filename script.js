@@ -1319,7 +1319,7 @@ function makeDraggable(panel, handle) {
   });
   document.addEventListener('mousemove', (e) => {
     if (!dragging) return;
-    panel.style.left = Math.max(0, e.clientX - ox) + 'px';
+    panel.style.left = Math.max(0, Math.min(window.innerWidth - panel.offsetWidth, e.clientX - ox)) + 'px';
     panel.style.top  = Math.max(0, Math.min(window.innerHeight - panel.offsetHeight, e.clientY - oy)) + 'px';
   });
   document.addEventListener('mouseup', () => { dragging = false; });
@@ -3816,7 +3816,7 @@ function initSidePanel() {
     panelOpen = true;
     panel.classList.add('sp-open');
     tabBtn.setAttribute('aria-expanded', 'true');
-    fitNotepadVertically();
+    fitNotepadInViewport();
   }
   function closePanel() {
     panelOpen = false;
@@ -3841,7 +3841,7 @@ function initSidePanel() {
       panel.style.right  = 'auto';
       panel.style.bottom = 'auto';
       panel.style.transform = '';
-      fitNotepadVertically();
+      fitNotepadInViewport();
       // Make drag bar the move handle; save position on mouseup
       if (detachBar) {
         makeDraggable(panel, detachBar);
@@ -3857,7 +3857,7 @@ function initSidePanel() {
       // Return to edge
       applyEdgePos(panel, currentEdge, currentPos);
       if (!panelOpen) closePanel();
-      else fitNotepadVertically();
+      else fitNotepadInViewport();
       if (detachBtn) { detachBtn.textContent = '\u229e'; detachBtn.title = 'Detach from edge'; }
     }
   }
@@ -3898,7 +3898,7 @@ function initSidePanel() {
       : (e.clientX / W) * 100;
 
     applyEdgePos(panel, currentEdge, currentPos);
-    fitNotepadVertically();
+    fitNotepadInViewport();
   });
 
   tabBtn.addEventListener('pointerup', () => {
@@ -3914,16 +3914,21 @@ function initSidePanel() {
 
   if (closeBtn) closeBtn.addEventListener('click', closePanel);
 
-  function fitNotepadVertically() {
+  function fitNotepadInViewport() {
     if (!panel.classList.contains('sp-open')) return;
     const detached = panel.classList.contains('detached');
-    if (!detached && panel.dataset.edge !== 'left' && panel.dataset.edge !== 'right') return;
     const rect = panel.getBoundingClientRect();
-    const shift = rect.top < 0 ? -rect.top : rect.bottom > window.innerHeight ? window.innerHeight - rect.bottom : 0;
-    if (shift) panel.style.top = `${(detached ? rect.top : rect.top + rect.height / 2) + shift}px`;
+    if (detached || panel.dataset.edge === 'left' || panel.dataset.edge === 'right') {
+      const shift = rect.top < 0 ? -rect.top : rect.bottom > window.innerHeight ? window.innerHeight - rect.bottom : 0;
+      if (shift) panel.style.top = `${(detached ? rect.top : rect.top + rect.height / 2) + shift}px`;
+    }
+    if (detached || panel.dataset.edge === 'top' || panel.dataset.edge === 'bottom') {
+      const shift = rect.left < 0 ? -rect.left : rect.right > window.innerWidth ? window.innerWidth - rect.right : 0;
+      if (shift) panel.style.left = `${(detached ? rect.left : rect.left + rect.width / 2) + shift}px`;
+    }
   }
-  window.addEventListener('resize', fitNotepadVertically);
-  if (typeof ResizeObserver !== 'undefined') new ResizeObserver(fitNotepadVertically).observe(panel);
+  window.addEventListener('resize', fitNotepadInViewport);
+  if (typeof ResizeObserver !== 'undefined') new ResizeObserver(fitNotepadInViewport).observe(panel);
 
   // ── Pin a URL from dork results ─────────────────────────────────────
   function addPinFromUrl(url, source) {
