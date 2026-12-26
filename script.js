@@ -1524,8 +1524,8 @@ function displayClueProvenance(provenance) {
 }
 
 function displayCoverage(coverage) {
-  return String(coverage || '').replace('public/indexed only, never all', 'public pages found by search engines only, never all (public/indexed only)')
-    .replace('denominator unknown', 'total unknown (denominator unknown)');
+  return String(coverage || '').replace(/public\/indexed only, never all/i, 'public pages found by search engines only, never all (public/indexed only)')
+    .replace(/denominator unknown/i, 'total unknown (denominator unknown)');
 }
 
 function renderPivotLeads() {

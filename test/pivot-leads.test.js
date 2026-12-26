@@ -203,6 +203,8 @@ test('provenance labels are display-only and preserve unknown states', () => {
   assert.equal(provenance.epistemicState, 'extracted');
   assert.equal(ctx.displayCoverage('public/indexed only, never all; denominator unknown'),
     'public pages found by search engines only, never all (public/indexed only); total unknown (denominator unknown)');
+  assert.equal(ctx.displayCoverage('Public/indexed only, never all'),
+    'public pages found by search engines only, never all (public/indexed only)');
 });
 
 test('reciprocal wording requires a rel=me backlink for that resolved profile', () => {
