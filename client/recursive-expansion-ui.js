@@ -85,7 +85,8 @@ function recursiveCandidatesFromScan() {
   const add = candidate => {
     if (!candidate || !recursiveValidHandle(candidate.value)) return;
     const key = candidate.value.toLowerCase();
-    if (!key || key === String(lastScannedTarget || '').toLowerCase() || candidates.has(key)) return;
+    if (!key || key === String(lastScannedTarget || '').toLowerCase()) return;
+    if (candidates.has(key) && !candidate.provenance?.formerUse) return;
     candidates.set(key, candidate);
   };
   for (const result of Array.isArray(results) ? results : []) {
@@ -159,7 +160,7 @@ function recursiveRenderCandidates() {
     checkbox.dataset.recursiveCandidate = 'true';
     checkbox.addEventListener('change', recursiveSyncStartButton);
     const name = document.createElement('span');
-    name.textContent = `@${candidate.value} — ${recursiveDisplayText(candidate.label)}`;
+    name.textContent = `@${candidate.value} — ${recursiveDisplayText(candidate.label)}${candidate.provenance.formerUse ? ' — may now belong to someone else; select only after a fresh decision' : ''}`;
     label.append(checkbox, name);
     const provenance = document.createElement('small');
     const provenanceBits = [recursiveDisplayText(candidate.provenance.source)];
@@ -220,9 +221,14 @@ function recursiveRenderNode(node, result = null) {
     const provenance = document.createElement('p');
     provenance.className = 'recursive-node-provenance';
     row.append(provenance);
+    const justification = document.createElement('p');
+    justification.className = 'recursive-node-justification';
+    row.append(justification);
     const waiting = document.createElement('p');
     waiting.className = 'recursive-node-waiting';
-    waiting.textContent = 'Waiting for source checks…';
+    waiting.textContent = node.depth >= 2
+      ? 'Not probed. Make a fresh decision and enter this handle as a manual variant in a new run to check it.'
+      : 'Waiting for source checks…';
     row.append(waiting);
     const results = document.createElement('ul');
     results.className = 'recursive-node-results';
@@ -242,6 +248,11 @@ function recursiveRenderNode(node, result = null) {
   row.querySelector('.recursive-node-path').textContent =
     `How we got here (path): ${path.map(value => `@${String(value).slice(0, 50)}`).join(' → ') || 'unavailable'}`;
   const provenance = node.provenance && typeof node.provenance === 'object' ? node.provenance : {};
+  const kind = node.discoveryKind === 'former_username' ? 'former handle'
+    : node.discoveryKind === 'profile_link' ? 'profile link'
+      : node.label || 'investigator-selected starting point';
+  row.querySelector('.recursive-node-justification').textContent =
+    `Why this lead: ${from ? `from @${from}` : 'original scan input'}; ${kind}; where: ${provenance.sourceUrl || provenance.source || 'unknown'}; observed: ${provenance.observedAt || provenance.recordedAt || 'unknown'}.`;
   const provenanceText = [
     typeof node.label === 'string' ? recursiveDisplayText(node.label) : '',
     typeof provenance.source === 'string' ? recursiveDisplayText(provenance.source) : '',
@@ -312,6 +323,7 @@ function recursiveRenderFinish(event) {
   if (unprobedSources) parts.push(`${unprobedSources} planned source checks were not run (unprobed).`);
   if (reasons.length) parts.push(`Stop reason${reasons.length === 1 ? '' : 's'}: ${reasons.map(reason => String(reason).replace(/_/g, ' ')).join(', ')}.`);
   parts.push('Usernames not checked or not yet discovered (unprobed/undiscovered nodes) are Unknown — that is not evidence a username is absent.');
+  parts.push('Each hop can attach to the wrong account; deeper leads are less reliable.');
   recursiveExpansionSnapshot.partial = partial;
   recursiveExpansionSnapshot.finish = {
     partial,
@@ -426,12 +438,19 @@ async function runRecursiveExpansion() {
   }];
   for (const index of selectedIndexes) {
     const candidate = candidates[index];
+    if (candidate?.provenance.formerUse &&
+        !window.confirm(`The former handle @${candidate.value} may now belong to someone else. Probe it anyway?`)) return;
     if (candidate) seeds.push({ ...candidate, confirmed: true });
   }
   const manualValues = (manual?.value || '').split(/\r?\n/).map(value => value.trim()).filter(Boolean);
   const seen = new Set(seeds.map(seed => seed.value.toLowerCase()));
   for (const value of manualValues) {
     if (!recursiveValidHandle(value) || seen.has(value.toLowerCase())) continue;
+    const former = candidates.find(candidate => candidate.value.toLowerCase() === value.toLowerCase() &&
+      candidate.provenance?.formerUse) || recursiveExpansionEvents.find(event =>
+      event.type === 'node' && event.node?.discoveryKind === 'former_username' &&
+      String(event.node.value).toLowerCase() === value.toLowerCase());
+    if (former && !window.confirm(`The former handle @${value} may now belong to someone else. Probe it anyway?`)) return;
     seen.add(value.toLowerCase());
     seeds.push({
       value,
@@ -603,7 +622,7 @@ function notifyRecursiveScanComplete(username, generation = recursiveBaseScanGen
   const estimatedSlots = sourceCount * RECURSIVE_DEFAULT_LIMITS.maxNodes;
   const estimate = document.getElementById('recursiveExpansionEstimate');
   if (estimate) {
-    estimate.textContent = `Rough estimate from this completed scan: up to ${RECURSIVE_DEFAULT_LIMITS.maxNodes} usernames (nodes) × ${sourceCount} sources per scan = ${estimatedSlots} possible source checks. This is a rough estimate, not guaranteed coverage: after you start, PROBE may automatically check additional leads discovered while checking each follow-up username (fork result); those leads cannot be selected individually before discovery. New discoveries and how many sources will apply is unknown now, and actual requests may be fewer or more per source, subject to the 600-request / 10-per-host caps. The server will announce its exact planned total per username (per-node denominator) before follow-up results.`;
+    estimate.textContent = `Rough estimate from this completed scan: up to ${RECURSIVE_DEFAULT_LIMITS.maxNodes} usernames (nodes) × ${sourceCount} sources per scan = ${estimatedSlots} possible source checks. This is a rough estimate, not guaranteed coverage. Newly discovered leads require a fresh decision before probing. Actual requests may be fewer or more per source, subject to the 600-request / 10-per-host caps. The server will announce its exact planned total per username (per-node denominator) before follow-up results.`;
   }
   panel.hidden = false;
   recursiveRenderCandidates();
