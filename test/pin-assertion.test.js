@@ -204,12 +204,13 @@ test('notepad and export include profile and evidence while accepting legacy pin
   vm.runInContext('exportMarkdown()', context);
   const text = await blob.text();
   for (const expected of ['&lt;Alice&gt;', 'A bio', 'Earth', '2020\\-01\\-02', '0', '12', '34',
-    'Verified', 'id\\-1', '2025\\-01\\-02', 'alice@example\\.test',
+    'Verified', '2025\\-01\\-02', 'alice@example\\.test',
     'https://example.test/alice', 'Example @alice', '87%', 'match\\_&lt;tag&gt;',
     '2026\\-01\\-02T03&#58;04&#58;05Z', 'http', '200', 'Old pin']) {
     assert.ok(text.includes(expected), expected);
   }
   assert.doesNotMatch(text, /<Alice>|match_<tag>/);
+  assert.ok(!text.includes('id\\-1'));
   assert.doesNotMatch(text, /undefined/);
 });
 
@@ -406,7 +407,8 @@ test('provenance UI labels captured/inferred, covers accountId, and rejects rela
     site: { name: 'Example', sourceId: 'example', url: 'https://example.test/{}' },
     username: 'alice', profile,
     fields: {
-      accountId: { schema: 'account_json', epistemicState: 'observed' },
+      accountId: { schema: 'account_json', epistemicState: 'observed', endpoint: 'account_json',
+        fieldPath: 'id', namespace: 'example.test', stability: 'unverified' },
       links: { schema: 'link_rel', epistemicState: 'extracted' },
     },
     fetchedAt: '2026-01-03T04:05:06Z',

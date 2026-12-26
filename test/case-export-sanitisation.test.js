@@ -309,7 +309,7 @@ test('CSV and scan JSON exports qualify page observations and retain negative-re
   });
   vm.runInContext([
     functionSlice('stripControls'), functionSlice('safeCaseUrl'), functionSlice('exportEvidence'),
-    functionSlice('exportProfile'), functionSlice('exportProvenance'), functionSlice('exportResult'),
+    functionSlice('exportProfile'), functionSlice('exportProvenance'), functionSlice('exportResult'), functionSlice('exportScanResult'),
     functionSlice('exportJson'),
   ].join('\n'), jsonContext);
   jsonContext.exportJson();
@@ -638,18 +638,19 @@ test('JSON export allowlists nested fields and retains evidence and provenance',
     currentMode: 'username', usernameInput: { value: '../../alice' },
     currentCaseId: 'case-1',
     results: [{ name: 'Alice', url: 'javascript:alert(1)', status: 'found',
-      secret: 'internal-token', profile: { bio: 'A bio', internal: 'internal-profile' },
+      secret: 'internal-token', profile: { bio: 'A bio', accountId: 'private-id', internal: 'internal-profile' },
       evidence: { schemaVersion: 1, classifierVersion: '1.0.0', internal: 'internal-evidence' },
       provenance: { caseId: 'case-1', decision: { confidence: 0.8, secret: 'internal-decision' } } }],
     downloadText: (content, filename) => { downloaded = { content, filename }; },
   });
-  vm.runInContext(['localId', 'ensureCurrentCaseId', 'stripControls', 'safeUrl', 'safeCaseUrl',
-    'safeFilenameSlug', 'exportEvidence', 'exportProfile', 'exportProvenance', 'exportResult', 'exportJson']
+  vm.runInContext(profileModel + '\n' + ['localId', 'ensureCurrentCaseId', 'stripControls', 'safeUrl', 'safeCaseUrl', 'httpsUrl',
+    'safeFilenameSlug', 'exportEvidence', 'exportProfile', 'exportProvenance', 'exportResult', 'exportScanResult', 'exportJson']
     .map(functionSlice).join('\n'), context);
   context.exportJson();
   const payload = JSON.parse(downloaded.content);
   assert.equal(payload.results[0].url, null);
   assert.equal(payload.results[0].profile.bio, 'A bio');
+  assert.equal(payload.results[0].profile.accountId, undefined);
   assert.equal(payload.results[0].evidence.schemaVersion, 1);
   assert.equal(payload.results[0].evidence.classifierVersion, '1.0.0');
   assert.equal(payload.results[0].provenance.decision.confidence, 0.8);

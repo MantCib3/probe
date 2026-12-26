@@ -1388,8 +1388,7 @@ test('cluster suggestions scope account IDs by source and support exact profile 
   b.sourceId = 'source';
   suggestions = context.computeClusterSuggestions([a, b], context.emptyAnalystState());
   const shared = suggestions.find(item => item.basis === 'shared_account_id');
-  assert.ok(shared);
-  assert.doesNotMatch(shared.detail, /private-id/);
+  assert.equal(shared, undefined);
 });
 
 test('cluster confirmation, editing, dismissals and failed saves preserve pin verdicts', () => {

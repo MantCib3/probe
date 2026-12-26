@@ -115,6 +115,14 @@ test('source suppression also replaces preflight skips without exposing the sour
     assert.equal('checkUrl' in result, false);
   } finally { preflightSkip = false; }
 });
+test('scan results use a null source ID when a source has none', async () => {
+  const site = { name: 'No ID', category: 'test', url: 'https://example.test/{}' };
+  sites.push(site);
+  try {
+    const events = await scan('unsuppressed-fixture');
+    assert.equal(events.find(event => event.type === 'result' && event.name === site.name).sourceId, null);
+  } finally { sites.pop(); }
+});
 test('dork search makes no upstream call for whole or source suppression', async () => {
   for (const target of [whole, scoped]) {
     const res = response();

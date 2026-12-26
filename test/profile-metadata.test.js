@@ -46,8 +46,9 @@ test('Discourse class requires a matching identity and extracts only explicit sa
   assert.equal(result.profile.title, 'Administrator');
   assert.deepEqual(metadata.readPlan(site), { maxBytes: 524288, headOnly: false });
   assert.equal(metadata.followUpPlan(site, 'alice', result.profile), null);
-  for (const meta of Object.values(result.fields)) {
-    assert.deepEqual(meta, { schema: 'account_json', epistemicState: 'observed', endpoint: 'discourse:/u/{}.json' });
+  for (const [field, meta] of Object.entries(result.fields)) {
+    assert.deepEqual(meta, { schema: 'account_json', epistemicState: 'observed', endpoint: 'discourse:/u/{}.json',
+      ...(field === 'accountId' ? { fieldPath: 'user.id', namespace: 'example.com', stability: 'unverified' } : {}) });
   }
   assert.equal(metadata.extractProfile(site, 'bob', body, 'application/json', site.url), null);
   assert.equal(metadata.extractProfile(SITE, 'alice', body, 'application/json', SITE.url), null);
