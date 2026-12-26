@@ -1,8 +1,11 @@
 'use strict';
 
 const { safeDatabaseError } = require('./billing-check');
+const { resolvePaidIdentity } = require('../lib/deployment-identity');
 
 async function runScrub(env = process.env) {
+  const identity = resolvePaidIdentity(env);
+  if (!identity) throw new Error('Paid identity required.');
   if (!env.DATABASE_URL) throw new Error('DATABASE_URL is required.');
   const { connectionOptions } = require('./billing-check');
   const options = connectionOptions(env);
@@ -18,7 +21,7 @@ async function runScrub(env = process.env) {
   const { Store } = require('../lib/billing/store');
   const pool = createPool(env);
   try {
-    const counts = await new Store(pool).scrubExpiredJobs();
+    const counts = await new Store(pool, { identity }).scrubExpiredJobs();
     console.log(`[billing:scrub] terminal=${counts.terminal} ceiling=${counts.ceiling} delayed=${counts.delayed} identity_pending=${counts.identity?.pending ?? 0} identity_tokens=${counts.identity?.tokens ?? 0} identity_rate=${counts.identity?.rateLimits ?? 0} pending_codes=${counts.pendingCodes ?? 0} checkout_urls=${counts.checkoutUrls ?? 0}`);
     return counts;
   } finally {
@@ -27,7 +30,7 @@ async function runScrub(env = process.env) {
 }
 
 function startScheduledScrub(env = process.env) {
-  if (!env.DATABASE_URL) {
+  if (!resolvePaidIdentity(env) || !env.DATABASE_URL) {
     console.log('[billing:scrub] off; DATABASE_URL not configured');
     return;
   }

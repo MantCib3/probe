@@ -2,12 +2,12 @@
 
 const assert = require('node:assert/strict');
 const test = require('node:test');
-const { checkDatabase, connectionOptions, validateEnvironment, safeDatabaseError, hasVerifiedTls } = require('../scripts/billing-check');
+const { checkDatabase, connectionOptions, validateEnvironment, setupIdentityAllowed, safeDatabaseError, hasVerifiedTls } = require('../scripts/billing-check');
 const { createPool } = require('../lib/billing/db');
 const { startScheduledScrub } = require('../scripts/billing-scrub');
 
 const env = () => ({
-  PROBE_STAGING: '1', PAID_INFRA_ENABLED: '0',
+  PROBE_ENVIRONMENT: 'staging', PROBE_STAGING: '1', PAID_INFRA_ENABLED: '0',
   DATABASE_URL: 'postgresql://postgres.project:example%21@pooler.example.test:5432/postgres',
   STRIPE_SECRET_KEY: 'sk_test_example', ZYTE_API_KEY: 'example',
 });
@@ -35,8 +35,8 @@ test('operator diagnostics identify failures without echoing connection credenti
   assert.match(safeDatabaseError({ code: 'P0001', message: 'attempt_owner_immutable' }), /message=attempt_owner_immutable/);
   assert.match(safeDatabaseError({ code: '42P01', message: 'relation "probe_billing.guest_recovery_email_pending" does not exist' }), /relation=probe_billing\.guest_recovery_email_pending/);
   assert.equal(safeDatabaseError({ code: '42P01', message: 'relation "secret_table" does not exist' }).includes('secret_table'), false);
-  assert.equal(safeDatabaseError({ message: 'Run this check only on staging (PROBE_STAGING=1).' }),
-    'Run this check only on staging (PROBE_STAGING=1).');
+  assert.equal(safeDatabaseError({ message: 'Billing setup requires a recognized identity and disabled paid execution.' }),
+    'Billing setup requires a recognized identity and disabled paid execution.');
   assert.throws(() => connectionOptions({ DATABASE_URL: 'my-password-only' }), /connection URI/);
   assert.throws(() => connectionOptions({ DATABASE_URL: 'postgresql://u:%5BYOUR-PASSWORD%5D@host/db' }), /placeholder/);
 });
@@ -82,13 +82,37 @@ test('scheduled scrub logs safe errors and schedules the next pass', async t => 
   assert.equal(timers[1].delay, 24 * 60 * 60 * 1000);
 });
 
-test('readiness refuses production, live keys, missing secrets and activation', () => {
-  for (const patch of [{ PROBE_STAGING: '' }, { STRIPE_SECRET_KEY: 'sk_live_example' },
+test('scheduled scrub remains available for a recognized production identity', t => {
+  const timers = [];
+  t.mock.method(global, 'setTimeout', (callback, delay) => {
+    timers.push({ callback, delay });
+    return { unref() {} };
+  });
+  startScheduledScrub({ ...env(), PROBE_ENVIRONMENT: 'production', PROBE_STAGING: undefined,
+    RENDER: '1', RENDER_SERVICE_NAME: 'probe' });
+  assert.equal(timers[0].delay, 5 * 60 * 1000);
+});
+
+test('readiness refuses mismatched identities and keys, missing secrets and activation', () => {
+  for (const patch of [{ PROBE_ENVIRONMENT: '' }, { STRIPE_SECRET_KEY: 'sk_live_example' },
     { STRIPE_SECRET_KEY: 'pk_test_example' }, { ZYTE_API_KEY: '' },
     { PAID_INFRA_ENABLED: '1' }, { DATABASE_URL: '' }]) {
     assert.throws(() => validateEnvironment({ ...env(), ...patch }));
   }
   assert.equal(validateEnvironment(env()).max, 1);
+});
+
+test('setup preflight allows recognized production only with execution switches disabled', () => {
+  const production = { ...env(), PROBE_ENVIRONMENT: 'production', PROBE_STAGING: undefined,
+    RENDER: '1', RENDER_SERVICE_NAME: 'probe', RENDER_GIT_COMMIT: 'a'.repeat(40),
+    STRIPE_SECRET_KEY: 'sk_live_example' };
+  assert.equal(setupIdentityAllowed(production), true);
+  assert.equal(validateEnvironment(production).max, 1);
+  for (const name of ['PAID_INFRA_ENABLED', 'PAID_PREPAID_ENABLED', 'PAID_CHECKOUT_ENABLED', 'PAID_CAPTURE_ENABLED']) {
+    assert.equal(setupIdentityAllowed({ ...production, [name]: '1' }), false, name);
+  }
+  assert.equal(setupIdentityAllowed({ ...production, RENDER_SERVICE_NAME: 'probe-staging' }), false);
+  assert.throws(() => validateEnvironment({ ...production, STRIPE_SECRET_KEY: 'sk_test_example' }));
 });
 
 test('pasted connection formatting is handled without exposing the input', () => {

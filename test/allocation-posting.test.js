@@ -181,7 +181,7 @@ test('fractional committed spend counts against credit and lifetime cap boundari
 });
 
 test('operator posting rejects execution-enabled environments and raw-cost files before opening a database', async () => {
-  const env = { PROBE_STAGING: '1', PAID_RECONCILIATION_ENABLED: '1',
+  const env = { PROBE_ENVIRONMENT: 'staging', PROBE_STAGING: '1', PAID_RECONCILIATION_ENABLED: '1',
     PAID_INFRA_ENABLED: '0', PAID_WORKER_ENABLED: '0' };
   await assert.rejects(reconcileCommand({ ...env, PAID_WORKER_ENABLED: '1' }, [randomUUID()]), /allocation_posting_disabled/);
   await assert.rejects(reconcileCommand({ ...env, RENDER: '1', RENDER_SERVICE_NAME: 'probe' }, [randomUUID()]), /allocation_posting_disabled/);

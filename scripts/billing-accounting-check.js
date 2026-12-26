@@ -6,16 +6,16 @@ const { Store } = require('../lib/billing/store');
 const { CONSENT_VERSION } = require('../lib/billing/config');
 const { checkDatabase } = require('./billing-check');
 const { transaction } = require('../lib/billing/db');
+const { resolvePaidIdentity } = require('../lib/deployment-identity');
 
 function accountingCheckAllowed(env = process.env) {
-  return env.PROBE_STAGING === '1' &&
-    (!env.RENDER || env.RENDER_SERVICE_NAME === 'probe-staging') &&
+  return resolvePaidIdentity(env)?.environment === 'staging' &&
     env.PAID_USD_MONEY_PATH_VERIFIED !== '1' &&
     ['PAID_INFRA_ENABLED', 'PAID_WORKER_ENABLED', 'PAID_MONEY_PATH_VERIFIED']
       .every(name => env[name] === '0');
 }
 
-async function checkAccounting(pool) {
+async function checkAccounting(pool, env = process.env) {
   const database = await checkDatabase(pool);
   const guard = await pool.connect();
   let locked = false;
@@ -25,7 +25,7 @@ async function checkAccounting(pool) {
     // Global worker claims/recovery are safe only in an unused, disabled staging ledger.
     const existing = await guard.query('SELECT EXISTS(SELECT 1 FROM probe_billing.guests) AS populated');
     if (existing.rows[0].populated) throw new Error('Accounting check requires an empty guest ledger.');
-    return { database, ...await runFixtures(pool), fixturesRemoved: true };
+    return { database, ...await runFixtures(pool, env), fixturesRemoved: true };
   } finally {
     try {
       if (locked) await guard.query('SELECT pg_advisory_unlock(724196382)');
@@ -36,8 +36,8 @@ async function checkAccounting(pool) {
   }
 }
 
-async function runFixtures(pool) {
-  const store = new Store(pool);
+async function runFixtures(pool, env = process.env) {
+  const store = new Store(pool, { identity: resolvePaidIdentity(env) });
   const owner = randomUUID();
   const other = randomUUID();
   const termsHash = createHash('sha256').update('test-only-terms').digest('hex');

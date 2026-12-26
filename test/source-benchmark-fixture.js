@@ -4,7 +4,7 @@ const assert = require('node:assert/strict');
 const { randomUUID } = require('node:crypto');
 const { createSourceBenchmark } = require('../lib/source-benchmark');
 
-const env = { PROBE_STAGING: '1', PAID_INFRA_ENABLED: '0', PAID_WORKER_ENABLED: '0',
+const env = { PROBE_ENVIRONMENT: 'staging', PROBE_STAGING: '1', PAID_INFRA_ENABLED: '0', PAID_WORKER_ENABLED: '0',
   PAID_MONEY_PATH_VERIFIED: '0', PAID_USD_MONEY_PATH_VERIFIED: '0', ZYTE_API_KEY: 'fixture-only' };
 const sites = [{ name: 'BenchmarkFixture', sourceId: 'benchmark-fixture', url: 'https://example.com/{}' }];
 const fingerprint = { catalogSha256: 'b'.repeat(64), catalogueHash: 'f'.repeat(64), classifierSha256: 'c'.repeat(64),

@@ -14,7 +14,13 @@ const { createBillingHandler, COOKIE, csrfFor, hash, recoveryHash, normaliseEmai
   require('../lib/routes/billing');
 
 const hashOf = value => createHash('sha256').update(value).digest('hex');
-const prepaid = { enabled: true, consentVersion: PREPAID_CONSENT_VERSION, creditsPerPack: 50,
+const TEST_IDENTITY = Object.freeze({ environment: 'staging', serviceName: 'probe-staging',
+  origin: 'https://staging.example.test', stripeMode: 'test', expectedLivemode: false, sandbox: true });
+const TEST_PREPAID_SWITCHES = {
+  admissionEnabled: true, checkoutEnabled: true, captureEnabled: true, zyteEnabled: true,
+};
+const prepaid = { enabled: true, identity: TEST_IDENTITY, ...TEST_PREPAID_SWITCHES,
+  consentVersion: PREPAID_CONSENT_VERSION, creditsPerPack: 50,
   packPriceCents: 500, capCents: 1200, capMode: 'balance', newGuestMaxPacks24h: 2,
   origin: 'https://staging.example.test' };
 
@@ -43,7 +49,8 @@ async function fixture(t, handlerOptions = {}) {
   } };
   const store = new Store(pool);
   const mails = [];
-  const config = { staging: true, enabled: false, origin: prepaid.origin, rates: [], prepaid };
+  const config = { staging: true, identity: TEST_IDENTITY, enabled: false,
+    origin: prepaid.origin, rates: [], prepaid };
   const handler = createBillingHandler({ config, store, stripe: {},
     env: {}, verifyToken: async token => token === 'fixture',
     sendMail: async message => { mails.push(message); return { id: 'mail_fixture' }; },
@@ -332,7 +339,8 @@ test('email recovery: unconfigured mail fails closed at attach, generic at reque
   // Paid disabled: every new endpoint is 503 before dependencies.
   let calls = 0;
   const store = new Proxy({}, { get() { calls++; throw new Error('dependency forbidden'); } });
-  const disabled = createBillingHandler({ env: { PROBE_STAGING: '1' }, store, stripe: {} });
+  const disabled = createBillingHandler({
+    env: { PROBE_ENVIRONMENT: 'staging', PROBE_STAGING: '1' }, store, stripe: {} });
   const server = http.createServer((req, res) => {
     void disabled(new URL(req.url, 'http://localhost').pathname, req, res);
   });

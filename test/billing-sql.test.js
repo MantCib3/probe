@@ -36,7 +36,7 @@ test('embedded PostgreSQL executes migration, legacy freeze and exact allocation
   const migrations = (await fs.readdir(directory)).filter(file => /^\d+.*\.sql$/.test(file)).sort();
   const usdMigration = migrations.findIndex(file => file.startsWith('006-'));
   assert.notEqual(usdMigration, -1);
-  assert.equal(migrations.length, 15);
+  assert.equal(migrations.length, 16);
   for (const file of migrations.slice(0, usdMigration)) await db.exec(await fs.readFile(path.join(directory, file), 'utf8'));
   const legacy = randomUUID();
   const oldJob = randomUUID();
@@ -391,7 +391,7 @@ test('embedded PostgreSQL executes migration, legacy freeze and exact allocation
 
   await t.test('private acceptance dispatches only two owned controls and posts/replays the same batch without Stripe', async () => {
     const guestId = randomUUID();
-    const env = { PROBE_STAGING: '1', PAID_INFRA_ENABLED: '0', PAID_WORKER_ENABLED: '0',
+    const env = { PROBE_ENVIRONMENT: 'staging', PROBE_STAGING: '1', PAID_INFRA_ENABLED: '0', PAID_WORKER_ENABLED: '0',
       PAID_MONEY_PATH_VERIFIED: '0', PAID_USD_MONEY_PATH_VERIFIED: '0', ZYTE_API_KEY: 'test-only' };
     const sites = [{ name: 'HackerOne', url: 'https://hackerone.com/{}' }];
     await db.query(`INSERT INTO probe_billing.guests

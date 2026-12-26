@@ -12,6 +12,11 @@ process.env.SUPPRESSION_HMAC_KEY = key;
 process.env.SUPPRESSION_HASHES = suppressionDigest(key, username, 'fixture');
 delete process.env.SUPPRESSION_FILE;
 const { createBillingHandler, COOKIE, csrfFor, hash } = require('../lib/routes/billing');
+const TEST_IDENTITY = Object.freeze({ environment: 'staging', serviceName: 'probe-staging',
+  origin: 'https://staging.example.test', stripeMode: 'test', expectedLivemode: false, sandbox: true });
+const TEST_PREPAID_SWITCHES = {
+  admissionEnabled: true, checkoutEnabled: true, captureEnabled: true, zyteEnabled: true,
+};
 
 test('paid catalogue capture and enqueue reject suppression before reserving', async t => {
   const token = 'f'.repeat(43);
@@ -23,8 +28,9 @@ test('paid catalogue capture and enqueue reject suppression before reserving', a
   };
   const site = { name: 'Fixture', sourceId: 'fixture', category: 'developer', url: 'https://example.com/{}',
     checkMethod: 'message', positiveMsg: 'profile-marker', errorMsg: 'user not found' };
-  const config = { staging: true, enabled: true, origin: 'https://staging.example.test',
-    prepaid: { enabled: true, origin: 'https://staging.example.test' },
+  const config = { staging: true, identity: TEST_IDENTITY, enabled: true, origin: 'https://staging.example.test',
+    prepaid: { enabled: true, identity: TEST_IDENTITY, ...TEST_PREPAID_SWITCHES,
+      origin: 'https://staging.example.test' },
     rates: [{ sourceId: 'fixture', source: 'Fixture', hosts: ['example.com'], maximumMicros: 3000 }] };
   const handler = createBillingHandler({ config, sites: [site], store, stripe: {}, env: {} });
   const server = http.createServer((req, res) => void handler(new URL(req.url, 'http://localhost').pathname, req, res));

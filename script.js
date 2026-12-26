@@ -1,6 +1,7 @@
 'use strict';
 
 let paidCaptureEnabled = false;
+let paidZyteEnabled = false;
 let paidRecoveryCodeConfigured = false;
 const paidRecoveryPrompt = 'Create and save a recovery code first.';
 
@@ -17,6 +18,20 @@ function revealPaidPanelIfEnabled(panel, config) {
   if (!config.enabled && !config.prepaid?.enabled) return false;
   panel.hidden = false;
   return true;
+}
+
+function paidCheckoutAvailable(config) {
+  const prepaid = config?.prepaid;
+  return Boolean(prepaid?.enabled && prepaid.checkoutEnabled === true);
+}
+
+function paidCaptureAvailable(config) {
+  const prepaid = config?.prepaid;
+  return Boolean(prepaid?.enabled && prepaid.captureEnabled === true);
+}
+
+function paidModePrefix(config) {
+  return config?.sandbox === true ? 'Sandbox (test payments): ' : '';
 }
 
 function paidUsd(micros) {
@@ -237,10 +252,11 @@ document.addEventListener('DOMContentLoaded', async () => {
     element('paidRedeemRecoveryEmail').disabled = busy || !emailAvailable;
     element('paidConfirmCode').disabled = busy || !csrf ||
       element('paidCodeOutput').hidden || !element('paidCodeSaved').checked;
-    element('paidBuyPack').disabled = busy || !config?.prepaid?.enabled ||
+    element('paidBuyPack').disabled = busy || !paidCheckoutAvailable(config) ||
       !element('paidPackConsent').checked || (!paidRecoveryCodeConfigured &&
         (element('paidCodeOutput').hidden || !element('paidCodeSaved').checked));
-    element('paidPackStatus').textContent = paidRecoveryCodeConfigured ? '' : paidRecoveryPrompt;
+    element('paidPackStatus').textContent = !paidCheckoutAvailable(config) ? 'Credit pack checkout is currently unavailable.' :
+      paidRecoveryCodeConfigured ? '' : paidRecoveryPrompt;
   };
   document.addEventListener('paid-recovery-code-change', sync);
   async function api(path, body) {
@@ -253,6 +269,7 @@ document.addEventListener('DOMContentLoaded', async () => {
     if (!response.ok) {
       const error = new Error(data.error || 'Paid service unavailable.');
       error.httpStatus = response.status;
+      error.endpoint = path;
       throw error;
     }
     return data;
@@ -310,7 +327,7 @@ document.addEventListener('DOMContentLoaded', async () => {
         `Prepaid balance: ${status.credits.balanceCredits} credits` +
         `${status.credits.reservedCredits ? ` (${status.credits.reservedCredits} reserved)` : ''}.`;
     }
-    notice.textContent = `Sandbox: ${state}. A return from Stripe never authorizes spending by itself.`;
+    notice.textContent = `${paidModePrefix(config)}${state}. A return from Stripe never authorizes spending by itself.`;
     element('paidMeter').textContent = `Confirmed debt ${paidUsd(status.debtMicros)}; reserved pending usage ${paidUsd(status.reservedMicros)}; collected ${paidUsd(status.paidMicros)}. Lifetime cap: ${status.capMicros === null ? 'none (credit limit still applies)' : paidUsd(status.capMicros)}. Sub-cent balances carry forward.${status.remainder && status.remainder.numerator !== '0' ? ` Additional exact fractional usage carried: ${status.remainder.numerator}/${status.remainder.denominator} of one USD millionth.` : ''}`;
     element('paidJobs').replaceChildren();
     for (const job of status.jobs) {
@@ -366,7 +383,10 @@ document.addEventListener('DOMContentLoaded', async () => {
           legacy_currency_frozen: legacyMessage,
         };
         if (error.message === 'recovery_code_required') setPaidRecoveryCodeConfigured(false);
-        notice.textContent = `Sandbox: ${messages[error.message] || error.message}. No automatic paid retry.`;
+        const message = error.endpoint === 'pack' && error.message !== 'recovery_code_required'
+          ? 'Credit pack checkout is unavailable. Check your eligibility and try again later'
+          : messages[error.message] || error.message;
+        notice.textContent = `${paidModePrefix(config)}${message}. No automatic paid retry.`;
         if (sheet.open) element('paidSessionStatus').textContent = notice.textContent;
       }
       finally { busy = false; sync(); }
@@ -470,7 +490,9 @@ document.addEventListener('DOMContentLoaded', async () => {
   }
   element('paidPackConsent').addEventListener('change', sync);
   action('paidBuyPack', async () => {
-    if (!config?.prepaid?.enabled) throw new Error('Prepaid credit packs are not enabled yet.');
+    const inviteCode = element('paidInviteCode').value.trim();
+    element('paidInviteCode').value = '';
+    if (!paidCheckoutAvailable(config)) throw new Error('Credit pack checkout is currently unavailable.');
     if (!element('paidPackConsent').checked) {
       throw new Error('Agree to the Terms and Privacy Policy before buying a pack.');
     }
@@ -488,7 +510,7 @@ document.addEventListener('DOMContentLoaded', async () => {
     const cfToken = await paidTurnstile();
     if (!cfToken) throw new Error('Security check failed; try again.');
     const pack = await api('pack', { consent: true,
-      consentVersion: config.prepaid.consentVersion, cfToken });
+      consentVersion: config.prepaid.consentVersion, cfToken, ...(inviteCode ? { inviteCode } : {}) });
     element('paidPackConsent').checked = false;
     goToStripe(pack.url);
   });
@@ -553,13 +575,15 @@ document.addEventListener('DOMContentLoaded', async () => {
     optIn.closest('label').hidden = prepaidOnly;
     if (config.prepaid?.enabled) {
       element('paidPack').hidden = false;
+      element('paidInviteLabel').hidden = !config.prepaid.admissionRequired;
       element('paidPackTerms').textContent = config.prepaid.consentText;
       element('paidPackSummary').textContent =
-        `USD ${(config.prepaid.packPriceCents / 100).toFixed(2)} = ${config.prepaid.creditsPerPack} credits · capture 1–2 credits · failed capture or screenshot refunded · USD ${(config.prepaid.capCents / 100).toFixed(2)} balance cap · losing the session and recovery methods loses access to the balance.`;
+        `USD ${(config.prepaid.packPriceCents / 100).toFixed(2)} = ${config.prepaid.creditsPerPack} credits · capture 1–2 credits · failed capture or screenshot refunded · USD ${(config.prepaid.capCents / 100).toFixed(2)} balance cap · losing the session and recovery methods loses access to the balance.${config.prepaid.admissionRequired && !config.prepaid.admissionEnabled ? ' New admissions are currently unavailable; previously admitted sessions may still buy packs.' : ''}`;
       element('paidBuyPack').textContent =
         `Buy ${config.prepaid.creditsPerPack} credits for USD ${(config.prepaid.packPriceCents / 100).toFixed(2)} with Stripe`;
     }
-    paidCaptureEnabled = Boolean(config.prepaid?.enabled);
+    paidCaptureEnabled = paidCaptureAvailable(config);
+    paidZyteEnabled = config.prepaid?.zyteEnabled === true;
     if (!revealPaidPanelIfEnabled(panel, config)) return;
     sessionEnabled = true;
     element('sessionUnavailable').hidden = true;
@@ -577,7 +601,9 @@ document.addEventListener('DOMContentLoaded', async () => {
       }
     }
     if (!config.enabled) {
-      element('paidRates').textContent = 'Prepaid credit packs only; postpaid paid checks are disabled.';
+      element('paidRates').textContent = paidCaptureEnabled
+        ? `Prepaid capture is available${paidZyteEnabled ? '' : ' for regular sources only; hard-source capture and screenshots are unavailable'}; postpaid paid checks are disabled.`
+        : 'Prepaid capture is currently unavailable; postpaid paid checks are disabled.';
       sync();
       try { await refresh(); }
       catch (error) { if (error.httpStatus !== 401) throw error; }
@@ -1384,8 +1410,9 @@ function paidCaptureControlsHtml(idx) {
   if (!paidCaptureEnabled) return '';
   return `
     ${paidRecoveryCodeConfigured ? '' : `<span>${paidRecoveryPrompt}</span>`}
+    ${paidZyteEnabled ? '' : '<span>Hard-source capture and screenshots are unavailable.</span>'}
     <button class="np-capture-meta" data-capture-idx="${idx}" ${paidRecoveryCodeConfigured ? '' : 'disabled'}>Capture metadata paid (1–2 credits)</button>
-    <button class="np-capture-shot" data-capture-idx="${idx}" ${paidRecoveryCodeConfigured ? '' : 'disabled'}>Screenshot page (2 credits)</button>
+    <button class="np-capture-shot" data-capture-idx="${idx}" ${paidRecoveryCodeConfigured && paidZyteEnabled ? '' : 'disabled'}>Screenshot page (2 credits)</button>
     <label class="np-read-limit">Paid read limit
       <select class="np-read-limit-select" data-capture-idx="${idx}">
         <option value="until-decision" selected>Read until found (up to 10 MiB)</option>
@@ -2587,7 +2614,8 @@ async function captureMetadataPin(idx, btn, action = 'metadata') {
   try {
     const configRes = await fetch('/api/paid/config', { credentials: 'same-origin' });
     const config = await configRes.json();
-    if (!config.prepaid?.enabled) throw new Error('Prepaid capture is not enabled yet.');
+    if (!configRes.ok || !paidCaptureAvailable(config)) throw new Error('Prepaid capture is not enabled yet.');
+    if (action === 'screenshot' && config.prepaid?.zyteEnabled !== true) throw new Error('Screenshots are currently unavailable.');
     const statusRes = await fetch('/api/paid/status', { credentials: 'same-origin' });
     const status = await statusRes.json();
     if (!statusRes.ok) throw new Error('Buy a credit pack first (paid panel), then capture.');
@@ -2613,6 +2641,7 @@ async function captureMetadataPin(idx, btn, action = 'metadata') {
         setPaidRecoveryCodeConfigured(false);
         throw new Error(paidRecoveryPrompt);
       }
+      if (data.error === 'paid_zyte_disabled') throw new Error('Hard-source capture and screenshots are currently unavailable.');
       throw new Error(data.error || 'Capture failed; no credit was charged.');
     }
     let screenshotTooLarge = false;

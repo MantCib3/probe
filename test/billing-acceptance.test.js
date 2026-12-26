@@ -3,15 +3,19 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { randomUUID, createHash } = require('node:crypto');
-const { acceptanceAllowed, runSetupAcceptance, runPaymentAcceptance, assertAcceptanceEvent, TERMS_HASH } = require('../lib/billing/acceptance');
+const { acceptanceAllowed, runSetupAcceptance: runSetup, runPaymentAcceptance, assertAcceptanceEvent, TERMS_HASH } = require('../lib/billing/acceptance');
+const runSetupAcceptance = (pool, stripe, input) => runSetup(pool, stripe, input,
+  { PROBE_ENVIRONMENT: 'staging', PROBE_STAGING: '1' });
 
 test('sandbox acceptance requires disabled spending, test credentials and signing secret', () => {
-  const env = { PROBE_STAGING: '1', PAID_INFRA_ENABLED: '0', PAID_WORKER_ENABLED: '0',
+  const env = { PROBE_ENVIRONMENT: 'staging', PROBE_STAGING: '1', PAID_INFRA_ENABLED: '0', PAID_WORKER_ENABLED: '0',
     PAID_MONEY_PATH_VERIFIED: '0', STRIPE_SECRET_KEY: 'sk_test_fixture', STRIPE_WEBHOOK_SECRET: 'whsec_fixture' };
   assert.equal(acceptanceAllowed(env), true);
   for (const key of Object.keys(env)) assert.equal(acceptanceAllowed({ ...env, [key]: '' }), false);
   assert.equal(acceptanceAllowed({ ...env, STRIPE_SECRET_KEY: 'sk_live_fixture' }), false);
   assert.equal(acceptanceAllowed({ ...env, RENDER: '1', RENDER_SERVICE_NAME: 'probe' }), false);
+  assert.equal(acceptanceAllowed({ ...env, PROBE_ENVIRONMENT: 'production', PROBE_STAGING: undefined,
+    RENDER: '1', RENDER_SERVICE_NAME: 'probe', RENDER_GIT_COMMIT: 'a'.repeat(40) }), false);
 });
 
 test('acceptance status proves a signed setup event without exposing payment or customer records', async () => {
