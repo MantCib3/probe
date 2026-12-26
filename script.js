@@ -1196,7 +1196,7 @@ function saveCaseNotes(html) {
   const previous = localStorage.getItem('probe_case_content');
   if (previous && sanitizeRichHtml(previous) === null &&
       !window.confirm('Previously saved notes exceed 100 KiB and could not be loaded. Replace those saved notes with the current editor contents? The previous notes will be lost. Cancel to keep them.')) {
-    showCaseWarning('Previously saved oversized notes are preserved. Current notes were not saved. Export the current case bundle before leaving.');
+    showCaseWarning('Previously saved oversized notes are preserved. Current notes were not saved. Export the current case file (case bundle) before leaving.');
     return false;
   }
   localStorage.setItem('probe_case_content', saved);
