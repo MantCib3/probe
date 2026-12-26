@@ -25,6 +25,7 @@ test('historical clue cards lead with dates and disclose provenance and uncertai
   const context = vm.createContext({
     URL, $: id => elements[id], pinnedItems: [{ name: 'Profile', url: 'https://example.com/a' }],
     safeCaseUrl: value => value, ensurePinId: () => 'pin', escHtml: value => String(value),
+    plainEpistemicState: value => value, displayCoverage: value => value,
     sanitiseArchiveClues: () => [archive], sanitiseTraceClues: () => [indexed],
   });
   vm.runInContext(between(script, 'const HISTORICAL_LIVE_STATE', '\nasync function lookupArchiveClues'), context);
@@ -186,7 +187,7 @@ test('paid panel stays hidden until either paid feature flag is enabled', () => 
 });
 
 test('case-file storage disclosure identifies the soft cap and visible failure warning', () => {
-  assert.match(read('index.html'), /soft 25 MiB target; metadata can exceed it/);
+  assert.match(read('index.html'), /soft 25-megabyte \(MiB\) target; profile details \(metadata\) can exceed it/);
   assert.match(read('index.html'), /Browser storage failures show a visible warning/);
   assert.match(read('index.html'), /download screenshots separately/);
   assert.match(read('index.html'), /id="npCaseWarning" role="alert"/);

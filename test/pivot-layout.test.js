@@ -16,7 +16,7 @@ test('research tools share a panel with manual pivots before search engines', ()
   assert.equal(shell.length, 1);
   assert.deepEqual(shell.children().map((_, el) => $(el).attr('class')).get(),
     ['pivot-combined', 'dork-column']);
-  assert.equal(shell.find('.pivot-combined h3').text(), 'Manual pivots');
+  assert.equal(shell.find('.pivot-combined h3').text(), 'Check by hand (manual pivots)');
   assert.equal(shell.find('.dork-column h3').text(), 'Search engines');
   for (const id of ['pivotList', 'dorkTabs', 'dorkSearchBtn', 'dorkStatus', 'dorkResultsList']) {
     assert.equal(shell.find(`#${id}`).length, 1, id);

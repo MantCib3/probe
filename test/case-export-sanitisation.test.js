@@ -899,6 +899,7 @@ test('real DOM restores and saves sanitized rich notes and imports plain notes w
   assert.equal(protectedNotes.importPreserved, true);
   assert.ok(protectedNotes.replacementPrompts >= 2);
   assert.match(protectedNotes.importWarning, /oversized notes are preserved/i);
+  assert.match(protectedNotes.importWarning, /Export the current case file \(case bundle\) before leaving\./);
   assert.match(protectedNotes.accepted, /<b>New editing<\/b><br><br>Imported plain text/);
 });
 
