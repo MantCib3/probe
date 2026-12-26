@@ -360,9 +360,9 @@ test('frontend provenance, export, CSV, and hostile Markdown source protections 
   const minified = fs.readFileSync(path.join(__dirname, '..', 'script.min.js'), 'utf8');
   for (const source of [script, minified]) {
     assert.match(source, /profile-provenance/);
-    assert.match(source, /Field provenance · clues only, not identity proof/);
-    assert.match(source, /Provenance unavailable/);
-    assert.match(source, /pinned before provenance tracking/);
+    assert.match(source, /Where each detail came from \(field provenance\) · clues only, not proof of identity/);
+    assert.match(source, /provenance unavailable/);
+    assert.match(source, /saved before source tracking began/);
     assert.match(source, /Escaped Markdown|markdownText|escHtml/);
     assert.match(source, /Enrichment fetched,Field provenance/);
     assert.match(source, /captured/);

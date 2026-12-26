@@ -129,6 +129,16 @@ function recursiveSetStatus(message) {
   if (status) status.textContent = message;
 }
 
+function recursiveDisplayText(value) {
+  return ({
+    'Former Bluesky handle clue': 'Old Bluesky username (former handle) clue',
+    'Bluesky PLC audit log former-handle clue': 'Old username from the Bluesky public record (PLC audit log former-handle clue)',
+    'Manual investigator-confirmed variant': 'Spelling you confirmed yourself (manual variant)',
+    'investigator-supplied original scan input': 'username you entered for the original scan',
+    'investigator-supplied; manually confirmed': 'entered and confirmed by you',
+  })[value] || value;
+}
+
 function recursiveRenderCandidates() {
   const list = document.getElementById('recursiveExpansionCandidates');
   if (!list) return;
@@ -136,7 +146,7 @@ function recursiveRenderCandidates() {
   const candidates = recursiveCandidatesFromScan();
   if (!candidates.length) {
     const empty = document.createElement('p');
-    empty.textContent = 'No linked or former-handle clues were available in the completed scan. You can add a variant you have confirmed yourself.';
+    empty.textContent = 'No linked-account or old-username (former-handle) clues were available in the completed scan. You can add a variant you have confirmed yourself.';
     list.append(empty);
     return;
   }
@@ -149,13 +159,13 @@ function recursiveRenderCandidates() {
     checkbox.dataset.recursiveCandidate = 'true';
     checkbox.addEventListener('change', recursiveSyncStartButton);
     const name = document.createElement('span');
-    name.textContent = `@${candidate.value} — ${candidate.label}`;
+    name.textContent = `@${candidate.value} — ${recursiveDisplayText(candidate.label)}`;
     label.append(checkbox, name);
     const provenance = document.createElement('small');
-    const provenanceBits = [candidate.provenance.source];
-    if (candidate.provenance.sourceUrl) provenanceBits.push(`source ${candidate.provenance.sourceUrl}`);
-    if (candidate.provenance.clueUrl) provenanceBits.push(`clue URL ${candidate.provenance.clueUrl}`);
-    if (candidate.provenance.observedAt) provenanceBits.push(`observed ${candidate.provenance.observedAt}`);
+    const provenanceBits = [recursiveDisplayText(candidate.provenance.source)];
+    if (candidate.provenance.sourceUrl) provenanceBits.push(`found at ${candidate.provenance.sourceUrl}`);
+    if (candidate.provenance.clueUrl) provenanceBits.push(`clue page ${candidate.provenance.clueUrl}`);
+    if (candidate.provenance.observedAt) provenanceBits.push(`seen ${candidate.provenance.observedAt}`);
     label.append(provenance);
     provenance.textContent = provenanceBits.join(' · ');
     list.append(label);
@@ -225,21 +235,21 @@ function recursiveRenderNode(node, result = null) {
   const from = node.parent ? String(node.parent)
     : isOriginal ? null : username;
   row.querySelector('.recursive-node-title').textContent =
-    `@${String(node.value || '').slice(0, 50)} · depth ${Number(node.depth) || 0}` +
+    `@${String(node.value || '').slice(0, 50)} · step ${Number(node.depth) || 0} out (depth ${Number(node.depth) || 0})` +
     (from ? ` · from @${from.slice(0, 50)}` : ' · original username');
   const path = Array.isArray(node.path) ? [...node.path] : [];
   if (username && path.length && String(path[0]).toLowerCase() !== username.toLowerCase()) path.unshift(username);
   row.querySelector('.recursive-node-path').textContent =
-    `Path: ${path.map(value => `@${String(value).slice(0, 50)}`).join(' → ') || 'unavailable'}`;
+    `How we got here (path): ${path.map(value => `@${String(value).slice(0, 50)}`).join(' → ') || 'unavailable'}`;
   const provenance = node.provenance && typeof node.provenance === 'object' ? node.provenance : {};
   const provenanceText = [
-    typeof node.label === 'string' ? node.label : '',
-    typeof provenance.source === 'string' ? provenance.source : '',
-    typeof provenance.sourceUrl === 'string' ? `source ${provenance.sourceUrl}` : '',
-    typeof provenance.clueUrl === 'string' ? `clue URL ${provenance.clueUrl}` : '',
-    typeof provenance.observedAt === 'string' ? `observed ${provenance.observedAt}` : '',
+    typeof node.label === 'string' ? recursiveDisplayText(node.label) : '',
+    typeof provenance.source === 'string' ? recursiveDisplayText(provenance.source) : '',
+    typeof provenance.sourceUrl === 'string' ? `found at ${provenance.sourceUrl}` : '',
+    typeof provenance.clueUrl === 'string' ? `clue page ${provenance.clueUrl}` : '',
+    typeof provenance.observedAt === 'string' ? `seen ${provenance.observedAt}` : '',
     typeof provenance.recordedAt === 'string' ? `recorded ${provenance.recordedAt}` : '',
-    node.vetting === 'input_approved' ? 'input approved; not identity confirmation' : 'unvetted lead',
+    node.vetting === 'input_approved' ? 'you approved this starting point; that does not confirm identity' : 'lead not reviewed yet (unvetted)',
     !isOriginal ? 'discovered lead — not shown to be the same person' : '',
     node.warning || '',
   ].filter(Boolean);
@@ -271,11 +281,11 @@ function recursiveRenderNode(node, result = null) {
         link.href = sourceUrl;
         link.target = '_blank';
         link.rel = 'noopener noreferrer nofollow';
-        link.textContent = 'Open source URL';
+        link.textContent = 'Open source page';
         item.append(document.createTextNode(' · '), link);
       }
       const note = document.createElement('small');
-      note.textContent = 'Fork source result only; it does not contribute to the original scan verdict.';
+      note.textContent = 'Follow-up check result only (fork); it does not contribute to the original scan verdict.';
       item.append(document.createTextNode(' — '), note);
       sourceResults.append(item);
       row.querySelector('.recursive-node-waiting').hidden = true;
@@ -293,15 +303,15 @@ function recursiveRenderFinish(event) {
   const incompleteNodes = Number(counts.incompleteNodes) || 0;
   const omittedNodes = Number(counts.omittedNodes) || 0;
   const partial = event.partial === true || reasons.includes('deadline_exceeded');
-  const parts = [partial ? 'Partial recursive expansion.' : 'Recursive expansion complete.'];
+  const parts = [partial ? 'Follow-up check partly done (partial recursive expansion).' : 'Follow-up check complete (recursive expansion).'];
   if (reasons.includes('deadline_exceeded')) parts.push('The server time limit was reached; returned results are partial.');
-  if (stopDepth !== null) parts.push(`Stopped at depth ${stopDepth} of ${Number(caps.maxDepth) || RECURSIVE_DEFAULT_LIMITS.maxDepth}.`);
-  if (unprobedNodes) parts.push(`${unprobedNodes} discovered node${unprobedNodes === 1 ? '' : 's'} were not probed.`);
-  if (incompleteNodes) parts.push(`${incompleteNodes} node${incompleteNodes === 1 ? '' : 's'} had incomplete source checks.`);
-  if (omittedNodes) parts.push(`${omittedNodes} node${omittedNodes === 1 ? '' : 's'} were omitted by caps.`);
-  if (unprobedSources) parts.push(`${unprobedSources} planned source checks were unprobed.`);
+  if (stopDepth !== null) parts.push(`Stopped at step ${stopDepth} of ${Number(caps.maxDepth) || RECURSIVE_DEFAULT_LIMITS.maxDepth} out (depth ${stopDepth} of ${Number(caps.maxDepth) || RECURSIVE_DEFAULT_LIMITS.maxDepth}).`);
+  if (unprobedNodes) parts.push(`${unprobedNodes} discovered username${unprobedNodes === 1 ? '' : 's'} (nodes) were not checked (unprobed).`);
+  if (incompleteNodes) parts.push(`${incompleteNodes} username${incompleteNodes === 1 ? '' : 's'} (nodes) had incomplete source checks.`);
+  if (omittedNodes) parts.push(`${omittedNodes} username${omittedNodes === 1 ? '' : 's'} (nodes) were left out by the limits (caps).`);
+  if (unprobedSources) parts.push(`${unprobedSources} planned source checks were not run (unprobed).`);
   if (reasons.length) parts.push(`Stop reason${reasons.length === 1 ? '' : 's'}: ${reasons.map(reason => String(reason).replace(/_/g, ' ')).join(', ')}.`);
-  parts.push('Unprobed or undiscovered future nodes are unknown, not evidence that a username is absent.');
+  parts.push('Usernames not checked or not yet discovered (unprobed/undiscovered nodes) are Unknown — that is not evidence a username is absent.');
   recursiveExpansionSnapshot.partial = partial;
   recursiveExpansionSnapshot.finish = {
     partial,
@@ -354,9 +364,9 @@ function recursiveHandleEvent(event, generation = recursiveRunGeneration) {
     };
     const denominatorEl = document.getElementById('recursiveExpansionDenominator');
     if (denominatorEl) {
-      denominatorEl.textContent = `Upfront source denominator: up to ${denominator} planned source checks (${perNode} per node × ${maxNodes} nodes). The denominator is an upper bound; source checks do not change the original scan counts. Server maximum runtime: ${deadlineMinutes} minute${deadlineMinutes === 1 ? '' : 's'}.`;
+      denominatorEl.textContent = `Planned checks up front (source denominator): up to ${denominator} source checks (${perNode} per username × ${maxNodes} usernames). That total is a maximum (upper bound), not a promise; source checks do not change the original scan counts. Server maximum runtime: ${deadlineMinutes} minute${deadlineMinutes === 1 ? '' : 's'}.`;
     }
-    recursiveSetStatus(`Expansion started. Server caps: depth ${Number(caps.maxDepth) || 0}, breadth ${Number(caps.maxBreadth) || 0}, nodes ${maxNodes}, at most ${Number(caps.requests) || 0} requests, ${Number(caps.perHost) || 0} per host, runtime ${deadlineMinutes} minute${deadlineMinutes === 1 ? '' : 's'}.`);
+    recursiveSetStatus(`Follow-up check started. Server limits (caps): ${Number(caps.maxDepth) || 0} step(s) out (depth), ${Number(caps.maxBreadth) || 0} new usernames per step (breadth), ${maxNodes} usernames in total (nodes), at most ${Number(caps.requests) || 0} requests, ${Number(caps.perHost) || 0} per site (host), runtime ${deadlineMinutes} minute${deadlineMinutes === 1 ? '' : 's'}.`);
   } else if (event.type === 'node') {
     recursiveRenderNode(event.node);
   } else if (event.type === 'result') {
@@ -434,7 +444,7 @@ async function runRecursiveExpansion() {
     });
   }
   if (!seeds.some(seed => seed.value.toLowerCase() !== String(lastScannedTarget).toLowerCase())) {
-    recursiveSetStatus('Choose a linked/former clue or enter a manual investigator-confirmed variant before starting.');
+    recursiveSetStatus('Choose a linked or former-username clue, or enter a spelling you have confirmed yourself (manual variant), before starting.');
     return;
   }
   const start = document.getElementById('recursiveExpansionStart');
@@ -459,7 +469,7 @@ async function runRecursiveExpansion() {
   document.getElementById('recursiveExpansionNodes')?.replaceChildren();
   document.getElementById('recursiveExpansionProgress').textContent = '';
   document.getElementById('recursiveExpansionDenominator').textContent =
-    'Waiting for the server to announce the source denominator before probe results are streamed.';
+    'Waiting for the server to announce how many checks are planned (source denominator) before results arrive.';
   if (exportButton) exportButton.hidden = true;
   if (start) start.disabled = true;
   if (stop) stop.hidden = false;
@@ -494,7 +504,7 @@ async function runRecursiveExpansion() {
     if (generation !== recursiveRunGeneration) return;
     if (!recursiveExpansionSnapshot.finish) {
       recursiveExpansionSnapshot.partial = true;
-      recursiveSetStatus('Partial expansion: the event stream ended without a finish event. Unobserved future nodes are unknown, not absent.');
+      recursiveSetStatus('Follow-up check partly done: the result stream ended early. Usernames not yet seen (unobserved nodes) are Unknown, not absent.');
       if (exportButton) exportButton.hidden = false;
     }
   } catch (error) {
@@ -509,11 +519,11 @@ async function runRecursiveExpansion() {
           verdictContribution: 'none',
         };
       }
-      recursiveSetStatus('Expansion stopped by you. Partial results are retained. Unprobed and undiscovered future nodes are unknown, not evidence of absence.');
+      recursiveSetStatus('Follow-up check stopped by you. Partial results are kept. Usernames not checked or not yet discovered (unprobed/undiscovered nodes) are Unknown, not evidence of absence.');
       if (exportButton) exportButton.hidden = false;
     } else {
       recursiveExpansionSnapshot.partial = true;
-      recursiveSetStatus(`Expansion unavailable: ${String(error.message || 'request failed').slice(0, 300)}. The original scan is unchanged.`);
+      recursiveSetStatus(`Follow-up check unavailable (expansion): ${String(error.message || 'request failed').slice(0, 300)}. The original scan is unchanged.`);
       if (exportButton) exportButton.hidden = recursiveExpansionEvents.length === 0;
     }
   } finally {
@@ -593,7 +603,7 @@ function notifyRecursiveScanComplete(username, generation = recursiveBaseScanGen
   const estimatedSlots = sourceCount * RECURSIVE_DEFAULT_LIMITS.maxNodes;
   const estimate = document.getElementById('recursiveExpansionEstimate');
   if (estimate) {
-    estimate.textContent = `Upfront estimate from this completed scan: up to ${RECURSIVE_DEFAULT_LIMITS.maxNodes} node probes × ${sourceCount} known source slots per scan = ${estimatedSlots} possible source checks. This is a rough estimate, not guaranteed coverage: after you start, PROBE may automatically check additional leads discovered in each fork result; those leads cannot be selected individually before discovery. New discoveries and their source coverage are unknown now, and actual requests may be fewer or more per source, subject to the 600-request / 10-per-host caps. The server will announce its exact planned per-node denominator before follow-up results.`;
+    estimate.textContent = `Rough estimate from this completed scan: up to ${RECURSIVE_DEFAULT_LIMITS.maxNodes} usernames (nodes) × ${sourceCount} sources per scan = ${estimatedSlots} possible source checks. This is a rough estimate, not guaranteed coverage: after you start, PROBE may automatically check additional leads discovered while checking each follow-up username (fork result); those leads cannot be selected individually before discovery. New discoveries and how many sources will apply is unknown now, and actual requests may be fewer or more per source, subject to the 600-request / 10-per-host caps. The server will announce its exact planned total per username (per-node denominator) before follow-up results.`;
   }
   panel.hidden = false;
   recursiveRenderCandidates();

@@ -262,7 +262,7 @@ test('authored activity panel remains explicitly user-triggered and separate fro
   assert.match(html, /id="npFetchDiscourseActivity"/);
   assert.match(client, /addEventListener\('click', fetchPinnedDiscourseActivity\)/);
   assert.match(client, /fetch\('\/api\/discourse-activity'/);
-  assert.match(client, /verdictContribution: none/);
+  assert.match(client, /supporting clue only \(Tier B\) · does not affect any verdict/);
 });
 
 test('authored activity remains outside and cannot mutate replayed verdicts', async () => {
