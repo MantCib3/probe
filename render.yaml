@@ -10,6 +10,36 @@ services:
         value: production
       - key: NODE_VERSION
         value: "24.11.1"
+      - key: PROBE_ENVIRONMENT
+        value: production
+      - key: PAID_PREPAID_ENABLED
+        sync: false
+      - key: PAID_ADMISSION_ENABLED
+        value: "0"
+      - key: PAID_CHECKOUT_ENABLED
+        value: "0"
+      - key: PAID_CAPTURE_ENABLED
+        value: "0"
+      - key: PAID_ZYTE_ENABLED
+        value: "0"
+      - key: PAID_BETA_ALLOWLIST_REQUIRED
+        sync: false
+      - key: PAID_ORIGIN
+        sync: false
+      - key: PAID_BETA_INVITE_HASHES
+        sync: false
+      - key: PAID_BETA_MAX_PACKS_PER_GUEST
+        sync: false
+      - key: PAID_BETA_MAX_PACKS_TOTAL
+        sync: false
+      - key: STRIPE_SECRET_KEY
+        sync: false
+      - key: STRIPE_WEBHOOK_SECRET
+        sync: false
+      - key: ZYTE_API_KEY
+        sync: false
+      - key: DATABASE_URL
+        sync: false
       - key: SUPPRESSION_HMAC_KEY
         sync: false
       - key: SUPPRESSION_HASHES

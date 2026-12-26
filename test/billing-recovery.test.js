@@ -6,7 +6,11 @@ const { randomUUID } = require('node:crypto');
 const { startRecovery, processWebhook } = require('../lib/billing/stripe');
 const { Store } = require('../lib/billing/store');
 
-const config = { origin: 'https://staging.example.test', termsHash: 'a'.repeat(64) };
+const TEST_IDENTITY = Object.freeze({ environment: 'staging', serviceName: 'probe-staging',
+  origin: 'https://staging.example.test', stripeMode: 'test', expectedLivemode: false, sandbox: true });
+const config = { identity: TEST_IDENTITY, origin: 'https://staging.example.test', termsHash: 'a'.repeat(64) };
+const prepaid = { enabled: false, identity: TEST_IDENTITY, admissionEnabled: false,
+  checkoutEnabled: false, captureEnabled: false, zyteEnabled: false };
 function fixture() {
   const recovery = { id: randomUUID(), guest_id: randomUUID(), collection_id: randomUUID(),
     prior_payment_intent_id: 'pi_old', customer_id: 'cus_fixture', payment_method_id: 'pm_old',
@@ -105,7 +109,7 @@ test('signed recovery notifications retrieve authoritative paid checkout, intent
   for (const type of ['checkout.session.completed','payment_intent.succeeded']) {
     const f = fixture();
     const object = type.startsWith('checkout') ? f.checkout : f.intent;
-    await processWebhook(f.store, f.stripe, { id: 'evt_fixture', livemode: false, type, data: { object } });
+    await processWebhook(f.store, f.stripe, { id: 'evt_fixture', livemode: false, type, data: { object } }, prepaid);
     assert.equal(f.calls.includes('confirm'), true);
     assert.equal(f.calls.includes('accounting'), false);
   }
@@ -117,28 +121,28 @@ test('unpaid checkout, unverified card and mismatched recovery payment cannot se
     if (field === 'intent') f.intent.amount_received = 99;
     if (field === 'method') f.method.livemode = true;
     await assert.rejects(processWebhook(f.store, f.stripe, { id: 'evt_bad', livemode: false,
-      type: 'checkout.session.completed', data: { object: f.checkout } }));
+      type: 'checkout.session.completed', data: { object: f.checkout } }, prepaid));
     assert.equal(f.calls.includes('confirm'), false);
   }
   const f = fixture();
   f.intent.customer = 'cus_other';
   await assert.rejects(processWebhook(f.store, f.stripe, { id: 'evt_bad', livemode: false,
-    type: 'payment_intent.succeeded', data: { object: f.intent } }), /ownership/);
+    type: 'payment_intent.succeeded', data: { object: f.intent } }, prepaid), /ownership/);
 });
 test('checkout failure remains recoverable in Stripe, expiry is authoritative, incomplete checkout lookup fails closed', async () => {
   const f = fixture();
   f.intent.status = 'requires_action';
   await processWebhook(f.store, f.stripe, { id: 'evt_pending', livemode: false,
-    type: 'payment_intent.requires_action', data: { object: f.intent } });
+    type: 'payment_intent.requires_action', data: { object: f.intent } }, prepaid);
   assert.equal(f.calls.includes('confirm'), false);
   f.checkout.status = 'expired';
   await processWebhook(f.store, f.stripe, { id: 'evt_expired', livemode: false,
-    type: 'checkout.session.expired', data: { object: f.checkout } });
+    type: 'checkout.session.expired', data: { object: f.checkout } }, prepaid);
   assert.equal(f.calls.includes('expired'), true);
   const incomplete = fixture();
   incomplete.stripe.checkout.sessions.list = async () => ({ data: [incomplete.checkout], has_more: true });
   await assert.rejects(processWebhook(incomplete.store, incomplete.stripe, { id: 'evt_pending', livemode: false,
-    type: 'payment_intent.succeeded', data: { object: incomplete.intent } }), /operator_review/);
+    type: 'payment_intent.succeeded', data: { object: incomplete.intent } }, prepaid), /operator_review/);
 });
 function sqlPool(guest, blocked = false) {
   const queries = [];
@@ -156,12 +160,13 @@ test('explicit resume rejects revoked/expired sessions, debt, reservations and u
   for (const patch of [{ state: 'revoked' }, { expires_at: new Date(0) }, { debt_micros: '10000' },
     { reserved_micros: '1' }, { payment_method_id: null }]) {
     const pool = sqlPool({ ...guest, ...patch });
-    await assert.rejects(new Store(pool).resume(guest.id, config));
+    await assert.rejects(new Store(pool, { identity: TEST_IDENTITY }).resume(guest.id, config));
     assert.equal(pool.queries.some(q => q.sql.includes("SET state='active'")), false);
   }
-  await assert.rejects(new Store(sqlPool(guest, true)).resume(guest.id, config), /recovery_not_complete/);
+  await assert.rejects(new Store(sqlPool(guest, true), { identity: TEST_IDENTITY }).resume(guest.id, config),
+    /recovery_not_complete/);
   const pool = sqlPool({ ...guest, debt_micros: '9999' });
-  await new Store(pool).resume(guest.id, config);
+  await new Store(pool, { identity: TEST_IDENTITY }).resume(guest.id, config);
   assert.equal(pool.queries.some(q => q.sql.includes("SET state='active'")), true);
   assert.equal(pool.queries.some(q => q.sql.includes('cap_micros=')), false);
 });

@@ -2,8 +2,11 @@
 
 const assert = require('node:assert/strict');
 const { test } = require('node:test');
+const http = require('node:http');
+const path = require('node:path');
+const { spawn } = require('node:child_process');
 const { checkEnvironment } = require('../scripts/env-check');
-const { deploymentIdentity } = require('../lib/deployment-identity');
+const { deploymentIdentity, resolvePaidIdentity } = require('../lib/deployment-identity');
 const { publicConfig } = require('../server');
 
 test('environment checklist detects missing, typo and forbidden names only', () => {
@@ -14,8 +17,21 @@ test('environment checklist detects missing, typo and forbidden names only', () 
   assert.deepEqual(result.typos, ['CF_FRONTEND']);
   assert.deepEqual(result.forbidden, ['DATABASE_URL', 'PAID_ENABLED']);
   assert.deepEqual(checkEnvironment('staging', names).missing,
-    ['PROBE_STAGING', 'STAGING_PROBE_KEY', 'LAB_VIEW_PASSWORD']);
-  assert.throws(() => checkEnvironment('unknown', names), /production or staging/);
+    ['PROBE_ENVIRONMENT', 'PROBE_STAGING', 'STAGING_PROBE_KEY', 'LAB_VIEW_PASSWORD']);
+  assert.throws(() => checkEnvironment('unknown', names), /production-paid/);
+});
+
+test('production-paid checklist checks names only and forbids staging controls', () => {
+  const names = ['NODE_ENV', 'NODE_VERSION', 'TRUST_PROXY', 'TURNSTILE_SECRET', 'RESEND_API_KEY',
+    'RESEND_FROM', 'RESEND_TO', 'PROBE_ENVIRONMENT', 'PAID_ORIGIN', 'PAID_PREPAID_ENABLED',
+    'PAID_ADMISSION_ENABLED', 'PAID_CHECKOUT_ENABLED', 'PAID_CAPTURE_ENABLED', 'PAID_ZYTE_ENABLED',
+    'PAID_BETA_ALLOWLIST_REQUIRED', 'PAID_BETA_INVITE_HASHES', 'PAID_BETA_MAX_PACKS_PER_GUEST',
+    'PAID_BETA_MAX_PACKS_TOTAL', 'STRIPE_SECRET_KEY', 'STRIPE_WEBHOOK_SECRET', 'ZYTE_API_KEY', 'DATABASE_URL'];
+  assert.deepEqual(checkEnvironment('production-paid', names),
+    { missing: [], typos: [], forbidden: [] });
+  assert.deepEqual(checkEnvironment('production-paid', [...names, 'PROBE_STAGING', 'PROBE_GUARDED_UNKNOWN']).forbidden,
+    ['PROBE_GUARDED_UNKNOWN', 'PROBE_STAGING']);
+  assert.ok(checkEnvironment('production', names).forbidden.includes('STRIPE_SECRET_KEY'));
 });
 
 test('deployment identity prefers Render and otherwise reports Railway or local', () => {
@@ -34,4 +50,84 @@ test('public config exposes only the configured sitekey or production fallback',
     recursiveExpansionEnabled: false, authoredActivityEnabled: false });
   assert.equal(publicConfig({ PROBE_STAGING: '1' }).authoredActivityEnabled, true);
   assert.equal(publicConfig({ PROBE_STAGING: '1' }).archiveTraceEnabled, true);
+});
+
+test('free public config is unchanged for valid or invalid production paid identity', () => {
+  const validProduction = {
+    PROBE_ENVIRONMENT: 'production',
+    RENDER: '1',
+    RENDER_SERVICE_NAME: 'probe',
+    RENDER_GIT_COMMIT: 'a'.repeat(40),
+    TURNSTILE_SITEKEY: 'production-sitekey',
+  };
+  const invalidProduction = { ...validProduction, RENDER_SERVICE_NAME: 'probe-staging' };
+  assert.equal(resolvePaidIdentity(validProduction)?.stripeMode, 'live');
+  assert.equal(resolvePaidIdentity(invalidProduction), null);
+  assert.deepEqual(publicConfig(validProduction), publicConfig(invalidProduction));
+  assert.deepEqual(publicConfig(validProduction), {
+    turnstileSitekey: 'production-sitekey',
+    recursiveExpansionEnabled: false,
+    authoredActivityEnabled: false,
+  });
+  assert.equal(Object.hasOwn(publicConfig(validProduction), 'archiveTraceEnabled'), false);
+});
+
+test('production identity without the staging flag keeps authored activity and archive disabled', () => {
+  const production = {
+    PROBE_ENVIRONMENT: 'production',
+    RENDER: '1',
+    RENDER_GIT_COMMIT: 'b'.repeat(40),
+  };
+  assert.deepEqual(publicConfig(production), {
+    turnstileSitekey: '0x4AAAAAADFTcr011fUWBkXS',
+    recursiveExpansionEnabled: false,
+    authoredActivityEnabled: false,
+  });
+  assert.equal(Object.hasOwn(publicConfig(production), 'archiveTraceEnabled'), false);
+});
+
+test('discourse activity remains 404 for production identity without the staging flag', async t => {
+  const portProbe = http.createServer();
+  await new Promise(resolve => portProbe.listen(0, '127.0.0.1', resolve));
+  const port = portProbe.address().port;
+  await new Promise(resolve => portProbe.close(resolve));
+
+  const env = {
+    ...process.env,
+    HOST: '127.0.0.1',
+    PORT: String(port),
+    PROBE_ENVIRONMENT: 'production',
+    RENDER: '1',
+    RENDER_GIT_COMMIT: 'c'.repeat(40),
+  };
+  delete env.PROBE_STAGING;
+  const server = spawn(process.execPath, ['server.js'], {
+    cwd: path.join(__dirname, '..'),
+    env,
+    stdio: ['ignore', 'ignore', 'pipe'],
+  });
+  let stderr = '';
+  server.stderr.setEncoding('utf8');
+  server.stderr.on('data', chunk => { stderr += chunk; });
+  t.after(async () => {
+    if (server.exitCode !== null) return;
+    server.kill('SIGTERM');
+    await new Promise(resolve => server.once('exit', resolve));
+  });
+
+  let response;
+  for (let attempt = 0; attempt < 80 && !response; attempt++) {
+    response = await new Promise(resolve => {
+      const request = http.request({ host: '127.0.0.1', port, path: '/api/discourse-activity',
+        method: 'POST', headers: { 'content-type': 'application/json' } }, resolve);
+      request.on('error', () => resolve(null));
+      request.end('{}');
+    });
+    if (!response) await new Promise(resolve => setTimeout(resolve, 50));
+  }
+  assert.ok(response, `server did not start: ${stderr}`);
+  const chunks = [];
+  for await (const chunk of response) chunks.push(chunk);
+  assert.equal(response.statusCode, 404);
+  assert.deepEqual(JSON.parse(Buffer.concat(chunks).toString()), { error: 'Not found.' });
 });

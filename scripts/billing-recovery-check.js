@@ -7,8 +7,9 @@ const { CONSENT_VERSION } = require('../lib/billing/config');
 const { transaction } = require('../lib/billing/db');
 const { checkDatabase } = require('./billing-check');
 const { migrate } = require('./billing-migrate');
+const { resolvePaidIdentity } = require('../lib/deployment-identity');
 
-async function checkRecovery(pool) {
+async function checkRecovery(pool, env = process.env) {
   const database = await checkDatabase(pool);
   const guard = await pool.connect();
   let locked = false;
@@ -19,7 +20,7 @@ async function checkRecovery(pool) {
     phase = 'migration';
     const migrations = await migrate(pool);
     phase = 'fixtures';
-    return { database, migrations, ...await runRecoveryFixtures(pool), providerRequests: 0, paymentRequests: 0 };
+    return { database, migrations, ...await runRecoveryFixtures(pool, env), providerRequests: 0, paymentRequests: 0 };
   } catch (error) {
     error.safeDiagnostic = error.safeDiagnostic || { phase,
       code: /^[A-Z0-9_]{5,30}$/.test(error.code || '') ? error.code : 'verification_failed' };
@@ -30,12 +31,12 @@ async function checkRecovery(pool) {
     } finally { guard.release(true); }
   }
 }
-async function runRecoveryFixtures(pool) {
+async function runRecoveryFixtures(pool, env = process.env) {
   const ids = [randomUUID(), randomUUID()];
   const events = ids.flatMap(id => [`evt_recovery_${id}`, `evt_recovery_duplicate_${id}`]);
   const termsHash = createHash('sha256').update(`recovery-fixture-${ids[0]}`).digest('hex');
   const config = { consentVersion: CONSENT_VERSION, termsHash, minimumCents: 1 };
-  const store = new Store(pool);
+  const store = new Store(pool, { identity: resolvePaidIdentity(env) });
   const checks = [];
   let phase = 'fixture_creation';
   const makePayment = recovery => {

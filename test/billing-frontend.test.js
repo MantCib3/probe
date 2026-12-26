@@ -25,7 +25,7 @@ test('offline browser: paid checkbox never spends implicitly, meter and explicit
     "\nfunction validateUsername(value) { return /^[a-z]+$/.test(value) ? null : 'Invalid username'; }\nasync function acquireTurnstileToken() { return 'fixture-token'; }\n";
   const calls = [];
   let enabled = false;
-  const config = { enabled: false, reason: 'Sandbox disabled', consentVersion: CONSENT_VERSION,
+  const config = { enabled: false, sandbox: true, reason: 'Sandbox disabled', consentVersion: CONSENT_VERSION,
     consentText: CONSENT_TEXT, termsHash: 'a'.repeat(64),
     creditMicros: 1000000, thresholdMicros: 500000, minimumCents: 50,
     rates: [{ sourceId: 'fixture', source: 'Fixture', mode: 'http', maxRequests: 1,
@@ -273,7 +273,7 @@ test('offline browser: paid checkbox never spends implicitly, meter and explicit
   assert.equal(await page.locator('#sessionSheet').evaluate(el => el.open), true);
   await page.locator('#sessionClose').click();
   await page.locator('#paidRefresh').click();
-  await page.waitForFunction(() => document.getElementById('paidStatus').textContent.includes('Sandbox: new'));
+  await page.waitForFunction(() => document.getElementById('paidStatus').textContent.includes('Sandbox (test payments): new'));
   await page.locator('#paidOptIn').check();
   await page.locator('#paidSetup').click();
   await page.waitForFunction(() => document.getElementById('paidStatus').textContent.includes('Save your private recovery code'));
@@ -323,6 +323,8 @@ test('offline browser: prepaid summary and collapsed terms preserve consent gati
   const calls = [];
   let sessionAvailable = false;
   let recoveryCodeConfigured = false;
+  let zyteEnabled = true;
+  let captureError = 'recovery_code_required';
   await page.route('**/*', async route => {
     const url = new URL(route.request().url());
     if (url.origin !== 'https://staging.example.test') return route.abort();
@@ -330,7 +332,8 @@ test('offline browser: prepaid summary and collapsed terms preserve consent gati
     if (url.pathname === '/script.min.js') return route.fulfill({ contentType: 'application/javascript', body: prefix });
     if (url.pathname === '/styles.min.css') return route.fulfill({ contentType: 'text/css', body: css });
     if (url.pathname === '/api/paid/config') return route.fulfill({ json: {
-      enabled: false, reason: 'Prepaid enabled', prepaid: { enabled: true, consentText: 'Full prepaid fixture',
+      enabled: false, reason: 'Prepaid enabled', prepaid: { enabled: true, checkoutEnabled: true,
+        captureEnabled: true, zyteEnabled, consentText: 'Full prepaid fixture',
         consentVersion: 'prepaid-credits-v3', packPriceCents: 700, creditsPerPack: 140, capCents: 1500 },
     } });
     calls.push(url.pathname);
@@ -348,9 +351,10 @@ test('offline browser: prepaid summary and collapsed terms preserve consent gati
       return route.fulfill({ json: { ok: true } });
     }
     if (url.pathname === '/api/paid/pack') return route.fulfill({ status: 403, json: { error: 'recovery_code_required' } });
-    if (url.pathname === '/api/paid/capture') return route.fulfill({ status: 403, json: { error: 'recovery_code_required' } });
+    if (url.pathname === '/api/paid/capture') return route.fulfill({ status: 403, json: { error: captureError } });
     return route.fulfill({ status: 404, json: {} });
   });
+
   await page.goto('https://staging.example.test/');
   await page.waitForFunction(() => document.getElementById('paidPackSummary').textContent.includes('140 credits'));
   await page.locator('#paid').evaluate(element => { element.open = true; });
@@ -406,4 +410,85 @@ test('offline browser: prepaid summary and collapsed terms preserve consent gati
   assert.equal(await page.evaluate(() => pinnedItems[0].captureError), 'Create and save a recovery code first.');
   assert.equal(calls.filter(call => call === '/api/paid/capture').length, 1);
   assert.match(await page.evaluate(() => paidCaptureControlsHtml(0)), /np-capture-meta[^>]*disabled/);
+  zyteEnabled = false;
+  captureError = 'paid_zyte_disabled';
+  await page.reload();
+  await page.waitForFunction(() => document.getElementById('paidRates').textContent.includes('regular sources only'));
+  await page.waitForFunction(() => document.getElementById('paidSessionStatus').textContent.includes('recovery code is configured'));
+  const regularControls = await page.evaluate(() => paidCaptureControlsHtml(0));
+  assert.doesNotMatch(regularControls, /np-capture-meta[^>]*disabled/);
+  assert.match(regularControls, /np-capture-shot[^>]*disabled/);
+  await page.evaluate(async () => captureMetadataPin(0, document.createElement('button'), 'screenshot'));
+  assert.equal(await page.evaluate(() => pinnedItems[0].captureError), 'Screenshots are currently unavailable.');
+  assert.equal(calls.filter(call => call === '/api/paid/capture').length, 1);
+  page.once('dialog', dialog => dialog.accept());
+  await page.evaluate(async () => captureMetadataPin(0, document.createElement('button')));
+  assert.equal(await page.evaluate(() => pinnedItems[0].captureError), 'Hard-source capture and screenshots are currently unavailable.');
+  assert.equal(calls.filter(call => call === '/api/paid/capture').length, 2);
+});
+
+test('offline browser: invite submission is private and admission failures are generic', { timeout: 180000 }, async t => {
+  let browser;
+  try { browser = await chromium.launch({ headless: true }); }
+  catch (error) {
+    if (/Executable doesn't exist/.test(error.message) && process.env.PROBE_REQUIRE_BROWSER !== '1') { t.skip('Existing Playwright browser is unavailable; no installation requested.'); return; }
+    throw error;
+  }
+  t.after(() => browser.close());
+  const page = await browser.newPage();
+  const root = path.join(__dirname, '..');
+  const html = fs.readFileSync(path.join(root, 'index.html'), 'utf8');
+  const source = fs.readFileSync(path.join(root, 'script.js'), 'utf8').split('/* ── Constants')[0] +
+    "\nfunction updateNotepad() {}\nasync function acquireTurnstileToken() { return 'fixture-token'; }\n";
+  const requests = [];
+  let failure = 'invite_required';
+  const prepaid = { enabled: true, checkoutEnabled: true, captureEnabled: false, zyteEnabled: true,
+    admissionRequired: true, admissionEnabled: false, consentText: 'Terms', consentVersion: 'v1',
+    packPriceCents: 700, creditsPerPack: 140, capCents: 1500 };
+  await page.route('**/*', async route => {
+    const request = route.request();
+    const url = new URL(request.url());
+    if (url.origin !== 'https://staging.example.test') return route.abort();
+    if (url.pathname === '/') return route.fulfill({ contentType: 'text/html', body: html });
+    if (url.pathname === '/script.min.js') return route.fulfill({ contentType: 'application/javascript', body: source });
+    if (url.pathname === '/api/paid/config') return route.fulfill({ json: {
+      enabled: false, sandbox: false, environment: 'staging', reason: 'Prepaid', prepaid,
+    } });
+    if (url.pathname.startsWith('/api/paid/')) requests.push({ path: url.pathname, body: request.postDataJSON() });
+    if (url.pathname === '/api/paid/status') return route.fulfill({ json: {
+      state: 'active', csrf: 'fixture', debtMicros: '0', reservedMicros: '0', paidMicros: '0',
+      capMicros: null, jobs: [], collections: [], recoveryCodeConfigured: true,
+    } });
+    if (url.pathname === '/api/paid/pack') return route.fulfill({ status: 403, json: { error: failure } });
+    return route.fulfill({ status: 404, body: '' });
+  });
+  await page.goto('https://staging.example.test/');
+  await page.waitForFunction(() => document.getElementById('paidStatus').textContent.includes('active'));
+  await page.locator('#paid').evaluate(element => { element.open = true; });
+  assert.doesNotMatch(await page.locator('#paidStatus').textContent(), /sandbox/i);
+  assert.match(await page.locator('#paidPackSummary').textContent(), /New admissions are currently unavailable/);
+  assert.match(await page.locator('#paidRates').textContent(), /capture is currently unavailable/);
+  assert.equal(await page.locator('#paidInviteCode').isVisible(), true);
+  await page.locator('#paidPackConsent').check();
+  for (const code of ['invite_required', 'prepaid_admission_closed', 'beta_pack_cap_reached', 'unexpected secret detail']) {
+    failure = code;
+    await page.locator('#paidInviteCode').fill(' private-invite ');
+    await page.locator('#paidBuyPack').click();
+    await page.waitForFunction(() => document.getElementById('paidStatus').textContent.includes('Check your eligibility') &&
+      document.getElementById('paidBuyPack').disabled === false);
+    assert.equal(await page.locator('#paidInviteCode').inputValue(), '');
+    assert.doesNotMatch(await page.locator('#paidStatus').textContent(), /invite_required|prepaid_admission_closed|beta_pack_cap_reached|secret detail|private-invite/);
+  }
+  assert.deepEqual(requests.filter(item => item.path === '/api/paid/pack').map(item => item.body.inviteCode),
+    Array(4).fill('private-invite'));
+  await page.locator('#paidBuyPack').click();
+  await page.waitForFunction(() => document.getElementById('paidBuyPack').disabled === false);
+  assert.equal(Object.hasOwn(requests.filter(item => item.path === '/api/paid/pack').at(-1).body, 'inviteCode'), false);
+  assert.equal(requests.filter(item => item.path !== '/api/paid/pack').some(item => item.body?.inviteCode), false);
+  assert.equal(await page.evaluate(() => localStorage.length + sessionStorage.length), 0);
+  prepaid.checkoutEnabled = false;
+  await page.reload();
+  await page.locator('#paid').evaluate(element => { element.open = true; });
+  await page.waitForFunction(() => document.getElementById('paidPackStatus').textContent.includes('checkout is currently unavailable'));
+  assert.equal(await page.locator('#paidBuyPack').isDisabled(), true);
 });

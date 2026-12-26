@@ -29,11 +29,13 @@ function fixture() {
 }
 const input = { action: 'start', confirmation: 'four-http-requests-no-retries-v1' };
 test('supplier trial requires exact disabled-spending gates and provider key', () => {
-  const env = { PROBE_STAGING: '1', PAID_INFRA_ENABLED: '0', PAID_WORKER_ENABLED: '0',
+  const env = { PROBE_ENVIRONMENT: 'staging', PROBE_STAGING: '1', PAID_INFRA_ENABLED: '0', PAID_WORKER_ENABLED: '0',
     PAID_MONEY_PATH_VERIFIED: '0', ZYTE_API_KEY: 'fixture' };
   assert.equal(trialAllowed(env), true);
   for (const key of Object.keys(env)) assert.equal(trialAllowed({ ...env, [key]: '' }), false);
   assert.equal(trialAllowed({ ...env, RENDER: '1', RENDER_SERVICE_NAME: 'probe' }), false);
+  assert.equal(trialAllowed({ ...env, PROBE_ENVIRONMENT: 'production', PROBE_STAGING: undefined,
+    RENDER: '1', RENDER_SERVICE_NAME: 'probe', RENDER_GIT_COMMIT: 'a'.repeat(40) }), false);
 });
 test('fixed supplier campaign durably bounds requests to four across repeated invocations', async () => {
   const { pool, jobs } = fixture();

@@ -13,7 +13,13 @@ const { createBillingHandler, COOKIE, csrfFor, hash } = require('../lib/routes/b
 const { chooseCapturePath, DuplicateGuard } = require('../lib/credit-capture');
 
 const hashOf = value => createHash('sha256').update(value).digest('hex');
-const prepaid = { enabled: true, consentVersion: PREPAID_CONSENT_VERSION, creditsPerPack: 50,
+const TEST_IDENTITY = Object.freeze({ environment: 'staging', serviceName: 'probe-staging',
+  origin: 'https://staging.example.test', stripeMode: 'test', expectedLivemode: false, sandbox: true });
+const TEST_PREPAID_SWITCHES = {
+  admissionEnabled: true, checkoutEnabled: true, captureEnabled: true, zyteEnabled: true,
+};
+const prepaid = { enabled: true, identity: TEST_IDENTITY, ...TEST_PREPAID_SWITCHES,
+  consentVersion: PREPAID_CONSENT_VERSION, creditsPerPack: 50,
   packPriceCents: 500, capCents: 1200, capMode: 'lifetime', newGuestMaxPacks24h: 2,
   origin: 'https://staging.example.test' };
 
@@ -181,7 +187,8 @@ function fakeStore(balance) {
   return { store, state, token };
 }
 async function captureServer(t, store, options = {}) {
-  const config = { staging: true, enabled: false, origin: prepaid.origin, rates: options.rates || [],
+  const config = { staging: true, identity: TEST_IDENTITY, enabled: false,
+    origin: prepaid.origin, rates: options.rates || [],
     prepaid };
   const handler = createBillingHandler({ config, sites: [site], store, stripe: {}, suppression: { suppressionConfigured: () => true, isSuppressed: () => false }, ...options.handler });
   const server = http.createServer((req, res) => { void handler(new URL(req.url, 'http://localhost').pathname, req, res); });
@@ -273,7 +280,8 @@ test('capture endpoint: rate-card profile pin uses Zyte path', async t => {
 
 test('capture endpoint: client disconnect before write refunds', async t => {
   const { store, state, token } = fakeStore(2);
-  const config = { staging: true, enabled: false, origin: prepaid.origin, rates: [], prepaid };
+  const config = { staging: true, identity: TEST_IDENTITY, enabled: false,
+    origin: prepaid.origin, rates: [], prepaid };
   const handler = createBillingHandler({ config, sites: [site], store, stripe: {},
     suppression: { suppressionConfigured: () => true, isSuppressed: () => false },
     captureTransport: async () => {

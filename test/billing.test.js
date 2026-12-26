@@ -18,9 +18,14 @@ const { execute, targetFor, classifyResponse, readHttpProviderData,
 const { createBillingHandler, COOKIE, csrfFor, recoveryHash, hash, readRaw } = require('../lib/routes/billing');
 const { tick } = require('../scripts/billing-worker');
 
-const config = { staging: true, enabled: true, origin: 'https://staging.example.test',
+const TEST_IDENTITY = Object.freeze({ environment: 'staging', serviceName: 'probe-staging',
+  origin: 'https://staging.example.test', stripeMode: 'test', expectedLivemode: false, sandbox: true });
+const PREPAID_OFF = { enabled: false, identity: TEST_IDENTITY,
+  admissionEnabled: false, checkoutEnabled: false, captureEnabled: false, zyteEnabled: false };
+const config = { staging: true, identity: TEST_IDENTITY, enabled: true, origin: 'https://staging.example.test',
   consentVersion: CONSENT_VERSION, consentText: CONSENT_TEXT, termsHash: 'a'.repeat(64),
   creditMicros: 1000000, thresholdMicros: 500000, minimumCents: 1,
+  prepaid: PREPAID_OFF,
   rates: [{ sourceId: 'fixture', source: 'Fixture', mode: 'http', hosts: ['example.com'], supplierMicros: 2000,
     marginMicros: 1000, maximumMicros: 3000 }] };
 const site = { name: 'Fixture', sourceId: 'fixture', category: 'developer', url: 'https://example.com/{}',
@@ -68,7 +73,8 @@ async function fixtureServer(t, handler) {
 test('disabled and non-staging endpoints never initialize dependencies or spend', async t => {
   let calls = 0;
   const store = new Proxy({}, { get() { calls++; throw new Error('external dependency forbidden'); } });
-  const request = await fixtureServer(t, createBillingHandler({ env: { PROBE_STAGING: '1' }, store, stripe: {} }));
+  const request = await fixtureServer(t, createBillingHandler({
+    env: { PROBE_ENVIRONMENT: 'staging', PROBE_STAGING: '1' }, store, stripe: {} }));
   assert.equal((await request('config')).body.enabled, false);
   assert.equal((await request('jobs', { method: 'POST', body: {} })).status, 503);
   for (const endpoint of ['replacement','recovery','resume','recovery-code','restore-session']) {
@@ -80,7 +86,8 @@ test('disabled and non-staging endpoints never initialize dependencies or spend'
   const other = await fixtureServer(t, createBillingHandler({ env: {}, store, stripe: {} }));
   assert.equal((await other('config')).status, 404);
   assert.equal(loadConfig({ PROBE_STAGING: '1', PAID_INFRA_ENABLED: '1' }, [site]).enabled, false);
-  assert.throws(() => createStripe({ STRIPE_SECRET_KEY: 'sk_live_fixture' }), /sandbox_key/);
+  assert.throws(() => createStripe({ PROBE_ENVIRONMENT: 'staging', PROBE_STAGING: '1',
+    STRIPE_SECRET_KEY: 'sk_live_fixture' }, TEST_IDENTITY), /sandbox_key/);
 });
 test('billing handler logs safe database diagnostics and returns a generic error', async t => {
   const logs = [];
@@ -189,11 +196,12 @@ test('paid expansion IDs resolve only to their approved catalog targets and rate
     allocationPolicy: 'domain-window-equal-share-usd-v1', costBasis: 'pre-credit', measured: true,
     measurementReference: 'UNIT-TEST-ONLY-NOT-LAUNCH-RATES', creditMicros: config.creditMicros,
     thresholdMicros: config.thresholdMicros, minimumCents: 50, sources: rates }));
-  const env = { PROBE_STAGING: '1', PAID_INFRA_ENABLED: '1', PAID_MONEY_PATH_VERIFIED: '1',
+  const env = { PROBE_ENVIRONMENT: 'staging', PROBE_STAGING: '1',
+    PAID_INFRA_ENABLED: '1', PAID_MONEY_PATH_VERIFIED: '1',
     PAID_USD_MONEY_PATH_VERIFIED: '1', STRIPE_SECRET_KEY: 'sk_test_fixture',
     STRIPE_WEBHOOK_SECRET: 'whsec_fixture', ZYTE_API_KEY: 'fixture', DATABASE_URL: 'not-contacted',
-    PAID_ORIGIN: config.origin, PAID_RATE_CONFIG_PATH: file, TURNSTILE_SECRET: 'fixture',
-    TURNSTILE_HOSTNAMES: 'staging.example.test' };
+    PAID_ORIGIN: 'https://probe-staging.onrender.com', PAID_RATE_CONFIG_PATH: file, TURNSTILE_SECRET: 'fixture',
+    TURNSTILE_HOSTNAMES: 'probe-staging.onrender.com' };
   const loaded = loadConfig(env, sites);
   assert.equal(loaded.enabled, true);
   assert.equal(loaded.rates.length, 22);

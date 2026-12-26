@@ -116,7 +116,7 @@ test('a server done event retains the completed state', async () => {
 test('paid pin controls are absent until prepaid capture is enabled', () => {
   const helper = between(script, 'function paidCaptureControlsHtml(', '\nfunction updateNotepad(');
   const context = vm.createContext({});
-  vm.runInContext("let paidCaptureEnabled = false; let paidRecoveryCodeConfigured = false; const paidRecoveryPrompt = 'Create and save a recovery code first.';", context);
+  vm.runInContext("let paidCaptureEnabled = false; let paidZyteEnabled = false; let paidRecoveryCodeConfigured = false; const paidRecoveryPrompt = 'Create and save a recovery code first.';", context);
   vm.runInContext(helper, context);
   assert.equal(vm.runInContext('paidCaptureControlsHtml(1)', context), '');
 
@@ -125,6 +125,11 @@ test('paid pin controls are absent until prepaid capture is enabled', () => {
   assert.match(controls, /Capture metadata paid/);
   assert.match(controls, /np-read-limit-select/);
   assert.match(controls, /up to 10 MiB/);
+  vm.runInContext('paidRecoveryCodeConfigured = true;', context);
+  assert.match(vm.runInContext('paidCaptureControlsHtml(1)', context), /np-capture-shot[^>]*disabled/);
+  assert.doesNotMatch(vm.runInContext('paidCaptureControlsHtml(1)', context), /np-capture-meta[^>]*disabled/);
+  vm.runInContext('paidZyteEnabled = true;', context);
+  assert.doesNotMatch(vm.runInContext('paidCaptureControlsHtml(1)', context), /np-capture-shot[^>]*disabled/);
 });
 
 test('paid panel stays hidden until either paid feature flag is enabled', () => {
@@ -142,6 +147,31 @@ test('paid panel stays hidden until either paid feature flag is enabled', () => 
   assert.equal(vm.runInContext('revealPaidPanelIfEnabled(prepaidPanel, { enabled: false, prepaid: { enabled: true } })',
     context), true);
   assert.equal(prepaidPanel.hidden, false);
+});
+
+test('prepaid switches fail closed and sandbox copy follows payment identity', () => {
+  const helper = between(script, 'function paidCheckoutAvailable(', '\nfunction paidUsd(');
+  const context = vm.createContext({});
+  vm.runInContext(helper, context);
+  const prepaid = { enabled: true, checkoutEnabled: true, captureEnabled: true, zyteEnabled: true };
+  context.config = { sandbox: false, environment: 'staging', prepaid };
+  assert.equal(vm.runInContext('paidCheckoutAvailable(config)', context), true);
+  assert.equal(vm.runInContext('paidCaptureAvailable(config)', context), true);
+  assert.equal(vm.runInContext('paidModePrefix(config)', context), '');
+  context.config.sandbox = true;
+  assert.match(vm.runInContext('paidModePrefix(config)', context), /Sandbox/);
+  for (const flag of ['checkoutEnabled', 'captureEnabled']) {
+    prepaid[flag] = false;
+    assert.equal(vm.runInContext(flag === 'checkoutEnabled' ? 'paidCheckoutAvailable(config)' : 'paidCaptureAvailable(config)', context), false);
+    delete prepaid[flag];
+    assert.equal(vm.runInContext(flag === 'checkoutEnabled' ? 'paidCheckoutAvailable(config)' : 'paidCaptureAvailable(config)', context), false);
+    prepaid[flag] = true;
+  }
+  prepaid.zyteEnabled = false;
+  assert.equal(vm.runInContext('paidCaptureAvailable(config)', context), true, 'regular capture remains available');
+  prepaid.admissionRequired = true;
+  prepaid.admissionEnabled = false;
+  assert.equal(vm.runInContext('paidCheckoutAvailable(config)', context), true, 'existing admitted sessions may buy');
 });
 
 test('case-file storage disclosure identifies the soft cap and visible failure warning', () => {

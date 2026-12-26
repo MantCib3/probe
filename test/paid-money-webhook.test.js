@@ -9,7 +9,6 @@ const assert = require('node:assert/strict');
 const test = require('node:test');
 const http = require('node:http');
 const fs = require('node:fs/promises');
-const os = require('node:os');
 const path = require('node:path');
 const { randomUUID, createHash, createHmac } = require('node:crypto');
 const { PGlite } = require('@electric-sql/pglite');
@@ -20,7 +19,13 @@ const { createBillingHandler, COOKIE, csrfFor, hash } = require('../lib/routes/b
 const { sweepPacks } = require('../scripts/billing-pack-sweep');
 
 const hashOf = value => createHash('sha256').update(value).digest('hex');
-const prepaid = { enabled: true, consentVersion: PREPAID_CONSENT_VERSION, creditsPerPack: 50,
+const TEST_IDENTITY = Object.freeze({ environment: 'staging', serviceName: 'probe-staging',
+  origin: 'https://staging.example.test', stripeMode: 'test', expectedLivemode: false, sandbox: true });
+const TEST_PREPAID_SWITCHES = {
+  admissionEnabled: true, checkoutEnabled: true, captureEnabled: true, zyteEnabled: true,
+};
+const prepaid = { enabled: true, identity: TEST_IDENTITY, ...TEST_PREPAID_SWITCHES,
+  consentVersion: PREPAID_CONSENT_VERSION, creditsPerPack: 50,
   packPriceCents: 500, capCents: 1200, capMode: 'balance', newGuestMaxPacks24h: 2,
   origin: 'https://staging.example.test' };
 
@@ -48,7 +53,7 @@ async function fixtureDb(t) {
     await prior;
     return { query: client.query, release: () => release() };
   } };
-  return { db, store: new Store(pool) };
+  return { db, store: new Store(pool, { identity: TEST_IDENTITY }) };
 }
 async function newGuest(store) {
   return store.createGuest(hashOf(randomUUID()), hashOf(randomUUID()));
@@ -84,6 +89,7 @@ function fakeStripe({ checkouts = new Map(), intents = new Map() } = {}) {
   const createCalls = [];
   let refundSeq = 0;
   const stripe = {
+    paidIdentity: TEST_IDENTITY,
     checkout: { sessions: { retrieve: async id => checkouts.get(id) } },
     paymentIntents: { retrieve: async id => intents.get(id) },
     refunds: {
@@ -152,7 +158,7 @@ test('route: disabled prepaid webhook parks and refunds, refund closes, granted 
   const checkouts = new Map();
   const intents = new Map();
   const { stripe, createCalls } = fakeStripe({ checkouts, intents });
-  const config = { staging: true, enabled: false, origin: prepaid.origin, rates: [],
+  const config = { staging: true, identity: TEST_IDENTITY, enabled: false, origin: prepaid.origin, rates: [],
     prepaid: { ...prepaid, enabled: false } };
   const handler = createBillingHandler({ config, sites: [], store, stripe,
     env: { STRIPE_WEBHOOK_SECRET: 'whsec_fixture' },
@@ -422,19 +428,21 @@ test('velocity for all guests, per-IP limit, config bound, concurrent and strand
   assert.equal((await purchaseRow(db, first.id)).state, 'ready');
 
   // Config bound: more than 5 packs per 24 hours disables prepaid.
-  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'probe-rate-'));
+  const directory = path.join(__dirname, '..', 'billing-private', `fixture-${randomUUID()}`);
+  await fs.mkdir(directory, { recursive: true });
   t.after(() => fs.rm(directory, { recursive: true, force: true }));
   const ratePath = path.join(directory, 'rates.json');
   const sites = require('../sites.json').filter(site => site.sourceId === 'quora');
   const sources = sites.map(site => ({ sourceId: site.sourceId, mode: 'http',
     hosts: [new URL(site.url.replaceAll('{}', 'probe')).hostname],
     supplierMicros: 5000, marginMicros: 25000 }));
-  const env = { PAID_PREPAID_ENABLED: '1', STRIPE_SECRET_KEY: 'sk_test_fixture',
+  const env = { PROBE_ENVIRONMENT: 'staging', PROBE_STAGING: '1',
+    PAID_PREPAID_ENABLED: '1', STRIPE_SECRET_KEY: 'sk_test_fixture',
     STRIPE_WEBHOOK_SECRET: 'whsec_fixture', DATABASE_URL: 'postgres://fixture',
-    PAID_ORIGIN: 'https://staging.example.test', TURNSTILE_SECRET: 'fixture',
+    PAID_ORIGIN: 'https://probe-staging.onrender.com', TURNSTILE_SECRET: 'fixture',
     RESEND_API_KEY: 'fixture', RESEND_FROM: 'probe@example.test',
     RESEND_TO: 'operator@example.test', PAID_PREPAID_MIGRATIONS_VERIFIED: '1',
-    TURNSTILE_HOSTNAMES: 'staging.example.test', PAID_RATE_CONFIG_PATH: ratePath,
+    TURNSTILE_HOSTNAMES: 'probe-staging.onrender.com', PAID_RATE_CONFIG_PATH: ratePath,
     ZYTE_API_KEY: 'fixture' };
   await fs.writeFile(ratePath, JSON.stringify({ prepaidCreditsPerPack: 100,
     prepaidCapMode: 'balance', prepaidNewGuestMaxPacks24h: 6, sources }));
@@ -574,7 +582,8 @@ test('pack purchase refuses unless operator mail is configured', async t => {
         credits: 50, amount_cents: 500 };
     },
   };
-  const config = { staging: true, enabled: false, origin: prepaid.origin, rates: [], prepaid };
+  const config = { staging: true, identity: TEST_IDENTITY, enabled: false,
+    origin: prepaid.origin, rates: [], prepaid };
   const body = { consent: true, consentVersion: PREPAID_CONSENT_VERSION, cfToken: 'fixture' };
   const headers = { Origin: prepaid.origin, Cookie: `${COOKIE}=${token}`,
     'X-Probe-CSRF': csrfFor(token) };

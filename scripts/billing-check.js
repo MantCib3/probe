@@ -1,6 +1,7 @@
 'use strict';
 
 const fs = require('node:fs');
+const { resolvePaidIdentity } = require('../lib/deployment-identity');
 
 function safeDatabaseError(error) {
   const messages = {
@@ -25,9 +26,9 @@ function safeDatabaseError(error) {
       'DATABASE_URL starts with a PostgreSQL prefix but its structure is invalid. Check the host, port, and percent-encoded password; no connection attempted.',
       'DATABASE_URL must contain a PostgreSQL host, username and password.',
       'Replace the password placeholder in DATABASE_URL privately.',
-      'Run this check only on staging (PROBE_STAGING=1).',
+      'Billing setup requires a recognized identity and disabled paid execution.',
       'Keep PAID_INFRA_ENABLED=0 during setup.',
-      'STRIPE_SECRET_KEY must be a Stripe sandbox/test secret key, not a live or publishable key.',
+      'STRIPE_SECRET_KEY must match the billing identity mode.',
       'ZYTE_API_KEY is required.',
       'Database check requires PostgreSQL 14+, a read-only transaction and TLS.',
     ]);
@@ -89,13 +90,22 @@ function connectionOptions(env) {
   };
 }
 
+function setupIdentityAllowed(env) {
+  const identity = resolvePaidIdentity(env);
+  if (!identity) return false;
+  return env.PAID_INFRA_ENABLED === '0' &&
+    ['PAID_PREPAID_ENABLED', 'PAID_CHECKOUT_ENABLED', 'PAID_CAPTURE_ENABLED']
+      .every(name => !env[name] || env[name] === '0');
+}
+
 function validateEnvironment(env) {
-  if (env.PROBE_STAGING !== '1') throw new Error('Run this check only on staging (PROBE_STAGING=1).');
+  if (!setupIdentityAllowed(env)) throw new Error('Billing setup requires a recognized identity and disabled paid execution.');
   if (env.PAID_INFRA_ENABLED && env.PAID_INFRA_ENABLED !== '0') {
     throw new Error('Keep PAID_INFRA_ENABLED=0 during setup.');
   }
-  if (!/^sk_test_[A-Za-z0-9]+$/.test(env.STRIPE_SECRET_KEY || '')) {
-    throw new Error('STRIPE_SECRET_KEY must be a Stripe sandbox/test secret key, not a live or publishable key.');
+  const prefix = resolvePaidIdentity(env).environment === 'production' ? 'live' : 'test';
+  if (!(new RegExp(`^sk_${prefix}_[A-Za-z0-9]+$`)).test(env.STRIPE_SECRET_KEY || '')) {
+    throw new Error('STRIPE_SECRET_KEY must match the billing identity mode.');
   }
   if (!(env.ZYTE_API_KEY || '').trim()) throw new Error('ZYTE_API_KEY is required.');
   return connectionOptions(env);
@@ -151,4 +161,4 @@ if (require.main === module) {
   });
 }
 
-module.exports = { checkDatabase, connectionOptions, validateEnvironment, safeDatabaseError, hasVerifiedTls };
+module.exports = { checkDatabase, connectionOptions, validateEnvironment, setupIdentityAllowed, safeDatabaseError, hasVerifiedTls };

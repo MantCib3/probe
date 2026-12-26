@@ -1,4 +1,111 @@
-# Paid billing setup — PAID-ENABLE-GATE (staging, test mode only)
+# Paid billing operator controls
+
+**NOT READY — no production deployment or paid operation is authorized by this document.**
+
+The instructions in this section supersede the historical staging-only
+instructions below. The presence of these controls does **not** authorize a
+deployment, migration, live charge, or supplier request.
+
+- Set `PROBE_ENVIRONMENT` to `staging` or `production` on the matching
+  service. Billing uses the shared paid identity resolver and fails closed on
+  an unrecognized or contradictory identity. The private local staging helper
+  sets `PROBE_ENVIRONMENT=staging` for its process and restores it afterwards.
+- Identity and Stripe modes must agree:
+
+  | Billing identity | Service | Canonical origin | Stripe key | Event `livemode` |
+  | --- | --- | --- | --- | --- |
+  | staging | `probe-staging` | `https://probe-staging.onrender.com` | test | `false` |
+  | production | `probe` | `https://usernameprobe.com` | live | `true` |
+
+  Mismatched keys or webhook events fail closed; an environment label alone
+  does not prove a trusted service identity. A `whsec_` signing secret has no
+  inherent mode: obtain it from the correct endpoint and verify the endpoint's
+  mode independently.
+- Use separate staging and production databases, Stripe accounts and webhook
+  signing secrets. Staging uses `sk_test_` keys; production uses `sk_live_`
+  keys. Set credentials privately, never in the repository or command output.
+  Point each webhook at the corresponding service's `/api/paid/webhook`.
+- Both Render blueprints default the independent admission, checkout, capture
+  and Zyte switches to `0`; the prepaid master flag is operator-supplied and
+  must remain disabled until authorized. Keep postpaid `PAID_INFRA_ENABLED=0`
+  for the prepaid beta. A blueprint sync may reset those switches to `0`;
+  treat that as a fail-safe and verify the actual values after every sync.
+- After separate approval, with prepaid and all its switches off and postpaid
+  infrastructure off, run the read-only `npm run billing:check`; authorize and
+  run `npm run billing:migrate` separately. The check verifies configuration
+  and database TLS, not a payment or production readiness. It only reports
+  safe diagnostics. Set `PAID_PREPAID_MIGRATIONS_VERIFIED=1` only after
+  verifying migrations on the correct database.
+- Configure the exact HTTPS `PAID_ORIGIN` and private `PAID_RATE_CONFIG_PATH`,
+  including the existing rate and consent pins. Set
+  `PAID_BETA_ALLOWLIST_REQUIRED`, `PAID_BETA_INVITE_HASHES` (comma-separated
+  unique lowercase digests, at most 200), `PAID_BETA_MAX_PACKS_PER_GUEST`,
+  and `PAID_BETA_MAX_PACKS_TOTAL` privately.
+- Generate each invite with at least 128 bits of cryptographically secure
+  randomness and distribute it out of band. Hash UTF-8
+  `probe-paid-beta-invite-v1:<code>` with SHA-256 into a lowercase hex digest.
+  Never enter a code into shell history, environment configuration, logs or
+  the database. Generate and hash it in a private local process; retain only
+  the digest in configuration. Rotate by turning admission off, replacing
+  the configured hashes, then reopening admission when authorized. Existing
+  bound guest claims persist across rotation.
+- Example: in a private terminal with recording and logging disabled, run
+  `node -` and paste the following program into standard input, then send EOF
+  (Ctrl-D on Unix). The code is shown **once** for out-of-band delivery; do not
+  save terminal output or paste it into a shell command/history. Configure only
+  the digest. Use a fresh invocation for each invite.
+
+  ```js
+  const crypto = require('node:crypto');
+  const code = crypto.randomBytes(16).toString('hex');
+  const hash = crypto.createHash('sha256')
+    .update('probe-paid-beta-invite-v1:' + code, 'utf8').digest('hex');
+  console.log('Private invite (deliver out of band):', code);
+  console.log('Configuration digest:', hash);
+  ```
+- Only after all approvals and readiness checks, enable
+  `PAID_PREPAID_ENABLED=1` and independently enable
+  `PAID_ADMISSION_ENABLED`, `PAID_CHECKOUT_ENABLED`,
+  `PAID_CAPTURE_ENABLED` and `PAID_ZYTE_ENABLED` as authorized.
+  Restart or redeploy to apply changes and verify public configuration after
+  each change. Enable admission and checkout last; disable them first on
+  rollback. A value other than `1` does not enable a switch. Disabling admission stops
+  new beta admissions; disabling checkout stops new purchases; disabling
+  capture or Zyte stops the corresponding execution. Existing webhooks and
+  refund/close-out obligations must continue to be monitored.
+- For rollback, turn admission and checkout off first, then capture and Zyte
+  as needed. Keep the prepaid master enabled so status, balance recovery and
+  signed webhook close-out remain available, and monitor outstanding purchases
+  and refunds. Turn off the master only if necessary to contain the incident:
+  doing so also blocks status and recovery, so provide operator-assisted support.
+  Confirm public configuration reports the affected switches off. Do not
+  remove webhook credentials or delete billing records to
+  suppress close-out. Preserve forward-compatible schema and code needed for
+  outstanding signed events and refunds; do not roll back migrations.
+  `billing:pack-sweep` is read-only unless explicitly run
+  with `--apply`; apply can contact Stripe and requires separate authorization.
+- Before any beta, obtain explicit operator sign-off for Stripe account
+  KYC, tax, Radar and alerting; webhook delivery and refund monitoring;
+  database migration, RLS/access controls and tested backups; production
+  suppression hashes; legal terms, privacy, support and a staffed watched
+  window. Separately approve the production source/rate card: the Quora
+  fixture is not a production approval. Verify limits, recovery, test-mode
+  flows and an incident/rollback owner before requesting enablement.
+- Immediately stop admission and checkout, then capture and Zyte as needed,
+  for invite bypass or reuse, a double grant or debit, checkout created with
+  its switch off, unexpected charges, supplier spend, refund failures, webhook mode or
+  delivery mismatch, abuse, suppression failure, identity mismatch, data loss
+  or unexplained cap/ledger discrepancies. Preserve evidence and keep
+  close-out and support operating while the incident is investigated.
+- `node scripts/env-check.js production` remains the free/dark checklist and
+  forbids paid secrets. Use `node scripts/env-check.js production-paid` for the
+  paid profile and `node scripts/env-check.js staging` for staging. The
+  checklist verifies names only, not values, identity or billing readiness.
+  The production blueprint declares paid switch names, so its environment
+  cannot pass the intentionally strict free/dark profile while those names
+  are present; use the paid profile when preparing a paid deployment.
+
+# Historical paid billing setup — PAID-ENABLE-GATE (staging, test mode only)
 
 ## Verdict: NOT READY TO ENABLE
 

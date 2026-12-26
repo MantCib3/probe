@@ -5,11 +5,11 @@ const { postAllocation } = require('../lib/billing/allocation-posting');
 const { checkDatabase, safeDatabaseError } = require('./billing-check');
 const { UUID } = require('../lib/billing/stripe');
 const { problem } = require('../lib/billing/store');
+const { resolvePaidIdentity } = require('../lib/deployment-identity');
 
 async function main(env = process.env, argv = process.argv.slice(2)) {
-  if (env.PROBE_STAGING !== '1' || env.PAID_RECONCILIATION_ENABLED !== '1' ||
-      env.PAID_INFRA_ENABLED !== '0' || env.PAID_WORKER_ENABLED !== '0' ||
-      (env.RENDER && env.RENDER_SERVICE_NAME !== 'probe-staging')) {
+  if (resolvePaidIdentity(env)?.environment !== 'staging' || env.PAID_RECONCILIATION_ENABLED !== '1' ||
+      env.PAID_INFRA_ENABLED !== '0' || env.PAID_WORKER_ENABLED !== '0') {
     throw problem('allocation_posting_disabled', 503);
   }
   if (argv.length !== 1 || !UUID.test(argv[0])) throw problem('saved_allocation_uuid_required', 400);

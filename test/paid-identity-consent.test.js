@@ -6,7 +6,6 @@ const test = require('node:test');
 const http = require('node:http');
 const fs = require('node:fs');
 const fsp = require('node:fs/promises');
-const os = require('node:os');
 const path = require('node:path');
 const { randomUUID, createHash } = require('node:crypto');
 const { PGlite } = require('@electric-sql/pglite');
@@ -19,7 +18,13 @@ const { urlSuppressionCandidates } = require('../lib/suppression');
 const { handleFreeCapture } = require('../lib/routes/free-capture');
 const { serveRequestPath, setSecurityHeaders } = require('../lib/static');
 
-const prepaid = { enabled: true, consentVersion: PREPAID_CONSENT_VERSION,
+const TEST_IDENTITY = Object.freeze({ environment: 'staging', serviceName: 'probe-staging',
+  origin: 'https://staging.example.test', stripeMode: 'test', expectedLivemode: false, sandbox: true });
+const TEST_PREPAID_SWITCHES = {
+  admissionEnabled: true, checkoutEnabled: true, captureEnabled: true, zyteEnabled: true,
+};
+const prepaid = { enabled: true, identity: TEST_IDENTITY, ...TEST_PREPAID_SWITCHES,
+  consentVersion: PREPAID_CONSENT_VERSION,
   consentText: 'prepaid terms fixture', creditsPerPack: 100,
   packPriceCents: 500, capCents: 1200, capMode: 'balance',
   newGuestMaxPacks24h: 2, origin: 'https://staging.example.test' };
@@ -68,7 +73,8 @@ async function fixture(t) {
     t.after(() => new Promise(resolve => server.close(resolve)));
     return server.address().port;
   }
-  const port = await serve({ staging: true, enabled: false, origin: prepaid.origin, rates: [], prepaid });
+  const port = await serve({ staging: true, identity: TEST_IDENTITY, enabled: false,
+    origin: prepaid.origin, rates: [], prepaid });
   const request = (pathname, { method = 'POST', body, token, port: usePort = port } = {}) =>
     new Promise((resolve, reject) => {
       const headers = { origin: prepaid.origin };
@@ -227,7 +233,7 @@ test('Brief G identity: enumeration shape, async mail, squat reclaim/expiry, rep
   assert.equal(f.mails.length, requestMails + 1, 'attach quota is separate');
 
   // Removal works while prepaid is disabled.
-  const disabledPort = await f.serve({ staging: true, enabled: false,
+  const disabledPort = await f.serve({ staging: true, identity: TEST_IDENTITY, enabled: false,
     origin: prepaid.origin, rates: [], prepaid: { enabled: false } });
   const removed = await f.request('recovery-email/remove',
     { body: { removeRecoveryEmail: true }, token: owner.token, port: disabledPort });
@@ -336,19 +342,21 @@ test('new prepaid sessions require a confirmed recovery code; existing codes are
 });
 
 test('Brief G consent pin: rate card must match v3 (100 credits, balance cap)', t => {
-  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'probe-brief-g-'));
+  const directory = path.join(__dirname, '..', 'billing-private', `fixture-${randomUUID()}`);
+  fs.mkdirSync(directory, { recursive: true });
   t.after(() => fs.rmSync(directory, { recursive: true, force: true }));
   const cardPath = path.join(directory, 'rates.json');
   const sites = require('../sites.json').filter(site => site.sourceId === 'quora');
   const sources = sites.map(site => ({ sourceId: site.sourceId, mode: 'http',
     hosts: [new URL(site.url.replaceAll('{}', 'probe')).hostname] }));
-  const env = { PAID_PREPAID_ENABLED: '1', STRIPE_SECRET_KEY: 'sk_test_fixture',
+  const env = { PROBE_ENVIRONMENT: 'staging', PROBE_STAGING: '1',
+    PAID_PREPAID_ENABLED: '1', STRIPE_SECRET_KEY: 'sk_test_fixture',
     STRIPE_WEBHOOK_SECRET: 'whsec_fixture', DATABASE_URL: 'postgres://fixture',
     ZYTE_API_KEY: 'fixture',
     RESEND_API_KEY: 'fixture', RESEND_FROM: 'probe@example.test',
     RESEND_TO: 'operator@example.test', PAID_PREPAID_MIGRATIONS_VERIFIED: '1',
-    PAID_ORIGIN: 'https://staging.example.test', TURNSTILE_SECRET: 'fixture',
-    TURNSTILE_HOSTNAMES: 'staging.example.test', PAID_RATE_CONFIG_PATH: cardPath };
+    PAID_ORIGIN: 'https://probe-staging.onrender.com', TURNSTILE_SECRET: 'fixture',
+    TURNSTILE_HOSTNAMES: 'probe-staging.onrender.com', PAID_RATE_CONFIG_PATH: cardPath };
   for (const [card, enabled] of [
     [{ prepaidCreditsPerPack: 50, prepaidCapMode: 'balance', prepaidNewGuestMaxPacks24h: 2 }, false],
     [{ prepaidCreditsPerPack: 100, prepaidCapMode: 'lifetime', prepaidNewGuestMaxPacks24h: 2 }, false],
@@ -372,7 +380,8 @@ test('Brief G pack route: explicit consent and fresh Turnstile before checkout',
     async authenticate() { return { id: 'guest-fixture', currency: 'usd', csrf_hash: hash(csrfFor(token)), recovery_code_hash: 'confirmed' }; },
     async preparePackPurchase() { purchases++; return { state: 'ready', checkout_url: 'https://checkout.stripe.com/fixture' }; },
   };
-  const config = { staging: true, enabled: false, origin: prepaid.origin, rates: [], prepaid };
+  const config = { staging: true, identity: TEST_IDENTITY, enabled: false,
+    origin: prepaid.origin, rates: [], prepaid };
   const handler = createBillingHandler({ config, store, stripe: {}, env: {},
     notifyOperator: async () => {},
     verifyToken: async value => value === 'fixture' });
@@ -474,7 +483,7 @@ test('Brief G suppression: URL candidates, paid fail-closed, free warn', async t
       async reserveCredit() { reservations++; },
       async enqueue() { reservations++; },
     };
-    const config = { staging: true, enabled: true, origin: prepaid.origin, prepaid,
+    const config = { staging: true, identity: TEST_IDENTITY, enabled: true, origin: prepaid.origin, prepaid,
       rates: [{ sourceId: 'fixture', source: 'Fixture', hosts: ['example.com'], maximumMicros: 3000 }] };
     const handler = createBillingHandler({ config, sites, store, stripe: {}, env: {}, suppression });
     const server = http.createServer((req, res) =>

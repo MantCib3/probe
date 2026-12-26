@@ -8,7 +8,7 @@ const { checkAccounting, accountingCheckAllowed } = require('../scripts/billing-
 const { runRecoveryFixtures } = require('../scripts/billing-recovery-check');
 
 test('hosted accounting fixtures require exact staging identity and all spending gates off', () => {
-  const env = { PROBE_STAGING: '1', PAID_INFRA_ENABLED: '0',
+  const env = { PROBE_ENVIRONMENT: 'staging', PROBE_STAGING: '1', PAID_INFRA_ENABLED: '0',
     PAID_WORKER_ENABLED: '0', PAID_MONEY_PATH_VERIFIED: '0' };
   assert.equal(accountingCheckAllowed(env), true);
   for (const name of Object.keys(env)) {
@@ -16,7 +16,9 @@ test('hosted accounting fixtures require exact staging identity and all spending
     assert.equal(accountingCheckAllowed({ ...env, [name]: name === 'PROBE_STAGING' ? '0' : '1' }), false);
   }
   assert.equal(accountingCheckAllowed({ ...env, RENDER: 'true', RENDER_SERVICE_NAME: 'probe' }), false);
-  assert.equal(accountingCheckAllowed({ ...env, RENDER: 'true', RENDER_SERVICE_NAME: 'probe-staging' }), true);
+  assert.equal(accountingCheckAllowed({ ...env, RENDER: 'true', RENDER_SERVICE_NAME: 'probe-staging', RENDER_GIT_COMMIT: 'a'.repeat(40) }), true);
+  assert.equal(accountingCheckAllowed({ ...env, PROBE_ENVIRONMENT: 'production', PROBE_STAGING: undefined,
+    RENDER: '1', RENDER_SERVICE_NAME: 'probe', RENDER_GIT_COMMIT: 'a'.repeat(40) }), false);
 });
 
 test('accounting preflight refuses populated ledgers and competing runs without writes', async () => {
