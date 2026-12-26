@@ -256,6 +256,7 @@ test('notepad scrolls and both opt-in controls remain inside the panel and wired
   assert.match(rule, /overflow-y:\s*auto/);
   assert.match(rule, /overflow-x:\s*hidden/);
   assert.match(rule, /resize:\s*horizontal/);
+  assert.match(css, /\.side-panel\s*\{[^}]*display:\s*flex[^}]*\}[\s\S]*@media\s*\(max-width:\s*900px\)\s*\{\s*\.side-panel\s*\{\s*display:\s*none/);
 });
 
 function hashPin(id, hash, extra = {}) {

@@ -1968,10 +1968,6 @@ a.site-url::after { content: ' ↗'; font-size: 0.7rem; opacity: 0.6; }
 
   .hamburger { display: flex; }
 
-  /* Case notes side panel — desktop-only feature. Mobile visitors are
-     unlikely to be running a full investigation, and if they are, their
-     own notes app covers it just as well. */
-  .side-panel { display: none; }
 }
 
 @media (max-width: 600px) {
@@ -2094,6 +2090,10 @@ a.site-url::after { content: ' ↗'; font-size: 0.7rem; opacity: 0.6; }
   z-index: 9999;
   display: flex;
   align-items: center;
+}
+
+@media (max-width: 900px) {
+  .side-panel { display: none; }
 }
 
 /* Edge positioning helpers — base positions set by JS; data-edge drives layout direction */
