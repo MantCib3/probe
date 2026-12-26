@@ -5,6 +5,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const test = require('node:test');
 const vm = require('node:vm');
+const { load } = require('cheerio');
 
 const root = path.join(__dirname, '..');
 const profileFields = fs.readFileSync(path.join(root, 'client', 'profile-fields.js'), 'utf8');
@@ -14,6 +15,7 @@ const script = fs.readFileSync(path.join(root, 'client', 'util.js'), 'utf8') + '
   profileFields + '\n' + profileModel + '\n' +
   '\n' + fs.readFileSync(path.join(root, 'script.js'), 'utf8');
 const html = fs.readFileSync(path.join(root, 'index.html'), 'utf8');
+const css = fs.readFileSync(path.join(root, 'styles.css'), 'utf8');
 function between(start, end, source = script) {
   const first = source.indexOf(start);
   const last = source.indexOf(end, first + start.length);
@@ -241,7 +243,40 @@ test('HTML includes the opt-in comparison and cache-busted script', () => {
   assert.match(html, /images are fetched only when you click Compare profile pictures \(avatar images\)/);
   assert.match(html, /not face recognition/);
   assert.match(html, /id="npCompareAvatarsStatus" aria-live="polite"/);
-  assert.match(html, /script\.min\.js\?v=60/);
+  assert.match(html, /script\.min\.js\?v=61/);
+});
+
+test('notepad scrolls and both opt-in controls remain inside the panel and wired', () => {
+  const $ = load(html);
+  for (const [id, handler] of [['npResolveLinks', 'resolvePivotLinks'], ['npCompareAvatars', 'compareAvatars']]) {
+    assert.equal($(`#caseNotepad #notepadBody details[open] button[type="button"]#${id}`).length, 1);
+    assert.match(script, new RegExp(`\\$\\('${id}'\\)\\?\\.addEventListener\\('click', ${handler}\\)`));
+  }
+  const rule = css.match(/\.sp-inner\s*\{([^}]*)\}/)[1];
+  assert.match(rule, /max-height:\s*calc\(100dvh\s*-\s*40px\)/);
+  assert.match(rule, /overflow-y:\s*auto/);
+  assert.match(rule, /overflow-x:\s*hidden/);
+  assert.match(rule, /resize:\s*horizontal/);
+  assert.match(css, /\.side-panel\s*\{[^}]*display:\s*flex[^}]*\}[\s\S]*@media\s*\(max-width:\s*900px\)\s*\{\s*\.side-panel\s*\{\s*display:\s*none/);
+});
+
+test('open notepad is fitted into the viewport at each edge and when detached', () => {
+  const code = between('  function fitNotepadInViewport()', "\n  window.addEventListener('resize', fitNotepadInViewport);");
+  for (const [edge, detached, rect, property, expected] of [
+    ['right', false, { top: -50, bottom: 710, height: 760 }, 'top', '380px'],
+    ['left', false, { top: 100, bottom: 860, height: 760 }, 'top', '420px'],
+    ['top', false, { left: -50, right: 250, width: 300 }, 'left', '150px'],
+    ['bottom', false, { left: 1100, right: 1400, width: 300 }, 'left', '1130px'],
+    ['right', true, { top: 300, bottom: 1060, height: 760, left: 1200, right: 1500, width: 300 }, 'top', '40px'],
+  ]) {
+    const panel = { dataset: { edge }, style: {}, getBoundingClientRect: () => rect,
+      classList: { contains: name => name === 'sp-open' || (name === 'detached' && detached) } };
+    const ctx = vm.createContext({ panel, window: { innerWidth: 1280, innerHeight: 800 } });
+    vm.runInContext(code, ctx);
+    ctx.fitNotepadInViewport();
+    assert.equal(panel.style[property], expected);
+    if (detached) assert.equal(panel.style.left, '980px');
+  }
 });
 
 function hashPin(id, hash, extra = {}) {
@@ -303,8 +338,9 @@ test('compare is opt-in, deduplicates and caps requests, persists results and re
   ctx.fetch = async (url, options) => {
     assert.equal(url, '/api/avatar-hash'); request = JSON.parse(options.body);
     return { ok: true, data: { results: request.items.map((_, i) => i < 2
-      ? { status: 'ok', hash: '0000000000000000', observedAt: '2026-12-22T00:00:00Z', width: 48, height: 48, format: 'png' }
-      : { status: ['default_suppressed', 'low_information', 'unsupported_format', 'unavailable'][i % 4] }) } };
+      ? { status: 'ok', hash: '0000000000000000', observedAt: '2026-12-22T00:00:00Z', width: 48, height: 48, format: i ? 'jpeg' : 'png' }
+      : { status: ['default_suppressed', 'low_information', 'unsupported_format', 'unavailable'][i % 4],
+        reason: 'timeout', format: i === 2 ? 'webp' : 'gif' }) } };
   };
   ctx.readApiResponse = async response => response.data;
   vm.runInContext(between('async function compareAvatars(', '\nfunction renderClusters('), ctx);
@@ -316,7 +352,26 @@ test('compare is opt-in, deduplicates and caps requests, persists results and re
   assert.equal(duplicate.avatarHash.hash, '0000000000000000');
   assert.equal(ctx.pinnedItems[3].avatarHash, undefined);
   assert.match(status.textContent, /Compared 2; matched 2; skipped as default pictures 2; too little detail to compare 2; unsupported format 3; unavailable 3/);
+  assert.match(status.textContent, /Unavailable reasons \(attempted 12\): timeout 3\/12\. Hashed formats: png 1\/2, jpeg 1\/2\. Unsupported formats: webp 1, gif 2\./);
   assert.equal(button.disabled, false);
+});
+
+test('comparison reports zero eligible inputs and all-unavailable results without division errors', async () => {
+  const { ctx } = context();
+  const button = {}, status = {};
+  ctx.$ = id => ({ npCompareAvatars: button, npCompareAvatarsStatus: status })[id] || null;
+  vm.runInContext(between('async function compareAvatars(', '\nfunction renderClusters('), ctx);
+  await ctx.compareAvatars();
+  assert.equal(status.textContent, 'No eligible public profile pictures (avatars) to compare.');
+  ctx.pinnedItems = [{ ...hashPin('1', 'ffffffffffffffff'), url: 'https://source.test/user' }];
+  ctx.pinStore = { putPin: async () => {} };
+  ctx.acquireTurnstileToken = async () => 'token';
+  ctx.isIsoTimestamp = () => true;
+  ctx.fetch = async () => ({ ok: true });
+  ctx.readApiResponse = async () => ({ results: [{ status: 'unavailable', reason: 'http_error' }] });
+  await ctx.compareAvatars();
+  assert.match(status.textContent, /http_error 1\/1\. Hashed formats: png 0\/0, jpeg 0\/0\. Unsupported formats: none/);
+  assert.doesNotMatch(status.textContent, /NaN|Infinity/);
 });
 
 test('comparison ignores results when the picture or eligibility changes in flight', async () => {

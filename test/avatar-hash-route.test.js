@@ -115,6 +115,8 @@ test('only catalogue-verified identities are hashed and results preserve positio
   assert.deepEqual(received, [good]);
   const { results } = JSON.parse(res.body);
   assert.deepEqual(results.map(result => result.status), ['unavailable', 'ok', 'unavailable', 'unavailable', 'unavailable']);
+  assert.deepEqual(results.filter(result => result.status === 'unavailable').map(result => result.reason),
+    ['ineligible', 'ineligible', 'ineligible', 'ineligible']);
   assert.ok(results.every(result => !Object.hasOwn(result, 'clue')));
 });
 

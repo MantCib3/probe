@@ -113,6 +113,18 @@ test('sameAs backlink does not claim rel=me verification', async t => {
   assert.equal(result.reciprocal, false);
 });
 
+test('lookalike authority and userinfo cannot establish reciprocal rel=me', async t => {
+  upstream(t, {
+    'https://target.example/user': { body: '<a rel="me" href="https://source.example/alice">back</a>' },
+    'https://source.example/alice': { body: [
+      'https://target.example.evil.test/user', 'https://sub.target.example/user',
+      'https://target.example@evil.test/user', 'https://target.example@target.example/user',
+    ].map(url => `<a rel="me" href="${url}">forward</a>`).join('') },
+  });
+  const result = await fetchLink('https://target.example/user', 'https://source.example/alice');
+  assert.equal(result.reciprocal, false);
+});
+
 test('route verifies only observed bidirectional rel=me, not spoofed source claims', async t => {
   upstream(t, {
     'https://www.fiverr.com/bob': { body: '<a rel="me" href="https://codepen.io/alice">back</a>' },
