@@ -87,7 +87,7 @@ test('upstream failures are distinguished from Lite pages', () => {
   assert.equal(isUpstreamFailureBody('<title>captcha - Search</title><p>Please solve this puzzle</p>'), false);
 });
 
-function request(engine, responses) {
+function request(engine, responses, query = '') {
   const calls = [];
   fetchStub = async (...args) => {
     calls.push(args);
@@ -100,9 +100,35 @@ function request(engine, responses) {
       writeHead(status) { this.status = status; },
       end(body) { resolve({ status: this.status, body: JSON.parse(body), calls }); },
     };
-    handleDorkSearch(res, new URL(`https://example.com/?target=torvalds&engine=${engine}`));
+    handleDorkSearch(res, new URL(`https://example.com/?target=torvalds&engine=${engine}${query}`));
   });
 }
+
+function staging(t, value) {
+  const previous = process.env.PROBE_STAGING;
+  t.after(() => {
+    if (previous === undefined) delete process.env.PROBE_STAGING;
+    else process.env.PROBE_STAGING = previous;
+  });
+  if (value === undefined) delete process.env.PROBE_STAGING;
+  else process.env.PROBE_STAGING = value;
+}
+
+test('indexed searches are unavailable outside staging while ordinary searches still work', async t => {
+  staging(t, undefined);
+  for (const value of [undefined, '0', 'true']) {
+    if (value === undefined) delete process.env.PROBE_STAGING;
+    else process.env.PROBE_STAGING = value;
+    const indexed = await request('google', [], '&site=x.com&sourceId=x');
+    assert.equal(indexed.status, 404);
+    assert.deepEqual(indexed.body, { error: 'Unavailable.' });
+    assert.equal(indexed.calls.length, 0);
+    const plain = await request('google', ['## [Result](https://example.org/a)\nSnippet']);
+    assert.equal(plain.status, 200);
+    assert.equal(plain.body.results[0].url, 'https://example.org/a');
+    assert.equal(plain.body.provider, 'proxy-google');
+  }
+});
 
 test('each tab queries only its own engine, in provider order', async () => {
   for (const [engine, urls, provider, resultUrl] of [
@@ -150,7 +176,8 @@ test('all failed attempts produce 502, but a genuine empty page is not a failure
   assert.equal(recovered.body.results[0].url, 'https://example.org/a');
 });
 
-test('indexed trace requests are exact-site, selected-engine clues with unknown coverage', async () => {
+test('indexed trace requests are exact-site, selected-engine clues with unknown coverage', async t => {
+  staging(t, '1');
   const calls = [];
   fetchStub = async (...args) => {
     calls.push(args);
@@ -178,7 +205,8 @@ test('indexed trace requests are exact-site, selected-engine clues with unknown 
   assert.equal(bad.status, 400);
 });
 
-test('indexed trace site allowlist includes the additional public platforms', async () => {
+test('indexed trace site allowlist includes the additional public platforms', async t => {
+  staging(t, '1');
   const calls = [];
   fetchStub = async (...args) => {
     calls.push(args);

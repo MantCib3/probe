@@ -3,7 +3,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { parseCdx, parseIndexedResults, publicProfileUrl, MAX_CAPTURES } = require('../lib/trace-clues');
-const { createClue, assessCluePromotion } = require('../lib/clues');
+const { CLUE_SCHEMA_VERSION, createClue, assessCluePromotion } = require('../lib/clues');
 const { cdxUrl, fetchCdx } = require('../lib/routes/trace-archive');
 const https = require('node:https');
 const { EventEmitter } = require('node:events');
@@ -61,6 +61,28 @@ test('indexed explicit author and mentions are distinct and disclose unknown den
   assert.equal(parseIndexedResults([{ url: 'https://external.example/post', snippet: 'hello @alice' }],
     { handle: 'alice', sourceId: 'example', observedAt, source: 'X', sourceUrl: 'https://x.com/search',
       sourceDomain: 'x.com' }).length, 0);
+});
+
+test('trace provenance hashes observed source material and labels unavailable provenance', () => {
+  const header = ['timestamp', 'original', 'statuscode'];
+  const row = ['20200102030405', context.profileUrl, '200'];
+  const archive = rows => parseCdx([header, rows], context)[0];
+  const indexedContext = { handle: 'alice', sourceId: 'example', observedAt,
+    source: 'index', sourceUrl: 'https://example.com/search' };
+  const item = { url: 'https://example.com/post', title: 'Alice', snippet: 'hello @alice' };
+  const indexed = result => parseIndexedResults([result], indexedContext)[0];
+  for (const [first, repeated, changed] of [
+    [archive(row), archive([...row]), archive([row[0], row[1], '404'])],
+    [indexed(item), indexed({ ...item }), indexed({ ...item, title: 'Alice changed' })],
+  ]) {
+    assert.match(first.provenance.evidenceHash, /^[a-f0-9]{64}$/);
+    assert.equal(first.provenance.evidenceHash, repeated.provenance.evidenceHash);
+    assert.notEqual(first.provenance.evidenceHash, changed.provenance.evidenceHash);
+    assert.equal(first.schemaVersion, CLUE_SCHEMA_VERSION);
+    assert.equal(first.provenance.classifierVersion, 'unknown');
+    assert.equal(first.provenance.catalogueHash, 'unknown');
+    assert.equal(first.verdictContribution, 'none');
+  }
 });
 
 test('profile targets reject credentials, internal hosts, ports and fragments', () => {
