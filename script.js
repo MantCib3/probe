@@ -652,7 +652,7 @@ const REASON_LABEL = {
   username_format_incompatible: 'Username format not valid for this platform',
   probe_timeout: 'Site did not respond within 15 seconds',
   body_guard_username_match: 'Username matched on page',
-  body_guard_no_username_match: 'Profile loaded but username was not confirmed',
+  body_guard_no_username_match: 'Username was not detected in the response',
   site_positive_message: 'Site-specific positive signal matched',
   site_positive_message_missing: 'Required profile signal absent - cannot confirm account',
   site_positive_message_missing_incomplete_body: 'Response ended before the profile signal could be confirmed',
@@ -668,8 +668,8 @@ const REASON_LABEL = {
   redirect_bot_challenge: 'Redirected to a bot-check page',
   body_authentication_required: 'Page requires authentication - account existence is unclear',
   body_rate_limited: 'Page reports rate limiting',
-  site_auth_redirect_found: 'Source-specific login redirect confirms the account',
-  site_auth_redirect_not_found: 'Source-specific login redirect confirms the account is missing',
+  site_auth_redirect_found: 'Source-specific login redirect treated as an account-present signal',
+  site_auth_redirect_not_found: 'Source-specific login redirect treated as an account-missing signal',
   control_probe_also_found: 'A made-up username also appeared present on this source, so this result could not be confirmed — manual check needed',
   adapter_json_positive: "The site's data feed showed the account exists (JSON evidence matched)",
   adapter_json_negative: "The site's data feed showed the account does not exist (JSON evidence matched)",
@@ -680,7 +680,10 @@ const REASON_LABEL = {
   adapter_head_expected_status: 'Header-only reply matched the verified status for this site',
   adapter_head_status_unexpected: 'Header-only reply did not match the verified status for this site',
   invalid_source_request: 'Source request configuration could not be used',
-  skip_body_check_enabled: 'Direct profile response accepted',
+  site_expected_status: 'Expected status matched; no missing or blocked pattern was reported',
+  site_status_code_200: 'HTTP 200 matched; no missing or blocked pattern was reported',
+  site_redirect_found: 'Source-specific redirect treated as an account-present signal',
+  skip_body_check_enabled: 'HTTP 200 matched; username body check was skipped',
   username_present_in_body: 'Username explicitly present in page content',
   username_missing_in_body: 'Username missing from expected page content',
   title_not_found_pattern: 'Page title indicates account not found',
@@ -1204,8 +1207,26 @@ function saveCaseNotes(html) {
   return true;
 }
 
-function humanizeReasons(reasonCodes = []) {
-  return reasonCodes.map(code => REASON_LABEL[code] || code.replace(/_/g, ' '));
+function humanizeReasons(reasonCodes = [], status) {
+  return reasonCodes.map(code => code === 'site_positive_message' && status !== 'found'
+    ? 'Required account-present marker was not found'
+    : REASON_LABEL[code] || code.replace(/_/g, ' '));
+}
+
+const STATUS_EVIDENCE_NOTE = "Evidence concerns this source's status only. It does not show that accounts belong to the same person.";
+const STATUS_BUCKET_NOTE = 'Numeric confidence values are uncalibrated evidence-strength buckets, not probabilities.';
+
+function statusEvidenceStrength(result) {
+  const reasons = Array.isArray(result.reasonCodes) ? result.reasonCodes : [];
+  if (result.status === 'unknown' || result.status === 'skipped' || result.status === 'error') return 'Cannot decide';
+  if (reasons.some(code => ['site_auth_redirect_found', 'site_auth_redirect_not_found', 'site_redirect_found'].includes(code))) return 'Redirect signal';
+  if (result.status === 'found') {
+    if (reasons.includes('site_expected_status')) return 'Expected-status signal';
+    if (reasons.some(code => ['site_status_code_200', 'skip_body_check_enabled', 'adapter_head_expected_status'].includes(code))) return 'Status-only signal';
+    if (reasons.some(code => ['site_positive_message', 'adapter_json_positive', 'username_present_in_body',
+      'body_guard_username_match', 'engine_json_identity_match', 'engine_exact_member_link'].includes(code))) return 'Positive account signal';
+  }
+  return 'See reasons';
 }
 
 function pushCaseEvent(message, kind = 'info') {
@@ -1229,14 +1250,14 @@ function renderEvidenceForResult(index) {
     return;
   }
 
-  const reasons = humanizeReasons(Array.isArray(r.reasonCodes) ? r.reasonCodes : []);
+  const reasons = humanizeReasons(Array.isArray(r.reasonCodes) ? r.reasonCodes : [], r.status);
   if (r.formatReason) reasons.push(r.formatReason);
   const lines = [
     `Source: ${r.name}`,
     `Result (status): ${r.status}`,
     ...(typeof r.confidence === 'number' ? [
-      `Status confidence: ${Math.round(r.confidence * 100)}%`,
-      "Confidence in this source's status only. It does not show that accounts belong to the same person.",
+      `Status evidence: ${statusEvidenceStrength(r)}`,
+      STATUS_EVIDENCE_NOTE,
     ] : []),
     `URL: ${r.url || ''}`,
     `Why (reasons): ${reasons.join(' | ') || 'n/a'}`,
@@ -2180,7 +2201,7 @@ function updateNotepad() {
         <button class="np-unpin" data-unpin-idx="${i}" title="Remove">✕</button>
       </div>
       ${profile ? profileBlockHtml(profile, enrichment, Object.prototype.hasOwnProperty.call(p, 'enrichment')) : ''}
-      ${typeof p.confidence === 'number' ? `<div class="np-pin-meta"><strong>Status confidence:</strong> ${Math.round(p.confidence * 100)}%. Confidence in this source's status only. It does not show that accounts belong to the same person.</div>` : ''}
+      ${typeof p.confidence === 'number' ? `<div class="np-pin-meta"><strong>Status evidence:</strong> ${escHtml(statusEvidenceStrength(p))}. ${escHtml(STATUS_EVIDENCE_NOTE)}</div>` : ''}
       ${evidenceParts.length ? `<div class="np-pin-meta">${evidenceParts.map(escHtml).join(' · ')}</div>` : ''}
       ${disposition !== 'unreviewed' ? `<div class="np-analyst-note">Your decision on this item (analyst disposition): ${escHtml(displayValue(disposition))}</div>` : ''}
       ${clusterRef ? `<span class="np-cluster-badge">${escHtml(clusterRef.label)}</span>` : ''}
@@ -3291,7 +3312,7 @@ function exportMarkdown(mode = null) {
     lines.push('');
   }
   if (exportPins.some(pin => typeof pin.confidence === 'number')) {
-    lines.push("Confidence in this source's status only. It does not show that accounts belong to the same person.", '');
+    lines.push(STATUS_EVIDENCE_NOTE, '');
   }
   const analyst = exportAnalyst || { requirement: null, ach: null, actions: [], clusters: [],
     nextProbeTasks: [], nextProbeDismissals: [], caseHandling: null, caseHandlingNote: '' };
@@ -3456,7 +3477,7 @@ function exportMarkdown(mode = null) {
           }
         }
       }
-      if (typeof p.confidence === 'number') lines.push(`  - Status confidence: ${markdownText(Math.round(p.confidence * 100))}%`);
+      if (typeof p.confidence === 'number') lines.push(`  - Status evidence: ${markdownText(statusEvidenceStrength(p))}`);
       if (Array.isArray(p.reasonCodes) && p.reasonCodes.length) lines.push(`  - Reasons: ${markdownText(p.reasonCodes.join(', '))}`);
       if (p.evidence) {
         if (p.evidence.checkedAt) lines.push(`  - Checked: ${markdownText(p.evidence.checkedAt)}`);
@@ -4329,13 +4350,13 @@ function makeCard(r, animDelay = 0) {
   const profileHtml = profile
     ? profileBlockHtml(profile, enrichment, Object.prototype.hasOwnProperty.call(r, 'enrichment')) : '';
 
-  const reasons = humanizeReasons(Array.isArray(r.reasonCodes) ? r.reasonCodes.slice(0, 2) : []);
+  const reasons = humanizeReasons(Array.isArray(r.reasonCodes) ? r.reasonCodes.slice(0, 2) : [], r.status);
   if (r.formatReason) reasons.push(r.formatReason);
   const reasonHtml = reasons.length
     ? `<div class="reason-codes" title="Why PROBE reached this result (classification signals)">${escHtml(reasons.join(' · '))}</div>`
     : '';
   const confidenceHtml = typeof r.confidence === 'number'
-    ? `<div class="reason-codes status-confidence">Status confidence: ${Math.round(r.confidence * 100)}%. Confidence in this source's status only. It does not show that accounts belong to the same person.</div>`
+    ? `<div class="reason-codes status-confidence">Status evidence: ${escHtml(statusEvidenceStrength(r))}. ${escHtml(STATUS_EVIDENCE_NOTE)}</div>`
     : '';
 
   // auth_required: show a direct link so user can check manually
@@ -4904,7 +4925,7 @@ function csvCell(value) {
 }
 
 function buildCsvRows(subset) {
-  const header = 'Name,Category,Status,Status confidence (%),Reasons,URL,Profile name,Bio,Picture,Location,Joined,Followers,Links,Format rule,Method,Following,Posts,Verified,Last active,Public email,Linked accounts,Evidence hash,Classifier version,Catalogue hash,Checked at,Enrichment fetched,Field provenance,Last posted,Trust level,Badge count,Groups,Pronouns,Timezone,Title,Profile views,Time read,Admin,Moderator,Twitter username,GitHub username,Mastodon profile fields';
+  const header = 'Name,Category,Status,Status evidence,Uncalibrated evidence-strength bucket (not a probability),Reasons,URL,Profile name,Bio,Picture,Location,Joined,Followers,Links,Format rule,Method,Following,Posts,Verified,Last active,Public email,Linked accounts,Evidence hash,Classifier version,Catalogue hash,Checked at,Enrichment fetched,Field provenance,Last posted,Trust level,Badge count,Groups,Pronouns,Timezone,Title,Profile views,Time read,Admin,Moderator,Twitter username,GitHub username,Mastodon profile fields';
   const rows = subset.map(r => {
     const view = r.status === 'found' ? profileView(r) : null;
     const profile = view?.profile || null;
@@ -4922,7 +4943,8 @@ function buildCsvRows(subset) {
           (entry.provenance.fetchedUrl ? ':url=' + entry.provenance.fetchedUrl : '')).join('|')
       : '';
     return [r.name, r.category, r.status,
-     typeof r.confidence === 'number' ? Math.round(r.confidence * 100) : '',
+     typeof r.confidence === 'number' ? statusEvidenceStrength(r) : '',
+     typeof r.confidence === 'number' ? r.confidence : '',
      Array.isArray(r.reasonCodes) ? r.reasonCodes.join('|') : '',
      (safeCaseUrl(r.url) === '#' ? '' : safeCaseUrl(r.url)),
      p.name || '', p.bio || '', (safeCaseUrl(p.picture) === '#' ? '' : safeCaseUrl(p.picture)), p.location || '', p.joined || '',
@@ -4940,7 +4962,7 @@ function buildCsvRows(subset) {
       .map(csvCell)
       .join(',');
   });
-  return ['# This export records what a page showed at the time of the check; it does not establish who controlled the account.',
+  return [`# This export records what a page showed at the time of the check; it does not establish who controlled the account. ${STATUS_EVIDENCE_NOTE} ${STATUS_BUCKET_NOTE}`,
     header, ...rows].join('\r\n');
 }
 
@@ -4967,7 +4989,7 @@ function exportJson() {
     schemaVersion: 1,
     evidenceSchemaVersion: 2,
     observationNote: 'This export records what a page showed at the time of the check; it does not establish who controlled the account.',
-    statusConfidenceNote: "Confidence in this source's status only. It does not show that accounts belong to the same person.",
+    statusConfidenceNote: `${STATUS_EVIDENCE_NOTE} ${STATUS_BUCKET_NOTE}`,
     caseId: ensureCurrentCaseId(),
     query: currentMode === 'email'
       ? (emailInput ? emailInput.value.trim() : '')
@@ -5004,7 +5026,7 @@ function exportJsonFound() {
     schemaVersion: 1,
     evidenceSchemaVersion: 2,
     observationNote: 'This export records what a page showed at the time of the check; it does not establish who controlled the account.',
-    statusConfidenceNote: "Confidence in this source's status only. It does not show that accounts belong to the same person.",
+    statusConfidenceNote: `${STATUS_EVIDENCE_NOTE} ${STATUS_BUCKET_NOTE}`,
     caseId: ensureCurrentCaseId(),
     query,
     mode: currentMode,

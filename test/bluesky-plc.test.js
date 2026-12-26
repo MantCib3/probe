@@ -105,6 +105,9 @@ test('missing, unsupported or mismatched captured identity and suppressed source
     const { captured } = capture(body);
     assert.equal(await withBlueskyPlcClues(captured, site, username, null, fetch), captured);
   }
+  const mismatchedTemplate = { ...site, url: 'https://bsky.app/profile/{}' };
+  const { captured: mismatched } = capture(undefined, mismatchedTemplate);
+  assert.equal(await withBlueskyPlcClues(mismatched, mismatchedTemplate, username, null, fetch), mismatched);
   const suppressed = sites.find(source => source.name === 'forum.breastcancernow.org forum');
   const forged = { ...site, urlMain: suppressed.urlMain };
   const { captured } = capture(undefined, forged);

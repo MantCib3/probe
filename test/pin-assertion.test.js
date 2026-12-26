@@ -66,6 +66,7 @@ function pinContext() {
     fetchPinMeta() {}, renderCaptures() {},
     resultsGrid: { querySelector: () => null }, CSS: { escape: x => x },
   });
+  vm.runInContext(between('const STATUS_EVIDENCE_NOTE', '\nfunction pushCaseEvent('), context);
   vm.runInContext(util + '\n' + functionSlice('saveCaseNotes'), context);
   vm.runInContext(between('function setPaidRecoveryCodeConfigured(', '\nfunction revealPaidPanelIfEnabled('), context);
   vm.runInContext(between('function httpsUrl(', '\nfunction isPrivateProfileHost('), context);
@@ -193,7 +194,7 @@ test('notepad and export include profile and evidence while accepting legacy pin
   context.pinnedItems.push(result, { name: 'Old pin', status: 'found', url: '' });
   vm.runInContext('updateNotepad()', context);
   assert.match(nodes.npPins.innerHTML, /&lt;Alice&gt;/);
-  assert.match(nodes.npPins.innerHTML, /87%/);
+  assert.match(nodes.npPins.innerHTML, /Status evidence:<\/strong> See reasons/);
   assert.match(nodes.npPins.innerHTML, /match_&lt;tag&gt;/);
   assert.match(nodes.npPins.innerHTML, /2026-01-02/);
   assert.doesNotMatch(nodes.npPins.innerHTML, /undefined|<Alice>|match_<tag>/);
@@ -205,7 +206,7 @@ test('notepad and export include profile and evidence while accepting legacy pin
   const text = await blob.text();
   for (const expected of ['&lt;Alice&gt;', 'A bio', 'Earth', '2020\\-01\\-02', '0', '12', '34',
     'Verified', '2025\\-01\\-02', 'alice@example\\.test',
-    'https://example.test/alice', 'Example @alice', '87%', 'match\\_&lt;tag&gt;',
+    'https://example.test/alice', 'Example @alice', 'Status evidence: See reasons', 'match\\_&lt;tag&gt;',
     '2026\\-01\\-02T03&#58;04&#58;05Z', 'http', '200', 'Old pin']) {
     assert.ok(text.includes(expected), expected);
   }
@@ -219,8 +220,8 @@ test('zero confidence and status are not dropped and evidence is escaped', async
   context.pinnedItems.push({ name: 'Zero', status: 'unknown', confidence: 0,
     reasonCodes: ['<reason>'], evidence: { checkedAt: '<date>', statusCode: 0 } });
   vm.runInContext('updateNotepad()', context);
-  assert.match(nodes.npPins.innerHTML, /Status confidence:<\/strong> 0%/);
-  assert.match(nodes.npPins.innerHTML, /Confidence in this source's status only\. It does not show that accounts belong to the same person\./);
+  assert.match(nodes.npPins.innerHTML, /Status evidence:<\/strong> Cannot decide/);
+  assert.match(nodes.npPins.innerHTML, /Evidence concerns this source&#39;s status only\. It does not show that accounts belong to the same person\./);
   assert.match(nodes.npPins.innerHTML, /&lt;reason&gt;/);
   assert.match(nodes.npPins.innerHTML, /&lt;date&gt;/);
   let blob;
@@ -228,8 +229,9 @@ test('zero confidence and status are not dropped and evidence is escaped', async
   context.URL.createObjectURL = value => { blob = value; return 'blob:fixture'; };
   vm.runInContext('exportMarkdown()', context);
   const text = await blob.text();
-  assert.match(text, /Status confidence: 0%/);
-  assert.match(text, /Confidence in this source's status only/);
+  assert.match(text, /Status evidence: Cannot decide/);
+  assert.match(text, /Evidence concerns this source's status only/);
+  assert.doesNotMatch(text, /Status confidence:\s*\d+%/);
   assert.match(text, /HTTP status: 0/);
 });
 
