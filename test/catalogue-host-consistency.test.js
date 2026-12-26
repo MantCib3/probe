@@ -40,3 +40,11 @@ test('active catalogue URL hosts match their main sites or documented exceptions
   const mismatches = hostMismatches(catalog);
   assert.deepEqual(mismatches, [], mismatches.join('\n'));
 });
+
+test('Bluesky links to the same default handle checked by its API', () => {
+  const bluesky = catalog.find(site => site.name === 'Bluesky');
+  assert.equal(bluesky.url.replace('{}', 'sarek'), 'https://bsky.app/profile/sarek.bsky.social');
+  assert.equal(bluesky.checkUrl.replace('{}', 'sarek'),
+    'https://public.api.bsky.app/xrpc/app.bsky.actor.getProfile?actor=sarek.bsky.social');
+  assert.match(bluesky.caveat, /not custom handles/);
+});
