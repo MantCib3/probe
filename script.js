@@ -1630,6 +1630,10 @@ function historicalOriginNotice(origins) {
   return distinct.size === 1 ? 'Single origin: returned items are not independent corroboration and do not establish one person.' : '';
 }
 
+function historicalPinState(pin) {
+  return pin.status ? `Pinned profile status at check: ${pin.status}; checked at ${pin.evidence?.checkedAt || pin.provenance?.observedAt || 'unknown'}.` : '';
+}
+
 function renderArchiveClues() {
   const select = $('npArchivePin');
   const list = $('npArchiveList');
@@ -1645,7 +1649,7 @@ function renderArchiveClues() {
     return `<article class="np-nextprobe-card"><strong>Capture date: ${escHtml(p.timestamp || 'unknown')} · ${escHtml(p.source || 'source unknown')}</strong>
       <p>${escHtml(pin.name || 'Pinned profile')} · ${escHtml(p.label)}</p><p>${escHtml(p.tier)} · ${escHtml(clue.epistemicState)} · ${escHtml(p.coverage)}</p>
       <p>Original: ${escHtml(p.originalUrl)} · ${p.captureStatus ? `capture HTTP ${escHtml(p.captureStatus)} · ` : ''}lookup observed: ${escHtml(clue.provenance.observedAt || 'unknown')} · origin <a href="${escHtml(clue.provenance.sourceUrl)}" target="_blank" rel="noopener noreferrer">${escHtml(clue.provenance.sourceUrl)}</a></p>
-      <p>${HISTORICAL_LIVE_STATE} ${HISTORICAL_HOLDER_WARNING}</p>
+      <p>${escHtml(historicalPinState(pin))} ${HISTORICAL_LIVE_STATE} ${HISTORICAL_HOLDER_WARNING}</p>
       <a href="${escHtml(p.archivedUrl)}" target="_blank" rel="noopener noreferrer">Archived URL</a></article>`;
   }).join('')}`;
   const indexedList = $('npIndexedList');
@@ -1655,7 +1659,7 @@ function renderArchiveClues() {
       const p = clue.payload;
       return `<article class="np-nextprobe-card"><strong>Index date: ${escHtml(p.timestamp || 'unknown')} · ${escHtml(p.source || 'source unknown')}</strong>
         <p>${escHtml(pin.name || 'Pinned item')} · ${escHtml(p.label)}</p><p>${escHtml(p.coverage)} · ${escHtml(clue.epistemicState)} · lookup observed: ${escHtml(clue.provenance.observedAt || 'unknown')}</p>
-        <p>Index origin: ${escHtml(clue.provenance.sourceUrl || 'unavailable')}</p><p>${HISTORICAL_LIVE_STATE}</p>
+        <p>Index origin: ${escHtml(clue.provenance.sourceUrl || 'unavailable')}</p><p>${escHtml(historicalPinState(pin))} ${HISTORICAL_LIVE_STATE}</p>
         ${p.excerpt ? `<blockquote>${escHtml(p.excerpt)}</blockquote>` : ''}
         <a href="${escHtml(p.url)}" target="_blank" rel="noopener noreferrer">Public indexed result</a> ·
         <a href="${escHtml(clue.provenance.sourceUrl)}" target="_blank" rel="noopener noreferrer">Index query provenance</a></article>`;
@@ -1824,7 +1828,7 @@ function renderDiscourseActivity() {
         <strong>Post date: ${escHtml(item.timestamp || 'unknown')} · ${escHtml(item.provenance.source || 'source unknown')}</strong>
         <p>Authored public activity · ${escHtml(item.acquisitionClass)} · Tier B · verdictContribution: none</p>
         <p>Lookup observed: ${escHtml(item.provenance.observedAt || 'unknown')} · origin: ${escHtml(item.clue.provenance.sourceUrl || 'unavailable')} · ${escHtml(item.provenance.epistemicState)}</p>
-        <p>${HISTORICAL_LIVE_STATE}</p>
+        <p>${escHtml(historicalPinState(pin))} ${HISTORICAL_LIVE_STATE}</p>
         ${item.context ? `<p>${escHtml(item.context)}</p>` : ''}
         ${item.excerpt ? `<p>${escHtml(item.excerpt)}</p>` : '<p>No bounded excerpt was returned.</p>'}
         <p>${escHtml(item.provenance.source)} · ${escHtml(item.provenance.epistemicState)} · ${escHtml(item.provenance.url)}</p>
@@ -3289,20 +3293,20 @@ function exportMarkdown(mode = null) {
       `${indexed.length} returned items. ${historicalOriginNotice(indexed.map(({ clue }) => clue.provenance.sourceUrl))}`, '');
     for (const { pin, clue } of indexed) {
       const p = clue.payload;
-      lines.push(`- Index date: ${markdownText(p.timestamp || 'unknown')}; source ${markdownText(p.source || 'unknown')}; ${markdownText(pin.name || 'Pinned item')}: ${markdownText(p.label)}; coverage ${markdownText(p.coverage)}; epistemic state ${markdownText(clue.epistemicState)}; lookup observed ${markdownText(clue.provenance.observedAt || 'unknown')}; result ${mdUrl(p.url)}; origin ${mdUrl(clue.provenance.sourceUrl)}; ${HISTORICAL_LIVE_STATE}${p.excerpt ? `; excerpt: ${markdownText(p.excerpt)}` : ''}`);
+      lines.push(`- Index date: ${markdownText(p.timestamp || 'unknown')}; source ${markdownText(p.source || 'unknown')}; ${markdownText(pin.name || 'Pinned item')}: ${markdownText(p.label)}; coverage ${markdownText(p.coverage)}; epistemic state ${markdownText(clue.epistemicState)}; lookup observed ${markdownText(clue.provenance.observedAt || 'unknown')}; result ${mdUrl(p.url)}; origin ${mdUrl(clue.provenance.sourceUrl)}; ${markdownText(historicalPinState(pin))} ${HISTORICAL_LIVE_STATE}${p.excerpt ? `; excerpt: ${markdownText(p.excerpt)}` : ''}`);
     }
     lines.push('');
   }
   const authored = typeof sanitiseAuthoredActivity === 'function' ? exportPins.flatMap(pin => {
     const activity = sanitiseAuthoredActivity(pin.authoredActivity, pin);
-    return activity ? activity.items.map(item => ({ activity, item })) : [];
+    return activity ? activity.items.map(item => ({ activity, item, pin })) : [];
   }) : [];
   if (authored.length) {
     lines.push('## Authored public activity — historical clues only', '',
       `${authored.length} returned items. ${historicalOriginNotice(authored.map(({ item }) => item.clue.provenance.sourceUrl))}`, '');
-    for (const { activity, item } of authored) {
+    for (const { activity, item, pin } of authored) {
       const denominator = activity.coverage.total === null ? 'unknown' : String(activity.coverage.total);
-      lines.push(`- Post date: ${markdownText(item.timestamp || 'unknown')}; source ${markdownText(item.source || 'unknown')}; lookup observed ${markdownText(item.provenance.observedAt || 'unknown')}; origin ${mdUrl(item.clue.provenance.sourceUrl)}; post ${mdUrl(item.permalink)}; coverage ${activity.coverage.returned} returned items, denominator ${denominator}; epistemic state ${markdownText(item.provenance.epistemicState)}; ${HISTORICAL_LIVE_STATE}; excerpt ${markdownText(item.excerpt || 'unavailable')}`);
+      lines.push(`- Post date: ${markdownText(item.timestamp || 'unknown')}; source ${markdownText(item.source || 'unknown')}; lookup observed ${markdownText(item.provenance.observedAt || 'unknown')}; origin ${mdUrl(item.clue.provenance.sourceUrl)}; post ${mdUrl(item.permalink)}; coverage ${activity.coverage.returned} returned items, denominator ${denominator}; epistemic state ${markdownText(item.provenance.epistemicState)}; ${markdownText(historicalPinState(pin))} ${HISTORICAL_LIVE_STATE}; excerpt ${markdownText(item.excerpt || 'unavailable')}`);
     }
     lines.push('');
   }
@@ -3557,7 +3561,7 @@ function exportMarkdown(mode = null) {
       `${archived.length} returned items. ${historicalOriginNotice(archived.map(({ clue }) => clue.provenance.sourceUrl))}`, '');
     for (const { pin, clue } of archived) {
       const p = clue.payload;
-      lines.push(`- Capture date: ${markdownText(p.timestamp || 'unknown')}; source ${markdownText(p.source || 'unknown')}; ${markdownText(pin.name || 'Pinned profile')}: ${markdownText(p.label)}; ${markdownText(p.tier)}; epistemic state ${markdownText(clue.epistemicState)}; coverage ${markdownText(p.coverage)}; lookup observed ${markdownText(clue.provenance.observedAt || 'unknown')}; original ${markdownText(p.originalUrl)}; archived ${markdownText(p.archivedUrl)}; archive origin ${mdUrl(clue.provenance.sourceUrl)}; ${HISTORICAL_LIVE_STATE} ${HISTORICAL_HOLDER_WARNING}${p.captureStatus ? `; capture HTTP ${p.captureStatus}` : ''}`);
+      lines.push(`- Capture date: ${markdownText(p.timestamp || 'unknown')}; source ${markdownText(p.source || 'unknown')}; ${markdownText(pin.name || 'Pinned profile')}: ${markdownText(p.label)}; ${markdownText(p.tier)}; epistemic state ${markdownText(clue.epistemicState)}; coverage ${markdownText(p.coverage)}; lookup observed ${markdownText(clue.provenance.observedAt || 'unknown')}; original ${markdownText(p.originalUrl)}; archived ${markdownText(p.archivedUrl)}; archive origin ${mdUrl(clue.provenance.sourceUrl)}; ${markdownText(historicalPinState(pin))} ${HISTORICAL_LIVE_STATE} ${HISTORICAL_HOLDER_WARNING}${p.captureStatus ? `; capture HTTP ${p.captureStatus}` : ''}`);
     }
     lines.push('');
   }

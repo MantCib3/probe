@@ -43,6 +43,11 @@ test('historical clue cards lead with dates and disclose provenance and uncertai
   assert.match(former, /Source record/);
   assert.match(script, /deleted\s*:\s*'SOURCE REPORTED DELETED\/SUSPENDED'/);
   assert.match(script, /not proof of deletion/);
+  const markdown = between(script, 'function exportMarkdown(', '\nfunction exportAllImages(');
+  for (const label of ['Capture date:', 'Index date:', 'Post date:', 'lookup observed', 'epistemic state',
+    'coverage', 'HISTORICAL_LIVE_STATE', 'HISTORICAL_HOLDER_WARNING', 'historicalOriginNotice']) {
+    assert.ok(markdown.includes(label), `missing historical export field: ${label}`);
+  }
   assert.doesNotMatch(elements.npArchiveList.innerHTML + elements.npIndexedList.innerHTML, /same.person (?:score|percentage|probability)/i);
 });
 

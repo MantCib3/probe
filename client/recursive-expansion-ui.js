@@ -85,7 +85,8 @@ function recursiveCandidatesFromScan() {
   const add = candidate => {
     if (!candidate || !recursiveValidHandle(candidate.value)) return;
     const key = candidate.value.toLowerCase();
-    if (!key || key === String(lastScannedTarget || '').toLowerCase() || candidates.has(key)) return;
+    if (!key || key === String(lastScannedTarget || '').toLowerCase()) return;
+    if (candidates.has(key) && !candidate.provenance?.formerUse) return;
     candidates.set(key, candidate);
   };
   for (const result of Array.isArray(results) ? results : []) {
@@ -435,6 +436,11 @@ async function runRecursiveExpansion() {
   const seen = new Set(seeds.map(seed => seed.value.toLowerCase()));
   for (const value of manualValues) {
     if (!recursiveValidHandle(value) || seen.has(value.toLowerCase())) continue;
+    const former = candidates.find(candidate => candidate.value.toLowerCase() === value.toLowerCase() &&
+      candidate.provenance?.formerUse) || recursiveExpansionEvents.find(event =>
+      event.type === 'node' && event.node?.discoveryKind === 'former_username' &&
+      String(event.node.value).toLowerCase() === value.toLowerCase());
+    if (former && !window.confirm(`The former handle @${value} may now belong to someone else. Probe it anyway?`)) return;
     seen.add(value.toLowerCase());
     seeds.push({
       value,

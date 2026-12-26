@@ -39,7 +39,7 @@ const originalResult = {
       'https://custom.example/users/custom-person',
       'https://social.example/docs/alice',
     ],
-    linkedAccounts: [],
+    linkedAccounts: [{ site: 'Social Fixture', username: 'former-name.example', url: 'https://social.example/former-name.example' }],
   },
   clues: [{
     kind: 'former_username',
@@ -272,6 +272,9 @@ test('offline UI uses only explicit, confirmed recursive seeds and preserves iso
   await page.locator('#recursiveExpansionOptIn').check();
   assert.equal(fixture.requests.recursive.length, 0, 'opt-in alone does not submit');
   assert.equal(await page.locator('#recursiveExpansionStart').isEnabled(), true);
+  page.once('dialog', dialog => dialog.dismiss());
+  await page.locator('#recursiveExpansionStart').click();
+  assert.equal(fixture.requests.recursive.length, 0, 'declining a former-handle decision prevents probing');
   page.once('dialog', dialog => dialog.accept());
   await page.locator('#recursiveExpansionStart').click();
   await page.waitForFunction(() => document.getElementById('recursiveExpansionExport').hidden === false);
