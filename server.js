@@ -44,12 +44,29 @@ const { handleTraceArchive } = require('./lib/routes/trace-archive');
 const { handleStaging, handleLabView } = require('./lib/routes/staging');
 const { createBillingHandler } = require('./lib/routes/billing');
 const { recursiveExpansionEnabled, handleRecursiveExpansion } = require('./lib/routes/recursive-expansion');
+const { eliteSurfaceEnabled, createEliteAccessHandler } = require('./lib/routes/elite-access');
+const { createEliteAccess, createPgEliteStore, createUnavailableStore } = require('./lib/elite-access');
 const handleBilling = createBillingHandler();
+const eliteStore = process.env.DATABASE_URL
+  ? createPgEliteStore(() => require('./lib/billing/db').createPool())
+  : createUnavailableStore();
+const eliteAccess = createEliteAccess({
+  enabled: eliteSurfaceEnabled() && Boolean(process.env.DATABASE_URL),
+  secret: process.env.STAGING_PROBE_KEY,
+  store: eliteStore,
+});
+const handleEliteAccess = createEliteAccessHandler({
+  access: eliteAccess,
+  enabled: eliteAccess.enabled,
+  operatorSecret: process.env.STAGING_PROBE_KEY,
+});
 
 function publicConfig(env = process.env) {
   return { turnstileSitekey: env.TURNSTILE_SITEKEY || '0x4AAAAAADFTcr011fUWBkXS',
     recursiveExpansionEnabled: recursiveExpansionEnabled(env),
     authoredActivityEnabled: env.PROBE_STAGING === '1',
+    ...(eliteSurfaceEnabled(env) ? { eliteAccessEnabled: Boolean(env.DATABASE_URL) &&
+      Buffer.byteLength(env.STAGING_PROBE_KEY || '') >= 32 } : {}),
     ...(env.PROBE_STAGING === '1' ? { archiveTraceEnabled: true } : {}) };
 }
 
@@ -70,8 +87,18 @@ const server = http.createServer((req, res) => {
   const pathname = urlObj.pathname;
   setSecurityHeaders(res, pathname);
 
+  if (pathname.startsWith('/api/elite/')) {
+    handleEliteAccess(pathname, req, res).catch(() => {
+      if (!res.destroyed && !res.writableEnded) {
+        res.writeHead(503, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
+        res.end(JSON.stringify({ error: 'Application service unavailable.' }));
+      }
+    });
+    return;
+  }
+
   if (pathname === '/api/recursive-expansion') {
-    void handleRecursiveExpansion(req, res);
+    void handleRecursiveExpansion(req, res, { eliteAccess });
     return;
   }
   if (pathname.startsWith('/api/paid/')) {
@@ -152,7 +179,7 @@ const server = http.createServer((req, res) => {
       res.writeHead(405, { Allow: 'POST', 'Cache-Control': 'no-store' });
       return res.end();
     }
-    handleTraceArchive(req, res).catch(() => {
+    handleTraceArchive(req, res, { eliteAccess }).catch(() => {
       if (!res.writableEnded && !res.destroyed) {
         res.writeHead(500, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
         res.end(JSON.stringify({ error: 'Request failed.' }));
@@ -168,7 +195,7 @@ const server = http.createServer((req, res) => {
         res.writeHead(404, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
         return res.end(JSON.stringify({ error: 'Not found.' }));
       }
-      handleDiscourseActivity(req, res).catch(() => {
+      handleDiscourseActivity(req, res, { eliteAccess }).catch(() => {
         if (!res.writableEnded && !res.destroyed) {
           res.writeHead(500, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
           res.end(JSON.stringify({ error: 'Public activity is unavailable.' }));

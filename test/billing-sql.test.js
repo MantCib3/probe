@@ -13,6 +13,7 @@ const { POLICY, saveAllocation } = require('../lib/billing/usage-allocation');
 const { postAllocation } = require('../lib/billing/allocation-posting');
 const { runSupplierAcceptance, CONFIRMATION } = require('../lib/billing/supplier-acceptance');
 const { TERMS_HASH } = require('../lib/billing/acceptance');
+const { createEliteAccess, createPgEliteStore } = require('../lib/elite-access');
 
 const hash = value => createHash('sha256').update(value).digest('hex');
 const pricing = { mode: 'http', ipType: 'automatic',
@@ -36,7 +37,7 @@ test('embedded PostgreSQL executes migration, legacy freeze and exact allocation
   const migrations = (await fs.readdir(directory)).filter(file => /^\d+.*\.sql$/.test(file)).sort();
   const usdMigration = migrations.findIndex(file => file.startsWith('006-'));
   assert.notEqual(usdMigration, -1);
-  assert.equal(migrations.length, 15);
+  assert.equal(migrations.length, 16);
   for (const file of migrations.slice(0, usdMigration)) await db.exec(await fs.readFile(path.join(directory, file), 'utf8'));
   const legacy = randomUUID();
   const oldJob = randomUUID();
@@ -70,6 +71,31 @@ test('embedded PostgreSQL executes migration, legacy freeze and exact allocation
   await db.query(`INSERT INTO probe_billing.ledger(guest_id,job_id,kind,micros,supplier_micros)
     VALUES($1,$2,'absorbed',0,0)`, [legacy, legacyTerminal]);
   for (const file of migrations.slice(usdMigration)) await db.exec(await fs.readFile(path.join(directory, file), 'utf8'));
+  assert.equal((await db.query("SELECT to_regclass('probe_elite.applications') AS name")).rows[0].name,
+    'probe_elite.applications');
+
+  await t.test('elite PostgreSQL store applies, approves, records a lane attempt and exports verified audit', async () => {
+    const secret = 's'.repeat(40);
+    const access = createEliteAccess({ enabled: true, secret, store: createPgEliteStore(() => pool) });
+    const application = await access.submitApplication({ name: 'PGlite Applicant',
+      organisation: 'Test Registry', purpose: 'Exercise the production SQL store.', acknowledged: true });
+    assert.equal(application.status, 'applied');
+    assert.equal((await access.transition(application.id, 'approve')).application.status, 'approved');
+    const attempt = await access.beginAttempt({ token: application.token, lane: 'trace-archive',
+      target: 'Alice', caps: { requests: 1, captures: 20 } });
+    assert.equal((await attempt.finish('allowed', 'archive_lookup_completed')).allowed, true);
+    const records = await access.exportAudit();
+    assert.deepEqual(records.map(record => record.sequence), [1, 2, 3, 4]);
+    assert.deepEqual(records.map(record => record.lane),
+      ['application', 'operator', 'trace-archive', 'audit-export']);
+    assert.equal(records[2].applicantId, application.id);
+    assert.match(records[2].targetHandleHmac, /^[a-f0-9]{64}$/);
+    assert.equal((await access.status(application.token)).status, 'approved');
+  });
+
+  await assert.rejects(db.query("UPDATE probe_elite.audit_records SET reason_code='changed' WHERE sequence=1"),
+    /elite_audit_append_only/);
+  await assert.rejects(db.query('TRUNCATE TABLE probe_elite.audit_records'), /elite_audit_append_only/);
 
   await t.test('legacy AUD values are preserved and frozen at database level', async () => {
     const row = (await db.query('SELECT * FROM probe_billing.guests WHERE id=$1', [legacy])).rows[0];

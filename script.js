@@ -1663,7 +1663,7 @@ async function lookupArchiveClues() {
   try {
     const cfToken = await acquireTurnstileToken('aux', 'turnstileContainerAux');
     if (!cfToken) throw new Error('Security check failed or timed out.');
-    const response = await fetch('/api/trace-archive', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+    const response = await fetch('/api/trace-archive', { method: 'POST', headers: probeEliteHeaders({ 'Content-Type': 'application/json' }),
       body: JSON.stringify({ profileUrl, handle, sourceId: pin.sourceId || 'manual', ...(overrideHost ? { overrideHost } : {}), cfToken }) });
     const data = await readApiResponse(response);
     if (!response.ok || !Array.isArray(data.clues)) throw new Error(data.error || 'Archive lookup unavailable.');
@@ -1841,7 +1841,7 @@ async function fetchPinnedDiscourseActivity() {
     if (!cfToken) throw new Error('Security check failed.');
     status.textContent = 'Requesting one capped public activity page…';
     const response = await fetch('/api/discourse-activity', {
-      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      method: 'POST', headers: probeEliteHeaders({ 'Content-Type': 'application/json' }),
       body: JSON.stringify({ sourceId: pin.sourceId || pin.name, username: pin.username, profileUrl: pin.url, cfToken }),
     });
     const data = await readApiResponse(response);
@@ -5479,4 +5479,105 @@ document.addEventListener('DOMContentLoaded', () => {
   // Fetch the sitekey ahead of time so it's ready the moment the widget
   // needs to be rendered (on Scan click) — the widget itself is mounted
   // lazily, not here, so it isn't shown before the user does anything.
+});
+
+function probeEliteHeaders(headers = {}) {
+  try {
+    const token = sessionStorage.getItem('probe_elite_token');
+    return token && /^[A-Za-z0-9_-]{43}$/.test(token)
+      ? { ...headers, 'x-probe-elite-token': token } : headers;
+  } catch (_) { return headers; }
+}
+if (typeof window !== 'undefined') window.probeEliteHeaders = probeEliteHeaders;
+
+document.addEventListener('DOMContentLoaded', () => {
+  const panel = document.getElementById('eliteAccessPanel');
+  if (!panel) return;
+  const form = document.getElementById('eliteApplicationForm');
+  const tokenInput = document.getElementById('eliteSessionToken');
+  const status = document.getElementById('eliteAccessStatus');
+  const tokenFromSession = () => {
+    try { return sessionStorage.getItem('probe_elite_token') || ''; } catch (_) { return ''; }
+  };
+  const saveToken = token => {
+    try {
+      if (token) sessionStorage.setItem('probe_elite_token', token);
+      else sessionStorage.removeItem('probe_elite_token');
+      return true;
+    } catch (_) { return false; }
+  };
+  fetch('/api/public-config', { cache: 'no-store', signal: AbortSignal.timeout(2500) })
+    .then(response => response.ok ? response.json() : Promise.reject(new Error('Unavailable')))
+    .then(config => {
+      if (config?.eliteAccessEnabled !== true) return;
+      panel.hidden = false;
+      tokenInput.value = tokenFromSession();
+    })
+    .catch(() => { panel.hidden = true; });
+  tokenInput?.addEventListener('change', () => {
+    const token = tokenInput.value.trim();
+    if (!token) { saveToken(''); return; }
+    if (!/^[A-Za-z0-9_-]{43}$/.test(token)) {
+      status.textContent = 'Applicant tokens must be 32-byte URL-safe tokens.';
+      return;
+    }
+    saveToken(token);
+    tokenInput.value = '';
+    status.textContent = 'Token saved in sessionStorage for this browser tab only.';
+  });
+  document.getElementById('eliteClearToken')?.addEventListener('click', () => {
+    saveToken('');
+    if (tokenInput) tokenInput.value = '';
+    status.textContent = 'Applicant token cleared from this tab.';
+  });
+  form?.addEventListener('submit', async event => {
+    event.preventDefault();
+    status.textContent = 'Complete the auxiliary security challenge to submit.';
+    try {
+      const cfToken = await acquireTurnstileToken('aux', 'turnstileContainerAux');
+      if (!cfToken) throw new Error('Security check failed.');
+      const response = await fetch('/api/elite/apply', {
+        method: 'POST', cache: 'no-store', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          name: document.getElementById('eliteApplicantName').value,
+          organisation: document.getElementById('eliteApplicantOrganisation').value,
+          purpose: document.getElementById('eliteApplicantPurpose').value,
+          acknowledged: document.getElementById('eliteApplicantAcknowledgement').checked,
+          cfToken,
+        }),
+      });
+      const payload = await response.json();
+      if (!response.ok || typeof payload.token !== 'string') throw new Error(payload.error || 'Application unavailable.');
+      if (!saveToken(payload.token)) {
+        status.textContent = `Application ${payload.application.id} submitted. Save this one-time token now: ${payload.token}`;
+        return;
+      }
+      if (tokenInput) tokenInput.value = '';
+      status.textContent = `Application ${payload.application.id} submitted as ${payload.application.status}. Save this one-time token now for use in a later browser session; it is not shown again and is stored only in this tab: ${payload.token}`;
+      form.reset();
+    } catch (error) {
+      status.textContent = `Application not submitted: ${String(error.message || 'service unavailable').slice(0, 180)}`;
+    }
+  });
+  document.getElementById('eliteCheckStatus')?.addEventListener('click', async () => {
+    const headers = probeEliteHeaders();
+    if (!headers['x-probe-elite-token']) { status.textContent = 'Enter your applicant token first.'; return; }
+    try {
+      const response = await fetch('/api/elite/status', { headers, cache: 'no-store' });
+      const payload = await response.json();
+      status.textContent = response.ok
+        ? `Application ${payload.application.id}: ${payload.application.status}.`
+        : payload.error || 'Application status unavailable.';
+    } catch (_) { status.textContent = 'Application status unavailable.'; }
+  });
+  document.getElementById('eliteViewAudit')?.addEventListener('click', async () => {
+    const headers = probeEliteHeaders();
+    if (!headers['x-probe-elite-token']) { status.textContent = 'Enter your applicant token first.'; return; }
+    try {
+      const response = await fetch('/api/elite/audit', { headers, cache: 'no-store' });
+      const payload = await response.json();
+      status.textContent = response.ok ? `Your audit records: ${JSON.stringify(payload.records)}`
+        : payload.error || 'Audit records unavailable.';
+    } catch (_) { status.textContent = 'Audit records unavailable.'; }
+  });
 });
