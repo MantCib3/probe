@@ -2176,8 +2176,11 @@ a.site-url::after { content: ' ↗'; font-size: 0.7rem; opacity: 0.6; }
   width: 300px;
   min-width: 220px;
   max-width: 480px;
+  max-height: calc(100dvh - 40px);
+  box-sizing: border-box;
   resize: horizontal;
-  overflow: hidden;
+  overflow-x: hidden;
+  overflow-y: auto;
   display: none;  /* toggled by JS */
 }
 

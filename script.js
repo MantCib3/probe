@@ -1320,7 +1320,7 @@ function makeDraggable(panel, handle) {
   document.addEventListener('mousemove', (e) => {
     if (!dragging) return;
     panel.style.left = Math.max(0, e.clientX - ox) + 'px';
-    panel.style.top  = Math.max(0, e.clientY - oy) + 'px';
+    panel.style.top  = Math.max(0, Math.min(window.innerHeight - panel.offsetHeight, e.clientY - oy)) + 'px';
   });
   document.addEventListener('mouseup', () => { dragging = false; });
 }
@@ -1896,17 +1896,28 @@ async function compareAvatars() {
       throw new Error(data.error || 'Unable to compare avatar images.');
     }
     const counts = { compared: 0, matched: 0, defaultSuppressed: 0, lowInformation: 0, unsupported: 0, unavailable: 0 };
+    const reasons = { invalid_url: 0, redirect_loop: 0, redirect_limit: 0, unsafe_redirect: 0,
+      http_error: 0, too_large: 0, timeout: 0, content_mismatch: 0, decode_error: 0,
+      network_error: 0, ineligible: 0, other: 0 };
+    const formats = { png: 0, jpeg: 0 };
+    const unsupportedFormats = { png: 0, jpeg: 0, webp: 0, gif: 0, svg: 0, avif: 0, other: 0 };
     const hashes = data.results.map(result => result && result.status === 'ok'
       && /^[0-9a-f]{16}$/.test(result.hash) && isIsoTimestamp(result.observedAt) ? result.hash : null);
     for (let index = 0; index < inputs.length; index++) {
       const result = data.results[index] || {};
       if (hashes[index]) {
         counts.compared++;
+        if (Object.hasOwn(formats, result.format)) formats[result.format]++;
         if (hashes.some((hash, other) => other !== index && hash && avatarHashDistance(hashes[index], hash) <= 10)) counts.matched++;
       } else if (result.status === 'default_suppressed') counts.defaultSuppressed++;
       else if (result.status === 'low_information') counts.lowInformation++;
-      else if (result.status === 'unsupported_format') counts.unsupported++;
-      else counts.unavailable++;
+      else if (result.status === 'unsupported_format') {
+        counts.unsupported++;
+        unsupportedFormats[Object.hasOwn(unsupportedFormats, result.format) ? result.format : 'other']++;
+      } else {
+        counts.unavailable++;
+        reasons[Object.hasOwn(reasons, result.reason) ? result.reason : 'other']++;
+      }
       const reference = contentPictureReference(inputs[index].pictureUrl);
       for (const pin of groups[index].pins) {
         if (!pinnedItems.includes(pin) || httpsUrl(pin.url) !== inputs[index].sourceUrl
@@ -1920,7 +1931,9 @@ async function compareAvatars() {
         await pinStore.putPin(pin);
       }
     }
-    status.textContent = `Compared ${counts.compared}; matched ${counts.matched}; default-suppressed ${counts.defaultSuppressed}; low-information ${counts.lowInformation}; unsupported ${counts.unsupported}; unavailable ${counts.unavailable}.`;
+    const breakdown = Object.entries(reasons).filter(([, count]) => count).map(([reason, count]) => `${reason} ${count}/${inputs.length}`).join(', ') || 'none';
+    const unsupported = Object.entries(unsupportedFormats).filter(([, count]) => count).map(([format, count]) => `${format} ${count}`).join(', ') || 'none';
+    status.textContent = `Compared ${counts.compared}; matched ${counts.matched}; default-suppressed ${counts.defaultSuppressed}; low-information ${counts.lowInformation}; unsupported ${counts.unsupported}; unavailable ${counts.unavailable}. Unavailable reasons (attempted ${inputs.length}): ${breakdown}. Hashed formats: png ${formats.png}/${counts.compared}, jpeg ${formats.jpeg}/${counts.compared}. Unsupported formats: ${unsupported}.`;
     renderContentClues();
   } catch (error) {
     status.textContent = error.message || 'Unable to compare avatar images.';
@@ -3803,6 +3816,7 @@ function initSidePanel() {
     panelOpen = true;
     panel.classList.add('sp-open');
     tabBtn.setAttribute('aria-expanded', 'true');
+    fitNotepadVertically();
   }
   function closePanel() {
     panelOpen = false;
@@ -3827,6 +3841,7 @@ function initSidePanel() {
       panel.style.right  = 'auto';
       panel.style.bottom = 'auto';
       panel.style.transform = '';
+      fitNotepadVertically();
       // Make drag bar the move handle; save position on mouseup
       if (detachBar) {
         makeDraggable(panel, detachBar);
@@ -3842,6 +3857,7 @@ function initSidePanel() {
       // Return to edge
       applyEdgePos(panel, currentEdge, currentPos);
       if (!panelOpen) closePanel();
+      else fitNotepadVertically();
       if (detachBtn) { detachBtn.textContent = '\u229e'; detachBtn.title = 'Detach from edge'; }
     }
   }
@@ -3882,6 +3898,7 @@ function initSidePanel() {
       : (e.clientX / W) * 100;
 
     applyEdgePos(panel, currentEdge, currentPos);
+    fitNotepadVertically();
   });
 
   tabBtn.addEventListener('pointerup', () => {
@@ -3896,6 +3913,17 @@ function initSidePanel() {
   });
 
   if (closeBtn) closeBtn.addEventListener('click', closePanel);
+
+  function fitNotepadVertically() {
+    if (!panel.classList.contains('sp-open')) return;
+    const detached = panel.classList.contains('detached');
+    if (!detached && panel.dataset.edge !== 'left' && panel.dataset.edge !== 'right') return;
+    const rect = panel.getBoundingClientRect();
+    const shift = rect.top < 0 ? -rect.top : rect.bottom > window.innerHeight ? window.innerHeight - rect.bottom : 0;
+    if (shift) panel.style.top = `${(detached ? rect.top : rect.top + rect.height / 2) + shift}px`;
+  }
+  window.addEventListener('resize', fitNotepadVertically);
+  if (typeof ResizeObserver !== 'undefined') new ResizeObserver(fitNotepadVertically).observe(panel);
 
   // ── Pin a URL from dork results ─────────────────────────────────────
   function addPinFromUrl(url, source) {

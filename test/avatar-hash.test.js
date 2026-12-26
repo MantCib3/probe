@@ -186,11 +186,15 @@ test('fetching rejects unsafe redirects, private DNS and response violations', a
     'https://image.example/missing': { status: 404 },
     'https://image.example/good': { body: png },
   });
-  for (const path of ['private', 'loop', 'one', 'large', 'length', 'mismatch', 'missing']) {
-    assert.equal((await fetchAvatarHash(`https://image.example/${path}`)).status, 'unavailable', path);
+  for (const [path, reason] of Object.entries({ private: 'unsafe_redirect', loop: 'redirect_loop',
+    one: 'redirect_limit', large: 'too_large', length: 'too_large', mismatch: 'content_mismatch', missing: 'http_error' })) {
+    const result = await fetchAvatarHash(`https://image.example/${path}`);
+    assert.equal(result.status, 'unavailable', path);
+    assert.equal(result.reason, reason);
+    if (path === 'missing') assert.equal(result.httpStatus, 404);
   }
-  assert.equal((await fetchAvatarHash('https://private.example/a')).status, 'unavailable');
-  assert.equal((await fetchAvatarHash('http://image.example/good')).status, 'unavailable');
+  assert.equal((await fetchAvatarHash('https://private.example/a')).reason, 'network_error');
+  assert.equal((await fetchAvatarHash('http://image.example/good')).reason, 'invalid_url');
   const credentialled = new URL('https://image.example/good#fragment');
   credentialled.username = 'fixture';
   credentialled.password = 'fixture';
@@ -198,7 +202,12 @@ test('fetching rejects unsafe redirects, private DNS and response violations', a
   assert.equal(requests.includes('https://127.0.0.1/secret'), false);
   assert.equal(requests.includes('https://image.example/five'), false);
   assert.equal(requests.includes('https://image.example/good'), true);
-  for (const path of ['svg', 'html']) assert.equal((await fetchAvatarHash(`https://image.example/${path}`)).status, 'unsupported_format');
+  for (const [path, format] of [['svg', 'svg'], ['html', 'other']]) {
+    const result = await fetchAvatarHash(`https://image.example/${path}`);
+    assert.equal(result.status, 'unsupported_format');
+    assert.equal(result.reason, 'unsupported_format');
+    assert.equal(result.format, format);
+  }
   const sourceUrl = 'https://source.example/user';
   await assert.rejects(hashAvatars(Array(13).fill({ pictureUrl: 'https://image.example/good', sourceUrl })), TypeError);
   await assert.rejects(hashAvatars([{ pictureUrl: 'http://image.example/good', sourceUrl }]), TypeError);
@@ -240,7 +249,7 @@ test('oversized dimensions and high-expansion PNG are rejected before decoding',
   });
 
   for (const path of ['huge-png', 'duplicate-header', 'inflate', 'huge-jpeg']) {
-    assert.equal((await fetchAvatarHash(`https://image.example/${path}`)).status, 'unavailable');
+    assert.equal((await fetchAvatarHash(`https://image.example/${path}`)).reason, 'decode_error');
   }
 });
 
@@ -264,9 +273,23 @@ test('JPEG decoding, alpha compositing and cancellation', async t => {
   assert.equal(result.width, 96);
   const controller = new AbortController();
   controller.abort();
-  assert.equal((await fetchAvatarHash('https://image.example/a', controller.signal)).status, 'unavailable');
+  assert.equal((await fetchAvatarHash('https://image.example/a', controller.signal)).reason, 'timeout');
   const batch = await hashAvatars([{ pictureUrl: 'https://image.example/a', sourceUrl: 'https://source.example/a' }], controller.signal);
   assert.equal(batch[0].status, 'unavailable');
+});
+
+test('unsupported formats use fixed tokens and never echo upstream headers', async t => {
+  mockUpstream(t, {
+    'https://image.example/webp': { headers: { 'content-type': 'image/webp; secret=example.test' } },
+    'https://image.example/gif': { headers: { 'content-type': 'image/gif' } },
+    'https://image.example/other': { headers: { 'content-type': 'image/example.test/secret' } },
+  });
+  for (const [path, format] of [['webp', 'webp'], ['gif', 'gif'], ['other', 'other']]) {
+    const result = await fetchAvatarHash(`https://image.example/${path}`);
+    assert.equal(result.reason, 'unsupported_format');
+    assert.equal(result.format, format);
+    assert.doesNotMatch(result.reason + result.format, /example|secret|https|[/:;]/);
+  }
 });
 
 test('batch limits concurrency across redirect destinations', async t => {
