@@ -10,7 +10,8 @@ const path = require('node:path');
 const { spawn } = require('node:child_process');
 const { once } = require('node:events');
 const test = require('node:test');
-const { handleRecursiveExpansion } = require('../lib/routes/recursive-expansion');
+const { handleRecursiveExpansion, signRecursiveLead } = require('../lib/routes/recursive-expansion');
+const { SITES } = require('../lib/config');
 const { acquireScanCapacity, releaseScanCapacity, MAX_ACTIVE_SCANS } = require('../lib/scan-scheduler');
 
 async function server(t) {
@@ -27,6 +28,40 @@ test('route validates consent and streams a bounded no-op expansion', async t =>
   const url = await server(t);
   const invalid = await request(url, { username: 'alice', seeds: [{ value: 'bob' }] });
   assert.equal(invalid.status, 400);
+  const unsignedDepthTwo = await request(url, { username: 'alice', seeds: [{
+    value: 'bob', confirmed: true, depth: 2, parent: 'carol', path: ['alice', 'carol', 'bob'],
+  }] });
+  assert.equal(unsignedDepthTwo.status, 400, 'deeper leads require their server-issued path token');
+  const bulk = await request(url, { username: 'alice',
+    seeds: [{ value: 'bob', confirmed: true }, { value: 'carol', confirmed: true }] });
+  assert.equal(bulk.status, 400, 'one request can confirm only one lead');
+  const invalidPath = await request(url, { username: 'alice', seeds: [{
+    value: 'alice', confirmed: true, depth: 1, parent: 'alice', path: ['alice', 'alice'],
+  }], cfToken: 'fixture' });
+  assert.equal(invalidPath.status, 200);
+  await invalidPath.text();
+  const malformedPath = await request(url, { username: 'alice', seeds: [{
+    value: 'alice', confirmed: true, depth: 1, parent: 'alice', path: ['other', 'alice'],
+  }] });
+  assert.equal(malformedPath.status, 400);
+  const recursiveNode = { value: 'bob', depth: 2, parent: 'carol', path: ['alice', 'carol', 'bob'] };
+  const token = signRecursiveLead('alice', recursiveNode);
+  const originalSites = SITES.splice(0, SITES.length);
+  try {
+    const checkedLead = await request(url, { username: 'alice', seeds: [{
+      ...recursiveNode, confirmed: true, confirmationToken: token,
+    }], cfToken: 'fixture' });
+    assert.equal(checkedLead.status, 200);
+    const checkedEvents = (await checkedLead.text()).trim().split('\n\n')
+      .map(line => JSON.parse(line.slice(6)));
+    assert.equal(checkedEvents.at(-1).type, 'finish');
+    const downgraded = await request(url, { username: 'alice', seeds: [{
+      value: 'bob', confirmed: true,
+    }], cfToken: 'fixture' });
+    assert.equal(downgraded.status, 400, 'a discovered descendant cannot be reset to depth one');
+  } finally {
+    SITES.push(...originalSites);
+  }
   const response = await request(url, { username: 'alice', seeds: [{ value: 'alice', confirmed: true }], cfToken: 'fixture' });
   assert.equal(response.status, 200);
   assert.match(response.headers.get('content-type'), /text\/event-stream/);
