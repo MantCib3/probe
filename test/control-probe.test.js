@@ -170,24 +170,33 @@ test('handleScan limits controls, discards control data, and includes honest don
     name: 'Control fixture', sourceId: 'control-fixture', category: 'test',
     url: 'https://example.test/{}',
   };
+  let fixtureSites = [fixtureSite];
   const config = require('../lib/config');
   config.SITES = [fixtureSite];
-  config.getScanSites = () => [fixtureSite];
+  config.getScanSites = () => fixtureSites;
   const scheduler = require('../lib/scan-scheduler');
+  const recordHealth = scheduler.recordSourceHealth;
+  const cooldownResult = scheduler.sourceCooldownResult;
+  const healthCalls = [];
   scheduler.reserveScanSlot = () => true;
   scheduler.refundScanSlot = () => {};
   scheduler.verifyTurnstile = async () => true;
   scheduler.acquireScanCapacity = () => ({ ready: Promise.resolve(true), cancel() {} });
   scheduler.releaseScanCapacity = () => {};
   scheduler.sourceCooldownResult = () => null;
-  scheduler.recordSourceHealth = () => {};
+  scheduler.recordSourceHealth = (...args) => {
+    healthCalls.push(args);
+    recordHealth(...args);
+  };
   const suppression = require('../lib/suppression');
   let suppressedControl = null;
   suppression.isSuppressed = name => name === suppressedControl;
   const controlModule = require('../lib/control-probe');
   const generate = controlModule.generateControlUsername;
   const generated = [];
+  let unavailable = false;
   controlModule.generateControlUsername = () => {
+    if (unavailable) return null;
     const next = ['blocked-control', 'safe-control'][generated.length] || 'safe-control';
     generated.push(next);
     return next;
@@ -195,6 +204,8 @@ test('handleScan limits controls, discards control data, and includes honest don
   const probeEngine = require('../lib/probe-engine');
   const calls = [];
   let controlStatus = 'found';
+  let primaryStatus = 'found';
+  let primaryReasons = ['site_expected_status'];
   probeEngine.probeWithDeadline = (site, username, deadline, options) => {
     calls.push({ username, deadline, options });
     const control = username !== 'primary-user';
@@ -207,22 +218,24 @@ test('handleScan limits controls, discards control data, and includes honest don
         profile: { displayName: 'hidden profile' }, clues: [{ clue: 'hidden clue' }],
       } : {
         name: site.name, category: site.category,
-        url: 'https://example.test/primary-user', status: 'found',
+        url: 'https://example.test/primary-user', status: primaryStatus,
         statusCode: 200, bodyHash: 'primary-body-hash', detectionMethod: 'http',
-        reasonCodes: ['site_expected_status'],
+        reasonCodes: primaryReasons,
       }),
     };
   };
   const scanWaves = require('../lib/scan-waves');
   scanWaves.engineWaveRequested = () => false;
   scanWaves.planScanWaves = () => ({
-    normal: { total: 1, queue: [fixtureSite], skipped: [] },
-    engine: { total: 0, queue: [], skipped: [] }, total: 1, scheduled: 1, skipped: 0,
+    normal: { total: fixtureSites.length, queue: fixtureSites, skipped: [] },
+    engine: { total: 0, queue: [], skipped: [] }, total: fixtureSites.length, scheduled: fixtureSites.length, skipped: 0,
   });
   scanWaves.runScanWaves = async (waves, options) => {
-    const result = await options.probe(fixtureSite);
-    options.onResult(result, fixtureSite, 1);
-    return 1;
+    for (const [index, site] of fixtureSites.entries()) {
+      const result = await options.probe(site);
+      options.onResult(result, site, index + 1);
+    }
+    return fixtureSites.length;
   };
   let followUps = 0;
   const followUpModule = require('../lib/scan-follow-up');
@@ -246,14 +259,28 @@ test('handleScan limits controls, discards control data, and includes honest don
   };
   const env = process.env;
   const prior = { PROBE_STAGING: env.PROBE_STAGING, PROBE_CONTROL_PROBE: env.PROBE_CONTROL_PROBE };
+  const seedHealth = blocks => {
+    recordHealth(fixtureSite, { status: 'found' });
+    for (let i = 0; i < blocks; i++) recordHealth(fixtureSite, { status: 'blocked' });
+    healthCalls.length = 0;
+  };
+  const assertTwoBlocksPreserved = () => {
+    assert.equal(cooldownResult(fixtureSite, 'primary-user'), null);
+    recordHealth(fixtureSite, { status: 'blocked' });
+    assert.ok(cooldownResult(fixtureSite, 'primary-user'));
+  };
   try {
     env.PROBE_STAGING = '1';
     delete env.PROBE_CONTROL_PROBE;
+    seedHealth(2);
     let events = await requestScan();
     const result = events.find(event => event.type === 'result');
     const done = events.find(event => event.type === 'done');
     assert.equal(result.status, 'unknown');
     assert.equal(result.reasonCodes.includes('control_probe_also_found'), true);
+    assert.equal(healthCalls.length, 1);
+    assert.equal(healthCalls[0][1].status, 'unknown');
+    assertTwoBlocksPreserved();
     assert.deepEqual(done.controlProbe, {
       enabled: true, eligible: 1, attempted: 1, demoted: 1, corroborated: 0,
       inconclusive: 0, unavailable: 0, capSkipped: 0,
@@ -267,16 +294,80 @@ test('handleScan limits controls, discards control data, and includes honest don
       `https://example.test/${encodeURIComponent(controlCall.username)}`)), false);
     assert.equal(events.some(event => JSON.stringify(event).includes('hidden-body-hash')), false);
 
+    for (const status of ['not_found', 'blocked', 'unknown', 'timeout']) {
+      seedHealth(2);
+      controlStatus = status;
+      events = await requestScan();
+      const outcome = status === 'not_found' ? 'control_not_found' : 'control_inconclusive';
+      assert.equal(events.find(event => event.type === 'result').status, 'found');
+      assert.equal(healthCalls.length, 1);
+      assert.equal(healthCalls[0][2], outcome);
+      if (status === 'not_found') {
+        recordHealth(fixtureSite, { status: 'blocked' });
+        assert.equal(cooldownResult(fixtureSite, 'primary-user'), null);
+      } else {
+        assertTwoBlocksPreserved();
+      }
+    }
+
+    seedHealth(2);
+    unavailable = true;
+    events = await requestScan();
+    assert.equal(events.find(event => event.type === 'result').status, 'found');
+    assert.equal(healthCalls.length, 1);
+    assert.equal(healthCalls[0][2], 'control_unavailable');
+    assertTwoBlocksPreserved();
+    unavailable = false;
+
+    seedHealth(2);
+    fixtureSites = Array.from({ length: 40 }, (_, index) => ({
+      ...fixtureSite, name: `Control fixture ${index}`, sourceId: `control-fixture-${index}`,
+    })).concat(fixtureSite);
+    controlStatus = 'found';
+    events = await requestScan();
+    assert.equal(events.filter(event => event.type === 'result').at(-1).status, 'found');
+    assert.equal(events.find(event => event.type === 'done').controlProbe.capSkipped, 1);
+    assert.equal(healthCalls.length, 41);
+    assert.equal(healthCalls.at(-1)[2], 'cap_reached');
+    assertTwoBlocksPreserved();
+    fixtureSites = [fixtureSite];
+
+    seedHealth(3);
+    events = await requestScan();
+    assert.equal(events.find(event => event.type === 'result').status, 'unknown');
+    assert.ok(cooldownResult(fixtureSite, 'primary-user'));
+
     env.PROBE_CONTROL_PROBE = '0';
     calls.length = 0;
+    seedHealth(2);
     events = await requestScan();
     assert.equal(calls.length, 1);
+    recordHealth(fixtureSite, { status: 'blocked' });
+    assert.equal(cooldownResult(fixtureSite, 'primary-user'), null);
     assert.deepEqual(events.find(event => event.type === 'done').controlProbe, {
       enabled: false, eligible: 0, attempted: 0, demoted: 0, corroborated: 0,
       inconclusive: 0, unavailable: 0, capSkipped: 0,
     });
 
     delete env.PROBE_CONTROL_PROBE;
+    primaryReasons = ['site_positive_message'];
+    seedHealth(2);
+    events = await requestScan();
+    assert.equal(events.find(event => event.type === 'result').status, 'found');
+    recordHealth(fixtureSite, { status: 'blocked' });
+    assert.equal(cooldownResult(fixtureSite, 'primary-user'), null);
+
+    primaryStatus = 'blocked';
+    seedHealth(2);
+    await requestScan();
+    assert.ok(cooldownResult(fixtureSite, 'primary-user'));
+    primaryStatus = 'not_found';
+    seedHealth(2);
+    await requestScan();
+    recordHealth(fixtureSite, { status: 'blocked' });
+    assert.equal(cooldownResult(fixtureSite, 'primary-user'), null);
+    primaryStatus = 'found';
+    primaryReasons = ['site_expected_status'];
     generated.length = 0;
     suppressedControl = 'blocked-control';
     calls.length = 0;
@@ -285,6 +376,7 @@ test('handleScan limits controls, discards control data, and includes honest don
     assert.equal(calls.some(call => call.username === 'safe-control'), true);
     assert.equal(events.some(event => JSON.stringify(event).includes('blocked-control')), false);
   } finally {
+    recordHealth(fixtureSite, { status: 'found' });
     controlModule.generateControlUsername = generate;
     suppressedControl = null;
     if (prior.PROBE_STAGING === undefined) delete env.PROBE_STAGING;
