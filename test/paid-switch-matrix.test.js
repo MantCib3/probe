@@ -136,13 +136,18 @@ test('all capture and Zyte switch combinations gate only their lane', async t =>
     reason: 'postpaid disabled', rates: [], prepaid };
   const site = { name: 'Fixture', sourceId: 'fixture', url: 'https://example.com/{}',
     checkMethod: 'message', positiveMsg: 'profile-marker', errorMsg: 'user not found' };
+  const screenshotData = Buffer.concat([Buffer.from([0xff, 0xd8]), Buffer.alloc(4092, 7),
+    Buffer.from([0xff, 0xd9])]).toString('base64');
+  const captured = { status: 200, headers: { 'content-type': 'text/html' },
+    body: '<title>Fixture profile</title>profile-marker', url: 'https://example.com/alice' };
+  let screenshotCalls = 0;
+  let zyteCalls = 0;
   const request = await fixtureServer(t, createBillingHandler({
-    config, store, stripe: {}, sites: [site],
+    env: {}, config, store, stripe: {}, sites: [site],
     suppression: { suppressionConfigured: () => true, isSuppressed: () => false },
-    captureTransport: async () => ({ status: 200,
-      headers: { 'content-type': 'text/html' },
-      body: '<title>Fixture profile</title>profile-marker',
-      url: 'https://example.com/alice' }),
+    captureTransport: async () => captured,
+    captureScreenshotFetch: async () => { screenshotCalls++; return { ...captured, screenshot: screenshotData }; },
+    captureZyteFetch: async () => { zyteCalls++; return captured; },
   }));
   const requestKey = randomUUID();
 
@@ -157,6 +162,11 @@ test('all capture and Zyte switch combinations gate only their lane', async t =>
           url: `https://example.com/alice-${capture}-${zyte}-screenshot` });
       if (!capture) assert.equal(screenshot.body.error, 'capture_disabled');
       else if (!zyte) assert.equal(screenshot.body.error, 'paid_zyte_disabled');
+      else {
+        assert.equal(screenshot.status, 200);
+        assert.equal(screenshot.body.path, 'zyte');
+        assert.equal(screenshot.body.screenshot, screenshotData);
+      }
       if (!capture || !zyte) {
         assert.equal(reserves, 0, 'disabled screenshot lane precedes reserve');
       }
@@ -167,6 +177,10 @@ test('all capture and Zyte switch combinations gate only their lane', async t =>
           sourceId: 'fixture', username: `alice-${capture}-${zyte}-hard` });
       if (!capture) assert.equal(hard.body.error, 'capture_disabled');
       else if (!zyte) assert.equal(hard.body.error, 'paid_zyte_disabled');
+      else {
+        assert.equal(hard.status, 200);
+        assert.equal(hard.body.path, 'zyte');
+      }
       if (!capture || !zyte) {
         assert.equal(reserves, 0, 'disabled hard lane precedes reserve');
       }
@@ -186,16 +200,19 @@ test('all capture and Zyte switch combinations gate only their lane', async t =>
       }
     }
   }
+  assert.equal(screenshotCalls, 1);
+  assert.equal(zyteCalls, 1);
 });
 
 test('flat switches and prepaid default off for staging and production', () => {
   for (const [name, identity, env] of [
-    ['staging', STAGING, { PROBE_ENVIRONMENT: 'staging', PROBE_STAGING: '1',
+    ['staging', STAGING, { NODE_ENV: 'test', PROBE_ENVIRONMENT: 'staging', PROBE_STAGING: '1',
       PAID_ORIGIN: STAGING.origin }],
     ['production', PRODUCTION, { PROBE_ENVIRONMENT: 'production', RENDER: '1',
       RENDER_SERVICE_NAME: 'probe', PAID_ORIGIN: PRODUCTION.origin }],
   ]) {
     const config = loadPrepaidConfig(env, identity);
+    assert.equal(config.identity?.environment, name);
     assert.equal(config.enabled, false, name);
     assert.equal(config.admissionEnabled, false, name);
     assert.equal(config.checkoutEnabled, false, name);

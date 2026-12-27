@@ -18,7 +18,7 @@ const { createBillingHandler, COOKIE, csrfFor, hash, webhookEventClass } =
 const { resolvePaidIdentity } = require('../lib/deployment-identity');
 const CONFIG_SITES = require('../sites.json').filter(site => site.sourceId === 'quora');
 
-const identity = resolvePaidIdentity({ PROBE_ENVIRONMENT: 'staging', PROBE_STAGING: '1' });
+const identity = resolvePaidIdentity({ NODE_ENV: 'test', PROBE_ENVIRONMENT: 'staging', PROBE_STAGING: '1' });
 const ORIGIN = identity.origin;
 const prepaidOn = { enabled: true, consentVersion: PREPAID_CONSENT_VERSION,
   creditsPerPack: 100, packPriceCents: 500, capCents: 1200, capMode: 'balance',
@@ -291,6 +291,7 @@ function prepaidEnv(t, cardPatch = {}, envPatch = {}) {
     prepaidNewGuestMaxPacks24h: 2, sources, ...cardPatch,
   }));
   return {
+    NODE_ENV: 'test',
     PROBE_ENVIRONMENT: 'staging',
     PROBE_STAGING: '1',
     PAID_PREPAID_ENABLED: '1',

@@ -9,7 +9,7 @@ const { createStripe, checkSandboxConfiguration, cardOnlyConfiguration, startPac
   completePack, processWebhook, refundParkedPack } = require('../lib/billing/stripe');
 
 const envs = [
-  { PROBE_ENVIRONMENT: 'staging', PROBE_STAGING: '1' },
+  { NODE_ENV: 'test', PROBE_ENVIRONMENT: 'staging', PROBE_STAGING: '1' },
   { PROBE_ENVIRONMENT: 'production', RENDER: '1', RENDER_SERVICE_NAME: 'probe' },
 ];
 const packId = 'c78b408d-1f93-4a05-ac77-9c8773a61e16';

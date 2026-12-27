@@ -8,7 +8,7 @@ const { checkAccounting, accountingCheckAllowed } = require('../scripts/billing-
 const { runRecoveryFixtures } = require('../scripts/billing-recovery-check');
 
 test('hosted accounting fixtures require exact staging identity and all spending gates off', () => {
-  const env = { PROBE_ENVIRONMENT: 'staging', PROBE_STAGING: '1', PAID_INFRA_ENABLED: '0',
+  const env = { NODE_ENV: 'test', PROBE_ENVIRONMENT: 'staging', PROBE_STAGING: '1', PAID_INFRA_ENABLED: '0',
     PAID_WORKER_ENABLED: '0', PAID_MONEY_PATH_VERIFIED: '0' };
   assert.equal(accountingCheckAllowed(env), true);
   for (const name of Object.keys(env)) {
@@ -57,7 +57,7 @@ test('real local PostgreSQL: cap race, durable recovery, reconciliation and webh
   // suppressed) instead of weakening the claim-time check. The hosted
   // accounting check keeps using the real environment and still fails
   // closed there if suppression is missing.
-  const settings = { PROBE_ENVIRONMENT: 'staging', PROBE_STAGING: '1', PAID_INFRA_ENABLED: '0', PAID_WORKER_ENABLED: '0',
+  const settings = { NODE_ENV: 'test', PROBE_ENVIRONMENT: 'staging', PROBE_STAGING: '1', PAID_INFRA_ENABLED: '0', PAID_WORKER_ENABLED: '0',
     PAID_MONEY_PATH_VERIFIED: '0', PAID_USD_MONEY_PATH_VERIFIED: '0',
     SUPPRESSION_HMAC_KEY: 'fixture-only-key', SUPPRESSION_HASHES: '', SUPPRESSION_FILE: '' };
   const previous = Object.fromEntries(Object.keys(settings).map(name => [name, process.env[name]]));

@@ -76,7 +76,7 @@ test('disabled and non-staging endpoints never initialize dependencies or spend'
   let calls = 0;
   const store = new Proxy({}, { get() { calls++; throw new Error('external dependency forbidden'); } });
   const request = await fixtureServer(t, createBillingHandler({
-    env: { PROBE_ENVIRONMENT: 'staging', PROBE_STAGING: '1' }, store, stripe: {} }));
+    env: { NODE_ENV: 'test', PROBE_ENVIRONMENT: 'staging', PROBE_STAGING: '1' }, store, stripe: {} }));
   assert.equal((await request('config')).body.enabled, false);
   assert.equal((await request('jobs', { method: 'POST', body: {} })).status, 503);
   for (const endpoint of ['replacement','recovery','resume','recovery-code','restore-session']) {
@@ -88,7 +88,7 @@ test('disabled and non-staging endpoints never initialize dependencies or spend'
   const other = await fixtureServer(t, createBillingHandler({ env: {}, store, stripe: {} }));
   assert.equal((await other('config')).status, 404);
   assert.equal(loadConfig({ PROBE_STAGING: '1', PAID_INFRA_ENABLED: '1' }, [site]).enabled, false);
-  assert.throws(() => createStripe({ PROBE_ENVIRONMENT: 'staging', PROBE_STAGING: '1',
+  assert.throws(() => createStripe({ NODE_ENV: 'test', PROBE_ENVIRONMENT: 'staging', PROBE_STAGING: '1',
     STRIPE_SECRET_KEY: 'sk_live_fixture' }, RESOLVED_STAGING_IDENTITY), /sandbox_key/);
 });
 test('billing handler logs safe database diagnostics and returns a generic error', async t => {
@@ -198,7 +198,7 @@ test('paid expansion IDs resolve only to their approved catalog targets and rate
     allocationPolicy: 'domain-window-equal-share-usd-v1', costBasis: 'pre-credit', measured: true,
     measurementReference: 'UNIT-TEST-ONLY-NOT-LAUNCH-RATES', creditMicros: config.creditMicros,
     thresholdMicros: config.thresholdMicros, minimumCents: 50, sources: rates }));
-  const env = { PROBE_ENVIRONMENT: 'staging', PROBE_STAGING: '1',
+  const env = { NODE_ENV: 'test', PROBE_ENVIRONMENT: 'staging', PROBE_STAGING: '1',
     PAID_INFRA_ENABLED: '1', PAID_MONEY_PATH_VERIFIED: '1',
     PAID_USD_MONEY_PATH_VERIFIED: '1', STRIPE_SECRET_KEY: 'sk_test_fixture',
     STRIPE_WEBHOOK_SECRET: 'whsec_fixture', ZYTE_API_KEY: 'fixture', DATABASE_URL: 'not-contacted',
@@ -270,7 +270,7 @@ test('real rate parser requires explicit gates, measured per-source USD rates, p
     measurementReference: 'UNIT-TEST-ONLY-NOT-LAUNCH-RATES', creditMicros: config.creditMicros,
     thresholdMicros: config.thresholdMicros, minimumCents: 50, sources: pilotRates };
   fs.writeFileSync(file, JSON.stringify(card));
-  const env = { PROBE_ENVIRONMENT: 'staging', PROBE_STAGING: '1',
+  const env = { NODE_ENV: 'test', PROBE_ENVIRONMENT: 'staging', PROBE_STAGING: '1',
     PAID_INFRA_ENABLED: '1', PAID_MONEY_PATH_VERIFIED: '1',
     PAID_USD_MONEY_PATH_VERIFIED: '1',
     STRIPE_SECRET_KEY: 'sk_test_fixture', STRIPE_WEBHOOK_SECRET: 'whsec_fixture', ZYTE_API_KEY: 'fixture',
@@ -504,7 +504,7 @@ test('Stripe account must be Australian with USD settlement before new hosted se
 });
 test('sandbox readiness retrieves only AU/USD configuration and never exposes identity or secrets', async () => {
   let calls = 0;
-  const identityEnv = { PROBE_ENVIRONMENT: 'staging', PROBE_STAGING: '1' };
+  const identityEnv = { NODE_ENV: 'test', PROBE_ENVIRONMENT: 'staging', PROBE_STAGING: '1' };
   const stripe = { accounts: { async retrieve() {
     calls++;
     return { country: 'AU', default_currency: 'aud', id: 'acct_private', email: 'private@example.com' };
@@ -571,7 +571,7 @@ test('locked billing accepts real signatures only for isolated sandbox setup fix
   const guestId = randomUUID();
   const setupId = randomUUID();
   const sdk = new Stripe('sk_test_fixture');
-  const env = { PROBE_ENVIRONMENT: 'staging', PROBE_STAGING: '1',
+  const env = { NODE_ENV: 'test', PROBE_ENVIRONMENT: 'staging', PROBE_STAGING: '1',
     PAID_INFRA_ENABLED: '0', PAID_WORKER_ENABLED: '0',
     PAID_MONEY_PATH_VERIFIED: '0', STRIPE_SECRET_KEY: 'sk_test_fixture', STRIPE_WEBHOOK_SECRET: 'whsec_fixture' };
   const event = { id: 'evt_acceptance', type: 'checkout.session.completed', livemode: false,

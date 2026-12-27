@@ -436,7 +436,7 @@ test('velocity for all guests, per-IP limit, config bound, concurrent and strand
   const sources = sites.map(site => ({ sourceId: site.sourceId, mode: 'http',
     hosts: [new URL(site.url.replaceAll('{}', 'probe')).hostname],
     supplierMicros: 5000, marginMicros: 25000 }));
-  const env = { PROBE_ENVIRONMENT: 'staging', PROBE_STAGING: '1',
+  const env = { NODE_ENV: 'test', PROBE_ENVIRONMENT: 'staging', PROBE_STAGING: '1',
     PAID_PREPAID_ENABLED: '1', STRIPE_SECRET_KEY: 'sk_test_fixture',
     STRIPE_WEBHOOK_SECRET: 'whsec_fixture', DATABASE_URL: 'postgres://fixture',
     PAID_ORIGIN: 'https://probe-staging.onrender.com', TURNSTILE_SECRET: 'fixture',

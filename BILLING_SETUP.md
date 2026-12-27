@@ -9,7 +9,10 @@ deployment, migration, live charge, or supplier request.
 - Set `PROBE_ENVIRONMENT` to `staging` or `production` on the matching
   service. Billing uses the shared paid identity resolver and fails closed on
   an unrecognized or contradictory identity. The private local staging helper
-  sets `PROBE_ENVIRONMENT=staging` for its process and restores it afterwards.
+  sets `PROBE_ENVIRONMENT=staging` and `NODE_ENV=development` for its
+  process and restores them afterwards. Hosted staging must also satisfy the
+  shared staging predicate, including `PROBE_STAGING=1` and the matching
+  service identity.
 - Identity and Stripe modes must agree:
 
   | Billing identity | Service | Canonical origin | Stripe key | Event `livemode` |

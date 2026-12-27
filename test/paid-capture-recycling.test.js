@@ -99,7 +99,7 @@ test('prepaid config loads capture rates and requires Zyte key; empty rates disa
       hosts: [new URL(s.url.replaceAll('{}', 'probe')).hostname],
       supplierMicros: 5000, marginMicros: 25000 })) };
   fs.writeFileSync(file, JSON.stringify(card));
-  const env = { PROBE_ENVIRONMENT: 'staging', PROBE_STAGING: '1',
+  const env = { NODE_ENV: 'test', PROBE_ENVIRONMENT: 'staging', PROBE_STAGING: '1',
     PAID_PREPAID_ENABLED: '1', STRIPE_SECRET_KEY: 'sk_test_fixture',
     STRIPE_WEBHOOK_SECRET: 'whsec_fixture', DATABASE_URL: 'postgres://fixture',
     ZYTE_API_KEY: 'fixture', PAID_ORIGIN: 'https://probe-staging.onrender.com',

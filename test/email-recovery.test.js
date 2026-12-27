@@ -340,7 +340,7 @@ test('email recovery: unconfigured mail fails closed at attach, generic at reque
   let calls = 0;
   const store = new Proxy({}, { get() { calls++; throw new Error('dependency forbidden'); } });
   const disabled = createBillingHandler({
-    env: { PROBE_ENVIRONMENT: 'staging', PROBE_STAGING: '1' }, store, stripe: {} });
+    env: { NODE_ENV: 'test', PROBE_ENVIRONMENT: 'staging', PROBE_STAGING: '1' }, store, stripe: {} });
   const server = http.createServer((req, res) => {
     void disabled(new URL(req.url, 'http://localhost').pathname, req, res);
   });

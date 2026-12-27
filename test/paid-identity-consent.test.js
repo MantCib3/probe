@@ -357,7 +357,7 @@ test('Brief G consent pin: rate card must match v3 (100 credits, balance cap)', 
   const sites = require('../sites.json').filter(site => site.sourceId === 'quora');
   const sources = sites.map(site => ({ sourceId: site.sourceId, mode: 'http',
     hosts: [new URL(site.url.replaceAll('{}', 'probe')).hostname] }));
-  const env = { PROBE_ENVIRONMENT: 'staging', PROBE_STAGING: '1',
+  const env = { NODE_ENV: 'test', PROBE_ENVIRONMENT: 'staging', PROBE_STAGING: '1',
     PAID_PREPAID_ENABLED: '1', STRIPE_SECRET_KEY: 'sk_test_fixture',
     STRIPE_WEBHOOK_SECRET: 'whsec_fixture', DATABASE_URL: 'postgres://fixture',
     ZYTE_API_KEY: 'fixture',

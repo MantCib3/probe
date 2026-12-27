@@ -48,7 +48,7 @@ if ($Action -eq 'Post') {
     if ($confirmation -ne 'probe-usd-post-staging') { throw 'Posting not confirmed. Nothing changed.' }
 }
 
-$names = @('DATABASE_URL', 'DATABASE_CA_CERT_PATH', 'PROBE_STAGING', 'PROBE_ENVIRONMENT', 'PAID_INFRA_ENABLED',
+$names = @('DATABASE_URL', 'DATABASE_CA_CERT_PATH', 'NODE_ENV', 'PROBE_STAGING', 'PROBE_ENVIRONMENT', 'PAID_INFRA_ENABLED',
     'PAID_WORKER_ENABLED', 'PAID_ALLOCATION_ENABLED', 'PAID_RECONCILIATION_ENABLED')
 $previous = @{}
 foreach ($name in $names) {
@@ -81,6 +81,7 @@ try {
     }
     $env:PROBE_STAGING = '1'
     $env:PROBE_ENVIRONMENT = 'staging'
+    $env:NODE_ENV = 'development'
     $env:PAID_INFRA_ENABLED = '0'
     if ($CaCertificatePath) {
         $env:DATABASE_CA_CERT_PATH = (Resolve-Path -LiteralPath $CaCertificatePath).Path

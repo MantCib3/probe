@@ -5,10 +5,10 @@ const assert = require('node:assert/strict');
 const { randomUUID, createHash } = require('node:crypto');
 const { acceptanceAllowed, runSetupAcceptance: runSetup, runPaymentAcceptance, assertAcceptanceEvent, TERMS_HASH } = require('../lib/billing/acceptance');
 const runSetupAcceptance = (pool, stripe, input) => runSetup(pool, stripe, input,
-  { PROBE_ENVIRONMENT: 'staging', PROBE_STAGING: '1' });
+  { NODE_ENV: 'test', PROBE_ENVIRONMENT: 'staging', PROBE_STAGING: '1' });
 
 test('sandbox acceptance requires disabled spending, test credentials and signing secret', () => {
-  const env = { PROBE_ENVIRONMENT: 'staging', PROBE_STAGING: '1', PAID_INFRA_ENABLED: '0', PAID_WORKER_ENABLED: '0',
+  const env = { NODE_ENV: 'test', PROBE_ENVIRONMENT: 'staging', PROBE_STAGING: '1', PAID_INFRA_ENABLED: '0', PAID_WORKER_ENABLED: '0',
     PAID_MONEY_PATH_VERIFIED: '0', STRIPE_SECRET_KEY: 'sk_test_fixture', STRIPE_WEBHOOK_SECRET: 'whsec_fixture' };
   assert.equal(acceptanceAllowed(env), true);
   for (const key of Object.keys(env)) assert.equal(acceptanceAllowed({ ...env, [key]: '' }), false);

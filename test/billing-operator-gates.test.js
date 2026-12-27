@@ -21,7 +21,7 @@ test('operator commands fail closed before database work on wrong identities', a
   await assert.rejects(reconcile(production, []), /allocation_posting_disabled/);
   await assert.rejects(runScrub({ ...production, RENDER_SERVICE_NAME: 'probe-staging' }), /Paid identity required/);
   await assert.rejects(runScrub(production), /DATABASE_URL/);
-  for (const identity of [production, { PROBE_ENVIRONMENT: 'staging', PROBE_STAGING: '1' }]) {
+  for (const identity of [production, { NODE_ENV: 'test', PROBE_ENVIRONMENT: 'staging', PROBE_STAGING: '1' }]) {
     // Both recognized identities reach the database configuration check.
     await assert.rejects(sweep(identity, []), /DATABASE_URL/);
   }

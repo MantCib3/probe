@@ -7,7 +7,7 @@ const { createPool } = require('../lib/billing/db');
 const { startScheduledScrub } = require('../scripts/billing-scrub');
 
 const env = () => ({
-  PROBE_ENVIRONMENT: 'staging', PROBE_STAGING: '1', PAID_INFRA_ENABLED: '0',
+  NODE_ENV: 'test', PROBE_ENVIRONMENT: 'staging', PROBE_STAGING: '1', PAID_INFRA_ENABLED: '0',
   DATABASE_URL: 'postgresql://postgres.project:example%21@pooler.example.test:5432/postgres',
   STRIPE_SECRET_KEY: 'sk_test_example', ZYTE_API_KEY: 'example',
 });

@@ -4,7 +4,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const { runSetupAcceptance: runSetup, assertAcceptanceEvent, TERMS_HASH, RECOVERY_GUEST } = require('../lib/billing/acceptance');
 const runSetupAcceptance = (pool, stripe, input) => runSetup(pool, stripe, input,
-  { PROBE_ENVIRONMENT: 'staging', PROBE_STAGING: '1' });
+  { NODE_ENV: 'test', PROBE_ENVIRONMENT: 'staging', PROBE_STAGING: '1' });
 const { randomUUID } = require('node:crypto');
 
 function fixture() {

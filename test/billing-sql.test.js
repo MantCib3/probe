@@ -391,7 +391,7 @@ test('embedded PostgreSQL executes migration, legacy freeze and exact allocation
 
   await t.test('private acceptance dispatches only two owned controls and posts/replays the same batch without Stripe', async () => {
     const guestId = randomUUID();
-    const env = { PROBE_ENVIRONMENT: 'staging', PROBE_STAGING: '1', PAID_INFRA_ENABLED: '0', PAID_WORKER_ENABLED: '0',
+    const env = { NODE_ENV: 'test', PROBE_ENVIRONMENT: 'staging', PROBE_STAGING: '1', PAID_INFRA_ENABLED: '0', PAID_WORKER_ENABLED: '0',
       PAID_MONEY_PATH_VERIFIED: '0', PAID_USD_MONEY_PATH_VERIFIED: '0', ZYTE_API_KEY: 'test-only' };
     const sites = [{ name: 'HackerOne', url: 'https://hackerone.com/{}' }];
     await db.query(`INSERT INTO probe_billing.guests
