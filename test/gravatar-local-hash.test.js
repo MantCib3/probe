@@ -13,6 +13,8 @@ const vm = require('node:vm');
 const hash = '84059b07d4be67b806386c0aad8070a23f18836bbaae342275dc0a83414c32ee';
 const { lookupGravatar } = require('../lib/gravatar');
 const { buildEmailPivots } = require('../lib/intel-probes');
+process.env.PROBE_STAGING = '1';
+process.env.STAGING_PROBE_KEY = 'a'.repeat(64);
 let dispatch;
 const original = http.createServer;
 http.createServer = callback => { dispatch = callback; return new EventEmitter(); };

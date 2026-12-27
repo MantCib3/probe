@@ -9,6 +9,7 @@ const { fetchLink, extractLinks, resolveLinks, safeUrl, sameProfile } = require(
 const { setLookupOverride } = require('../lib/net-guard');
 process.env.NODE_ENV = 'test';
 process.env.TURNSTILE_HOSTNAMES = 'fixture.example';
+process.env.PROBE_STAGING = '1';
 delete process.env.TURNSTILE_SECRET;
 const { handleLinkGraph } = require('../lib/routes/intel');
 

@@ -3,6 +3,8 @@
 const assert = require('node:assert/strict');
 const http = require('node:http');
 const { test } = require('node:test');
+process.env.PROBE_STAGING = '1';
+process.env.STAGING_PROBE_KEY = 'a'.repeat(64);
 const { probeWithDeadline } = require('../server');
 const { setTestHostAllowlist } = require('../lib/net-guard');
 const { httpHop, MAX_HTML_BYTES } = require('../lib/credit-capture');

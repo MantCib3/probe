@@ -271,6 +271,12 @@ test('truncation: early-stop httpHop, screenshot bytes, Zyte body flag', async t
 });
 
 test('eligibility and block patterns: undetectable, URL pin, free capture, suppression hook', async t => {
+  const previousStaging = process.env.PROBE_STAGING;
+  process.env.PROBE_STAGING = '1';
+  t.after(() => {
+    if (previousStaging === undefined) delete process.env.PROBE_STAGING;
+    else process.env.PROBE_STAGING = previousStaging;
+  });
   const manual = { ...site, sourceId: 'manual', name: 'Manual', undetectable: true };
   const a = fakeStore(5);
   const captureA = await captureServer(t, a.store, a.token, { sites: [manual],
@@ -380,7 +386,13 @@ test('S3: envelope truncation, redirect cap, deadline, screenshot validation', a
   assert.ok(validateScreenshot(JPEG) >= 2048);
 });
 
-test('S3: free-capture client IP and eviction; pin too-large message preserved', async () => {
+test('S3: free-capture client IP and eviction; pin too-large message preserved', async t => {
+  const previousStaging = process.env.PROBE_STAGING;
+  process.env.PROBE_STAGING = '1';
+  t.after(() => {
+    if (previousStaging === undefined) delete process.env.PROBE_STAGING;
+    else process.env.PROBE_STAGING = previousStaging;
+  });
   const { rateLimited, evictHits, hits, handleFreeCapture, MAX_TRACKED_IPS } =
     require('../lib/routes/free-capture');
   hits.clear();

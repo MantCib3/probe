@@ -1,5 +1,7 @@
 'use strict';
 
+process.env.PROBE_STAGING = '1';
+
 const assert = require('node:assert/strict');
 const test = require('node:test');
 const { classify } = require('../lib/classifier');
