@@ -2145,7 +2145,9 @@
     "category": "developer",
     "checkMethod": "message",
     "errorMsg": "\"type\":\"UserNotFound\"",
-    "expectedStatus": 200
+    "expectedStatus": 200,
+    "undetectable": true,
+    "caveat": "Profile responses cannot be distinguished from a shell without positive identity evidence; check manually."
   },
   {
     "name": "AtCoder",

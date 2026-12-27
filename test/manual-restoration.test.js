@@ -28,6 +28,29 @@ test('known unreliable sources stay manual rather than misclassify challenges or
   }
 });
 
+test('Codecademy remains manual and never requests or classifies a shell', async t => {
+  const site = sites.find(item => item.name === 'Codecademy');
+  assert.equal(site.undetectable, true);
+  assert.match(site.caveat, /shell.*positive identity evidence/);
+  assert.equal(site.url, 'https://www.codecademy.com/profiles/{}');
+  let requests = 0;
+  const upstream = http.createServer((req, res) => {
+    requests++;
+    res.end('<html><body>Welcome</body></html>');
+  });
+  await new Promise(resolve => upstream.listen(0, '127.0.0.1', resolve));
+  t.after(() => new Promise(resolve => upstream.close(resolve)));
+  const fixture = { ...site, checkUrl: `http://127.0.0.1:${upstream.address().port}/{}` };
+  for (const username of ['alice', 'madeup_handle_123']) {
+    const result = await probeWithDeadline(fixture, username, 3000).promise;
+    assert.equal(result.status, 'unknown');
+    assert.equal(result.statusCode, 0);
+    assert.deepEqual(result.reasonCodes, ['inconclusive_result']);
+    assert.equal(result.url, `https://www.codecademy.com/profiles/${username}`);
+  }
+  assert.equal(requests, 0);
+});
+
 test('Threads detects the early profile marker but abstains on login redirects', async t => {
   const site = sites.find(item => item.name === 'Threads');
   assert.ok(!site.undetectable);
