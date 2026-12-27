@@ -5593,10 +5593,10 @@ document.addEventListener('DOMContentLoaded', () => {
     .catch(() => {
       // Fallback counts — update if the automatic/manual site totals change.
       document.querySelectorAll('#heroCount, #siteCount, .step-count').forEach(el => {
-        el.textContent = '373';
+        el.textContent = '372';
       });
       document.querySelectorAll('.manual-count').forEach(el => {
-        el.textContent = '51';
+        el.textContent = '52';
       });
     });
 
