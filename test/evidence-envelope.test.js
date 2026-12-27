@@ -5,12 +5,25 @@ const assert = require('node:assert/strict');
 const crypto = require('node:crypto');
 const { classify, makeClassifiedResult, normalizeResult, CLASSIFIER_VERSION, EVIDENCE_SCHEMA_VERSION, LAB_RUNTIME_FINGERPRINT } = require('../server');
 const {
-  canonicalJson, evidenceHashFor, buildProvenance, attachEvidenceEnvelope, stripClues, verdictProjection,
+  CONFIDENCE_KIND, canonicalJson, evidenceHashFor, buildProvenance, attachEvidenceEnvelope, stripClues, verdictProjection,
 } = require('../lib/evidence-envelope');
 
 const context = { catalogueHash: 'a'.repeat(64), sourceId: 'fixture-source' };
 const checkedAt = '2026-10-02T00:00:00.000Z';
 const source = { name: 'Example', category: 'social', positiveMsg: 'Profile owner' };
+function assertNumericConfidenceIsLabeled(value, path = '$') {
+  if (Array.isArray(value)) {
+    value.forEach((item, index) => assertNumericConfidenceIsLabeled(item, `${path}[${index}]`));
+  } else if (value && typeof value === 'object') {
+    if (typeof value.confidence === 'number') {
+      assert.equal(value.confidenceKind, CONFIDENCE_KIND, `${path}.confidenceKind`);
+    }
+    for (const [key, item] of Object.entries(value)) {
+      assertNumericConfidenceIsLabeled(item, `${path}.${key}`);
+    }
+  }
+}
+
 function classifyFixture(overrides = {}, statusCode = 200, body = 'Profile owner: alice') {
   return classify({ ...source, ...overrides }, 'alice', 'https://example.test/alice', statusCode, {}, body, 'http');
 }
@@ -52,14 +65,52 @@ for (const [status, fixture] of fixtures) {
       source: { sourceId: context.sourceId, name: 'Example',
         url: typeof input.url === 'string' ? input.url : null,
         host: typeof input.url === 'string' ? 'example.test' : null },
-      decision: { status, confidence: result.confidence, reasonCodes: result.reasonCodes },
+      decision: { status, confidence: result.confidence, confidenceKind: CONFIDENCE_KIND, reasonCodes: result.reasonCodes },
     });
+    assert.equal(result.confidenceKind, CONFIDENCE_KIND);
     assert.deepEqual(input, before);
     assert.notEqual(result, input);
     assert.notEqual(result.evidence, input.evidence);
     assert.deepEqual(attachEvidenceEnvelope(result, context), result);
   });
 }
+
+test('raw results and verdict projections label evidence-strength buckets without changing decision data', () => {
+  const bucketFixtures = [
+    { status: 'found', confidence: 0.9, reasonCodes: ['site_positive_message'], bodyHash: 'body-09' },
+    { status: 'found', confidence: 0.72, reasonCodes: ['fixture_found_default'], bodyHash: 'body-072' },
+    { status: 'found', confidence: 0.68, reasonCodes: ['site_status_code_200'], bodyHash: 'body-068' },
+  ];
+  const results = bucketFixtures.map(fixture => normalizeResult({
+    name: 'Example', status: fixture.status, confidence: fixture.confidence,
+    reasonCodes: fixture.reasonCodes,
+    evidence: { schemaVersion: 2, checkedAt, method: 'http', statusCode: 200,
+      bodyHash: fixture.bodyHash, reasons: fixture.reasonCodes },
+  }, context));
+
+  assert.deepEqual(results.map(({ status, confidence, reasonCodes }) => ({ status, confidence, reasonCodes })),
+    bucketFixtures.map(({ status, confidence, reasonCodes }) => ({ status, confidence, reasonCodes })));
+  for (const [index, result] of results.entries()) {
+    const fixture = bucketFixtures[index];
+    const expectedHash = evidenceHashFor({
+      status: fixture.status, confidence: fixture.confidence, reasonCodes: fixture.reasonCodes,
+      method: 'http', statusCode: 200, bodyHash: fixture.bodyHash,
+      sourceId: context.sourceId, classifierVersion: CLASSIFIER_VERSION,
+      catalogueHash: context.catalogueHash,
+    });
+    assert.deepEqual(result.evidence, {
+      schemaVersion: 2, checkedAt, method: 'http', statusCode: 200,
+      bodyHash: fixture.bodyHash, reasons: fixture.reasonCodes,
+      classifierVersion: CLASSIFIER_VERSION, catalogueHash: context.catalogueHash,
+      evidenceHash: expectedHash,
+    });
+    assert.equal(result.provenance.evidenceHash, expectedHash);
+    assertNumericConfidenceIsLabeled({ result, projection: verdictProjection(result) });
+  }
+
+  const direct = makeClassifiedResult({}, 'found', ['fixture'], 0.9);
+  assertNumericConfidenceIsLabeled(direct);
+});
 
 test('hash uses exactly the documented fields with explicit nulls for missing values', () => {
   const expected = '{"bodyHash":null,"catalogueHash":null,"classifierVersion":null,"confidence":null,"handle":null,"method":null,"reasonCodes":null,"sourceId":null,"status":null,"statusCode":null}';
@@ -190,6 +241,7 @@ test('normalization preserves legacy fields and refreshes hashes after reason re
     name: 'Example', status: 'found', confidence: 0.9, reasonCodes: ['site_positive_message'],
     evidence: { checkedAt, method: 'http', statusCode: 200, bodyHash: 'abc', reasons: ['site_positive_message'] },
     extra: { retained: true },
+    confidenceKind: CONFIDENCE_KIND,
   };
   const result = normalizeResult(expected);
   assert.equal(result.evidence.catalogueHash, null);

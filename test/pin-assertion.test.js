@@ -171,6 +171,7 @@ test('pinning retains the assertion and unpinning deletes it', () => {
     'statusCode', 'detectionMethod', 'displayName', 'resolvedBy', 'verificationLabel']) {
     assert.deepEqual(saved[0][field], result[field], field);
   }
+  assert.equal(saved[0].confidenceKind, 'uncalibrated_evidence_strength_bucket');
   assert.deepEqual({ ...saved[0].provenance }, { ...result.provenance, caseId: saved[0].caseId });
   assert.ok(saved[0].caseId);
   assert.ok(saved[0].localId);
