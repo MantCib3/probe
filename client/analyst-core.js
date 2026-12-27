@@ -2962,7 +2962,7 @@ function buildCaseBundle(mode = 'full') {
     generatedAt: new Date().toISOString(),
     pins,
     captures: captureEntries,
-    notes: `${screenshotOmissionNotice} ${observationNote} Confidence in this source's status only. It does not show that accounts belong to the same person.`,
+    notes: `${screenshotOmissionNotice} ${observationNote} Evidence concerns this source's status only. It does not show that accounts belong to the same person. Numeric confidence values are uncalibrated evidence-strength buckets, not probabilities.`,
   };
   const historicalOrigins = [
     pins.flatMap(pin => (pin.archiveClues || []).map(clue => clue?.provenance?.sourceUrl)),

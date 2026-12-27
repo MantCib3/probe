@@ -83,35 +83,45 @@ for (const filename of ['script.js', 'script.min.js']) {
     }
   });
 
-  test(`${filename}: per-source status confidence is qualified and never aggregated`, () => {
+  test(`${filename}: status evidence is reason-based, qualified and never aggregated`, () => {
     const fixtures = [
-      { name: 'Found source', category: 'social', status: 'found', confidence: 1,
-        reasonCodes: ['fixture_found'], evidence: { checkedAt: '2026-01-01T00:00:00Z', method: 'http', statusCode: 200 } },
-      { name: 'Missing source', category: 'social', status: 'not_found', confidence: 0.3,
-        reasonCodes: ['fixture_not_found'], evidence: { checkedAt: '2026-01-02T00:00:00Z', method: 'http', statusCode: 404 } },
-      { name: 'Unknown source', category: 'social', status: 'unknown', confidence: 0.5,
-        reasonCodes: ['fixture_unknown'], evidence: { checkedAt: '2026-01-03T00:00:00Z', method: 'http', statusCode: 503 } },
+      { name: 'Marker', category: 'social', status: 'found', confidence: 0.9,
+        reasonCodes: ['site_positive_message'], evidence: { checkedAt: '2026-01-01T00:00:00Z', method: 'http', statusCode: 200 } },
+      { name: 'Expected', category: 'social', status: 'found', confidence: 0.9,
+        reasonCodes: ['site_expected_status'], evidence: { checkedAt: '2026-01-02T00:00:00Z', method: 'http', statusCode: 200 } },
+      { name: 'Redirect', category: 'social', status: 'found', confidence: 0.72,
+        reasonCodes: ['site_auth_redirect_found'], evidence: { checkedAt: '2026-01-03T00:00:00Z', method: 'http', statusCode: 302 } },
+      { name: 'Status', category: 'social', status: 'found', confidence: 0.68,
+        reasonCodes: ['skip_body_check_enabled'], evidence: { checkedAt: '2026-01-03T00:00:00Z', method: 'http', statusCode: 200 } },
+      { name: 'Unknown', category: 'social', status: 'unknown', confidence: 0.3,
+        reasonCodes: ['control_probe_also_found', 'site_expected_status'], evidence: { method: 'http', statusCode: 200 } },
     ];
+    const labels = ['Positive account signal', 'Expected-status signal', 'Redirect signal', 'Status-only signal', 'Cannot decide'];
     const verdictSnapshot = JSON.stringify(fixtures.map(({ status, confidence, reasonCodes, evidence }) =>
       ({ status, confidence, reasonCodes, evidence })));
     for (const [index, fixture] of fixtures.entries()) {
       const card = vm.runInContext(`makeCard(${JSON.stringify(fixture)})`, context);
-      assert.match(card.innerHTML, /Status confidence: (100|30|50)%/);
-      assert.match(card.innerHTML, /Confidence in this source's status only/);
+      assert.ok(card.innerHTML.includes(`Status evidence: ${labels[index]}`));
+      assert.match(card.innerHTML, /Evidence concerns this source&#39;s status only/);
       assert.match(card.innerHTML, /does not show that accounts belong to the same person/);
       assert.doesNotMatch(card.innerHTML.replace(/does not show that accounts belong to the same person/gi, ''),
         /same person|identity confidence|verified match|confirmed identity|\bcertain\b/i);
       vm.runInContext(`results = ${JSON.stringify(fixtures)}; renderEvidenceForResult(${index})`, context);
       const evidence = vm.runInContext('evidencePanel.textContent', context);
-      assert.match(evidence, /Status confidence: (100|30|50)%/);
-      assert.match(evidence, /Confidence in this source's status only/);
+      assert.ok(evidence.includes(`Status evidence: ${labels[index]}`));
+      assert.match(evidence, /Evidence concerns this source's status only/);
       assert.match(evidence, /does not show that accounts belong to the same person/);
+      assert.doesNotMatch(card.innerHTML + evidence, /Status confidence:\s*\d+%/);
     }
+    assert.match(vm.runInContext(`humanizeReasons(['site_positive_message'], 'not_found')[0]`, context), /not found/);
+    assert.match(vm.runInContext(`humanizeReasons(['site_expected_status'], 'found')[0]`, context), /Expected status matched/);
 
     const csv = vm.runInContext(`buildCsvRows(${JSON.stringify(fixtures)})`, context);
     const [note, header, ...rows] = csv.split('\r\n');
     assert.match(note, /^# This export records what a page showed at the time of the check;/);
-    assert.match(header, /Status confidence \(%\)/);
+    assert.match(header, /Uncalibrated evidence-strength bucket \(not a probability\)/);
+    assert.match(note, /uncalibrated evidence-strength buckets, not probabilities/);
+    assert.doesNotMatch(csv, /Status confidence:\s*\d+%/);
     assert.equal(rows.length, fixtures.length);
     assert.doesNotMatch(header, /overall|average|aggregate|identity.?score|match.?score/i);
     assert.equal((JSON.stringify(fixtures.map(({ status, confidence }) => ({ status, confidence })))
@@ -124,7 +134,8 @@ for (const filename of ['script.js', 'script.min.js']) {
       downloadText = text => { globalThis.__download = text; };
       exportJson()`, context);
     download = JSON.parse(vm.runInContext('globalThis.__download', context));
-    assert.match(download.statusConfidenceNote, /Confidence in this source's status only/);
+    assert.match(download.statusConfidenceNote, /Evidence concerns this source's status only/);
+    assert.match(download.statusConfidenceNote, /uncalibrated evidence-strength buckets, not probabilities/);
     assert.deepEqual(download.results.map(({ status, confidence, reasonCodes, evidence }) =>
       ({ status, confidence, reasonCodes, evidence })), fixtures.map(({ status, confidence, reasonCodes, evidence }) =>
       ({ status, confidence, reasonCodes, evidence })));
