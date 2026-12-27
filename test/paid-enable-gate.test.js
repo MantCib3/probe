@@ -15,14 +15,16 @@ const { loadPrepaidConfig, PREPAID_CONSENT_VERSION, CONSENT_VERSION,
   APPROVED_SOURCE_IDS } = require('../lib/billing/config');
 const { createBillingHandler, COOKIE, csrfFor, hash, webhookEventClass } =
   require('../lib/routes/billing');
+const { resolvePaidIdentity } = require('../lib/deployment-identity');
 const CONFIG_SITES = require('../sites.json').filter(site => site.sourceId === 'quora');
 
-const ORIGIN = 'https://staging.example.test';
+const identity = resolvePaidIdentity({ PROBE_ENVIRONMENT: 'staging', PROBE_STAGING: '1' });
+const ORIGIN = identity.origin;
 const prepaidOn = { enabled: true, consentVersion: PREPAID_CONSENT_VERSION,
   creditsPerPack: 100, packPriceCents: 500, capCents: 1200, capMode: 'balance',
-  newGuestMaxPacks24h: 2, origin: ORIGIN };
+  newGuestMaxPacks24h: 2, origin: ORIGIN, identity, admissionEnabled: true, checkoutEnabled: true };
 const prepaidOff = { enabled: false, consentVersion: PREPAID_CONSENT_VERSION,
-  packPriceCents: 500, capCents: 1200 };
+  packPriceCents: 500, capCents: 1200, identity };
 
 async function fixtureServer(t, handler) {
   const server = http.createServer((req, res) => {
@@ -51,7 +53,7 @@ function forbiddenStore() {
 
 test('prepaid-only deployment returns 503 for every postpaid route before handler work', async t => {
   const { store, state } = forbiddenStore();
-  const config = { staging: true, enabled: false, origin: ORIGIN, rates: [],
+  const config = { identity, staging: true, enabled: false, origin: ORIGIN, rates: [],
     reason: 'postpaid disabled', prepaid: prepaidOn };
   const request = await fixtureServer(t, createBillingHandler({ config, store, stripe: {} }));
   for (const route of ['setup', 'replacement', 'recovery', 'resume', 'revoke', 'cap', 'jobs']) {
@@ -69,7 +71,7 @@ test('prepaid-only deployment returns 503 for every postpaid route before handle
 
 test('postpaid-only deployment returns 503 for every prepaid route before handler work', async t => {
   const { store, state } = forbiddenStore();
-  const config = { staging: true, enabled: true, origin: ORIGIN, rates: [],
+  const config = { identity, staging: true, enabled: true, origin: ORIGIN, rates: [],
     consentVersion: CONSENT_VERSION, termsHash: 'a'.repeat(64), prepaid: prepaidOff };
   const request = await fixtureServer(t, createBillingHandler({ config, store, stripe: {} }));
   for (const route of ['pack', 'capture', 'recovery-email',
@@ -86,7 +88,7 @@ test('postpaid-only deployment returns 503 for every prepaid route before handle
 
 test('both surfaces disabled: shared routes 503, config still readable', async t => {
   const { store, state } = forbiddenStore();
-  const config = { staging: true, enabled: false, origin: ORIGIN, rates: [],
+  const config = { identity, staging: true, enabled: false, origin: ORIGIN, rates: [],
     reason: 'disabled', prepaid: prepaidOff };
   const request = await fixtureServer(t, createBillingHandler({ config, store, stripe: {} }));
   for (const route of ['session', 'recovery-code', 'restore-session']) {
@@ -141,7 +143,7 @@ const signed = event => {
 };
 
 test('prepaid-only webhook: postpaid events 503, prepaid close-out still processed', async t => {
-  const config = { staging: true, enabled: false, origin: ORIGIN, rates: [],
+  const config = { identity, staging: true, enabled: false, origin: ORIGIN, rates: [],
     reason: 'postpaid disabled', prepaid: prepaidOn };
   const { request, revoked } = await webhookFixture(t, config);
   const postpaid = await request('/api/paid/webhook', signed({
@@ -158,7 +160,7 @@ test('prepaid-only webhook: postpaid events 503, prepaid close-out still process
 });
 
 test('prepaid disabled (rollback): signed prepaid webhook still closes out, postpaid stays gated', async t => {
-  const config = { staging: true, enabled: false, origin: ORIGIN, rates: [],
+  const config = { identity, staging: true, enabled: false, origin: ORIGIN, rates: [],
     reason: 'disabled', prepaid: prepaidOff };
   const { request, revoked } = await webhookFixture(t, config);
   const dispute = await request('/api/paid/webhook', signed({
@@ -186,7 +188,7 @@ test('missing termsHash is rejected explicitly on consent routes', async t => {
     async prepareSetup() { setupCalls++; throw new Error('must not be called'); },
     async resume() { setupCalls++; throw new Error('must not be called'); },
   };
-  const config = { staging: true, enabled: true, origin: ORIGIN, rates: [],
+  const config = { identity, staging: true, enabled: true, origin: ORIGIN, rates: [],
     consentVersion: CONSENT_VERSION, termsHash: 'a'.repeat(64), prepaid: prepaidOff };
   const request = await fixtureServer(t, createBillingHandler({ config, store, stripe: {} }));
   const headers = { origin: ORIGIN, cookie: `${COOKIE}=${token}`,
@@ -208,18 +210,24 @@ test('missing termsHash is rejected explicitly on consent routes', async t => {
 test('pack purchase requires a fresh paid-action Turnstile token before Checkout', async t => {
   const token = 'p'.repeat(43);
   const owner = { id: randomUUID(), currency: 'usd', csrf_hash: hash(csrfFor(token)), recovery_code_hash: 'confirmed' };
+  const purchase = { id: randomUUID(), guest_id: owner.id, state: 'ready', credits: 100,
+    checkout_id: 'cs_fixture', checkout_url: 'https://checkout.stripe.com/c/pay/fixture' };
   const verifyCalls = [];
   let prepared = 0;
   const store = {
     async authenticate() { return owner; },
     async preparePackPurchase() {
       prepared++;
-      return { state: 'ready', checkout_url: 'https://checkout.stripe.com/c/pay/fixture' };
+      return purchase;
     },
   };
-  const config = { staging: true, enabled: false, origin: ORIGIN, rates: [], prepaid: prepaidOn };
+  const config = { identity, staging: true, enabled: false, origin: ORIGIN, rates: [], prepaid: prepaidOn };
+  const stripe = { checkout: { sessions: { retrieve: async id => ({
+    id, livemode: false, mode: 'payment', status: 'open', url: purchase.checkout_url,
+    metadata: { probe_pack: purchase.id, probe_guest: owner.id, probe_credits: '100' },
+  }) } } };
   const request = await fixtureServer(t, createBillingHandler({
-    config, store, stripe: {},
+    config, store, stripe,
     notifyOperator: async () => {},
     verifyToken: async (value, ip, action, options) => {
       verifyCalls.push({ value, action, options });
@@ -254,7 +262,7 @@ test('paid session Turnstile verification also requires the exact action', async
     async authenticate() { return null; },
     async createGuest() {},
   };
-  const config = { staging: true, enabled: false, origin: ORIGIN, rates: [], prepaid: prepaidOn };
+  const config = { identity, staging: true, enabled: false, origin: ORIGIN, rates: [], prepaid: prepaidOn };
   const request = await fixtureServer(t, createBillingHandler({
     config, store, stripe: {},
     verifyToken: async (value, ip, action, options) => {
@@ -283,6 +291,8 @@ function prepaidEnv(t, cardPatch = {}, envPatch = {}) {
     prepaidNewGuestMaxPacks24h: 2, sources, ...cardPatch,
   }));
   return {
+    PROBE_ENVIRONMENT: 'staging',
+    PROBE_STAGING: '1',
     PAID_PREPAID_ENABLED: '1',
     STRIPE_SECRET_KEY: 'sk_test_fixture',
     STRIPE_WEBHOOK_SECRET: 'whsec_fixture',
@@ -294,16 +304,16 @@ function prepaidEnv(t, cardPatch = {}, envPatch = {}) {
     PAID_PREPAID_MIGRATIONS_VERIFIED: '1',
     PAID_ORIGIN: ORIGIN,
     TURNSTILE_SECRET: 'fixture',
-    TURNSTILE_HOSTNAMES: 'staging.example.test',
+    TURNSTILE_HOSTNAMES: 'probe-staging.onrender.com',
     PAID_RATE_CONFIG_PATH: file,
     ...envPatch,
   };
 }
-function captureConfig(env, staging = true) {
+function captureConfig(env) {
   const lines = [];
   const original = console.error;
   console.error = (...args) => lines.push(args.join(' '));
-  try { return { config: loadPrepaidConfig(env, staging, CONFIG_SITES), lines }; }
+  try { return { config: loadPrepaidConfig(env, identity, CONFIG_SITES), lines }; }
   finally { console.error = original; }
 }
 
@@ -314,11 +324,11 @@ test('prepaid config enables only when every prerequisite is present and pinned'
   assert.equal(config.capMode, 'balance');
   assert.deepEqual(config.failedPrerequisites, []);
   assert.deepEqual(lines, []);
-  // Flag off or non-staging: silently off, no log noise.
+  // Flag off is silent; an invalid deployment identity also disables prepaid.
   const off = captureConfig({ ...prepaidEnv(t), PAID_PREPAID_ENABLED: '0' });
   assert.equal(off.config.enabled, false);
   assert.deepEqual(off.lines, []);
-  assert.equal(captureConfig(prepaidEnv(t), false).config.enabled, false);
+  assert.equal(captureConfig(prepaidEnv(t, {}, { PROBE_ENVIRONMENT: 'invalid' })).config.enabled, false);
 });
 
 test('prepaid config names each failed prerequisite without secret values', t => {
