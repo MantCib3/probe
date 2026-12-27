@@ -23,10 +23,15 @@ reason rewrites. It does not interpret clues or change a verdict.
 | `provenance.source.name` | Result `source`, else `name`, else prior provenance name, else `null` |
 | `provenance.source.url` | First valid http(s) URL from context (`sourceUrl`/`profileUrl`/`url`), result (`url`/`profileUrl`), else prior provenance, credentials stripped, else `null`; always `null` for suppressed results |
 | `provenance.source.host` | Hostname of `provenance.source.url`, else context/result/prior host, else `null` |
-| `provenance.decision` | Snapshot of `status`, status-only `confidence`, copied `reasonCodes` array |
+| `confidenceKind` | `uncalibrated_evidence_strength_bucket` beside every numeric result confidence |
+| `provenance.decision` | Snapshot of `status`, status-only `confidence`, its `confidenceKind`, and copied `reasonCodes` array |
 
-`confidence` is confidence in this source's status only. It does not show that
-accounts belong to the same person.
+Numeric `confidence` values are uncalibrated fixed evidence-strength buckets,
+not measured probabilities. `confidenceKind` appears at the same object level
+as every numeric result confidence, including `provenance.decision.confidence`.
+The numeric `confidence` and `confidence` hash input remain unchanged;
+`confidenceKind` is additive and is not a hash input. The value concerns this
+source's status only. It does not show that accounts belong to the same person.
 Evidence v2 and its `confidence` key remain unchanged. Exports state that they
 record what a page showed at check time and do not establish who controlled an
 account. Scan JSON carries `observationNote`; case bundles include the wording

@@ -626,7 +626,7 @@ const STATUS_LABEL = {
   found       : 'FOUND',
   not_found   : 'NOT FOUND',
   skipped     : 'SKIPPED',
-  deleted     : 'DELETED',
+  deleted     : 'SOURCE REPORTED DELETED/SUSPENDED',
   error       : 'ERROR',
   timeout     : 'TIMEOUT',
   unknown     : 'UNKNOWN',
@@ -652,7 +652,7 @@ const REASON_LABEL = {
   username_format_incompatible: 'Username format not valid for this platform',
   probe_timeout: 'Site did not respond within 15 seconds',
   body_guard_username_match: 'Username matched on page',
-  body_guard_no_username_match: 'Profile loaded but username was not confirmed',
+  body_guard_no_username_match: 'Username was not detected in the response',
   site_positive_message: 'Site-specific positive signal matched',
   site_positive_message_missing: 'Required profile signal absent - cannot confirm account',
   site_positive_message_missing_incomplete_body: 'Response ended before the profile signal could be confirmed',
@@ -668,8 +668,8 @@ const REASON_LABEL = {
   redirect_bot_challenge: 'Redirected to a bot-check page',
   body_authentication_required: 'Page requires authentication - account existence is unclear',
   body_rate_limited: 'Page reports rate limiting',
-  site_auth_redirect_found: 'Source-specific login redirect confirms the account',
-  site_auth_redirect_not_found: 'Source-specific login redirect confirms the account is missing',
+  site_auth_redirect_found: 'Source-specific login redirect treated as an account-present signal',
+  site_auth_redirect_not_found: 'Source-specific login redirect treated as an account-missing signal',
   control_probe_also_found: 'A made-up username also appeared present on this source, so this result could not be confirmed — manual check needed',
   adapter_json_positive: "The site's data feed showed the account exists (JSON evidence matched)",
   adapter_json_negative: "The site's data feed showed the account does not exist (JSON evidence matched)",
@@ -680,7 +680,10 @@ const REASON_LABEL = {
   adapter_head_expected_status: 'Header-only reply matched the verified status for this site',
   adapter_head_status_unexpected: 'Header-only reply did not match the verified status for this site',
   invalid_source_request: 'Source request configuration could not be used',
-  skip_body_check_enabled: 'Direct profile response accepted',
+  site_expected_status: 'Expected status matched; no missing or blocked pattern was reported',
+  site_status_code_200: 'HTTP 200 matched; no missing or blocked pattern was reported',
+  site_redirect_found: 'Source-specific redirect treated as an account-present signal',
+  skip_body_check_enabled: 'HTTP 200 matched; username body check was skipped',
   username_present_in_body: 'Username explicitly present in page content',
   username_missing_in_body: 'Username missing from expected page content',
   title_not_found_pattern: 'Page title indicates account not found',
@@ -953,6 +956,12 @@ async function restorePins() {
     for (const pin of pins) {
       const legacyKey = pin.key && pin.key !== pin.localId ? pin.key : null;
       pin.legacyKey = legacyKey;
+      if (typeof pin.confidence === 'number') {
+        pin.confidenceKind = 'uncalibrated_evidence_strength_bucket';
+      }
+      if (typeof pin.provenance?.decision?.confidence === 'number') {
+        pin.provenance.decision.confidenceKind = 'uncalibrated_evidence_strength_bucket';
+      }
       if (typeof ensurePinId === 'function') ensurePinId(pin);
       else if (!pin.localId) pin.localId = `pin-${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
       pin.key = pin.localId;
@@ -1162,7 +1171,8 @@ function setResearchOpen(open) {
 
 function statusBadgeHtml(status) {
   const label = STATUS_LABEL[status] || String(status || 'unknown').toUpperCase();
-  return `<span class="status-badge ${escHtml(status || 'unknown')}" role="img" aria-label="${escHtml(label)}" title="${escHtml(label)}">${escHtml(label)}</span>`;
+  const help = status === 'deleted' ? 'The source page reported deleted or suspended at check time; this is not proof of deletion.' : label;
+  return `<span class="status-badge ${escHtml(status || 'unknown')}" role="img" aria-label="${escHtml(help)}" title="${escHtml(help)}">${escHtml(label)}</span>`;
 }
 
 function categoryBadgeHtml(category = 'misc') {
@@ -1204,8 +1214,26 @@ function saveCaseNotes(html) {
   return true;
 }
 
-function humanizeReasons(reasonCodes = []) {
-  return reasonCodes.map(code => REASON_LABEL[code] || code.replace(/_/g, ' '));
+function humanizeReasons(reasonCodes = [], status) {
+  return reasonCodes.map(code => code === 'site_positive_message' && status !== 'found'
+    ? 'Required account-present marker was not found'
+    : REASON_LABEL[code] || code.replace(/_/g, ' '));
+}
+
+const STATUS_EVIDENCE_NOTE = "Evidence concerns this source's status only. It does not show that accounts belong to the same person.";
+const STATUS_BUCKET_NOTE = 'Numeric confidence values are uncalibrated evidence-strength buckets, not probabilities.';
+
+function statusEvidenceStrength(result) {
+  const reasons = Array.isArray(result.reasonCodes) ? result.reasonCodes : [];
+  if (result.status === 'unknown' || result.status === 'skipped' || result.status === 'error') return 'Cannot decide';
+  if (reasons.some(code => ['site_auth_redirect_found', 'site_auth_redirect_not_found', 'site_redirect_found'].includes(code))) return 'Redirect signal';
+  if (result.status === 'found') {
+    if (reasons.includes('site_expected_status')) return 'Expected-status signal';
+    if (reasons.some(code => ['site_status_code_200', 'skip_body_check_enabled', 'adapter_head_expected_status'].includes(code))) return 'Status-only signal';
+    if (reasons.some(code => ['site_positive_message', 'adapter_json_positive', 'username_present_in_body',
+      'body_guard_username_match', 'engine_json_identity_match', 'engine_exact_member_link'].includes(code))) return 'Positive account signal';
+  }
+  return 'See reasons';
 }
 
 function pushCaseEvent(message, kind = 'info') {
@@ -1229,14 +1257,14 @@ function renderEvidenceForResult(index) {
     return;
   }
 
-  const reasons = humanizeReasons(Array.isArray(r.reasonCodes) ? r.reasonCodes : []);
+  const reasons = humanizeReasons(Array.isArray(r.reasonCodes) ? r.reasonCodes : [], r.status);
   if (r.formatReason) reasons.push(r.formatReason);
   const lines = [
     `Source: ${r.name}`,
     `Result (status): ${r.status}`,
     ...(typeof r.confidence === 'number' ? [
-      `Status confidence: ${Math.round(r.confidence * 100)}%`,
-      "Confidence in this source's status only. It does not show that accounts belong to the same person.",
+      `Status evidence: ${statusEvidenceStrength(r)}`,
+      STATUS_EVIDENCE_NOTE,
     ] : []),
     `URL: ${r.url || ''}`,
     `Why (reasons): ${reasons.join(' | ') || 'n/a'}`,
@@ -1358,12 +1386,18 @@ function togglePin(r, btn) {
         ? currentCaseId
         : `case-${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`);
     const pinProvenance = r.provenance && typeof r.provenance === 'object'
-      ? { ...r.provenance, caseId: pinCaseId }
+      ? { ...r.provenance, caseId: pinCaseId,
+        ...(r.provenance.decision && typeof r.provenance.decision === 'object'
+          ? { decision: { ...r.provenance.decision } } : {}) }
       : null;
+    if (typeof pinProvenance?.decision?.confidence === 'number') {
+      pinProvenance.decision.confidenceKind = 'uncalibrated_evidence_strength_bucket';
+    }
     const pin = { name: r.name, url: r.url || '', status: r.status, category: r.category || '',
       sourceId: r.sourceId || null,
       profile: r.profile || null, evidence: r.evidence || null, provenance: pinProvenance,
       caseId: pinCaseId, captureId: r.captureId || null, confidence: r.confidence,
+      confidenceKind: typeof r.confidence === 'number' ? 'uncalibrated_evidence_strength_bucket' : undefined,
       enrichment: r.enrichment || null,
       reasonCodes: r.reasonCodes, statusCode: r.statusCode, detectionMethod: r.detectionMethod,
       displayName: r.displayName, resolvedBy: r.resolvedBy, verificationLabel: r.verificationLabel,
@@ -1636,6 +1670,35 @@ function probePivotHandle(handle) {
   scanBtn.click();
 }
 
+const HISTORICAL_LIVE_STATE = 'Live state not rechecked for this historical clue.';
+const HISTORICAL_HOLDER_WARNING = 'The handle may now belong to someone else.';
+
+function historicalOriginNotice(origins) {
+  if (!Array.isArray(origins)) return '';
+  const validOrigins = origins.flatMap(value => {
+    if (typeof value !== 'string') return [];
+    try { return [new URL(value).origin]; } catch (_) { return []; }
+  });
+  const distinct = new Set(validOrigins);
+  return validOrigins.length > 1 && distinct.size === 1
+    ? 'Single origin: returned items are not independent corroboration and do not establish one person.' : '';
+}
+
+function historicalPinState(pin) {
+  return pin.status ? `Pinned profile status at check: ${pin.status}; checked at ${pin.evidence?.checkedAt || pin.provenance?.observedAt || 'unknown'}.` : '';
+}
+
+function historicalProvenance(value) {
+  const text = field => typeof value?.[field] === 'string' && value[field].trim() ? value[field] : null;
+  const url = field => {
+    const raw = text(field);
+    return raw && safeCaseUrl(raw) !== '#' ? raw : null;
+  };
+  const observedAt = text('observedAt');
+  return { source: text('source'), observedAt: observedAt && !Number.isNaN(Date.parse(observedAt)) ? observedAt : null,
+    epistemicState: text('epistemicState'), sourceUrl: url('sourceUrl'), url: url('url') };
+}
+
 function renderArchiveClues() {
   const select = $('npArchivePin');
   const list = $('npArchiveList');
@@ -1644,24 +1707,32 @@ function renderArchiveClues() {
   select.innerHTML = pinnedItems.filter(pin => pin.url && safeCaseUrl(pin.url) !== '#')
     .map(pin => `<option value="${escHtml(ensurePinId(pin))}">${escHtml(pin.name || pin.url)}</option>`).join('');
   if (selected && [...select.options].some(option => option.value === selected)) select.value = selected;
-  list.innerHTML = pinnedItems.flatMap(pin => sanitiseArchiveClues(pin.archiveClues, pin.url).map(clue => {
+  const archives = pinnedItems.flatMap(pin => sanitiseArchiveClues(pin.archiveClues, pin.url).map(clue => ({ pin, clue })));
+  const archiveNotice = historicalOriginNotice(archives.map(({ clue }) => clue.provenance?.sourceUrl));
+  list.innerHTML = `${archiveNotice ? `<p class="np-analyst-note">${escHtml(archiveNotice)}</p>` : ''}${archives.map(({ pin, clue }) => {
     const p = clue.payload;
-    return `<article class="np-nextprobe-card"><strong>${escHtml(pin.name || 'Pinned profile')}</strong>
-      <p>${escHtml(p.label)}</p><p>${escHtml(p.source)} · ${escHtml(p.tier === 'archive_capture' ? 'old saved copy (archive capture)' : /^[A-Za-z]$/.test(p.tier) ? `supporting clue (Tier ${p.tier})` : p.tier)} · ${escHtml(plainEpistemicState(clue.epistemicState))} · ${escHtml(displayCoverage(p.coverage))}</p>
-      <p>Original: ${escHtml(p.originalUrl)} · ${p.captureStatus ? `saved-copy status (capture HTTP ${escHtml(p.captureStatus)}) · ` : ''}observed ${escHtml(clue.provenance.observedAt)} · index <a href="${escHtml(clue.provenance.sourceUrl)}" target="_blank" rel="noopener noreferrer">where this came from (provenance)</a></p>
+    const provenance = historicalProvenance(clue.provenance);
+    const sourceUrl = provenance.sourceUrl;
+    return `<article class="np-nextprobe-card"><strong>Capture date: ${escHtml(p.timestamp || 'unknown')} · ${escHtml(p.source || 'source unknown')}</strong>
+      <p>${escHtml(pin.name || 'Saved profile')} · ${escHtml(p.label)}</p><p>${escHtml(p.tier === 'archive_capture' ? 'old saved copy (archive capture)' : p.tier)} · ${escHtml(plainEpistemicState(clue.epistemicState))} · ${escHtml(displayCoverage(p.coverage))}</p>
+      <p>Original: ${escHtml(p.originalUrl)} · ${p.captureStatus ? `saved-copy status (capture HTTP ${escHtml(p.captureStatus)}) · ` : ''}lookup observed: ${escHtml(provenance.observedAt || 'unknown')} · origin ${sourceUrl ? `<a href="${escHtml(sourceUrl)}" target="_blank" rel="noopener noreferrer">${escHtml(sourceUrl)}</a>` : 'unavailable'}</p>
+      <p>${escHtml(historicalPinState(pin))} ${HISTORICAL_LIVE_STATE} ${HISTORICAL_HOLDER_WARNING}</p>
       <a href="${escHtml(p.archivedUrl)}" target="_blank" rel="noopener noreferrer">Old saved copy (archived URL)</a></article>`;
-  })).join('');
+  }).join('')}`;
   const indexedList = $('npIndexedList');
-  if (indexedList) indexedList.innerHTML = pinnedItems.flatMap(pin =>
-    sanitiseTraceClues(pin.traceClues).map(clue => {
+  const indexed = pinnedItems.flatMap(pin => sanitiseTraceClues(pin.traceClues).map(clue => ({ pin, clue })));
+  const indexedNotice = historicalOriginNotice(indexed.map(({ clue }) => clue.provenance?.sourceUrl));
+  if (indexedList) indexedList.innerHTML = `${indexedNotice ? `<p class="np-analyst-note">${escHtml(indexedNotice)}</p>` : ''}${indexed.map(({ pin, clue }) => {
       const p = clue.payload;
-      return `<article class="np-nextprobe-card"><strong>${escHtml(pin.name || 'Pinned item')} · ${escHtml(p.source)}</strong>
-        <p>${escHtml(p.label)}</p><p>${escHtml(displayCoverage(p.coverage))} · ${escHtml(plainEpistemicState(clue.epistemicState))} · ${escHtml(clue.provenance.observedAt)}</p>
-        ${p.timestamp ? `<p>Date in the search index (indexed timestamp): ${escHtml(p.timestamp)}</p>` : ''}
+      const provenance = historicalProvenance(clue.provenance);
+      const sourceUrl = provenance.sourceUrl;
+      return `<article class="np-nextprobe-card"><strong>Index date: ${escHtml(p.timestamp || 'unknown')} · ${escHtml(p.source || 'source unknown')}</strong>
+        <p>${escHtml(pin.name || 'Saved item')} · ${escHtml(p.label)}</p><p>${escHtml(displayCoverage(p.coverage))} · ${escHtml(plainEpistemicState(clue.epistemicState))} · lookup observed: ${escHtml(provenance.observedAt || 'unknown')}</p>
+        <p>Index origin: ${escHtml(sourceUrl || 'unavailable')}</p><p>${escHtml(historicalPinState(pin))} ${HISTORICAL_LIVE_STATE}</p>
         ${p.excerpt ? `<blockquote>${escHtml(p.excerpt)}</blockquote>` : ''}
-        <a href="${escHtml(p.url)}" target="_blank" rel="noopener noreferrer">Public page found by search engine (indexed result)</a> ·
-        <a href="${escHtml(clue.provenance.sourceUrl)}" target="_blank" rel="noopener noreferrer">Search that found this (index query provenance)</a></article>`;
-    })).join('');
+        <a href="${escHtml(p.url)}" target="_blank" rel="noopener noreferrer">Public page found by search engine (indexed result)</a>
+        ${sourceUrl ? ` · <a href="${escHtml(sourceUrl)}" target="_blank" rel="noopener noreferrer">Search that found this (index query provenance)</a>` : ''}</article>`;
+    }).join('')}`;
 }
 
 async function lookupArchiveClues() {
@@ -1688,7 +1759,7 @@ async function lookupArchiveClues() {
     if (!pinnedItems.includes(pin) || pin.url !== profileUrl) return;
     pin.archiveClues = sanitiseArchiveClues(data.clues, profileUrl);
     await pinStore.putPin(pin);
-    status.textContent = `${pin.archiveClues.length} old saved copies returned; total unknown (denominator unknown).`;
+    status.textContent = `${pin.archiveClues.length} returned items (old saved copies); total unknown (denominator unknown).`;
     renderArchiveClues();
   } catch (error) {
     status.textContent = error.message || 'Archive lookup unavailable.';
@@ -1730,7 +1801,7 @@ async function lookupIndexedTraces() {
       ? sanitiseTraceClues((pin.traceClues || []).concat(clues)) : [];
     pin.indexedHandle = handle;
     await pinStore.putPin(pin);
-    status.textContent = `${requests} of ${platforms.length} requests completed; ${clues.length} possible clues, public pages found by search engines only, never all (public/indexed only); total unknown (denominator unknown) unless stated.`;
+    status.textContent = `${requests} of ${platforms.length} requests completed; ${clues.length} returned items before deduplication, public pages found by search engines only, never all (public/indexed only); total unknown (denominator unknown) unless stated.`;
     renderArchiveClues();
   } catch (error) {
     status.textContent = `${error.message || 'Index lookup unavailable.'} Completed ${requests} of ${platforms.length}; no result is treated as an empty index if unavailable.`;
@@ -1815,17 +1886,23 @@ function renderDiscourseActivity() {
     return;
   }
   const denominator = activity.coverage.total === null
-    ? `${activity.coverage.returned} returned; total unknown (denominator unknown)`
-    : `${activity.coverage.returned} returned; site-reported total (endpoint total) ${activity.coverage.total}`;
-  list.innerHTML = `<p class="np-analyst-note">${escHtml(displayCoverage(activity.coverage.label))} · ${escHtml(denominator)} · seen ${escHtml(activity.observedAt)}</p>
+    ? `${activity.coverage.returned} returned items; total unknown (denominator unknown)`
+    : `${activity.coverage.returned} returned items; site-reported total (endpoint total) ${activity.coverage.total}`;
+  const originNotice = historicalOriginNotice(activity.items.map(item => item.clue?.provenance?.sourceUrl));
+  list.innerHTML = `<p class="np-analyst-note">${escHtml(displayCoverage(activity.coverage.label))} · ${escHtml(denominator)} · lookup observed ${escHtml(activity.observedAt)}</p>
+    ${originNotice ? `<p class="np-analyst-note">${escHtml(originNotice)}</p>` : ''}
     ${activity.items.length ? activity.items.map(item => {
       const href = safeUrl(item.permalink);
+      const provenance = historicalProvenance(item.provenance);
+      const clueProvenance = historicalProvenance(item.clue?.provenance);
       return `<article class="np-nextprobe-card">
-        <strong>Public post by this account (authored activity) · ${escHtml(({ 'first-party': 'from the site itself (first-party)', indexed: 'found via search index (indexed)', 'public-archive': 'from a public archive (public-archive)' })[item.acquisitionClass] || item.acquisitionClass)} · supporting clue only (Tier B) · does not affect any verdict</strong>
+        <strong>Post date: ${escHtml(item.timestamp || 'unknown')} · ${escHtml(provenance.source || 'source unknown')}</strong>
+        <p>Public post by this account (authored activity) · ${escHtml(({ 'first-party': 'from the site itself (first-party)', indexed: 'found via search index (indexed)', 'public-archive': 'from a public archive (public-archive)' })[item.acquisitionClass] || item.acquisitionClass)} · supporting clue only (Tier B) · does not affect any verdict</p>
+        <p>Lookup observed: ${escHtml(provenance.observedAt || 'unknown')} · origin: ${escHtml(clueProvenance.sourceUrl || 'unavailable')} · ${escHtml(plainEpistemicState(provenance.epistemicState || 'unknown'))}</p>
+        <p>${escHtml(historicalPinState(pin))} ${HISTORICAL_LIVE_STATE}</p>
         ${item.context ? `<p>${escHtml(item.context)}</p>` : ''}
         ${item.excerpt ? `<p>${escHtml(item.excerpt)}</p>` : '<p>No excerpt was returned.</p>'}
-        <time datetime="${escHtml(item.timestamp)}">${escHtml(item.timestamp)}</time>
-        <p>${escHtml(item.provenance.source)} · ${escHtml(plainEpistemicState(item.provenance.epistemicState))} · ${escHtml(item.provenance.url)}</p>
+        <p>${escHtml(provenance.source || 'source unknown')} · ${escHtml(plainEpistemicState(provenance.epistemicState || 'unknown'))} · ${escHtml(provenance.url || 'unavailable')}</p>
         ${href !== '#' ? `<a href="${escHtml(href)}" target="_blank" rel="noopener noreferrer">Open public post</a>` : ''}
       </article>`;
     }).join('') : '<p class="np-empty">No public posts clearly attributed to this account were returned.</p>'}`;
@@ -1868,7 +1945,7 @@ async function fetchPinnedDiscourseActivity() {
     if (!activity) throw new Error(data?.error || 'Public activity could not be verified for this pin.');
     pin.authoredActivity = activity;
     await pinStore.putPin(pin);
-    status.textContent = `Saved ${activity.items.length} public-post clue(s) in this browser. They are not scored and do not affect any verdict.`;
+    status.textContent = `Saved ${activity.items.length} returned items (public-post clues) in this browser. They are not scored and do not affect any verdict.`;
     renderDiscourseActivity();
   } catch (error) {
     status.textContent = error.message || 'Public activity is unavailable.';
@@ -2180,7 +2257,7 @@ function updateNotepad() {
         <button class="np-unpin" data-unpin-idx="${i}" title="Remove">✕</button>
       </div>
       ${profile ? profileBlockHtml(profile, enrichment, Object.prototype.hasOwnProperty.call(p, 'enrichment')) : ''}
-      ${typeof p.confidence === 'number' ? `<div class="np-pin-meta"><strong>Status confidence:</strong> ${Math.round(p.confidence * 100)}%. Confidence in this source's status only. It does not show that accounts belong to the same person.</div>` : ''}
+      ${typeof p.confidence === 'number' ? `<div class="np-pin-meta"><strong>Status evidence:</strong> ${escHtml(statusEvidenceStrength(p))}. ${escHtml(STATUS_EVIDENCE_NOTE)}</div>` : ''}
       ${evidenceParts.length ? `<div class="np-pin-meta">${evidenceParts.map(escHtml).join(' · ')}</div>` : ''}
       ${disposition !== 'unreviewed' ? `<div class="np-analyst-note">Your decision on this item (analyst disposition): ${escHtml(displayValue(disposition))}</div>` : ''}
       ${clusterRef ? `<span class="np-cluster-badge">${escHtml(clusterRef.label)}</span>` : ''}
@@ -3283,15 +3360,29 @@ function exportMarkdown(mode = null) {
     ? exportPins.flatMap(pin => sanitiseTraceClues(pin.traceClues).map(clue => ({ pin, clue }))) : [];
   if (indexed.length) {
     lines.push('## Indexed public activity — clues only', '',
-      'Public/indexed only, never all. Search snippets are excerpts and are not full text. These clues do not change verdicts.', '');
+      'Public/indexed only, never all. Search snippets are excerpts and are not full text. These clues do not change verdicts.',
+      `${indexed.length} returned items. ${historicalOriginNotice(indexed.map(({ clue }) => clue.provenance?.sourceUrl))}`, '');
     for (const { pin, clue } of indexed) {
       const p = clue.payload;
-      lines.push(`- ${markdownText(pin.name || 'Pinned item')} · ${markdownText(p.source)}: ${markdownText(p.label)}; ${markdownText(p.coverage)}; ${markdownText(clue.epistemicState)}; observed ${markdownText(clue.provenance.observedAt)}${p.timestamp ? `; indexed timestamp ${markdownText(p.timestamp)}` : ''}; result ${mdUrl(p.url)}; index query ${mdUrl(clue.provenance.sourceUrl)}${p.excerpt ? `; excerpt: ${markdownText(p.excerpt)}` : ''}`);
+      lines.push(`- Index date: ${markdownText(p.timestamp || 'unknown')}; source ${markdownText(p.source || 'unknown')}; ${markdownText(pin.name || 'Pinned item')}: ${markdownText(p.label)}; coverage ${markdownText(p.coverage)}; epistemic state ${markdownText(clue.epistemicState)}; lookup observed ${markdownText(historicalProvenance(clue.provenance).observedAt || 'unknown')}; result ${mdUrl(p.url)}; origin ${mdUrl(historicalProvenance(clue.provenance).sourceUrl)}; ${markdownText(historicalPinState(pin))} ${HISTORICAL_LIVE_STATE}${p.excerpt ? `; excerpt: ${markdownText(p.excerpt)}` : ''}`);
+    }
+    lines.push('');
+  }
+  const authored = typeof sanitiseAuthoredActivity === 'function' ? exportPins.flatMap(pin => {
+    const activity = sanitiseAuthoredActivity(pin.authoredActivity, pin);
+    return activity ? activity.items.map(item => ({ activity, item, pin })) : [];
+  }) : [];
+  if (authored.length) {
+    lines.push('## Authored public activity — historical clues only', '',
+      `${authored.length} returned items. ${historicalOriginNotice(authored.map(({ item }) => item.clue?.provenance?.sourceUrl))}`, '');
+    for (const { activity, item, pin } of authored) {
+      const denominator = activity.coverage.total === null ? 'unknown' : String(activity.coverage.total);
+      lines.push(`- Post date: ${markdownText(item.timestamp || 'unknown')}; source ${markdownText(item.source || 'unknown')}; lookup observed ${markdownText(historicalProvenance(item.provenance).observedAt || 'unknown')}; origin ${mdUrl(historicalProvenance(item.clue?.provenance).sourceUrl)}; post ${mdUrl(item.permalink)}; coverage ${activity.coverage.returned} returned items, denominator ${denominator}; epistemic state ${markdownText(historicalProvenance(item.provenance).epistemicState || 'unknown')}; ${markdownText(historicalPinState(pin))} ${HISTORICAL_LIVE_STATE}; excerpt ${markdownText(item.excerpt || 'unavailable')}`);
     }
     lines.push('');
   }
   if (exportPins.some(pin => typeof pin.confidence === 'number')) {
-    lines.push("Confidence in this source's status only. It does not show that accounts belong to the same person.", '');
+    lines.push(STATUS_EVIDENCE_NOTE, '');
   }
   const analyst = exportAnalyst || { requirement: null, ach: null, actions: [], clusters: [],
     nextProbeTasks: [], nextProbeDismissals: [], caseHandling: null, caseHandlingNote: '' };
@@ -3456,7 +3547,7 @@ function exportMarkdown(mode = null) {
           }
         }
       }
-      if (typeof p.confidence === 'number') lines.push(`  - Status confidence: ${markdownText(Math.round(p.confidence * 100))}%`);
+      if (typeof p.confidence === 'number') lines.push(`  - Status evidence: ${markdownText(statusEvidenceStrength(p))}`);
       if (Array.isArray(p.reasonCodes) && p.reasonCodes.length) lines.push(`  - Reasons: ${markdownText(p.reasonCodes.join(', '))}`);
       if (p.evidence) {
         if (p.evidence.checkedAt) lines.push(`  - Checked: ${markdownText(p.evidence.checkedAt)}`);
@@ -3537,10 +3628,11 @@ function exportMarkdown(mode = null) {
   const archived = typeof sanitiseArchiveClues === 'function'
     ? exportPins.flatMap(pin => sanitiseArchiveClues(pin.archiveClues, pin.url).map(clue => ({ pin, clue }))) : [];
   if (archived.length) {
-    lines.push('## Archived public captures — clues only', '');
+    lines.push('## Archived public captures — clues only', '',
+      `${archived.length} returned items. ${historicalOriginNotice(archived.map(({ clue }) => clue.provenance?.sourceUrl))}`, '');
     for (const { pin, clue } of archived) {
       const p = clue.payload;
-      lines.push(`- ${markdownText(pin.name || 'Pinned profile')}: ${markdownText(p.label)}; ${markdownText(p.source)}; ${markdownText(p.tier)}; ${markdownText(clue.epistemicState)}; ${markdownText(p.coverage)}; observed ${markdownText(clue.provenance.observedAt)}; original ${markdownText(p.originalUrl)}; archived ${markdownText(p.archivedUrl)}; archive index ${mdUrl(clue.provenance.sourceUrl)}${p.captureStatus ? `; capture HTTP ${p.captureStatus}` : ''}`);
+      lines.push(`- Capture date: ${markdownText(p.timestamp || 'unknown')}; source ${markdownText(p.source || 'unknown')}; ${markdownText(pin.name || 'Pinned profile')}: ${markdownText(p.label)}; ${markdownText(p.tier)}; epistemic state ${markdownText(clue.epistemicState)}; coverage ${markdownText(p.coverage)}; lookup observed ${markdownText(historicalProvenance(clue.provenance).observedAt || 'unknown')}; original ${markdownText(p.originalUrl)}; archived ${markdownText(p.archivedUrl)}; archive origin ${mdUrl(historicalProvenance(clue.provenance).sourceUrl)}; ${markdownText(historicalPinState(pin))} ${HISTORICAL_LIVE_STATE} ${HISTORICAL_HOLDER_WARNING}${p.captureStatus ? `; capture HTTP ${p.captureStatus}` : ''}`);
     }
     lines.push('');
   }
@@ -4275,7 +4367,7 @@ function formerHandleCluesHtml(result) {
     const cids = [p.firstCid, p.supersededCid].filter(cid => typeof cid === 'string' && /^[a-zA-Z0-9]{1,128}$/.test(cid));
     const formerSource = p.did && /^did:plc:[a-z2-7]{24}$/.test(p.did) ? `formerly used by account ${escHtml(p.did)}` : 'former handle lead';
     const caveat = `May now belong to someone else — lead only, not identity proof. Handle reuse after deletion or rename is possible.${typeof p.caveat === 'string' ? ` ${escHtml(p.caveat)}` : ''}`;
-    return [`<div class="reason-codes"><strong>Old username (former handle) — where this came from (provenance); a clue, not verdict evidence:</strong> ${escHtml(p.formerHandle)} — ${formerSource} between ${escHtml(firstSeen)} and ${escHtml(superseded)}. ${caveat} <a href="${escHtml(safeTraceUrl(provenance.sourceUrl))}" target="_blank" rel="noopener noreferrer">Source record</a>${cids.length ? ` (record IDs (operation CIDs): ${escHtml(cids.join(', '))})` : ''}</div>`];
+    return [`<div class="reason-codes"><strong>Historical former-handle clue (old username): ${escHtml(firstSeen)} to ${escHtml(superseded)}</strong><br>Old username (former handle) — where this came from (provenance); a clue, not verdict evidence: ${escHtml(p.formerHandle)} — ${formerSource} between ${escHtml(firstSeen)} and ${escHtml(superseded)}. ${caveat} ${HISTORICAL_LIVE_STATE} <a href="${escHtml(safeTraceUrl(provenance?.sourceUrl))}" target="_blank" rel="noopener noreferrer">Source record</a>${cids.length ? ` (record IDs (operation CIDs): ${escHtml(cids.join(', '))})` : ''}</div>`];
   }).join('');
 }
 
@@ -4329,13 +4421,13 @@ function makeCard(r, animDelay = 0) {
   const profileHtml = profile
     ? profileBlockHtml(profile, enrichment, Object.prototype.hasOwnProperty.call(r, 'enrichment')) : '';
 
-  const reasons = humanizeReasons(Array.isArray(r.reasonCodes) ? r.reasonCodes.slice(0, 2) : []);
+  const reasons = humanizeReasons(Array.isArray(r.reasonCodes) ? r.reasonCodes.slice(0, 2) : [], r.status);
   if (r.formatReason) reasons.push(r.formatReason);
   const reasonHtml = reasons.length
     ? `<div class="reason-codes" title="Why PROBE reached this result (classification signals)">${escHtml(reasons.join(' · '))}</div>`
     : '';
   const confidenceHtml = typeof r.confidence === 'number'
-    ? `<div class="reason-codes status-confidence">Status confidence: ${Math.round(r.confidence * 100)}%. Confidence in this source's status only. It does not show that accounts belong to the same person.</div>`
+    ? `<div class="reason-codes status-confidence">Status evidence: ${escHtml(statusEvidenceStrength(r))}. ${escHtml(STATUS_EVIDENCE_NOTE)}</div>`
     : '';
 
   // auth_required: show a direct link so user can check manually
@@ -4695,6 +4787,7 @@ function startScan(username, cfToken) {
         formatReason: msg.formatReason || null,
         detectionMethod: msg.detectionMethod || null,
         confidence  : typeof msg.confidence === 'number' ? msg.confidence : null,
+        ...(typeof msg.confidence === 'number' ? { confidenceKind: 'uncalibrated_evidence_strength_bucket' } : {}),
         evidence    : msg.evidence || null,
         provenance  : msg.provenance || null,
         displayName : msg.displayName || null,
@@ -4904,7 +4997,7 @@ function csvCell(value) {
 }
 
 function buildCsvRows(subset) {
-  const header = 'Name,Category,Status,Status confidence (%),Reasons,URL,Profile name,Bio,Picture,Location,Joined,Followers,Links,Format rule,Method,Following,Posts,Verified,Last active,Public email,Linked accounts,Evidence hash,Classifier version,Catalogue hash,Checked at,Enrichment fetched,Field provenance,Last posted,Trust level,Badge count,Groups,Pronouns,Timezone,Title,Profile views,Time read,Admin,Moderator,Twitter username,GitHub username,Mastodon profile fields';
+  const header = 'Name,Category,Status,Status evidence,Uncalibrated evidence-strength bucket (not a probability),Reasons,URL,Profile name,Bio,Picture,Location,Joined,Followers,Links,Format rule,Method,Following,Posts,Verified,Last active,Public email,Linked accounts,Evidence hash,Classifier version,Catalogue hash,Checked at,Enrichment fetched,Field provenance,Last posted,Trust level,Badge count,Groups,Pronouns,Timezone,Title,Profile views,Time read,Admin,Moderator,Twitter username,GitHub username,Mastodon profile fields';
   const rows = subset.map(r => {
     const view = r.status === 'found' ? profileView(r) : null;
     const profile = view?.profile || null;
@@ -4922,7 +5015,8 @@ function buildCsvRows(subset) {
           (entry.provenance.fetchedUrl ? ':url=' + entry.provenance.fetchedUrl : '')).join('|')
       : '';
     return [r.name, r.category, r.status,
-     typeof r.confidence === 'number' ? Math.round(r.confidence * 100) : '',
+     typeof r.confidence === 'number' ? statusEvidenceStrength(r) : '',
+     typeof r.confidence === 'number' ? r.confidence : '',
      Array.isArray(r.reasonCodes) ? r.reasonCodes.join('|') : '',
      (safeCaseUrl(r.url) === '#' ? '' : safeCaseUrl(r.url)),
      p.name || '', p.bio || '', (safeCaseUrl(p.picture) === '#' ? '' : safeCaseUrl(p.picture)), p.location || '', p.joined || '',
@@ -4940,7 +5034,7 @@ function buildCsvRows(subset) {
       .map(csvCell)
       .join(',');
   });
-  return ['# This export records what a page showed at the time of the check; it does not establish who controlled the account.',
+  return [`# This export records what a page showed at the time of the check; it does not establish who controlled the account. ${STATUS_EVIDENCE_NOTE} ${STATUS_BUCKET_NOTE}`,
     header, ...rows].join('\r\n');
 }
 
@@ -4967,7 +5061,7 @@ function exportJson() {
     schemaVersion: 1,
     evidenceSchemaVersion: 2,
     observationNote: 'This export records what a page showed at the time of the check; it does not establish who controlled the account.',
-    statusConfidenceNote: "Confidence in this source's status only. It does not show that accounts belong to the same person.",
+    statusConfidenceNote: `${STATUS_EVIDENCE_NOTE} ${STATUS_BUCKET_NOTE}`,
     caseId: ensureCurrentCaseId(),
     query: currentMode === 'email'
       ? (emailInput ? emailInput.value.trim() : '')
@@ -5004,7 +5098,7 @@ function exportJsonFound() {
     schemaVersion: 1,
     evidenceSchemaVersion: 2,
     observationNote: 'This export records what a page showed at the time of the check; it does not establish who controlled the account.',
-    statusConfidenceNote: "Confidence in this source's status only. It does not show that accounts belong to the same person.",
+    statusConfidenceNote: `${STATUS_EVIDENCE_NOTE} ${STATUS_BUCKET_NOTE}`,
     caseId: ensureCurrentCaseId(),
     query,
     mode: currentMode,
