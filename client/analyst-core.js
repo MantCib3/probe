@@ -2639,7 +2639,10 @@ function exportProvenance(provenance) {
   if (provenance.decision && typeof provenance.decision === 'object' && !Array.isArray(provenance.decision)) {
     out.decision = {};
     if (typeof provenance.decision.status === 'string') out.decision.status = stripControls(provenance.decision.status, 100);
-    if (typeof provenance.decision.confidence === 'number') out.decision.confidence = provenance.decision.confidence;
+    if (typeof provenance.decision.confidence === 'number') {
+      out.decision.confidence = provenance.decision.confidence;
+      out.decision.confidenceKind = 'uncalibrated_evidence_strength_bucket';
+    }
     if (Array.isArray(provenance.decision.reasonCodes)) {
       out.decision.reasonCodes = provenance.decision.reasonCodes.filter(v => typeof v === 'string').slice(0, 200).map(v => stripControls(v, 500));
     }
@@ -2804,6 +2807,9 @@ function exportResult(result) {
       out.reasonCodes = value.filter(v => typeof v === 'string').slice(0, 200).map(v => stripControls(v, 500));
     }
   }
+  if (typeof result.confidence === 'number') {
+    out.confidenceKind = 'uncalibrated_evidence_strength_bucket';
+  }
   out.url = typeof result.url === 'string' && safeCaseUrl(result.url) !== '#' ? stripControls(result.url, 2000) : null;
   const archiveClues = typeof sanitiseArchiveClues === 'function' ? sanitiseArchiveClues(result.archiveClues, out.url) : [];
   if (archiveClues.length) out.archiveClues = archiveClues;
@@ -2813,6 +2819,31 @@ function exportResult(result) {
   const authoredActivity = typeof sanitiseAuthoredActivity === 'function'
     ? sanitiseAuthoredActivity(result.authoredActivity, result) : null;
   if (authoredActivity) out.authoredActivity = authoredActivity;
+  for (const clue of [...archiveClues, ...traceClues]) {
+    const clueProvenance = clue?.provenance && typeof clue.provenance === 'object' ? clue.provenance : {};
+    const payload = clue?.payload && typeof clue.payload === 'object' ? clue.payload : {};
+    clue.historicalPresentation = {
+      date: payload.timestamp || 'unknown',
+      dateType: clue.kind === 'archived_snapshot' ? 'capture' : 'index',
+      observedAt: clueProvenance.observedAt || 'unknown',
+      source: payload.source || 'unknown', sourceUrl: clueProvenance.sourceUrl || 'unavailable',
+      coverage: payload.coverage || 'denominator unknown', epistemicState: clue.epistemicState || 'unknown',
+      liveState: 'Live state not rechecked for this historical clue.',
+      ...(clue.kind === 'archived_snapshot' ? { currentHolder: 'The handle may now belong to someone else.' } : {}),
+    };
+  }
+  if (authoredActivity) for (const item of authoredActivity.items) {
+    const itemProvenance = item?.provenance && typeof item.provenance === 'object' ? item.provenance : {};
+    const clueProvenance = item?.clue?.provenance && typeof item.clue.provenance === 'object'
+      ? item.clue.provenance : {};
+    item.historicalPresentation = {
+      date: item.timestamp || 'unknown', dateType: 'post',
+      observedAt: itemProvenance.observedAt || 'unknown', source: item.source || 'unknown',
+      sourceUrl: clueProvenance.sourceUrl || 'unavailable', coverage: authoredActivity.coverage,
+      epistemicState: itemProvenance.epistemicState || 'unknown',
+      liveState: 'Live state not rechecked for this historical clue.',
+    };
+  }
   const view = typeof profileView === 'function'
     ? profileView({ profile: out.profile, enrichment: result.enrichment }) : null;
   const profile = view?.profile || result.profile;
@@ -2937,8 +2968,21 @@ function buildCaseBundle(mode = 'full') {
     generatedAt: new Date().toISOString(),
     pins,
     captures: captureEntries,
-    notes: `${screenshotOmissionNotice} ${observationNote} Confidence in this source's status only. It does not show that accounts belong to the same person.`,
+    notes: `${screenshotOmissionNotice} ${observationNote} Evidence concerns this source's status only. It does not show that accounts belong to the same person. Numeric confidence values are uncalibrated evidence-strength buckets, not probabilities.`,
   };
+  const historicalOrigins = [
+    pins.flatMap(pin => (pin.archiveClues || []).map(clue => clue?.provenance?.sourceUrl)),
+    pins.flatMap(pin => (pin.traceClues || []).map(clue => clue?.provenance?.sourceUrl)),
+    pins.flatMap(pin => (pin.authoredActivity?.items || []).map(item => item?.clue?.provenance?.sourceUrl)),
+  ];
+  if (historicalOrigins.some(urls => {
+    const origins = urls.flatMap(url => {
+      try { return [new URL(url).origin]; } catch (_) { return []; }
+    });
+    return origins.length >= 2 && new Set(origins).size === 1;
+  })) {
+    bundle.notes += ' Historical clues include single-origin returned items; volume is not independent corroboration and does not establish one person.';
+  }
   if (exportAnalyst) bundle.analyst = exportAnalyst;
   return bundle;
 }
