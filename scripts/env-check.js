@@ -26,8 +26,8 @@ function checkEnvironment(profile, names) {
     forbidden: profile === 'production'
       ? [...present].filter(name => PRODUCTION_FORBIDDEN.includes(name) || name.startsWith('PAID_')).sort()
       : profile === 'production-paid'
-        ? [...present].filter(name => ['PROBE_STAGING', 'STAGING_PROBE_KEY', 'LAB_VIEW_PASSWORD',
-          'PROBE_TEST_ALLOW_PRIVATE_HOSTS'].includes(name) || name.startsWith('PROBE_GUARDED_')).sort()
+        ? [...present].filter(name => PRODUCTION_FORBIDDEN.slice(0, 3).includes(name) ||
+          name === 'PROBE_TEST_ALLOW_PRIVATE_HOSTS' || name.startsWith('PROBE_GUARDED_')).sort()
         : [],
   };
 }

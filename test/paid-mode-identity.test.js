@@ -8,6 +8,7 @@ const { loadConfig, loadPrepaidConfig } = require('../lib/billing/config');
 const STAGING = {
   PROBE_ENVIRONMENT: 'staging',
   PROBE_STAGING: '1',
+  NODE_ENV: 'test',
   PAID_ORIGIN: 'https://probe-staging.onrender.com',
 };
 const PRODUCTION = {
@@ -43,6 +44,8 @@ test('paid identity rejects mixed platforms, unpaired services and production st
     { ...STAGING, RAILWAY_ENVIRONMENT: 'production', RENDER: '1', RENDER_SERVICE_NAME: 'probe-staging' },
     { ...STAGING, PROBE_STAGING: '0' },
     { ...STAGING, RENDER: '1', RENDER_SERVICE_NAME: 'probe' },
+    { ...STAGING, NODE_ENV: 'production' },
+    { ...STAGING, PROBE_SERVICE_NAME: 'other' },
     { ...PRODUCTION, RENDER_SERVICE_NAME: 'probe-staging' },
     { ...PRODUCTION, PROBE_STAGING: '1' },
     { ...PRODUCTION, STAGING_PROBE_KEY: '' },
