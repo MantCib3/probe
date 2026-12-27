@@ -148,6 +148,21 @@ test('suppressed profiles and wrong-account responses stop before activity retri
   await assert.rejects(wrongAccount(input));
 });
 
+test('Reddit activity failures retain distinct internal codes', async () => {
+  await assert.rejects(fixture({ suppression: () => true }).fetch(input), { code: 'suppressed' });
+  await assert.rejects(fixture().fetch({ ...input, username: '' }), { code: 'missing_identity' });
+  await assert.rejects(fixture().fetch({ ...input, profileUrl: 'https://other.example/user/Alice_1' }),
+    { code: 'denied_host' });
+  await assert.rejects(fixture({ robotsResponse: { ...robots, body: 'User-agent: *\nDisallow: /' } }).fetch(input),
+    { code: 'robots_disallowed' });
+  const broken = createRedditActivityFetcher({ sites: [site], request: async url =>
+    new URL(url).pathname === '/robots.txt' ? robots : { statusCode: 200, contentType: 'application/json', body: '{' } });
+  await assert.rejects(broken(input), { code: 'ROBOTS_READY' });
+  await assert.rejects(broken(input), { code: 'malformed_body' });
+  const upstream = createRedditActivityFetcher({ sites: [site], request: async () => { throw new Error('network'); } });
+  await assert.rejects(upstream(input), { code: 'upstream_unavailable' });
+});
+
 test('rejects off-authority, malformed, and missing public permalinks', () => {
   const identity = profileIdentity({ data: { id: 'abc123', name: 'Alice_1' } }, 'Alice_1');
   for (const permalink of [
