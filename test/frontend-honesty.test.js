@@ -34,10 +34,16 @@ test('historical clue cards lead with dates and disclose provenance and uncertai
   assert.match(elements.npIndexedList.innerHTML, /<strong>Index date: unknown · Example<\/strong>/);
   for (const html of [elements.npArchiveList.innerHTML, elements.npIndexedList.innerHTML]) {
     assert.match(html, /Live state not rechecked for this historical clue\./);
-    assert.match(html, /Single origin: returned items are not independent corroboration/);
     assert.match(html, /lookup observed:/);
   }
+  assert.doesNotMatch(elements.npArchiveList.innerHTML + elements.npIndexedList.innerHTML, /Single origin/,
+    'a single returned clue does not warrant an origin warning');
   assert.match(elements.npArchiveList.innerHTML, /handle may now belong to someone else/);
+  const originNotice = vm.runInContext('historicalOriginNotice', context);
+  assert.equal(originNotice(['https://archive.example/index']), '');
+  assert.equal(originNotice(null), '');
+  assert.equal(originNotice([null, 'not a URL']), '');
+  assert.match(originNotice(['https://archive.example/a', 'https://archive.example/b']), /Single origin/);
   const former = between(script, 'function formerHandleCluesHtml(', '\nfunction stableIdRecheckHtml');
   assert.match(former, /Historical former-handle clue/);
   assert.match(former, /May now belong to someone else/);

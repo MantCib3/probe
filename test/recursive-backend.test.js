@@ -162,10 +162,11 @@ test('discovered links preserve source provenance and suppression prevents sensi
     } };
   const expanded = await run({ ...options, sites });
   const old = expanded.events.find(event => event.type === 'node' && event.node.value === 'old').node;
-  assert.deepEqual(old.path, ['seed', 'old']);
+  assert.deepEqual(old.path, ['original', 'seed', 'old']);
   assert.equal(old.vetting, 'unvetted');
   assert.match(old.warning, /different person/);
   const bob = expanded.events.find(event => event.type === 'node' && event.node.value === 'bob').node;
+  assert.deepEqual(bob.path, ['original', 'seed', 'bob']);
   assert.equal(bob.provenance.sourceId, 'one');
   assert.equal(bob.provenance.linkedSourceId, 'two');
   assert.equal(bob.provenance.observedAt, '2026-01-01T00:00:00.000Z');

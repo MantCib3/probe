@@ -1641,10 +1641,14 @@ const HISTORICAL_LIVE_STATE = 'Live state not rechecked for this historical clue
 const HISTORICAL_HOLDER_WARNING = 'The handle may now belong to someone else.';
 
 function historicalOriginNotice(origins) {
-  const distinct = new Set(origins.map(value => {
-    try { return new URL(value).origin; } catch (_) { return 'unknown'; }
-  }));
-  return distinct.size === 1 ? 'Single origin: returned items are not independent corroboration and do not establish one person.' : '';
+  if (!Array.isArray(origins)) return '';
+  const validOrigins = origins.flatMap(value => {
+    if (typeof value !== 'string') return [];
+    try { return [new URL(value).origin]; } catch (_) { return []; }
+  });
+  const distinct = new Set(validOrigins);
+  return validOrigins.length > 1 && distinct.size === 1
+    ? 'Single origin: returned items are not independent corroboration and do not establish one person.' : '';
 }
 
 function historicalPinState(pin) {

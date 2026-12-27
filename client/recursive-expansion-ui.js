@@ -17,6 +17,9 @@ let recursiveExpansionSnapshot = null;
 let recursiveExpansionEvents = [];
 let recursiveExpansionNodes = new Map();
 let recursiveExpansionGroups = new Map();
+let recursiveExpansionLeadData = new Map();
+let recursiveCheckedLeadIds = new Set();
+let recursiveActiveRun = null;
 
 function recursiveHttpUrl(value) {
   try {
@@ -52,7 +55,7 @@ function recursiveClueProvenance(source, sourceUrl, clueUrl, observedAt, details
 }
 
 function recursiveFormerHandleClues(result) {
-  if (result.name !== 'Bluesky' || result.status !== 'found' || !Array.isArray(result.clues)) return [];
+  if (!result || result.name !== 'Bluesky' || result.status !== 'found' || !Array.isArray(result.clues)) return [];
   return result.clues.flatMap(clue => {
     const payload = clue?.payload;
     const provenance = clue?.provenance;
@@ -69,6 +72,10 @@ function recursiveFormerHandleClues(result) {
     return [{
       value: payload.formerHandle,
       label: 'Former Bluesky handle clue',
+      discoveryKind: 'former_username',
+      sourcePlatform: 'Bluesky',
+      sourceProfile: recursiveHttpUrl(result.url) || 'unknown',
+      reason: `Former handle recorded from ${payload.firstSeen} through ${payload.superseded}`,
       provenance: recursiveClueProvenance(
         'Bluesky PLC audit log former-handle clue',
         result.url,
@@ -99,6 +106,10 @@ function recursiveCandidatesFromScan() {
       add({
         value: account.username,
         label: `Linked account from ${sourceName}`,
+        discoveryKind: 'linked_account',
+        sourcePlatform: sourceName,
+        sourceProfile: sourceUrl || 'unknown',
+        reason: `Account listed on the ${sourceName} profile`,
         provenance: recursiveClueProvenance(
           `linked account listed by ${sourceName}`,
           sourceUrl,
@@ -117,10 +128,16 @@ function recursiveCandidatesFromScan() {
       add({
         value: account.username,
         label: `Linked ${account.site || 'account'} from ${sourceName}`,
+        discoveryKind: 'profile_link',
+        sourcePlatform: sourceName,
+        sourceProfile: sourceUrl || 'unknown',
+        reason: `Profile link matched the ${account.site || 'catalogued'} account path`,
         provenance: recursiveClueProvenance(`profile link listed by ${sourceName}`, sourceUrl, url, observedAt),
       });
     }
-    for (const candidate of recursiveFormerHandleClues(result)) add(candidate);
+    for (const candidate of recursiveFormerHandleClues(result)) add({
+      ...candidate, provenance: { ...candidate.provenance, formerUse: candidate.provenance.formerUse },
+    });
   }
   return [...candidates.values()];
 }
@@ -145,49 +162,72 @@ function recursiveRenderCandidates() {
   if (!list) return;
   list.replaceChildren();
   const candidates = recursiveCandidatesFromScan();
+  const manual = document.getElementById('recursiveExpansionManual');
+  const manualValue = typeof manual?.value === 'string' ? manual.value.trim() : '';
+  if (recursiveValidHandle(manualValue) && !candidates.some(candidate =>
+    candidate.value.toLowerCase() === manualValue.toLowerCase())) {
+    candidates.push({
+      value: manualValue,
+      label: 'Spelling entered by investigator',
+      discoveryKind: 'manual_variant',
+      sourcePlatform: 'Investigator supplied',
+      sourceProfile: 'unknown',
+      reason: 'You entered this spelling yourself',
+      provenance: { source: 'investigator-supplied; manually confirmed', observedAt: new Date().toISOString() },
+      depth: 1,
+      path: [String(lastScannedTarget || ''), manualValue].filter(Boolean),
+      parent: String(lastScannedTarget || ''),
+    });
+  }
   if (!candidates.length) {
     const empty = document.createElement('p');
-    empty.textContent = 'No linked-account or old-username (former-handle) clues were available in the completed scan. You can add a variant you have confirmed yourself.';
+    empty.textContent = 'No linked-account or old-username clues were found. Enter a spelling you confirmed yourself if you want to check one lead.';
     list.append(empty);
     return;
   }
-  for (const [index, candidate] of candidates.entries()) {
-    const label = document.createElement('label');
-    label.className = 'recursive-seed';
-    const checkbox = document.createElement('input');
-    checkbox.type = 'checkbox';
-    checkbox.value = String(index);
-    checkbox.dataset.recursiveCandidate = 'true';
-    checkbox.addEventListener('change', recursiveSyncStartButton);
-    const name = document.createElement('span');
-    name.textContent = `@${candidate.value} — ${recursiveDisplayText(candidate.label)}${candidate.provenance.formerUse ? ' — may now belong to someone else; select only after a fresh decision' : ''}`;
-    label.append(checkbox, name);
-    const provenance = document.createElement('small');
-    const provenanceBits = [recursiveDisplayText(candidate.provenance.source)];
-    if (candidate.provenance.sourceUrl) provenanceBits.push(`found at ${candidate.provenance.sourceUrl}`);
-    if (candidate.provenance.clueUrl) provenanceBits.push(`clue page ${candidate.provenance.clueUrl}`);
-    if (candidate.provenance.observedAt) provenanceBits.push(`seen ${candidate.provenance.observedAt}`);
-    label.append(provenance);
-    provenance.textContent = provenanceBits.join(' · ');
-    list.append(label);
+  for (const candidate of candidates) {
+    const row = document.createElement('article');
+    row.className = 'recursive-seed';
+    const title = document.createElement('strong');
+    title.textContent = `Unprobed lead: @${candidate.value}`;
+    row.append(title);
+    const details = document.createElement('p');
+    const path = Array.isArray(candidate.path) ? candidate.path.filter(recursiveValidHandle) : [];
+    details.textContent = `Source platform/profile: ${candidate.sourcePlatform || 'unknown'} · ${candidate.sourceProfile || candidate.provenance?.sourceUrl || 'unknown'}; reason: ${candidate.reason || candidate.label || 'unknown'}; path: ${path.length ? path.map(value => `@${value}`).join(' → ') : `@${String(lastScannedTarget || 'unknown')} → @${candidate.value}`}; provenance source: ${candidate.provenance?.source || 'unknown'}; found at: ${candidate.provenance?.sourceUrl || 'unknown'}; clue link: ${candidate.provenance?.clueUrl || 'unknown'}; observed: ${candidate.provenance?.observedAt || 'unknown'}${candidate.provenance?.formerUse ? ' · may now belong to someone else' : ''}.`;
+    row.append(details);
+    const check = document.createElement('button');
+    check.type = 'button';
+    check.className = 'btn';
+    check.textContent = 'Check this lead';
+    const candidatePath = Array.isArray(candidate.path) ? candidate.path
+      : [String(lastScannedTarget || ''), candidate.value].filter(Boolean);
+    check.dataset.leadKey = recursiveLeadKey({ value: candidate.value, path: candidatePath });
+    check.addEventListener('click', () => { void runRecursiveExpansion(candidate, check); });
+    row.append(check);
+    list.append(row);
   }
 }
 
-function recursiveSyncStartButton() {
-  const start = document.getElementById('recursiveExpansionStart');
-  const optIn = document.getElementById('recursiveExpansionOptIn');
-  const manual = document.getElementById('recursiveExpansionManual');
-  if (!start || !optIn || !manual) return;
-  const selected = document.querySelectorAll('#recursiveExpansionCandidates [data-recursive-candidate]:checked').length;
-  const manualValues = manual.value.split(/\r?\n/).map(value => value.trim()).filter(Boolean);
-  start.disabled = !optIn.checked || (selected === 0 && manualValues.length === 0) || !!recursiveActiveController;
+function recursiveRenderManualLead() {
+  recursiveRenderCandidates();
+}
+
+function recursiveLeadKey(node) {
+  const path = Array.isArray(node?.path) ? node.path.filter(recursiveValidHandle) : [];
+  return `${String(node?.value || '').toLowerCase()}|${path.map(value => value.toLowerCase()).join('/')}`;
 }
 
 function recursiveRenderNode(node, result = null) {
-  if (!node || typeof node.id !== 'string') return;
+  if (!node || typeof node !== 'object') return;
   const nodeContainer = document.getElementById('recursiveExpansionNodes');
   if (!nodeContainer) return;
-  let row = recursiveExpansionNodes.get(node.id);
+  if (!(recursiveExpansionNodes instanceof Map)) recursiveExpansionNodes = new Map();
+  if (!(recursiveExpansionGroups instanceof Map)) recursiveExpansionGroups = new Map();
+  if (!(recursiveExpansionLeadData instanceof Map)) recursiveExpansionLeadData = new Map();
+  const value = recursiveValidHandle(node.value) ? node.value : 'unknown';
+  const id = typeof node.id === 'string' && node.id ? node.id.slice(0, 100) : value.toLowerCase();
+  const mapKey = recursiveLeadKey({ ...node, value });
+  let row = recursiveExpansionNodes.get(mapKey);
   if (!row) {
     const parentKey = typeof node.parent === 'string' && node.parent ? node.parent : '__root__';
     let group = recursiveExpansionGroups.get(parentKey);
@@ -197,8 +237,9 @@ function recursiveRenderNode(node, result = null) {
       group.dataset.parentId = parentKey;
       const heading = document.createElement('h3');
       heading.className = 'recursive-parent-heading';
-      const parentNode = recursiveExpansionNodes.get(parentKey);
-      const parentValue = parentNode?.dataset.nodeValue || recursiveExpansionSnapshot?.username || lastScannedTarget || '';
+      const parentNode = [...recursiveExpansionNodes.values()].find(item =>
+        item.dataset.nodeValue?.toLowerCase() === parentKey.toLowerCase());
+      const parentValue = parentNode?.dataset.nodeValue || recursiveExpansionSnapshot?.username || lastScannedTarget || 'unknown';
       heading.textContent = parentKey === '__root__'
         ? `Found via @${String(parentValue).slice(0, 50)} (original scan username)`
         : `Found via @${String(parentValue).slice(0, 50)}`;
@@ -210,8 +251,8 @@ function recursiveRenderNode(node, result = null) {
     }
     row = document.createElement('article');
     row.className = 'recursive-node';
-    row.dataset.nodeId = node.id;
-    row.dataset.nodeValue = String(node.value || '').slice(0, 50);
+    row.dataset.nodeId = id;
+    row.dataset.nodeValue = value.slice(0, 50);
     const title = document.createElement('h4');
     title.className = 'recursive-node-title';
     row.append(title);
@@ -226,43 +267,52 @@ function recursiveRenderNode(node, result = null) {
     row.append(justification);
     const waiting = document.createElement('p');
     waiting.className = 'recursive-node-waiting';
-    waiting.textContent = node.depth >= 2
-      ? 'Not probed. Make a fresh decision and enter this handle as a manual variant in a new run to check it.'
-      : 'Waiting for source checks…';
+    waiting.textContent = 'This lead has not been checked.';
     row.append(waiting);
     const results = document.createElement('ul');
     results.className = 'recursive-node-results';
     row.append(results);
-    recursiveExpansionNodes.set(node.id, row);
+    recursiveExpansionNodes.set(mapKey, row);
     group.querySelector('.recursive-parent-nodes').append(row);
   }
   const username = String(recursiveExpansionSnapshot?.username || lastScannedTarget || '');
-  const isOriginal = String(node.value || '').toLowerCase() === username.toLowerCase();
-  const from = node.parent ? String(node.parent)
+  const nodeDepth = Number.isSafeInteger(node.depth) && node.depth > 0 ? node.depth : 0;
+  const isOriginal = value.toLowerCase() === username.toLowerCase();
+  const from = typeof node.parent === 'string' && node.parent ? node.parent
     : isOriginal ? null : username;
   row.querySelector('.recursive-node-title').textContent =
-    `@${String(node.value || '').slice(0, 50)} · step ${Number(node.depth) || 0} out (depth ${Number(node.depth) || 0})` +
+    `@${value.slice(0, 50)} · step ${nodeDepth} out (depth ${nodeDepth})` +
     (from ? ` · from @${from.slice(0, 50)}` : ' · original username');
-  const path = Array.isArray(node.path) ? [...node.path] : [];
-  if (username && path.length && String(path[0]).toLowerCase() !== username.toLowerCase()) path.unshift(username);
+  const path = Array.isArray(node.path) ? node.path.filter(recursiveValidHandle).slice(0, 5) : [];
+  if (username && path.length && path[0].toLowerCase() !== username.toLowerCase()) path.unshift(username);
   row.querySelector('.recursive-node-path').textContent =
     `How we got here (path): ${path.map(value => `@${String(value).slice(0, 50)}`).join(' → ') || 'unavailable'}`;
   const provenance = node.provenance && typeof node.provenance === 'object' ? node.provenance : {};
   const kind = node.discoveryKind === 'former_username' ? 'former handle'
     : node.discoveryKind === 'profile_link' ? 'profile link'
-      : node.label || 'investigator-selected starting point';
+      : typeof node.discoveryKind === 'string' ? node.discoveryKind
+        : typeof node.label === 'string' ? node.label : 'unknown';
+  const sourcePlatformValue = typeof node.sourcePlatform === 'string' ? node.sourcePlatform
+    : typeof provenance.sourcePlatform === 'string' ? provenance.sourcePlatform : '';
+  const sourceProfileValue = typeof node.sourceProfile === 'string' ? node.sourceProfile
+    : typeof provenance.sourceProfile === 'string' ? provenance.sourceProfile
+      : typeof provenance.sourceUrl === 'string' ? provenance.sourceUrl : '';
+  const sourcePlatform = sourcePlatformValue.trim() || 'unknown';
+  const sourceProfile = recursiveHttpUrl(sourceProfileValue) || 'unknown';
+  const observedAt = [provenance.observedAt, provenance.recordedAt]
+    .find(value => typeof value === 'string' && value.trim() && value.length <= 100) || 'unknown';
   row.querySelector('.recursive-node-justification').textContent =
-    `Why this lead: ${from ? `from @${from}` : 'original scan input'}; ${kind}; where: ${provenance.sourceUrl || provenance.source || 'unknown'}; observed: ${provenance.observedAt || provenance.recordedAt || 'unknown'}.`;
+    `Source platform/profile: ${sourcePlatform} · ${sourceProfile}; discovered @${value}; why: ${kind}; from @${from || username || 'unknown'}; observed: ${observedAt}.`;
   const provenanceText = [
-    typeof node.label === 'string' ? recursiveDisplayText(node.label) : '',
-    typeof provenance.source === 'string' ? recursiveDisplayText(provenance.source) : '',
-    typeof provenance.sourceUrl === 'string' ? `found at ${provenance.sourceUrl}` : '',
-    typeof provenance.clueUrl === 'string' ? `clue page ${provenance.clueUrl}` : '',
-    typeof provenance.observedAt === 'string' ? `seen ${provenance.observedAt}` : '',
-    typeof provenance.recordedAt === 'string' ? `recorded ${provenance.recordedAt}` : '',
+    typeof node.label === 'string' && node.label.trim() ? recursiveDisplayText(node.label) : 'Lead label unknown',
+    typeof provenance.source === 'string' && provenance.source.trim()
+      ? recursiveDisplayText(provenance.source) : 'Provenance source unknown',
+    recursiveHttpUrl(provenance.sourceUrl) ? `found at ${recursiveHttpUrl(provenance.sourceUrl)}` : 'source URL unknown',
+    recursiveHttpUrl(provenance.clueUrl) ? `clue page ${recursiveHttpUrl(provenance.clueUrl)}` : 'clue URL unknown',
+    observedAt !== 'unknown' ? `seen ${observedAt}` : 'observed time unknown',
     node.vetting === 'input_approved' ? 'you approved this starting point; that does not confirm identity' : 'lead not reviewed yet (unvetted)',
-    !isOriginal ? 'discovered lead — not shown to be the same person' : '',
-    node.warning || '',
+    !isOriginal ? 'discovered lead — not proof of the same person' : '',
+    typeof node.warning === 'string' ? node.warning : '',
   ].filter(Boolean);
   if (provenance.formerUse && typeof provenance.formerUse === 'object') {
     for (const [key, value] of Object.entries(provenance.formerUse)) {
@@ -270,6 +320,25 @@ function recursiveRenderNode(node, result = null) {
     }
   }
   row.querySelector('.recursive-node-provenance').textContent = provenanceText.join(' · ');
+  recursiveExpansionLeadData.set(mapKey, node);
+  let checkButton = row.querySelector('[data-recursive-check-lead]');
+  const needsConfirmation = node.explicitlyConfirmed === false || node.vetting === 'unvetted';
+  if (needsConfirmation && recursiveValidHandle(node.value) && nodeDepth <= RECURSIVE_DEFAULT_LIMITS.maxDepth && !result) {
+    if (!checkButton) {
+      checkButton = document.createElement('button');
+      checkButton.type = 'button';
+      checkButton.className = 'btn';
+      checkButton.dataset.recursiveCheckLead = 'true';
+      checkButton.dataset.recursiveLeadCheck = 'true';
+      checkButton.dataset.leadKey = mapKey;
+      checkButton.textContent = 'Check this lead';
+      checkButton.addEventListener('click', () => {
+        const lead = recursiveExpansionLeadData.get(mapKey);
+        if (lead) void runRecursiveExpansion(lead, checkButton);
+      });
+      row.append(checkButton);
+    }
+  } else checkButton?.remove();
   if (result) {
     const details = result && typeof result === 'object' ? result : { status: result };
     const rawStatus = typeof details.status === 'string' && details.status.trim()
@@ -299,7 +368,8 @@ function recursiveRenderNode(node, result = null) {
       note.textContent = 'Follow-up check result only (fork); it does not contribute to the original scan verdict.';
       item.append(document.createTextNode(' — '), note);
       sourceResults.append(item);
-      row.querySelector('.recursive-node-waiting').hidden = true;
+      const waiting = row.querySelector('.recursive-node-waiting');
+      if (waiting) waiting.hidden = true;
     }
   }
 }
@@ -350,7 +420,14 @@ function recursiveRenderFinish(event) {
 
 function recursiveHandleEvent(event, generation = recursiveRunGeneration) {
   if (generation !== recursiveRunGeneration) return;
-  recursiveExpansionEvents.push(event);
+  let storedEvent = event;
+  if (event.type === 'node' && event.node?.confirmationToken) {
+    const node = { ...event.node };
+    delete node.confirmationToken;
+    storedEvent = { ...event, node };
+  }
+  recursiveExpansionEvents.push(storedEvent);
+  if (recursiveActiveRun) recursiveActiveRun.events.push(storedEvent);
   if (event.type === 'start') {
     const caps = event.caps && typeof event.caps === 'object' ? event.caps : RECURSIVE_DEFAULT_LIMITS;
     const perNode = Math.max(0, Number(event.plannedSourcesPerNode) || 0);
@@ -359,21 +436,20 @@ function recursiveHandleEvent(event, generation = recursiveRunGeneration) {
     const deadlineMs = Number.isSafeInteger(event.deadlineMs) && event.deadlineMs > 0
       ? event.deadlineMs : 5 * 60 * 1000;
     const deadlineMinutes = Math.ceil(deadlineMs / 60000);
-    const submittedSeeds = Array.isArray(recursiveExpansionSnapshot?.seeds)
-      ? recursiveExpansionSnapshot.seeds : [];
-    recursiveExpansionSnapshot = {
+    recursiveExpansionSnapshot = recursiveExpansionSnapshot || {
       format: 'probe-recursive-expansion',
       label: 'Separate bounded recursive expansion',
       username: String(event.username || ''),
-      caps,
-      deadlineMs,
-      plannedSourcesPerNode: perNode,
-      upfrontSourceDenominator: denominator,
-      seeds: submittedSeeds,
+      seeds: [],
+      runs: [],
       events: recursiveExpansionEvents,
       partial: false,
       verdictContribution: 'none',
     };
+    recursiveExpansionSnapshot.caps = caps;
+    recursiveExpansionSnapshot.deadlineMs = deadlineMs;
+    recursiveExpansionSnapshot.plannedSourcesPerNode = perNode;
+    recursiveExpansionSnapshot.upfrontSourceDenominator = denominator;
     const denominatorEl = document.getElementById('recursiveExpansionDenominator');
     if (denominatorEl) {
       denominatorEl.textContent = `Planned checks up front (source denominator): up to ${denominator} source checks (${perNode} per username × ${maxNodes} usernames). That total is a maximum (upper bound), not a promise; source checks do not change the original scan counts. Server maximum runtime: ${deadlineMinutes} minute${deadlineMinutes === 1 ? '' : 's'}.`;
@@ -423,76 +499,70 @@ async function recursiveReadSse(response, generation) {
   dispatch();
 }
 
-async function runRecursiveExpansion() {
-  const optIn = document.getElementById('recursiveExpansionOptIn');
-  if (!recursiveBaseScanComplete || !recursiveExpansionAvailable || !optIn?.checked || recursiveActiveController) return;
-  const manual = document.getElementById('recursiveExpansionManual');
-  const selectedIndexes = [...document.querySelectorAll('#recursiveExpansionCandidates [data-recursive-candidate]:checked')]
-    .map(input => Number(input.value)).filter(Number.isInteger);
-  const candidates = recursiveCandidatesFromScan();
-  const seeds = [{
-    value: String(lastScannedTarget || ''),
-    confirmed: true,
-    label: 'Username from completed scan',
-    provenance: { source: 'investigator-supplied original scan input' },
-  }];
-  for (const index of selectedIndexes) {
-    const candidate = candidates[index];
-    if (candidate?.provenance.formerUse &&
-        !window.confirm(`The former handle @${candidate.value} may now belong to someone else. Probe it anyway?`)) return;
-    if (candidate) seeds.push({ ...candidate, confirmed: true });
-  }
-  const manualValues = (manual?.value || '').split(/\r?\n/).map(value => value.trim()).filter(Boolean);
-  const seen = new Set(seeds.map(seed => seed.value.toLowerCase()));
-  for (const value of manualValues) {
-    if (!recursiveValidHandle(value) || seen.has(value.toLowerCase())) continue;
-    const former = candidates.find(candidate => candidate.value.toLowerCase() === value.toLowerCase() &&
-      candidate.provenance?.formerUse) || recursiveExpansionEvents.find(event =>
-      event.type === 'node' && event.node?.discoveryKind === 'former_username' &&
-      String(event.node.value).toLowerCase() === value.toLowerCase());
-    if (former && !window.confirm(`The former handle @${value} may now belong to someone else. Probe it anyway?`)) return;
-    seen.add(value.toLowerCase());
-    seeds.push({
-      value,
-      confirmed: true,
-      label: 'Manual investigator-confirmed variant',
-      provenance: {
-        source: 'investigator-supplied; manually confirmed',
-        recordedAt: new Date().toISOString(),
-      },
-    });
-  }
-  if (!seeds.some(seed => seed.value.toLowerCase() !== String(lastScannedTarget).toLowerCase())) {
-    recursiveSetStatus('Choose a linked or former-username clue, or enter a spelling you have confirmed yourself (manual variant), before starting.');
+async function runRecursiveExpansion(candidate, checkButton) {
+  if (!recursiveBaseScanComplete || !recursiveExpansionAvailable || recursiveActiveController ||
+      !candidate || !recursiveValidHandle(candidate.value) || !checkButton || checkButton.disabled) return;
+  const depth = Number.isSafeInteger(candidate.depth) && candidate.depth >= 1
+    ? candidate.depth : 1;
+  const path = Array.isArray(candidate.path) && candidate.path.every(recursiveValidHandle)
+    ? candidate.path.slice() : [String(lastScannedTarget || ''), candidate.value].filter(Boolean);
+  if (depth > RECURSIVE_DEFAULT_LIMITS.maxDepth || path.length !== depth + 1 ||
+      path[0].toLowerCase() !== String(lastScannedTarget || '').toLowerCase() ||
+      path.at(-1).toLowerCase() !== candidate.value.toLowerCase()) {
+    recursiveSetStatus('This lead is outside the configured depth/path limits and was not checked.');
     return;
   }
-  const start = document.getElementById('recursiveExpansionStart');
+  const provenance = candidate.provenance && typeof candidate.provenance === 'object'
+    ? candidate.provenance : { source: 'unknown', sourceUrl: null, observedAt: null };
+  if (provenance.formerUse &&
+      !window.confirm(`The former handle @${candidate.value} may now belong to someone else. Check this lead?`)) return;
+  const key = recursiveLeadKey({ value: candidate.value, path });
+  if (recursiveCheckedLeadIds.has(key)) {
+    recursiveSetStatus('This exact lead path was already checked.');
+    return;
+  }
+  const seed = {
+    value: candidate.value,
+    confirmed: true,
+    depth,
+    path,
+    parent: typeof candidate.parent === 'string' ? candidate.parent : path.at(-2),
+    label: typeof candidate.label === 'string' ? candidate.label.slice(0, 100) : 'User-confirmed lead',
+    confirmationToken: typeof candidate.confirmationToken === 'string' ? candidate.confirmationToken : undefined,
+    provenance: {
+      ...provenance,
+      sourcePlatform: candidate.sourcePlatform || provenance.sourcePlatform || 'unknown',
+      sourceProfile: candidate.sourceProfile || provenance.sourceProfile || provenance.sourceUrl || 'unknown',
+    },
+  };
   const stop = document.getElementById('recursiveExpansionStop');
   const exportButton = document.getElementById('recursiveExpansionExport');
   const generation = ++recursiveRunGeneration;
   recursiveActiveController = new AbortController();
   const controller = recursiveActiveController;
-  recursiveExpansionEvents = [];
-  recursiveExpansionNodes = new Map();
-  recursiveExpansionGroups = new Map();
-  recursiveExpansionSnapshot = {
+  recursiveExpansionSnapshot = recursiveExpansionSnapshot || {
     format: 'probe-recursive-expansion',
     label: 'Separate bounded recursive expansion',
     username: String(lastScannedTarget || ''),
-    limits: { ...RECURSIVE_DEFAULT_LIMITS },
-    seeds,
+    caps: { ...RECURSIVE_DEFAULT_LIMITS },
+    seeds: [],
+    runs: [],
     events: recursiveExpansionEvents,
     partial: true,
     verdictContribution: 'none',
   };
-  document.getElementById('recursiveExpansionNodes')?.replaceChildren();
+  const { confirmationToken: _confirmationToken, ...exportableSeed } = seed;
+  recursiveExpansionSnapshot.seeds.push(exportableSeed);
+  recursiveActiveRun = { seed: exportableSeed, events: [], startedAt: new Date().toISOString() };
+  recursiveExpansionSnapshot.runs.push(recursiveActiveRun);
   document.getElementById('recursiveExpansionProgress').textContent = '';
   document.getElementById('recursiveExpansionDenominator').textContent =
     'Waiting for the server to announce how many checks are planned (source denominator) before results arrive.';
   if (exportButton) exportButton.hidden = true;
-  if (start) start.disabled = true;
+  checkButton.disabled = true;
+  for (const button of document.querySelectorAll('[data-recursive-lead-check]')) button.disabled = true;
   if (stop) stop.hidden = false;
-  recursiveSetStatus('Challenge requested; starting only after this explicit opt-in…');
+  recursiveSetStatus(`You confirmed checking only @${candidate.value}; descendants remain unprobed until separately confirmed.`);
   try {
     const cfToken = await acquireTurnstileToken('aux', 'turnstileContainerAux');
     if (!cfToken) throw new Error('Security challenge failed. Try again when ready.');
@@ -508,7 +578,7 @@ async function runRecursiveExpansion() {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         username: String(lastScannedTarget || ''),
-        seeds,
+        seeds: [seed],
         cfToken,
         limits: { ...RECURSIVE_DEFAULT_LIMITS },
       }),
@@ -521,16 +591,19 @@ async function runRecursiveExpansion() {
     }
     await recursiveReadSse(response, generation);
     if (generation !== recursiveRunGeneration) return;
-    if (!recursiveExpansionSnapshot.finish) {
+    if (!recursiveActiveRun?.events.some(event => event.type === 'finish')) {
       recursiveExpansionSnapshot.partial = true;
       recursiveSetStatus('Follow-up check partly done: the result stream ended early. Usernames not yet seen (unobserved nodes) are Unknown, not absent.');
       if (exportButton) exportButton.hidden = false;
+    } else {
+      recursiveCheckedLeadIds.add(key);
+      checkButton.textContent = 'Checked this lead';
     }
   } catch (error) {
     if (generation !== recursiveRunGeneration) return;
     if (controller.signal.aborted) {
       recursiveExpansionSnapshot.partial = true;
-      if (!recursiveExpansionSnapshot.finish) {
+      if (!recursiveActiveRun?.events.some(event => event.type === 'finish')) {
         recursiveExpansionSnapshot.finish = {
           partial: true,
           reasons: ['cancelled_by_investigator'],
@@ -548,8 +621,15 @@ async function runRecursiveExpansion() {
   } finally {
     if (generation === recursiveRunGeneration) {
       if (recursiveActiveController === controller) recursiveActiveController = null;
+      recursiveActiveRun = null;
+      checkButton.disabled = false;
+      for (const button of document.querySelectorAll('[data-recursive-lead-check]')) {
+        button.disabled = recursiveCheckedLeadIds.has(button.dataset.leadKey || '');
+      }
+      for (const button of document.querySelectorAll('#recursiveExpansionCandidates button[data-lead-key]')) {
+        button.disabled = recursiveCheckedLeadIds.has(button.dataset.leadKey || '');
+      }
       if (stop) stop.hidden = true;
-      recursiveSyncStartButton();
     }
   }
 }
@@ -588,15 +668,14 @@ function notifyRecursiveScanStarted() {
   recursiveExpansionEvents = [];
   recursiveExpansionNodes = new Map();
   recursiveExpansionGroups = new Map();
+  recursiveExpansionLeadData = new Map();
+  recursiveCheckedLeadIds = new Set();
+  recursiveActiveRun = null;
   const panel = document.getElementById('recursiveExpansionPanel');
   if (panel) panel.hidden = true;
   document.getElementById('recursiveExpansionCandidates')?.replaceChildren();
   const manual = document.getElementById('recursiveExpansionManual');
   if (manual) manual.value = '';
-  const optIn = document.getElementById('recursiveExpansionOptIn');
-  if (optIn) optIn.checked = false;
-  const start = document.getElementById('recursiveExpansionStart');
-  if (start) start.disabled = true;
   const stop = document.getElementById('recursiveExpansionStop');
   if (stop) stop.hidden = true;
   const exportButton = document.getElementById('recursiveExpansionExport');
@@ -619,23 +698,19 @@ function notifyRecursiveScanComplete(username, generation = recursiveBaseScanGen
   const heading = document.getElementById('recursiveExpansionHeading');
   if (heading) heading.textContent = `Explore linked username clues from @${String(username).slice(0, 50)}`;
   const sourceCount = Math.max(Number(scanTotal) || 0, Array.isArray(results) ? results.length : 0);
-  const estimatedSlots = sourceCount * RECURSIVE_DEFAULT_LIMITS.maxNodes;
   const estimate = document.getElementById('recursiveExpansionEstimate');
   if (estimate) {
-    estimate.textContent = `Rough estimate from this completed scan: up to ${RECURSIVE_DEFAULT_LIMITS.maxNodes} usernames (nodes) × ${sourceCount} sources per scan = ${estimatedSlots} possible source checks. This is a rough estimate, not guaranteed coverage. Newly discovered leads require a fresh decision before probing. Actual requests may be fewer or more per source, subject to the 600-request / 10-per-host caps. The server will announce its exact planned total per username (per-node denominator) before follow-up results.`;
+    estimate.textContent = `Each individual lead check can request up to ${sourceCount} source check${sourceCount === 1 ? '' : 's'}, subject to the unchanged limits of ${RECURSIVE_DEFAULT_LIMITS.maxNodes} nodes, depth ${RECURSIVE_DEFAULT_LIMITS.maxDepth}, breadth ${RECURSIVE_DEFAULT_LIMITS.maxBreadth}, ${RECURSIVE_DEFAULT_LIMITS.requests} requests and ${RECURSIVE_DEFAULT_LIMITS.perHost} per host. A source may involve zero, one, or multiple requests.`;
   }
   panel.hidden = false;
   recursiveRenderCandidates();
-  recursiveSyncStartButton();
 }
 
 function initRecursiveExpansionUI() {
   const panel = document.getElementById('recursiveExpansionPanel');
   if (!panel) return;
   panel.hidden = true;
-  document.getElementById('recursiveExpansionOptIn')?.addEventListener('change', recursiveSyncStartButton);
-  document.getElementById('recursiveExpansionManual')?.addEventListener('input', recursiveSyncStartButton);
-  document.getElementById('recursiveExpansionStart')?.addEventListener('click', () => { void runRecursiveExpansion(); });
+  document.getElementById('recursiveExpansionManual')?.addEventListener('input', recursiveRenderManualLead);
   document.getElementById('recursiveExpansionStop')?.addEventListener('click', stopRecursiveExpansion);
   document.getElementById('recursiveExpansionExport')?.addEventListener('click', exportRecursiveExpansion);
   fetch('/api/public-config', { cache: 'no-store', signal: AbortSignal.timeout(2500) })

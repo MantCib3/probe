@@ -308,19 +308,14 @@
 
       <section id="recursiveExpansionPanel" class="recursive-expansion-panel" aria-labelledby="recursiveExpansionHeading" hidden>
         <h2 id="recursiveExpansionHeading">Explore linked username clues</h2>
-        <p>Optional, separate follow-up after this scan. Your selected clues and investigator-confirmed variants are starting points. Newly discovered leads are shown but not probed until you make a fresh decision and enter them in a new run. Former handles may now belong to someone else. Each hop can attach to the wrong account; deeper leads are less reliable. This does not change the scan, its counts, verdicts, or standard exports.</p>
+        <p>Optional, separate follow-up after this scan. A fresh decision is required for every lead: discovered leads are not checked until you confirm that specific lead using its “Check this lead” button. Each confirmation checks only that one lead; anything it discovers is shown unprobed and needs its own confirmation. A lead is not proof of the same person. Former handles may now belong to someone else. Each hop can attach to the wrong account; deeper leads are less reliable. This does not change the scan, its counts, verdicts, or standard exports.</p>
         <p>Request budget: up to 600 source requests, at most 10 per host; at most 10 usernames in total, following links at most 2 steps out and at most 5 new usernames at each step (10 nodes, depth 2, breadth 5), and five minutes maximum runtime (server-enforced). No paid credits are used. A source may involve zero, one, or multiple requests.</p>
-        <p>Stops include your cancellation, the time or request limits, depth, breadth or node caps, suppression, source restrictions, and a fresh decision required for a discovered lead. Unchecked leads are unknown, not absent.</p>
+        <p>Each lead check is separate and subject to the time and request limits, depth, breadth and node caps, suppression, source restrictions, and rate limits. Unchecked leads are unknown, not absent. There is no “check all” action.</p>
         <p id="recursiveExpansionEstimate" role="status" aria-live="polite"></p>
         <div id="recursiveExpansionCandidates" class="recursive-expansion-candidates"></div>
-        <label for="recursiveExpansionManual">Other spellings you have confirmed yourself (manual variants; optional, one username per line)</label>
-        <textarea id="recursiveExpansionManual" maxlength="260" rows="3" autocomplete="off" spellcheck="false"></textarea>
-        <label class="recursive-expansion-optin">
-          <input type="checkbox" id="recursiveExpansionOptIn">
-          I explicitly want to run this limited follow-up check (bounded expansion) for the selected clues and manually confirmed variants. Newly discovered leads require a fresh decision before checking.
-        </label>
+        <label for="recursiveExpansionManual">Enter one spelling you confirmed yourself (optional; it appears as an unprobed lead)</label>
+        <input id="recursiveExpansionManual" maxlength="50" autocomplete="off" spellcheck="false">
         <div class="recursive-expansion-actions">
-          <button type="button" class="btn" id="recursiveExpansionStart" disabled>Start follow-up check (bounded expansion)</button>
           <button type="button" class="btn" id="recursiveExpansionStop" hidden>Stop follow-up check</button>
           <button type="button" class="btn" id="recursiveExpansionExport" hidden>Export follow-up results (separate recursive JSON)</button>
         </div>
@@ -627,6 +622,6 @@
     </div>
   </div>
 
-  <script src="script.min.js?v=61" defer></script>
+  <script src="script.min.js?v=62" defer></script>
 </body>
 </html>
