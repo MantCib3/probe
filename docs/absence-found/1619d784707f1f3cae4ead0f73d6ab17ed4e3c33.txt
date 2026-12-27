@@ -1,0 +1,272 @@
+# Absence-Found census — 1619d784707f1f3cae4ead0f73d6ab17ed4e3c33
+
+As of commit time: 2026-12-27T21:14:38+10:00. Scope: free automatic sources in sites.json; catalogue decision paths, not live verification.
+
+Rerun: `node scripts/absence-found-census.js --ref 1619d784707f1f3cae4ead0f73d6ab17ed4e3c33 --out docs/absence-found/1619d784707f1f3cae4ead0f73d6ab17ed4e3c33`
+Promotion rerun: `node scripts/absence-found-census.js --ref <promotion-head> --out docs/absence-found/<promotion-head>`
+
+Git subprocesses set GIT_NO_LAZY_FETCH=1; missing commits, trees or blobs fail locally instead of being fetched. A shallow or partial checkout must have all required objects populated before the offline run. Use a Git version that honors GIT_NO_LAZY_FETCH (verified with Git 2.56.1); older versions may ignore it and must not be used for an offline run. This versioned model checks decision and eligibility code hashes and fails closed on unreviewed drift; a changed implementation requires review and a model/allowlist update before a promotion rerun.
+
+No requests to source sites; no classifier, catalogue, verdict or gate changes. This is path exposure, not a false-Found rate.
+
+## Inputs
+
+- `sites.json` SHA-256: `b9eeefe22fd0c0a7472b84799c67db8a0e434a7aae157430ab4aa91bb15cdd27`
+- `docs/briefs/move-probe-nightly-to-github-actions/probe-nightly-2026-12-06-run.json` SHA-256: `2a45f6b89e6b892e2ddf966a9b0b6f5494aa52b7a4adf4705162968999e559aa`
+- `docs/core-318/manual.csv` SHA-256: `6620506176dda84c03ad5ab31c25aa56f5ffeab7ff2b9300978b24b2953ce6ed`
+- `test/classifier.test.js` SHA-256: `8508a18670e08fc8f7f6555dfab5df5fb71a59aa8428434e57ca5f112f3977be`
+- `lib/classifier.js` SHA-256: `ab415874e64eeba230b78160f2560512a2dbaeb152fa9974aa965b50cf01e65c`
+- `lib/probe-engine.js` SHA-256: `a1d8d7572a5b9d6d94c0a046ac753db04bbb6eb48ac8e71257da9744e59c190f`
+- `source-request-adapter.js` SHA-256: `8990cf234258960b4a87e1ff177ed11caa6e2c85b4b3692aac724ffb0b622f4c`
+- `lib/source-counts.js` SHA-256: `398498749063be1bc7202c9593648f0b42309a484932c26aebc2d7c0394d6b2d`
+- `lib/control-probe.js` SHA-256: `8cedbdbc6652a078bf013c6211fefa76ca285ab65218d1886ee53e6c66f2c849`
+- `lib/engine-catalog.js` SHA-256: `bba88fbdc0323655d1b1b19bc6f8e97540b768db26d9467c22e79a20539cf271`
+- `lib/scan-waves.js` SHA-256: `77470e68d8bf2edf7ca17fe7cd245cf8912fe4d3493453c6f380e0c02757a3ed`
+- `lib/config.js` SHA-256: `c2c5bfb0225d2c4ccdffd10a5b2cf6fde86f749817feb6294430cceaac15b6f3`
+- `lib/evidence-envelope.js` SHA-256: `fc9c1c2327472506840137d3b3873bb9c31978bfabd30b037f5bbd19516efa7a`
+- classifier version: `1.0.0`
+
+## Denominators
+
+- Catalogued: 762; active: 424 / 762; automatic: 372 / 424; manual-only: 52 / 424.
+- Active is !defunct; automatic is active && !undetectable; manual-only is active && undetectable. Active promoted engine entries require an explicit as-of eligibility review and cause the tool to fail closed. External engine catalogue and paid/elite sources are not included. Engine-labelled catalogue entries are not silently assumed equivalent.
+- `tools/run-guarded-census.js` hard-pins 380 sources for an older guarded campaign; it does not derive this report’s head-specific free-source catalogue count and is not evidence that these totals are wrong. The 272-source figure below belongs to a different dated historical nightly.
+
+- positive-evidence: 169 / 372 (45.43%) automatic
+- absence-Found: 195 / 372 (52.42%) automatic
+- mixed/conditional: 4 / 372 (1.08%) automatic
+- cannot-decide: 4 / 372 (1.08%) automatic
+- unclassified: 0 / 372 (0.00%) automatic
+
+## Absence-Found risk tiers
+
+- generic absence: 178 / 195 (91.28%) absence-Found; 178 / 372 (47.85%) automatic
+- shell-prone absence: 0 / 195 (0.00%) absence-Found; 0 / 372 (0.00%) automatic
+- specific-marker absence: 17 / 195 (8.72%) absence-Found; 17 / 372 (4.57%) automatic
+
+## Absence-Found reason codes
+
+- site_expected_status: 170 / 372 (45.70%) automatic
+- site_status_code_200: 22 / 372 (5.91%) automatic
+- skip_body_check_enabled: 3 / 372 (0.81%) automatic
+
+Measured: 0 / 195 (0.00%) absence-Found; unmeasured: 195 / 195 (100.00%) absence-Found. Eligibility is not measurement.
+
+Mixed/conditional: 4 / 372 automatic. Risk ranking covers both absence-Found and mixed sources with an absence or redirect path.
+
+## Ranking and interpretation
+
+Order: generic, evidenced shell-prone, specific-marker; then recorded alert before unmeasured before measured-clean, no/generic/specific load-bearing negative marker, nominal status-code/skip-body flags or HEAD/redirect before the remaining paths, effective 200, no positive marker, then source name (UTF-16 code-unit order). Conservatively, a marker counts as specific only when it contains the normalized source name (at least four letters/digits); generic error/status/code/message/success/type JSON shapes, empty objects, and all other markers of unknown specificity are ranked generic. This is a risk heuristic, not a claim that the marker is ineffective. Status-code and skip-body still inspect site and generic negative patterns on a complete body; only HEAD and redirect bypass body checks. Shell risk is unknown unless a catalogue caveat explicitly indicates shell/SPA/soft-404 behavior; synthetic fixtures alone are not site evidence. Redirect Found is ranked generic because no body marker is required.
+Expected-status can emit site_expected_status even when positive marker or username is mandatory. A JSON negative-only adapter cannot Found. HEAD has no body guard; generic username substring is affirmative but can be reflected and is not site-specific identity evidence. Incomplete bodies abstain on absence paths except HEAD/redirect status paths; blocked/auth/rate, negative, generic patterns and redirect-integrity checks can preempt Found. Redirect exceptions are conditional, not proof of identity. Credential overrides are separate variants, without inspecting environment secrets. Control eligibility also depends on actual result reasons and runtime budget.
+
+Existing offline evidence: `docs/briefs/move-probe-nightly-to-github-actions/probe-nightly-2026-12-06-run.json` records a failed nightly, snapshot 2026-11-30, 272 automatic sources, and a critical Alura false-Found alert on 3 listed negative controls (2 generated, 1 unreviewed). `docs/core-318/manual.csv` notes Spotify 6/6 synthetic false-Found over three passes and Polarsteps/skeb shell ambiguity; those observations are undated. As-of catalogue eligibility: Alura: manual-only; Spotify: manual-only; Polarsteps: manual-only; skeb: manual-only. This historical evidence does not establish a head-specific control denominator for other sources. Codecademy-shaped synthetic classifier fixture is not evidence that the actual site serves a shell.
+
+## Ranked absence and mixed paths
+
+| Rank | Source | Category | Tier | Found reasons |
+|---:|---|---|---|---|
+| 1 | About.me | absence-Found | generic absence | site_expected_status |
+| 2 | BIGO Live | absence-Found | generic absence | site_expected_status |
+| 3 | Bandcamp | absence-Found | generic absence | site_status_code_200 |
+| 4 | Behance | absence-Found | generic absence | site_status_code_200 |
+| 5 | Bitbucket | absence-Found | generic absence | site_expected_status |
+| 6 | Bluesky | absence-Found | generic absence | site_status_code_200 |
+| 7 | Chess.com | absence-Found | generic absence | site_expected_status |
+| 8 | Clubhouse | absence-Found | generic absence | site_status_code_200 |
+| 9 | CodeWars | absence-Found | generic absence | site_expected_status |
+| 10 | Codeberg | absence-Found | generic absence | site_expected_status |
+| 11 | Dailymotion | absence-Found | generic absence | site_status_code_200 |
+| 12 | Dev.to | absence-Found | generic absence | site_expected_status |
+| 13 | DeviantArt | absence-Found | generic absence | site_status_code_200 |
+| 14 | Disqus | absence-Found | generic absence | site_expected_status |
+| 15 | Docker Hub | absence-Found | generic absence | site_expected_status |
+| 16 | Flickr | absence-Found | generic absence | site_expected_status |
+| 17 | Freelancer | absence-Found | generic absence | site_expected_status |
+| 18 | GitHub | absence-Found | generic absence | site_status_code_200 |
+| 19 | Goodreads | absence-Found | generic absence | site_status_code_200 |
+| 20 | Gravatar | absence-Found | generic absence | site_status_code_200 |
+| 21 | HackerEarth | absence-Found | generic absence | site_status_code_200 |
+| 22 | HuggingFace | absence-Found | generic absence | site_expected_status |
+| 23 | Instagram | absence-Found | generic absence | site_expected_status |
+| 24 | Instructables | absence-Found | generic absence | site_status_code_200 |
+| 25 | Issuu | absence-Found | generic absence | site_expected_status |
+| 26 | Itch.io | absence-Found | generic absence | site_expected_status |
+| 27 | JSFiddle | absence-Found | generic absence | site_expected_status |
+| 28 | Letterboxd | absence-Found | generic absence | site_expected_status |
+| 29 | Lichess | absence-Found | generic absence | site_status_code_200 |
+| 30 | LinkedIn | absence-Found | generic absence | site_status_code_200 |
+| 31 | LiveJournal | absence-Found | generic absence | site_expected_status |
+| 32 | Medium | absence-Found | generic absence | site_status_code_200 |
+| 33 | Packagist | absence-Found | generic absence | site_status_code_200 |
+| 34 | Pastebin | absence-Found | generic absence | site_expected_status |
+| 35 | PatientsLikeMe | absence-Found | generic absence | site_expected_status |
+| 36 | Patreon | absence-Found | generic absence | site_expected_status |
+| 37 | Pronouns.Page | absence-Found | generic absence | site_expected_status |
+| 38 | PyPI | absence-Found | generic absence | site_status_code_200 |
+| 39 | Rumble | absence-Found | generic absence | site_status_code_200 |
+| 40 | SoundCloud | absence-Found | generic absence | site_status_code_200 |
+| 41 | Substack | mixed/conditional | generic absence | site_expected_status, site_redirect_found |
+| 42 | VK | absence-Found | generic absence | site_expected_status |
+| 43 | Vimeo | absence-Found | generic absence | site_status_code_200 |
+| 44 | WordPress.org | absence-Found | generic absence | site_status_code_200 |
+| 45 | YouTube | absence-Found | generic absence | site_status_code_200 |
+| 46 | Replit | mixed/conditional | generic absence | site_auth_redirect_found |
+| 47 | CodeChef | absence-Found | generic absence | site_expected_status |
+| 48 | ACF | absence-Found | generic absence | site_expected_status |
+| 49 | GeeksForGeeks | absence-Found | generic absence | skip_body_check_enabled |
+| 50 | Kongregate | absence-Found | generic absence | site_expected_status |
+| 51 | Newgrounds | absence-Found | generic absence | site_expected_status |
+| 52 | Poe.com | absence-Found | generic absence | site_expected_status |
+| 53 | Subscribestar | absence-Found | generic absence | site_expected_status |
+| 54 | Wikipedia | absence-Found | generic absence | skip_body_check_enabled |
+| 55 | devRant | absence-Found | generic absence | skip_body_check_enabled |
+| 56 | 7cup | absence-Found | generic absence | site_expected_status |
+| 57 | AdmireMe.VIP | absence-Found | generic absence | site_expected_status |
+| 58 | Ameblo | absence-Found | generic absence | site_expected_status |
+| 59 | Apex Legends | absence-Found | generic absence | site_expected_status |
+| 60 | Arduino (Forum) | absence-Found | generic absence | site_expected_status |
+| 61 | Arduino (Project Hub) | absence-Found | generic absence | site_expected_status |
+| 62 | Artbreeder | absence-Found | generic absence | site_expected_status |
+| 63 | Audiojungle | absence-Found | generic absence | site_expected_status |
+| 64 | Bandlab | absence-Found | generic absence | site_expected_status |
+| 65 | Bimpos | absence-Found | generic absence | site_expected_status |
+| 66 | Blogmarks | absence-Found | generic absence | site_expected_status |
+| 67 | Blogspot | absence-Found | generic absence | site_expected_status |
+| 68 | Bugcrowd | absence-Found | generic absence | site_expected_status |
+| 69 | Bunpro | absence-Found | generic absence | site_expected_status |
+| 70 | Career.habr | absence-Found | generic absence | site_expected_status |
+| 71 | Carrd | absence-Found | generic absence | site_expected_status |
+| 72 | Chocolatey | absence-Found | generic absence | site_expected_status |
+| 73 | Cloudflare | absence-Found | generic absence | site_expected_status |
+| 74 | Coderwall | absence-Found | generic absence | site_expected_status |
+| 75 | Crowdin | absence-Found | generic absence | site_expected_status |
+| 76 | Cults3D | absence-Found | generic absence | site_expected_status |
+| 77 | Discogs | absence-Found | generic absence | site_expected_status |
+| 78 | Discourse | absence-Found | generic absence | site_expected_status |
+| 79 | Duolingo | absence-Found | generic absence | site_expected_status |
+| 80 | GOG | absence-Found | generic absence | site_expected_status |
+| 81 | Garmin connect | absence-Found | generic absence | site_expected_status |
+| 82 | Geocaching | absence-Found | generic absence | site_expected_status |
+| 83 | Gitee | absence-Found | generic absence | site_expected_status |
+| 84 | Habbo.com | absence-Found | generic absence | site_expected_status |
+| 85 | Habr (Q&A) | absence-Found | generic absence | site_expected_status |
+| 86 | HackAdvisor | absence-Found | generic absence | site_expected_status |
+| 87 | Hackaday.io | absence-Found | generic absence | site_expected_status |
+| 88 | HackerRank | absence-Found | generic absence | site_expected_status |
+| 89 | Hackster | absence-Found | generic absence | site_expected_status |
+| 90 | HudsonRock | absence-Found | generic absence | site_expected_status |
+| 91 | Intigriti | absence-Found | generic absence | site_expected_status |
+| 92 | Kickstarter | absence-Found | generic absence | site_expected_status |
+| 93 | LINE | absence-Found | generic absence | site_expected_status |
+| 94 | Last.fm | mixed/conditional | generic absence | adapter_json_positive, site_expected_status |
+| 95 | Liberapay | absence-Found | generic absence | site_expected_status |
+| 96 | Linktree | absence-Found | generic absence | site_expected_status |
+| 97 | Lobste.rs | absence-Found | generic absence | site_expected_status |
+| 98 | MCUUID (Minecraft) | absence-Found | generic absence | site_expected_status |
+| 99 | Mastodon | absence-Found | generic absence | site_expected_status |
+| 100 | Meta-Wiki (Wikimedia) | absence-Found | generic absence | site_expected_status |
+| 101 | Metacritic | absence-Found | generic absence | site_expected_status |
+| 102 | Minds | absence-Found | generic absence | site_expected_status |
+| 103 | Mixcloud | absence-Found | generic absence | site_expected_status |
+| 104 | Mod DB | absence-Found | generic absence | site_expected_status |
+| 105 | Monkeytype | absence-Found | generic absence | site_expected_status |
+| 106 | Muck Rack | absence-Found | generic absence | site_expected_status |
+| 107 | MyAnimeList | absence-Found | generic absence | site_expected_status |
+| 108 | MyFitnessPal Community | absence-Found | generic absence | site_expected_status |
+| 109 | Naver | absence-Found | generic absence | site_expected_status |
+| 110 | Neocities | absence-Found | generic absence | site_expected_status |
+| 111 | Nifty Gateway | absence-Found | generic absence | site_expected_status |
+| 112 | Nightbot | absence-Found | generic absence | site_expected_status |
+| 113 | OpenSource | absence-Found | generic absence | site_expected_status |
+| 114 | OpenStreetMap | absence-Found | generic absence | site_expected_status |
+| 115 | Opencollective | absence-Found | generic absence | site_expected_status |
+| 116 | Origins.Habbo.com | absence-Found | generic absence | site_expected_status |
+| 117 | Picsart | absence-Found | generic absence | site_expected_status |
+| 118 | Poll Everywhere | absence-Found | generic absence | site_expected_status |
+| 119 | Pravda.me | absence-Found | generic absence | site_expected_status |
+| 120 | Privacy Guides | absence-Found | generic absence | site_expected_status |
+| 121 | Pronouny | absence-Found | generic absence | site_expected_status |
+| 122 | Prose | absence-Found | generic absence | site_expected_status |
+| 123 | Revolut | absence-Found | generic absence | site_expected_status |
+| 124 | RubyGems.org | absence-Found | generic absence | site_expected_status |
+| 125 | SFD | absence-Found | generic absence | site_expected_status |
+| 126 | ScoutWiki | absence-Found | generic absence | site_expected_status |
+| 127 | Sepia Search (PeerTube) | absence-Found | generic absence | site_expected_status |
+| 128 | Slideshare | absence-Found | generic absence | site_expected_status |
+| 129 | StreamElements | absence-Found | generic absence | site_expected_status |
+| 130 | StreamLabs | absence-Found | generic absence | site_expected_status |
+| 131 | Suzuri | absence-Found | generic absence | site_expected_status |
+| 132 | TETR.IO | absence-Found | generic absence | site_expected_status |
+| 133 | TRAKTRAIN | absence-Found | generic absence | site_expected_status |
+| 134 | Tenor | absence-Found | generic absence | site_expected_status |
+| 135 | Thetattooforum | absence-Found | generic absence | site_expected_status |
+| 136 | Trello | absence-Found | generic absence | site_expected_status |
+| 137 | TryHackMe | absence-Found | generic absence | site_expected_status |
+| 138 | Twitcasting | absence-Found | generic absence | site_expected_status |
+| 139 | Twitch | absence-Found | generic absence | site_expected_status |
+| 140 | Ultimate Guitar | absence-Found | generic absence | site_expected_status |
+| 141 | Venmo | absence-Found | generic absence | site_expected_status |
+| 142 | Vero | absence-Found | generic absence | site_expected_status |
+| 143 | VirusTotal | absence-Found | generic absence | site_expected_status |
+| 144 | Voices.com | absence-Found | generic absence | site_expected_status |
+| 145 | W3Schools | absence-Found | generic absence | site_expected_status |
+| 146 | Wakatime | absence-Found | generic absence | site_expected_status |
+| 147 | Weibo | absence-Found | generic absence | site_expected_status |
+| 148 | Wikidot | absence-Found | generic absence | site_expected_status |
+| 149 | Wishlistr | absence-Found | generic absence | site_expected_status |
+| 150 | WordPress.com (Public) | absence-Found | generic absence | site_expected_status |
+| 151 | YesWeHack | absence-Found | generic absence | site_expected_status |
+| 152 | Zenn | absence-Found | generic absence | site_expected_status |
+| 153 | Zepeto | absence-Found | generic absence | site_expected_status |
+| 154 | Zomato | absence-Found | generic absence | site_expected_status |
+| 155 | asciinema | absence-Found | generic absence | site_expected_status |
+| 156 | cfx.re | absence-Found | generic absence | site_expected_status |
+| 157 | cnet | absence-Found | generic absence | site_expected_status |
+| 158 | codementor | absence-Found | generic absence | site_expected_status |
+| 159 | crevado | absence-Found | generic absence | site_expected_status |
+| 160 | datezone | absence-Found | generic absence | site_expected_status |
+| 161 | diigo | absence-Found | generic absence | site_expected_status |
+| 162 | fine_art_america | absence-Found | generic absence | site_expected_status |
+| 163 | freeCodeCamp | absence-Found | generic absence | site_expected_status |
+| 164 | gumroad | absence-Found | generic absence | site_expected_status |
+| 165 | ifunny | absence-Found | generic absence | site_expected_status |
+| 166 | inaturalist | absence-Found | generic absence | site_expected_status |
+| 167 | kik | absence-Found | generic absence | site_expected_status |
+| 168 | mssg.me | absence-Found | generic absence | site_expected_status |
+| 169 | npm | absence-Found | generic absence | site_expected_status |
+| 170 | ok.ru | absence-Found | generic absence | site_expected_status |
+| 171 | osu! | mixed/conditional | generic absence | adapter_json_positive, site_expected_status |
+| 172 | pixelfed.social | absence-Found | generic absence | site_expected_status |
+| 173 | pokemonshowdown | absence-Found | generic absence | site_expected_status |
+| 174 | rsi | absence-Found | generic absence | site_expected_status |
+| 175 | shopify | absence-Found | generic absence | site_expected_status |
+| 176 | shutterstock | absence-Found | generic absence | site_expected_status |
+| 177 | slides | absence-Found | generic absence | site_expected_status |
+| 178 | toyhou.se | absence-Found | generic absence | site_expected_status |
+| 179 | tripadvisor | absence-Found | generic absence | site_expected_status |
+| 180 | vibilagare | absence-Found | generic absence | site_expected_status |
+| 181 | weebly | absence-Found | generic absence | site_expected_status |
+| 182 | zhihu | absence-Found | generic absence | site_expected_status |
+| 183 | Reddit | absence-Found | specific-marker absence | site_status_code_200 |
+| 184 | Bio Site | absence-Found | specific-marker absence | site_expected_status |
+| 185 | Carbonmade | absence-Found | specific-marker absence | site_expected_status |
+| 186 | Coda | absence-Found | specific-marker absence | site_expected_status |
+| 187 | LeakIX | absence-Found | specific-marker absence | site_expected_status |
+| 188 | Speaker Deck | absence-Found | specific-marker absence | site_expected_status |
+| 189 | Tinder | absence-Found | specific-marker absence | site_expected_status |
+| 190 | Wowhead | absence-Found | specific-marker absence | site_expected_status |
+| 191 | Xing | absence-Found | specific-marker absence | site_expected_status |
+| 192 | postcrossing | absence-Found | specific-marker absence | site_expected_status |
+| 193 | sofurry | absence-Found | specific-marker absence | site_expected_status |
+| 194 | sporcle | absence-Found | specific-marker absence | site_expected_status |
+| 195 | theguardian | absence-Found | specific-marker absence | site_expected_status |
+| 196 | themeforest | absence-Found | specific-marker absence | site_expected_status |
+| 197 | tradingview | absence-Found | specific-marker absence | site_expected_status |
+| 198 | youpic | absence-Found | specific-marker absence | site_expected_status |
+| 199 | zmarsa.com | absence-Found | specific-marker absence | site_expected_status |
+
+All mixed/conditional sources (including any without absence paths): Last.fm, Replit, Substack, osu!.
+
+Unclassified: none.
+
+The accompanying JSON enumerates every automatic source once, all variants, templates, markers, reason codes, conditions, eligibility, evidence and risk rationale.
