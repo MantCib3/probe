@@ -171,6 +171,16 @@ function census(sites, evidenceRecords = []) {
     counts: Object.fromEntries(CATEGORIES.map(c => [c, rows.filter(r => r.category === c).length])), rows };
 }
 
+function escapeMarkdown(value) {
+  return value.replace(/\r\n|[\u0000-\u001f\u007f\u2028\u2029]/g, ' ')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/\\/g, '\\\\')
+    .replace(/\|/g, '\\|')
+    .replace(/[`*_[\]{}]/g, '\\$&');
+}
+
 function report(data, meta) {
   const { denominators: d, counts, rows } = data;
   const pct = (n, denominator) => denominator ? `${n} / ${denominator} (${(100 * n / denominator).toFixed(2)}%)` : `${n} / 0 (not applicable)`;
@@ -200,9 +210,9 @@ function report(data, meta) {
     `Existing offline evidence: \`docs/briefs/move-probe-nightly-to-github-actions/probe-nightly-2026-12-06-run.json\` records a failed nightly, snapshot 2026-11-30, 272 automatic sources, and a critical Alura false-Found alert on 3 listed negative controls (2 generated, 1 unreviewed). \`docs/core-318/manual.csv\` notes Spotify 6/6 synthetic false-Found over three passes and Polarsteps/skeb shell ambiguity; those observations are undated. As-of catalogue eligibility: ${meta.evidenceEligibility || 'not supplied'}. This historical evidence does not establish a head-specific control denominator for other sources. Codecademy-shaped synthetic classifier fixture is not evidence that the actual site serves a shell.`, '',
     '## Ranked absence and mixed paths', '',
     '| Rank | Source | Category | Tier | Found reasons |', '|---:|---|---|---|---|',
-    ...rows.filter(r => r.riskTier).sort((a, b) => a.riskRank - b.riskRank).map(r => `| ${r.riskRank} | ${r.name.replace(/\|/g, '\\|')} | ${r.category} | ${r.riskTier} | ${r.foundReasons.join(', ')} |`),
-    '', `All mixed/conditional sources (including any without absence paths): ${mixed.map(r => r.name).join(', ') || 'none'}.`,
-    '', `Unclassified: ${rows.filter(r => r.category === 'unclassified').map(r => r.name).join(', ') || 'none'}.`,
+    ...rows.filter(r => r.riskTier).sort((a, b) => a.riskRank - b.riskRank).map(r => `| ${r.riskRank} | ${escapeMarkdown(r.name)} | ${r.category} | ${r.riskTier} | ${r.foundReasons.join(', ')} |`),
+    '', `All mixed/conditional sources (including any without absence paths): ${mixed.map(r => escapeMarkdown(r.name)).join(', ') || 'none'}.`,
+    '', `Unclassified: ${rows.filter(r => r.category === 'unclassified').map(r => escapeMarkdown(r.name)).join(', ') || 'none'}.`,
     '', 'The accompanying JSON enumerates every automatic source once, all variants, templates, markers, reason codes, conditions, eligibility, evidence and risk rationale.'];
   return lines.join('\n') + '\n';
 }

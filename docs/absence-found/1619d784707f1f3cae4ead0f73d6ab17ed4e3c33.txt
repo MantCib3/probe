@@ -149,7 +149,7 @@ Existing offline evidence: `docs/briefs/move-probe-nightly-to-github-actions/pro
 | 82 | Geocaching | absence-Found | generic absence | site_expected_status |
 | 83 | Gitee | absence-Found | generic absence | site_expected_status |
 | 84 | Habbo.com | absence-Found | generic absence | site_expected_status |
-| 85 | Habr (Q&A) | absence-Found | generic absence | site_expected_status |
+| 85 | Habr (Q&amp;A) | absence-Found | generic absence | site_expected_status |
 | 86 | HackAdvisor | absence-Found | generic absence | site_expected_status |
 | 87 | Hackaday.io | absence-Found | generic absence | site_expected_status |
 | 88 | HackerRank | absence-Found | generic absence | site_expected_status |
@@ -226,7 +226,7 @@ Existing offline evidence: `docs/briefs/move-probe-nightly-to-github-actions/pro
 | 159 | crevado | absence-Found | generic absence | site_expected_status |
 | 160 | datezone | absence-Found | generic absence | site_expected_status |
 | 161 | diigo | absence-Found | generic absence | site_expected_status |
-| 162 | fine_art_america | absence-Found | generic absence | site_expected_status |
+| 162 | fine\_art\_america | absence-Found | generic absence | site_expected_status |
 | 163 | freeCodeCamp | absence-Found | generic absence | site_expected_status |
 | 164 | gumroad | absence-Found | generic absence | site_expected_status |
 | 165 | ifunny | absence-Found | generic absence | site_expected_status |

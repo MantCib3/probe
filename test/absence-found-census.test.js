@@ -78,6 +78,24 @@ test('determinism, changed-input diff, empty denominators and fail-closed proven
   assert.throws(() => validateImplementation('lib/classifier.js', 'unsupported'), /code drift/);
 });
 
+test('report escapes untrusted source names in tables and summary lists', () => {
+  const name = 'A\\|B\r\n<script>*[x]</script>';
+  const mixedName = 'Mixed\\|name\n[next]';
+  const unknownName = 'Unknown\\|name\u2028<script>';
+  const data = census([
+    { name, expectedStatus: 200 },
+    { name: mixedName, expectedStatus: 200, redirectMeansFound: true },
+    { name: unknownName, engineId: 'unknown' },
+  ]);
+  const output = report(data, { head: 'fixture', time: 'fixture', hashes: {}, version: 'fixture' });
+  const expected = String.raw`A\\\|B &lt;script&gt;\*\[x\]&lt;/script&gt;`;
+  assert.ok(output.includes(`| ${row(data, name).riskRank} | ${expected} | absence-Found | generic absence | site_expected_status |`));
+  assert.ok(output.includes(String.raw`Mixed\\\|name \[next\]`));
+  assert.ok(output.includes(String.raw`Unknown\\\|name &lt;script&gt;`));
+  assert.equal(output.split('\n').filter(line => line.startsWith('| ')).length, 3);
+  assert.ok(!output.includes('<script>'));
+});
+
 test('dated alerts are parsed from offline evidence and ranked ahead of unmeasured paths', () => {
   const file = 'docs/briefs/move-probe-nightly-to-github-actions/probe-nightly-2026-12-06-run.json';
   const bytes = fs.readFileSync(file);
