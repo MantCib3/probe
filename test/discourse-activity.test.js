@@ -182,6 +182,48 @@ test('robots refusal and the per-host hourly cap prevent further fetches', async
   assert.ok(capped.requests.length <= HOST_REQUESTS_PER_HOUR);
 });
 
+test('activity failures retain distinct internal codes without changing generic messages', async () => {
+  const check = (promise, code) => assert.rejects(promise,
+    error => error.code === code && error.message === 'Unavailable');
+  await check(fixture({ suppression: () => true }).run(input), 'suppressed');
+  await check(fixture().run({ ...input, profileUrl: 'https://other.example/u/Alice' }), 'denied_host');
+  await check(fixture().run({ ...input, username: '' }), 'missing_identity');
+  await check(fixture({ owner: { id: 17, username: 'other' } }).run(input), 'missing_identity');
+  await check(fixture({ responseFor: url => url.pathname === '/robots.txt'
+    ? { ...allowedRobots, body: 'User-agent: *\nDisallow: /' } : allowedRobots }).run(input), 'robots_disallowed');
+  await check(fixture({ responseFor: url => url.pathname === '/robots.txt' ? allowedRobots
+    : { statusCode: 200, contentType: 'application/json', body: '{' } }).run(input), 'malformed_body');
+  await check(fixture({ responseFor: () => { throw new Error('network'); } }).run(input), 'upstream_unavailable');
+  const capped = fixture();
+  await assert.rejects(async () => {
+    for (let count = 0; count <= HOST_REQUESTS_PER_HOUR; count++) await capped.run(input);
+  }, { code: 'budget_exhausted', message: 'Unavailable' });
+});
+
+test('activity internal failure codes never escape the generic 503 response', async () => {
+  let expected;
+  for (const code of ['suppressed', 'denied_host', 'robots_disallowed', 'missing_identity',
+    'malformed_body', 'budget_exhausted', 'upstream_unavailable']) {
+    const req = Readable.from([Buffer.from(JSON.stringify({ ...input, cfToken: 'token' }))]);
+    req.headers = {};
+    req.socket = { remoteAddress: '127.0.0.1' };
+    const res = {
+      destroyed: false, writableEnded: false,
+      once() {}, writeHead(status) { this.statusCode = status; },
+      end(body) { this.body = body; this.writableEnded = true; },
+    };
+    await handleDiscourseActivity(req, res, {
+      reserve: () => ({ ok: true, release() {}, refund() {} }),
+      verify: async () => true,
+      fetchActivity: async () => { const error = new Error('Unavailable'); error.code = code; throw error; },
+    });
+    assert.equal(res.statusCode, 503);
+    expected ||= res.body;
+    assert.equal(res.body, expected);
+    assert.doesNotMatch(res.body, /suppressed|denied_host|robots_disallowed|missing_identity|malformed_body|budget_exhausted|upstream_unavailable|Alice|forum\.example\.test/);
+  }
+});
+
 test('cold policy check and subsequent fetch each obey the two-request per-action cap', async () => {
   const { rawRun, requests } = fixture();
   await assert.rejects(rawRun(input), { code: 'ROBOTS_READY' });

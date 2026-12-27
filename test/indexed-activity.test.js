@@ -62,6 +62,15 @@ test('opt-in, source identity and suppression are required before processing', (
   assert.throws(() => changed(target, [indexed()]), /Unavailable/);
 });
 
+test('indexed parser preserves distinct internal failure codes', () => {
+  assert.throws(() => parse({ ...target, username: '' }, []), { code: 'missing_identity' });
+  assert.throws(() => parse({ ...target, profileUrl: 'https://other.example/Alice' }, []), { code: 'denied_host' });
+  assert.throws(() => parse(target, null), { code: 'malformed_body' });
+  assert.throws(() => parse(target, Array(251)), { code: 'budget_exhausted' });
+  const denied = createIndexedActivityParser({ suppression: () => true });
+  assert.throws(() => denied(target, []), { code: 'suppressed' });
+});
+
 test('dork snippets, mentions, private or conflicting authorship cannot become clues', () => {
   const rows = [
     { title: 'Alice post', snippet: 'Alice said something', url: 'https://www.instagram.com/p/ABC123/' },
