@@ -58,6 +58,52 @@ test('historical clue cards lead with dates and disclose provenance and uncertai
   assert.doesNotMatch(elements.npArchiveList.innerHTML + elements.npIndexedList.innerHTML, /same.person (?:score|percentage|probability)/i);
 });
 
+test('historical renderers tolerate absent and malformed clue provenance without changing results', () => {
+  const archive = { payload: { source: 'Wayback CDX', label: 'capture', originalUrl: 'https://example.com/a',
+    archivedUrl: 'https://example.com/archive' }, epistemicState: 'observed' };
+  const indexed = { payload: { source: 'Example', label: 'indexed', url: 'https://example.com/post' },
+    epistemicState: 'extracted' };
+  const item = { source: 'Forum', timestamp: '2021-01-01', permalink: 'https://example.com/post',
+    clue: {}, acquisitionClass: 'first-party' };
+  const activity = { coverage: { total: null, returned: 1, label: 'public only' }, items: [item] };
+  const pin = { name: 'Profile', username: 'alice', localId: 'pin', url: 'https://example.com/a',
+    status: 'found', reasonCodes: ['profile_found'], authoredActivity: activity };
+  const results = [pin, { status: 'not_found', reasonCodes: ['profile_not_found'] }];
+  const before = JSON.stringify(results);
+  const elements = { npArchivePin: { value: '', options: [] }, npArchiveList: {}, npIndexedList: {},
+    npDiscoursePinSelect: { value: '' }, npFetchDiscourseActivity: {}, npDiscourseActivityList: {} };
+  const context = vm.createContext({
+    URL, $: id => elements[id], pinnedItems: [pin], results, discourseActivityPending: false,
+    isPinnedDiscourseProfile: () => true, sanitiseAuthoredActivity: () => activity,
+    safeCaseUrl: value => /^https:\/\//.test(value || '') ? value : '#',
+    safeUrl: value => value || '#', ensurePinId: () => 'pin', escHtml: String,
+    plainEpistemicState: value => value || 'unknown', displayCoverage: value => value || 'unknown',
+    sanitiseArchiveClues: () => [archive], sanitiseTraceClues: () => [indexed],
+  });
+  vm.runInContext(between(script, 'const HISTORICAL_LIVE_STATE', '\nasync function lookupArchiveClues'), context);
+  vm.runInContext(between(script, 'function renderDiscourseActivity()', '\nasync function loadDiscourseActivityConfig'), context);
+  for (const provenance of [undefined, null, {}, { sourceUrl: 'javascript:alert(1)', observedAt: {} },
+    { sourceUrl: 'javascript:alert(1)', observedAt: 'not a date' }]) {
+    archive.provenance = provenance;
+    indexed.provenance = provenance;
+    item.provenance = provenance;
+    item.clue.provenance = provenance;
+    const snapshot = JSON.stringify(results);
+    context.renderArchiveClues();
+    context.renderDiscourseActivity();
+    for (const html of [elements.npArchiveList.innerHTML, elements.npIndexedList.innerHTML, elements.npDiscourseActivityList.innerHTML]) {
+      assert.match(html, /observed: unknown/i);
+      assert.match(html, /origin:? unavailable/i);
+      assert.doesNotMatch(html, /href="javascript:|\[object Object\]/);
+    }
+    assert.match(elements.npDiscourseActivityList.innerHTML, /1 returned items/);
+    assert.equal(JSON.stringify(results), snapshot, 'rendering does not alter statuses, reasons or counts');
+  }
+  delete item.provenance;
+  delete item.clue.provenance;
+  assert.equal(JSON.stringify(results), before);
+});
+
 function between(source, start, end) {
   const startAt = source.indexOf(start);
   assert.notEqual(startAt, -1, `missing start marker: ${start}`);
