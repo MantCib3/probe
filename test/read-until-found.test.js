@@ -3,8 +3,17 @@
 const assert = require('node:assert/strict');
 const http = require('node:http');
 const { test } = require('node:test');
+const previousNodeEnv = process.env.NODE_ENV;
+const previousStaging = process.env.PROBE_STAGING;
+process.env.NODE_ENV = 'test';
 process.env.PROBE_STAGING = '1';
 process.env.STAGING_PROBE_KEY = 'a'.repeat(64);
+test.after(() => {
+  if (previousNodeEnv === undefined) delete process.env.NODE_ENV;
+  else process.env.NODE_ENV = previousNodeEnv;
+  if (previousStaging === undefined) delete process.env.PROBE_STAGING;
+  else process.env.PROBE_STAGING = previousStaging;
+});
 const { probeWithDeadline } = require('../server');
 const { setTestHostAllowlist } = require('../lib/net-guard');
 const { httpHop, MAX_HTML_BYTES } = require('../lib/credit-capture');

@@ -1,8 +1,14 @@
 'use strict';
 
 // Brief G: identity, consent and suppression hardening.
+const previousNodeEnv = process.env.NODE_ENV;
+process.env.NODE_ENV = 'test';
 const assert = require('node:assert/strict');
 const test = require('node:test');
+test.after(() => {
+  if (previousNodeEnv === undefined) delete process.env.NODE_ENV;
+  else process.env.NODE_ENV = previousNodeEnv;
+});
 const http = require('node:http');
 const fs = require('node:fs');
 const fsp = require('node:fs/promises');

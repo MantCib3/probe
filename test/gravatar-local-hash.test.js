@@ -1,5 +1,8 @@
 'use strict';
 
+const previousNodeEnv = process.env.NODE_ENV;
+const previousStaging = process.env.PROBE_STAGING;
+process.env.NODE_ENV = 'test';
 const assert = require('node:assert/strict');
 const { webcrypto } = require('node:crypto');
 const { EventEmitter, once } = require('node:events');
@@ -8,6 +11,12 @@ const http = require('node:http');
 const https = require('node:https');
 const { Readable } = require('node:stream');
 const test = require('node:test');
+test.after(() => {
+  if (previousNodeEnv === undefined) delete process.env.NODE_ENV;
+  else process.env.NODE_ENV = previousNodeEnv;
+  if (previousStaging === undefined) delete process.env.PROBE_STAGING;
+  else process.env.PROBE_STAGING = previousStaging;
+});
 const vm = require('node:vm');
 
 const hash = '84059b07d4be67b806386c0aad8070a23f18836bbaae342275dc0a83414c32ee';

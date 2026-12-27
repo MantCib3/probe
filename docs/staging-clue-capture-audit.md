@@ -1,10 +1,14 @@
 # Staging clue and capture promotion audit
 
 **PR base: `staging` (not `main`).** This audit records the server routes and
-other server paths that return clue or capture data. A staging gate means a
-server-side `PROBE_STAGING === '1'` check; gated requests use HTTP 404 and the
-existing `{ "error": "Unavailable." }` shape. Staging probe endpoints also
-require the existing staging enablement and `Bearer` authentication using a 32-byte `STAGING_PROBE_KEY`.
+other server paths that return clue or capture data. The newly added gates use
+the server-side `isStagingDeployment()` predicate: `PROBE_STAGING` must be `1`,
+any configured service identities must be `probe-staging`, and production also
+requires a `probe-staging` service identity. Existing lanes retain the specific
+gates listed below. Gated routes use HTTP 404 and the existing
+`{ "error": "Unavailable." }` shape; Keybase proof fields are omitted instead.
+Staging probe endpoints also require the existing staging enablement and
+`Bearer` authentication using a 32-byte `STAGING_PROBE_KEY`.
 
 | Lane | Route / entry point | Gate before this change | Production-intended? (source) | Action taken / state after this PR |
 |---|---|---|---|---|
