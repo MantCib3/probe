@@ -57,7 +57,7 @@ test('real local PostgreSQL: cap race, durable recovery, reconciliation and webh
   // suppressed) instead of weakening the claim-time check. The hosted
   // accounting check keeps using the real environment and still fails
   // closed there if suppression is missing.
-  const settings = { PROBE_STAGING: '1', PAID_INFRA_ENABLED: '0', PAID_WORKER_ENABLED: '0',
+  const settings = { PROBE_ENVIRONMENT: 'staging', PROBE_STAGING: '1', PAID_INFRA_ENABLED: '0', PAID_WORKER_ENABLED: '0',
     PAID_MONEY_PATH_VERIFIED: '0', PAID_USD_MONEY_PATH_VERIFIED: '0',
     SUPPRESSION_HMAC_KEY: 'fixture-only-key', SUPPRESSION_HASHES: '', SUPPRESSION_FILE: '' };
   const previous = Object.fromEntries(Object.keys(settings).map(name => [name, process.env[name]]));
