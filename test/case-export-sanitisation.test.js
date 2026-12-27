@@ -55,6 +55,7 @@ function makeContext(extra = {}) {
     ...extra,
   });
   vm.runInContext(profileFields, context);
+  vm.runInContext(between('const STATUS_EVIDENCE_NOTE', '\nfunction pushCaseEvent('), context);
   return context;
 }
 
@@ -384,7 +385,7 @@ test('case bundle builder and parser use the exact v1 shape and preserve closed 
   assert.equal(built.caseId, 'case-fixture');
   assert.equal(built.title, 'Fixture case');
   assert.equal(built.notesText, 'Offline notes');
-  assert.equal(built.notes, "Screenshots are omitted from case bundles. This export records what a page showed at the time of the check; it does not establish who controlled the account. Confidence in this source's status only. It does not show that accounts belong to the same person.");
+  assert.equal(built.notes, "Screenshots are omitted from case bundles. This export records what a page showed at the time of the check; it does not establish who controlled the account. Evidence concerns this source's status only. It does not show that accounts belong to the same person. Numeric confidence values are uncalibrated evidence-strength buckets, not probabilities.");
   assert.equal(built.pins.length, 0);
   assert.equal(built.captures.length, 0);
 
@@ -461,6 +462,49 @@ test('case bundle builder and parser use the exact v1 shape and preserve closed 
   const traces = vm.runInContext('buildCaseBundle()', context);
   assert.equal(traces.pins[0].archiveClues.length, 1);
   assert.equal(traces.pins[0].traceClues.length, 1);
+  const archivePresentation = traces.pins[0].archiveClues[0].historicalPresentation;
+  assert.equal(archivePresentation.date, '2020-01-02T03:04:05.000Z');
+  assert.equal(archivePresentation.observedAt, '2026-01-01T00:00:00.000Z');
+  assert.equal(archivePresentation.sourceUrl, 'https://web.archive.org/cdx/search/cdx');
+  assert.equal(archivePresentation.coverage, 'denominator unknown');
+  assert.equal(archivePresentation.epistemicState, 'observed');
+  assert.match(archivePresentation.liveState, /Live state not rechecked/);
+  assert.match(archivePresentation.currentHolder, /may now belong to someone else/);
+  assert.equal(traces.pins[0].traceClues[0].historicalPresentation.date, 'unknown');
+  assert.doesNotMatch(traces.notes, /single-origin returned items/,
+    'one archive and one indexed clue are not a single-origin cluster');
+  vm.runInContext(`pinnedItems[0].archiveClues.push({
+    ...pinnedItems[0].archiveClues[0], id: '${'c'.repeat(64)}',
+    payload: { ...pinnedItems[0].archiveClues[0].payload,
+      timestamp: '2020-01-02T03:04:06.000Z',
+      archivedUrl: 'https://web.archive.org/web/20200102030406id_/https://example.test/alice' }
+  });`, context);
+  const repeatedOrigin = vm.runInContext('buildCaseBundle()', context);
+  assert.match(repeatedOrigin.notes, /single-origin returned items/,
+    'multiple clues from the same origin are called out');
+  const originalArchiveSanitiser = context.sanitiseArchiveClues;
+  const originalTraceSanitiser = context.sanitiseTraceClues;
+  const originalActivitySanitiser = context.sanitiseAuthoredActivity;
+  context.sanitiseArchiveClues = () => [{ kind: 'archived_snapshot', payload: null, provenance: null }];
+  context.sanitiseTraceClues = () => [{ kind: 'indexed_authored', payload: {}, provenance: null }];
+  context.sanitiseAuthoredActivity = () => ({
+    coverage: { returned: 1 },
+    items: [{ clue: { provenance: null }, provenance: null }],
+  });
+  const missingProvenance = context.exportResult({
+    archiveClues: [{}], traceClues: [{}], authoredActivity: {},
+  });
+  assert.equal(missingProvenance.archiveClues[0].historicalPresentation.observedAt, 'unknown');
+  assert.equal(missingProvenance.archiveClues[0].historicalPresentation.sourceUrl, 'unavailable');
+  assert.equal(missingProvenance.traceClues[0].historicalPresentation.sourceUrl, 'unavailable');
+  assert.equal(missingProvenance.authoredActivity.items[0].historicalPresentation.observedAt, 'unknown');
+  assert.equal(missingProvenance.authoredActivity.items[0].historicalPresentation.sourceUrl, 'unavailable');
+  const malformedBundle = vm.runInContext('buildCaseBundle()', context);
+  assert.doesNotMatch(malformedBundle.notes, /single-origin returned items/,
+    'unknown provenance is not treated as a shared origin');
+  context.sanitiseArchiveClues = originalArchiveSanitiser;
+  context.sanitiseTraceClues = originalTraceSanitiser;
+  context.sanitiseAuthoredActivity = originalActivitySanitiser;
   const traceRoundTrip = vm.runInContext(`parseCaseBundle(${JSON.stringify(JSON.stringify(traces))})`, context);
   assert.equal(traceRoundTrip.pins[0].archiveClues[0].verdictContribution, 'none');
   assert.equal(traceRoundTrip.pins[0].traceClues[0].payload.url, 'https://x.com/alice/status/123');

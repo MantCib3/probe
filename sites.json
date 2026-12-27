@@ -85,7 +85,7 @@
   },
   {
     "name": "Bluesky",
-    "url": "https://bsky.app/profile/{}",
+    "url": "https://bsky.app/profile/{}.bsky.social",
     "urlMain": "https://bsky.app",
     "category": "social",
     "checkMethod": "status_code",
