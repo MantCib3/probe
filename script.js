@@ -953,6 +953,12 @@ async function restorePins() {
     for (const pin of pins) {
       const legacyKey = pin.key && pin.key !== pin.localId ? pin.key : null;
       pin.legacyKey = legacyKey;
+      if (typeof pin.confidence === 'number') {
+        pin.confidenceKind = 'uncalibrated_evidence_strength_bucket';
+      }
+      if (typeof pin.provenance?.decision?.confidence === 'number') {
+        pin.provenance.decision.confidenceKind = 'uncalibrated_evidence_strength_bucket';
+      }
       if (typeof ensurePinId === 'function') ensurePinId(pin);
       else if (!pin.localId) pin.localId = `pin-${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
       pin.key = pin.localId;
@@ -1358,12 +1364,18 @@ function togglePin(r, btn) {
         ? currentCaseId
         : `case-${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`);
     const pinProvenance = r.provenance && typeof r.provenance === 'object'
-      ? { ...r.provenance, caseId: pinCaseId }
+      ? { ...r.provenance, caseId: pinCaseId,
+        ...(r.provenance.decision && typeof r.provenance.decision === 'object'
+          ? { decision: { ...r.provenance.decision } } : {}) }
       : null;
+    if (typeof pinProvenance?.decision?.confidence === 'number') {
+      pinProvenance.decision.confidenceKind = 'uncalibrated_evidence_strength_bucket';
+    }
     const pin = { name: r.name, url: r.url || '', status: r.status, category: r.category || '',
       sourceId: r.sourceId || null,
       profile: r.profile || null, evidence: r.evidence || null, provenance: pinProvenance,
       caseId: pinCaseId, captureId: r.captureId || null, confidence: r.confidence,
+      confidenceKind: typeof r.confidence === 'number' ? 'uncalibrated_evidence_strength_bucket' : undefined,
       enrichment: r.enrichment || null,
       reasonCodes: r.reasonCodes, statusCode: r.statusCode, detectionMethod: r.detectionMethod,
       displayName: r.displayName, resolvedBy: r.resolvedBy, verificationLabel: r.verificationLabel,
@@ -4695,6 +4707,7 @@ function startScan(username, cfToken) {
         formatReason: msg.formatReason || null,
         detectionMethod: msg.detectionMethod || null,
         confidence  : typeof msg.confidence === 'number' ? msg.confidence : null,
+        ...(typeof msg.confidence === 'number' ? { confidenceKind: 'uncalibrated_evidence_strength_bucket' } : {}),
         evidence    : msg.evidence || null,
         provenance  : msg.provenance || null,
         displayName : msg.displayName || null,

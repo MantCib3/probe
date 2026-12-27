@@ -86,11 +86,14 @@ for (const filename of ['script.js', 'script.min.js']) {
   test(`${filename}: per-source status confidence is qualified and never aggregated`, () => {
     const fixtures = [
       { name: 'Found source', category: 'social', status: 'found', confidence: 1,
-        reasonCodes: ['fixture_found'], evidence: { checkedAt: '2026-01-01T00:00:00Z', method: 'http', statusCode: 200 } },
+        reasonCodes: ['fixture_found'], evidence: { checkedAt: '2026-01-01T00:00:00Z', method: 'http', statusCode: 200 },
+        provenance: { decision: { status: 'found', confidence: 1, reasonCodes: ['fixture_found'] } } },
       { name: 'Missing source', category: 'social', status: 'not_found', confidence: 0.3,
-        reasonCodes: ['fixture_not_found'], evidence: { checkedAt: '2026-01-02T00:00:00Z', method: 'http', statusCode: 404 } },
+        reasonCodes: ['fixture_not_found'], evidence: { checkedAt: '2026-01-02T00:00:00Z', method: 'http', statusCode: 404 },
+        provenance: { decision: { status: 'not_found', confidence: 0.3, reasonCodes: ['fixture_not_found'] } } },
       { name: 'Unknown source', category: 'social', status: 'unknown', confidence: 0.5,
-        reasonCodes: ['fixture_unknown'], evidence: { checkedAt: '2026-01-03T00:00:00Z', method: 'http', statusCode: 503 } },
+        reasonCodes: ['fixture_unknown'], evidence: { checkedAt: '2026-01-03T00:00:00Z', method: 'http', statusCode: 503 },
+        provenance: { decision: { status: 'unknown', confidence: 0.5, reasonCodes: ['fixture_unknown'] } } },
     ];
     const verdictSnapshot = JSON.stringify(fixtures.map(({ status, confidence, reasonCodes, evidence }) =>
       ({ status, confidence, reasonCodes, evidence })));
@@ -125,9 +128,19 @@ for (const filename of ['script.js', 'script.min.js']) {
       exportJson()`, context);
     download = JSON.parse(vm.runInContext('globalThis.__download', context));
     assert.match(download.statusConfidenceNote, /Confidence in this source's status only/);
-    assert.deepEqual(download.results.map(({ status, confidence, reasonCodes, evidence }) =>
-      ({ status, confidence, reasonCodes, evidence })), fixtures.map(({ status, confidence, reasonCodes, evidence }) =>
-      ({ status, confidence, reasonCodes, evidence })));
+    assert.deepEqual(download.results.map(({ status, confidence, confidenceKind, reasonCodes, evidence }) =>
+      ({ status, confidence, confidenceKind, reasonCodes, evidence })), fixtures.map(({ status, confidence, reasonCodes, evidence }) =>
+      ({ status, confidence, confidenceKind: 'uncalibrated_evidence_strength_bucket', reasonCodes, evidence })));
+    function assertNumericConfidenceIsLabeled(value, path = '$') {
+      if (Array.isArray(value)) value.forEach((item, index) => assertNumericConfidenceIsLabeled(item, `${path}[${index}]`));
+      else if (value && typeof value === 'object') {
+        if (typeof value.confidence === 'number') {
+          assert.equal(value.confidenceKind, 'uncalibrated_evidence_strength_bucket', `${path}.confidenceKind`);
+        }
+        for (const [key, item] of Object.entries(value)) assertNumericConfidenceIsLabeled(item, `${path}.${key}`);
+      }
+    }
+    assertNumericConfidenceIsLabeled(download.results);
     assert.equal(vm.runInContext(`JSON.stringify(results.map(({ status, confidence, reasonCodes, evidence }) =>
       ({ status, confidence, reasonCodes, evidence })))`, context), verdictSnapshot);
     assert.equal(Object.keys(download).some(key => /overall|average|score|ranking/i.test(key)), false);

@@ -56,6 +56,7 @@ for (const fixture of expectedMarkerCases) {
       'http', fixture.bodyIncomplete || false, 200);
     assert.equal(result.status, fixture.status);
     assert.equal(result.confidence, fixture.confidence);
+    assert.equal(result.confidenceKind, 'uncalibrated_evidence_strength_bucket');
     assert.deepEqual(result.reasonCodes, [fixture.reason]);
   });
 }
@@ -107,6 +108,7 @@ test('scan path honours expectedStatus, checkMethod and the unknown-by-default f
   assert.equal(matched.status, 'found');
   assert.deepEqual(matched.reasonCodes, ['site_expected_status']);
   assert.equal(matched.confidence, 0.9);
+  assert.equal(matched.confidenceKind, 'uncalibrated_evidence_strength_bucket');
 
   const mismatched = await check('/mismatch/alice', { expectedStatus: 201 });
   assert.equal(mismatched.status, 'unknown');
@@ -139,6 +141,7 @@ test('scan path honours expectedStatus, checkMethod and the unknown-by-default f
   assert.equal(statusCode.status, 'found');
   assert.deepEqual(statusCode.reasonCodes, ['site_status_code_200']);
   assert.equal(statusCode.confidence, 0.68);
+  assert.equal(statusCode.confidenceKind, 'uncalibrated_evidence_strength_bucket');
 
   const statusCodeError = await check('/status-code-error/alice', {
     checkMethod: 'status_code',
