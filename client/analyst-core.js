@@ -2814,22 +2814,27 @@ function exportResult(result) {
     ? sanitiseAuthoredActivity(result.authoredActivity, result) : null;
   if (authoredActivity) out.authoredActivity = authoredActivity;
   for (const clue of [...archiveClues, ...traceClues]) {
+    const clueProvenance = clue?.provenance && typeof clue.provenance === 'object' ? clue.provenance : {};
+    const payload = clue?.payload && typeof clue.payload === 'object' ? clue.payload : {};
     clue.historicalPresentation = {
-      date: clue.payload.timestamp || 'unknown',
+      date: payload.timestamp || 'unknown',
       dateType: clue.kind === 'archived_snapshot' ? 'capture' : 'index',
-      observedAt: clue.provenance.observedAt || 'unknown',
-      source: clue.payload.source || 'unknown', sourceUrl: clue.provenance.sourceUrl || 'unavailable',
-      coverage: clue.payload.coverage || 'denominator unknown', epistemicState: clue.epistemicState,
+      observedAt: clueProvenance.observedAt || 'unknown',
+      source: payload.source || 'unknown', sourceUrl: clueProvenance.sourceUrl || 'unavailable',
+      coverage: payload.coverage || 'denominator unknown', epistemicState: clue.epistemicState || 'unknown',
       liveState: 'Live state not rechecked for this historical clue.',
       ...(clue.kind === 'archived_snapshot' ? { currentHolder: 'The handle may now belong to someone else.' } : {}),
     };
   }
   if (authoredActivity) for (const item of authoredActivity.items) {
+    const itemProvenance = item?.provenance && typeof item.provenance === 'object' ? item.provenance : {};
+    const clueProvenance = item?.clue?.provenance && typeof item.clue.provenance === 'object'
+      ? item.clue.provenance : {};
     item.historicalPresentation = {
       date: item.timestamp || 'unknown', dateType: 'post',
-      observedAt: item.provenance.observedAt || 'unknown', source: item.source || 'unknown',
-      sourceUrl: item.clue.provenance.sourceUrl || 'unavailable', coverage: authoredActivity.coverage,
-      epistemicState: item.provenance.epistemicState,
+      observedAt: itemProvenance.observedAt || 'unknown', source: item.source || 'unknown',
+      sourceUrl: clueProvenance.sourceUrl || 'unavailable', coverage: authoredActivity.coverage,
+      epistemicState: itemProvenance.epistemicState || 'unknown',
       liveState: 'Live state not rechecked for this historical clue.',
     };
   }
@@ -2960,13 +2965,16 @@ function buildCaseBundle(mode = 'full') {
     notes: `${screenshotOmissionNotice} ${observationNote} Confidence in this source's status only. It does not show that accounts belong to the same person.`,
   };
   const historicalOrigins = [
-    pins.flatMap(pin => (pin.archiveClues || []).map(clue => clue.provenance.sourceUrl)),
-    pins.flatMap(pin => (pin.traceClues || []).map(clue => clue.provenance.sourceUrl)),
-    pins.flatMap(pin => (pin.authoredActivity?.items || []).map(item => item.clue.provenance.sourceUrl)),
+    pins.flatMap(pin => (pin.archiveClues || []).map(clue => clue?.provenance?.sourceUrl)),
+    pins.flatMap(pin => (pin.traceClues || []).map(clue => clue?.provenance?.sourceUrl)),
+    pins.flatMap(pin => (pin.authoredActivity?.items || []).map(item => item?.clue?.provenance?.sourceUrl)),
   ];
-  if (historicalOrigins.some(urls => urls.length && new Set(urls.map(url => {
-    try { return new URL(url).origin; } catch (_) { return 'unknown'; }
-  })).size === 1)) {
+  if (historicalOrigins.some(urls => {
+    const origins = urls.flatMap(url => {
+      try { return [new URL(url).origin]; } catch (_) { return []; }
+    });
+    return origins.length >= 2 && new Set(origins).size === 1;
+  })) {
     bundle.notes += ' Historical clues include single-origin returned items; volume is not independent corroboration and does not establish one person.';
   }
   if (exportAnalyst) bundle.analyst = exportAnalyst;
