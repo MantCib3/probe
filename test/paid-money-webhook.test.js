@@ -571,6 +571,12 @@ test('pack purchase refuses unless operator mail is configured', async t => {
   const token = 'a'.repeat(43);
   let prepareCalls = 0;
   let preparedIpHash = null;
+  const stripe = { checkout: { sessions: { async retrieve(id) {
+    return { id, livemode: false, mode: 'payment', status: 'open',
+      url: purchase.checkout_url,
+      metadata: { probe_pack: purchase.id, probe_guest: purchase.guest_id, probe_credits: '50' } };
+  } } } };
+  let purchase;
   const store = {
     async authenticate() {
       return { id: 'guest-1', currency: 'usd', csrf_hash: hash(csrfFor(token)), recovery_code_hash: 'confirmed' };
@@ -578,8 +584,9 @@ test('pack purchase refuses unless operator mail is configured', async t => {
     async preparePackPurchase(guestId, config, ipHash) {
       prepareCalls++;
       preparedIpHash = ipHash;
-      return { id: randomUUID(), state: 'ready', checkout_url: 'https://checkout.stripe.com/x',
-        credits: 50, amount_cents: 500 };
+      purchase = { id: randomUUID(), guest_id: guestId, state: 'ready', checkout_id: 'cs_fixture',
+        checkout_url: 'https://checkout.stripe.com/x', credits: 50, amount_cents: 500 };
+      return purchase;
     },
   };
   const config = { staging: true, identity: TEST_IDENTITY, enabled: false,
@@ -596,7 +603,7 @@ test('pack purchase refuses unless operator mail is configured', async t => {
   assert.equal(prepareCalls, 0);
 
   const allowed = await signedRequest(t, createBillingHandler({ config, sites: [], store,
-    stripe: {}, env: {}, notifyOperator: async () => {}, verifyToken: async () => true }));
+    stripe, env: {}, notifyOperator: async () => {}, verifyToken: async () => true }));
   const allowedResponse = await allowed('/api/paid/pack', { body, headers });
   assert.equal(allowedResponse.status, 200);
   assert.equal(allowedResponse.body.url, 'https://checkout.stripe.com/x');

@@ -29,7 +29,10 @@ function fixture() {
   const calls = [];
   const store = {
     async prepareRecovery() { calls.push('prepare'); return recovery; },
-    async recoveryReady(id, session) { calls.push('ready'); assert.equal(id, recovery.id); recovery.state = 'ready'; recovery.checkout_url = session.url; },
+    async recoveryReady(id, session) {
+      calls.push('ready'); assert.equal(id, recovery.id); recovery.state = 'ready';
+      recovery.checkout_id = session.id; recovery.checkout_url = session.url;
+    },
     async recoveryUncertain() { calls.push('uncertain'); },
     async recoveryResolved() { calls.push('resolved'); },
     async recoveryForCheckout() { return recovery; },
@@ -66,7 +69,9 @@ function fixture() {
         assert.equal(options.idempotencyKey, `probe-recovery-checkout-${recovery.id}`);
         return checkout;
       },
-      async retrieve() { return checkout; },
+      async retrieve() {
+        return recovery.state === 'ready' ? { ...checkout, status: 'open' } : checkout;
+      },
       async list(params) { assert.deepEqual(params, { payment_intent: intent.id, limit: 2 }); return { data: [checkout], has_more: false }; },
     } },
   };

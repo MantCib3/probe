@@ -54,6 +54,9 @@ async function fixture(t) {
     return { query: client.query, release: () => release() };
   } };
   const store = new Store(pool);
+  const stripe = { checkout: { sessions: { async retrieve() {
+    throw new Error('test must configure a saved checkout before reuse');
+  } } } };
   const mails = [];
   const mailState = { delayMs: 0, fail: false, failures: [] };
   const sendMail = async message => {
@@ -63,7 +66,7 @@ async function fixture(t) {
     return { id: 'mail_fixture' };
   };
   async function serve(config) {
-    const handler = createBillingHandler({ config, store, stripe: {}, env: {}, notifyOperator: async () => {},
+    const handler = createBillingHandler({ config, store, stripe, env: {}, notifyOperator: async () => {},
       verifyToken: async token => token === 'fixture', sendMail,
       onMailFailure: label => mailState.failures.push(label) });
     const server = http.createServer((req, res) => {
@@ -97,7 +100,7 @@ async function fixture(t) {
     return { id, token, recoveryCode };
   }
   const resetRates = () => db.query('DELETE FROM probe_billing.email_recovery_rate_limits');
-  return { db, store, mails, mailState, request, guest, serve, resetRates };
+  return { db, store, stripe, mails, mailState, request, guest, serve, resetRates };
 }
 const tokenFromMail = mail => mail.text.match(/#token=([A-Za-z0-9_-]{43})/)[1];
 async function attach(f, guest, email) {
@@ -299,9 +302,14 @@ test('new prepaid sessions require a confirmed recovery code; existing codes are
   const f = await fixture(t);
   let purchases = 0;
   let reservations = 0;
-  f.store.preparePackPurchase = async () => {
+  f.store.preparePackPurchase = async guestId => {
     purchases++;
-    return { state: 'ready', checkout_url: 'https://checkout.stripe.com/fixture' };
+    const purchase = { id: randomUUID(), guest_id: guestId, state: 'ready',
+      checkout_id: 'cs_fixture', checkout_url: 'https://checkout.stripe.com/fixture', credits: 100 };
+    f.stripe.checkout.sessions.retrieve = async id => ({ id, livemode: false, mode: 'payment',
+      status: 'open', url: purchase.checkout_url,
+      metadata: { probe_pack: purchase.id, probe_guest: guestId, probe_credits: '100' } });
+    return purchase;
   };
   f.store.reserveCredit = async () => { reservations++; };
   const created = await f.request('session', { body: { cfToken: 'fixture' } });
@@ -378,11 +386,22 @@ test('Brief G pack route: explicit consent and fresh Turnstile before checkout',
   let purchases = 0;
   const store = {
     async authenticate() { return { id: 'guest-fixture', currency: 'usd', csrf_hash: hash(csrfFor(token)), recovery_code_hash: 'confirmed' }; },
-    async preparePackPurchase() { purchases++; return { state: 'ready', checkout_url: 'https://checkout.stripe.com/fixture' }; },
+    async preparePackPurchase(guestId) {
+      purchases++;
+      const purchase = { id: randomUUID(), guest_id: guestId, state: 'ready',
+        checkout_id: 'cs_fixture', checkout_url: 'https://checkout.stripe.com/fixture', credits: 100 };
+      stripe.checkout.sessions.retrieve = async id => ({ id, livemode: false, mode: 'payment',
+        status: 'open', url: purchase.checkout_url,
+        metadata: { probe_pack: purchase.id, probe_guest: guestId, probe_credits: '100' } });
+      return purchase;
+    },
   };
+  const stripe = { checkout: { sessions: { async retrieve() {
+    throw new Error('test must configure a saved checkout before reuse');
+  } } } };
   const config = { staging: true, identity: TEST_IDENTITY, enabled: false,
     origin: prepaid.origin, rates: [], prepaid };
-  const handler = createBillingHandler({ config, store, stripe: {}, env: {},
+  const handler = createBillingHandler({ config, store, stripe, env: {},
     notifyOperator: async () => {},
     verifyToken: async value => value === 'fixture' });
   const server = http.createServer((req, res) =>
