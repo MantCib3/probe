@@ -96,6 +96,9 @@ for (const filename of ['script.js', 'script.min.js']) {
       { name: 'Unknown', category: 'social', status: 'unknown', confidence: 0.3,
         reasonCodes: ['control_probe_also_found', 'site_expected_status'], evidence: { method: 'http', statusCode: 200 } },
     ];
+    for (const fixture of fixtures) {
+      fixture.provenance = { decision: { status: fixture.status, confidence: fixture.confidence, reasonCodes: fixture.reasonCodes } };
+    }
     const labels = ['Positive account signal', 'Expected-status signal', 'Redirect signal', 'Status-only signal', 'Cannot decide'];
     const verdictSnapshot = JSON.stringify(fixtures.map(({ status, confidence, reasonCodes, evidence }) =>
       ({ status, confidence, reasonCodes, evidence })));
@@ -136,9 +139,19 @@ for (const filename of ['script.js', 'script.min.js']) {
     download = JSON.parse(vm.runInContext('globalThis.__download', context));
     assert.match(download.statusConfidenceNote, /Evidence concerns this source's status only/);
     assert.match(download.statusConfidenceNote, /uncalibrated evidence-strength buckets, not probabilities/);
-    assert.deepEqual(download.results.map(({ status, confidence, reasonCodes, evidence }) =>
-      ({ status, confidence, reasonCodes, evidence })), fixtures.map(({ status, confidence, reasonCodes, evidence }) =>
-      ({ status, confidence, reasonCodes, evidence })));
+    assert.deepEqual(download.results.map(({ status, confidence, confidenceKind, reasonCodes, evidence }) =>
+      ({ status, confidence, confidenceKind, reasonCodes, evidence })), fixtures.map(({ status, confidence, reasonCodes, evidence }) =>
+      ({ status, confidence, confidenceKind: 'uncalibrated_evidence_strength_bucket', reasonCodes, evidence })));
+    function assertNumericConfidenceIsLabeled(value, path = '$') {
+      if (Array.isArray(value)) value.forEach((item, index) => assertNumericConfidenceIsLabeled(item, `${path}[${index}]`));
+      else if (value && typeof value === 'object') {
+        if (typeof value.confidence === 'number') {
+          assert.equal(value.confidenceKind, 'uncalibrated_evidence_strength_bucket', `${path}.confidenceKind`);
+        }
+        for (const [key, item] of Object.entries(value)) assertNumericConfidenceIsLabeled(item, `${path}.${key}`);
+      }
+    }
+    assertNumericConfidenceIsLabeled(download.results);
     assert.equal(vm.runInContext(`JSON.stringify(results.map(({ status, confidence, reasonCodes, evidence }) =>
       ({ status, confidence, reasonCodes, evidence })))`, context), verdictSnapshot);
     assert.equal(Object.keys(download).some(key => /overall|average|score|ranking/i.test(key)), false);

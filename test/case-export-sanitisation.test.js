@@ -390,7 +390,7 @@ test('case bundle builder and parser use the exact v1 shape and preserve closed 
   assert.equal(built.captures.length, 0);
 
   vm.runInContext(`pinnedItems = ${JSON.stringify([{
-    name: 'Alice', url: 'https://example.test/alice', status: 'found',
+    name: 'Alice', url: 'https://example.test/alice', status: 'found', confidence: 0.75,
     caseId: 'case-fixture', localId: 'pin-fixture',
     evidence: { schemaVersion: 1, classifierVersion: '1.0.0', evidenceHash: 'b'.repeat(64),
       checkedAt: '2026-01-01T00:00:00Z', method: 'http', statusCode: 200 },
@@ -420,10 +420,13 @@ test('case bundle builder and parser use the exact v1 shape and preserve closed 
   assert.equal(parsed.pins[0].evidence.schemaVersion, 1);
   assert.equal(parsed.pins[0].evidence.classifierVersion, '1.0.0');
   assert.equal(parsed.pins[0].evidence.statusCode, 200);
+  assert.equal(parsed.pins[0].confidence, 0.75);
+  assert.equal(parsed.pins[0].confidenceKind, 'uncalibrated_evidence_strength_bucket');
   assert.equal(parsed.pins[1].status, 'not_found');
   assert.deepEqual(Array.from(parsed.pins[1].reasonCodes), ['fixture_not_found']);
   assert.equal(parsed.pins[1].evidence.checkedAt, '2026-12-25T08:05:00.000Z');
   assert.equal(parsed.pins[0].provenance.decision.confidence, 0.75);
+  assert.equal(parsed.pins[0].provenance.decision.confidenceKind, 'uncalibrated_evidence_strength_bucket');
   assert.equal('futureField' in parsed.pins[0], false);
   assert.equal('futureProvenance' in parsed.pins[0].provenance, false);
   assert.equal(parsed.captures[0].captureId, 'capture-1');
@@ -555,10 +558,13 @@ test('v1 and v2 evidence fixtures round-trip without rehashing pins', () => {
     pins: [{ name: 'Example', status: 'found', pinnedAt: 123, provenance }], captures: [] };
   const parsed = context.parseCaseBundle(JSON.stringify(v1));
   assert.equal(parsed.evidenceSchemaVersion, 1);
-  assert.equal(JSON.stringify(parsed.pins[0].provenance), JSON.stringify(provenance));
+  const labeledProvenance = { ...provenance,
+    decision: { status: provenance.decision.status, confidence: provenance.decision.confidence,
+      confidenceKind: 'uncalibrated_evidence_strength_bucket', reasonCodes: provenance.decision.reasonCodes } };
+  assert.equal(JSON.stringify(parsed.pins[0].provenance), JSON.stringify(labeledProvenance));
   context.pinnedItems = parsed.pins;
   const exported = context.buildCaseBundle();
-  assert.equal(JSON.stringify(exported.pins[0].provenance), JSON.stringify(provenance));
+  assert.equal(JSON.stringify(exported.pins[0].provenance), JSON.stringify(labeledProvenance));
   assert.equal(exported.evidenceSchemaVersion, 2);
   exported.pins[0].provenance.handle = 'Fixture';
   exported.pins[0].provenance.metadataHintsHash = 'c'.repeat(64);
@@ -576,8 +582,15 @@ test('v1 and v2 evidence fixtures round-trip without rehashing pins', () => {
   withSourceUrl.pins[0].provenance.source.url = 'https://example.test/alice';
   withSourceUrl.pins[0].provenance.source.host = 'example.test';
   const parsedUrl = context.parseCaseBundle(JSON.stringify(withSourceUrl));
+  const labeledUrlProvenance = { ...withSourceUrl.pins[0].provenance,
+    decision: {
+      status: withSourceUrl.pins[0].provenance.decision.status,
+      confidence: withSourceUrl.pins[0].provenance.decision.confidence,
+      confidenceKind: 'uncalibrated_evidence_strength_bucket',
+      reasonCodes: withSourceUrl.pins[0].provenance.decision.reasonCodes,
+    } };
   assert.equal(JSON.stringify(parsedUrl.pins[0].provenance),
-    JSON.stringify(withSourceUrl.pins[0].provenance));
+    JSON.stringify(labeledUrlProvenance));
   assert.throws(() => context.parseCaseBundle(JSON.stringify({ ...v1, evidenceSchemaVersion: 3 })), /Unsupported/);
 });
 

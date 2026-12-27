@@ -2639,7 +2639,10 @@ function exportProvenance(provenance) {
   if (provenance.decision && typeof provenance.decision === 'object' && !Array.isArray(provenance.decision)) {
     out.decision = {};
     if (typeof provenance.decision.status === 'string') out.decision.status = stripControls(provenance.decision.status, 100);
-    if (typeof provenance.decision.confidence === 'number') out.decision.confidence = provenance.decision.confidence;
+    if (typeof provenance.decision.confidence === 'number') {
+      out.decision.confidence = provenance.decision.confidence;
+      out.decision.confidenceKind = 'uncalibrated_evidence_strength_bucket';
+    }
     if (Array.isArray(provenance.decision.reasonCodes)) {
       out.decision.reasonCodes = provenance.decision.reasonCodes.filter(v => typeof v === 'string').slice(0, 200).map(v => stripControls(v, 500));
     }
@@ -2803,6 +2806,9 @@ function exportResult(result) {
     else if (key === 'reasonCodes' && Array.isArray(value)) {
       out.reasonCodes = value.filter(v => typeof v === 'string').slice(0, 200).map(v => stripControls(v, 500));
     }
+  }
+  if (typeof result.confidence === 'number') {
+    out.confidenceKind = 'uncalibrated_evidence_strength_bucket';
   }
   out.url = typeof result.url === 'string' && safeCaseUrl(result.url) !== '#' ? stripControls(result.url, 2000) : null;
   const archiveClues = typeof sanitiseArchiveClues === 'function' ? sanitiseArchiveClues(result.archiveClues, out.url) : [];
