@@ -47,7 +47,7 @@ identity.
 | `title` | Sanitised case title. |
 | `notesText` | Sanitised plain-text notes. |
 | `generatedAt` | ISO timestamp at which the export was generated. |
-| `pins` | Allowlisted local pin snapshots. |
+| `pins` | Allowlisted local pin snapshots. Numeric `confidence` fields include the same-level `confidenceKind: "uncalibrated_evidence_strength_bucket"` label; legacy pins gain the label when re-exported. |
 | `captures` | Allowlisted capture metadata for pins/case URLs. |
 | `analyst` | Optional additive analyst workspace object. New exports include version 3, including an empty workspace. |
 | `notes` | Informational v1 string, not the note text store. It states that screenshots are omitted, records the page-at-check-time limitation, and qualifies status-confidence fields. |

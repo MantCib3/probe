@@ -86,6 +86,21 @@ async function fixture(t, handlerOptions = {}) {
   return { db, store, mails, request, guest };
 }
 const tokenFromMail = mail => mail.text.match(/#token=([A-Za-z0-9_-]{43})/)[1];
+function assertNoBalanceInMail(mail) {
+  const token = tokenFromMail(mail);
+  assert.doesNotMatch(mail.text.replace(`#token=${token}`, '#token='), /49|balance_credits|credits/);
+  return token;
+}
+
+test('balance disclosure checks ignore only the recovery token', () => {
+  const token = '49' + 'a'.repeat(41);
+  const link = `https://staging.example.test/recover#token=${token}`;
+  assert.equal(assertNoBalanceInMail({ text: link }), token);
+  for (const disclosure of ['49', 'balance_credits', 'credits', token]) {
+    assert.throws(() => assertNoBalanceInMail({ text: `${link}\n${disclosure}` }), assert.AssertionError);
+  }
+});
+
 async function attachAndVerify(f, guest, email) {
   const before = f.mails.length;
   const attached = await f.request('recovery-email',
@@ -119,8 +134,7 @@ test('email recovery: attach, verify, rebind rotates session, ledger untouched',
   assert.deepEqual(attached.body, { ok: true, verificationRequired: true });
   assert.equal(f.mails.length, 1);
   assert.equal(f.mails[0].to, 'alice@example.com');
-  assert.doesNotMatch(f.mails[0].text, /49|balance_credits|credits/);
-  const verifyToken = tokenFromMail(f.mails[0]);
+  const verifyToken = assertNoBalanceInMail(f.mails[0]);
 
   // Hash-only token storage; plaintext token nowhere in the table.
   const tokenRows = (await f.db.query('SELECT * FROM probe_billing.email_recovery_tokens')).rows;
@@ -162,8 +176,7 @@ test('email recovery: attach, verify, rebind rotates session, ledger untouched',
   assert.deepEqual(requested.body, { ok: true });
   assert.equal(f.mails.length, 2);
   assert.equal(f.mails[1].subject, 'Restore access to your PROBE balance');
-  assert.doesNotMatch(f.mails[1].text, /49|credits/);
-  const recoverToken = tokenFromMail(f.mails[1]);
+  const recoverToken = assertNoBalanceInMail(f.mails[1]);
   await assert.rejects(f.store.redeemVerifyToken(owner.id, emailTokenHash(recoverToken)),
     /invalid_email_token/);
 
