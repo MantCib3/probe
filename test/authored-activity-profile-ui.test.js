@@ -5,12 +5,26 @@ const fs = require('node:fs');
 const path = require('node:path');
 const test = require('node:test');
 const vm = require('node:vm');
+const cheerio = require('cheerio');
 
 const script = fs.readFileSync(path.join(__dirname, '..', 'script.js'), 'utf8');
 const start = script.indexOf('function isPinnedDiscourseProfile(');
 const end = script.indexOf('\nfunction renderDiscourseActivity(', start);
 const context = vm.createContext({ URL, httpsUrl: value => value });
 vm.runInContext(script.slice(start, end), context);
+
+test('activity and indexed controls remain unique inside the closed evidence group', () => {
+  const html = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
+  const $ = cheerio.load(html);
+  assert.equal($('#npEvidenceGroup').length, 1);
+  assert.equal($('#npEvidenceGroup').attr('open'), undefined);
+  for (const id of ['npAuthoredActivity', 'npDiscoursePinSelect', 'npFetchDiscourseActivity',
+    'npArchiveDetails', 'npSelectedIndexedPin', 'npSelectedIndexedLookup']) {
+    assert.equal($(`[id="${id}"]`).length, 1, id);
+    assert.equal($(`#npEvidenceGroup [id="${id}"]`).length, 1, id);
+  }
+  assert.match($('#npAuthoredActivity').text(), /Discourse, Reddit, Hacker News or GitHub/);
+});
 
 test('activity profile selection requires a Found pin with the exact platform URL', () => {
   for (const [sourceId, url] of [

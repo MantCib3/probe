@@ -2310,7 +2310,7 @@ function pinEvidenceActionsHtml(pin, index) {
     <p class="np-analyst-note">These are optional clues, not proof of identity. Nothing is fetched until you confirm in the next section. Link and picture checks use all eligible saved profiles.</p>
     ${excluded ? '<p class="np-analyst-note">Include this saved profile before using these shortcuts.</p>' : ''}
     ${actions.map(([, action, label]) => `<button type="button" data-pin-evidence="${action}" data-pin-idx="${index}">${label}</button>`).join('')}
-    ${!activityAvailable ? '<p class="np-analyst-note">Public posts are available only for eligible saved Discourse or Reddit profiles when enabled.</p>' : ''}
+    ${!activityAvailable ? '<p class="np-analyst-note">Public posts are available only for eligible saved Discourse, Reddit, Hacker News or GitHub profiles when enabled.</p>' : ''}
     ${!archiveAvailable ? '<p class="np-analyst-note">Archive and indexed lookups need an eligible profile URL, a simple username, and the feature enabled.</p>' : ''}
     ${!linkAvailable ? '<p class="np-analyst-note">Linked-profile checks need an included profile with a public HTTPS link.</p>' : ''}
     ${!avatarAvailable ? '<p class="np-analyst-note">Picture comparison needs an included profile with a public HTTPS picture.</p>' : ''}
