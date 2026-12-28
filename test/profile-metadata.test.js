@@ -58,13 +58,14 @@ test('canonical identity requires the fetched profile URL and an exact username'
 
 test('identity-bound rel=me and sameAs add up to twelve links without admitting other people', t => {
   withHints(t, { Example: { fields: { name: [{ schema: 'open_graph' }] } } });
-  const links = Array.from({ length: 11 }, (_, i) => `<a rel="me" href="https://host${i}.test/alice">link</a>`).join('');
+  const links = Array.from({ length: 11 }, (_, i) => `<a itemprop="sameAs" rel="me" href="https://host${i}.test/alice">link</a>`).join('');
   const ld = `<script type="application/ld+json">${JSON.stringify([
     { '@type': 'Person', alternateName: 'alice', sameAs: ['https://last.test/alice', 'https://extra.test/alice'] },
     { '@type': 'Person', alternateName: 'bob', sameAs: ['https://wrong.test/bob'] },
     { '@type': 'Person', alternateName: 'bob', url: 'https://example.com/u/alice', sameAs: ['https://wrong.test/conflict'] },
   ])}</script>`;
-  const page = `<meta property="profile:username" content="alice"><meta property="og:title" content="Alice Smith">${links}${ld}`;
+  const page = `<meta property="profile:username" content="alice"><meta property="og:title" content="Alice Smith">
+    <div itemscope itemtype="https://schema.org/Person"><meta itemprop="alternateName" content="alice">${links}</div>${ld}`;
   const details = metadata.extractProfileDetails(SITE, 'alice', page, 'text/html', 'https://example.com/u/alice');
   assert.equal(details.profile.links.length, 12);
   assert.equal(details.profile.links[11], 'https://last.test/alice');
@@ -76,7 +77,8 @@ test('reviewed fields retain staging provenance when identity-bound links are ad
   withHints(t, { Example: { fields: { name: [{ schema: 'open_graph' }] } } });
   const page = `<meta property="profile:username" content="alice">
     <meta property="og:title" content="Alice Smith">
-    <a rel="me" href="https://elsewhere.test/alice"></a>`;
+    <div itemscope itemtype="https://schema.org/Person"><meta itemprop="alternateName" content="alice">
+      <a itemprop="sameAs" rel="me" href="https://elsewhere.test/alice"></a></div>`;
   const url = 'https://example.com/u/alice';
   assert.deepEqual(metadata.extractProfileWithProvenance(SITE, 'alice', page, 'text/html', url), {
     profile: { name: 'Alice Smith' },
@@ -86,6 +88,47 @@ test('reviewed fields retain staging provenance when identity-bound links are ad
     profile: { name: 'Alice Smith', links: ['https://elsewhere.test/alice'] },
     provenance: { links: { kind: 'extracted', schema: 'rel_me_same_as' } },
   });
+});
+
+test('generic rel=me links belong to an explicitly matched Person, not the page footer', t => {
+  withHints(t, {});
+  const page = `<meta property="profile:username" content="alice">
+    <meta property="og:title" content="Alice Smith">
+    <link rel="me" href="https://head.test/unrelated">
+    <footer><a rel="me" href="https://footer.test/owner"></a>
+      <div itemscope itemtype="https://schema.org/Person">
+        <meta itemprop="alternateName" content="bob"><a itemprop="sameAs" rel="me" href="https://bob.test/"></a>
+      </div>
+    </footer>
+    <div itemscope itemtype="https://schema.org/Person">
+      <meta itemprop="alternateName" content="@Alice">
+      <link itemprop="url" href="https://example.com/u/alice">
+      <a itemprop="sameAs" rel="me" href="https://alice.test/"></a>
+      <a itemprop="sameAs" rel="me" href="http://127.0.0.1/private"></a>
+      <footer><a rel="me" href="https://nested-footer.test/"></a></footer>
+      <div itemscope itemtype="https://schema.org/Person">
+        <meta itemprop="alternateName" content="bob"><a itemprop="sameAs" rel="me" href="https://nested.test/"></a>
+      </div>
+    </div>
+    <div itemscope itemtype="https://schema.org/Person">
+      <meta itemprop="alternateName" content="alice">
+      <link itemprop="url" href="https://example.com/u/bob">
+      <a itemprop="sameAs" rel="me" href="https://conflict.test/"></a>
+    </div>`;
+  const details = metadata.extractProfileDetails(SITE, 'alice', page, 'text/html', 'https://example.com/u/alice');
+  assert.deepEqual(details.profile.links, ['https://alice.test/']);
+  assert.deepEqual(details.provenance.links, { kind: 'extracted', schema: 'rel_me_same_as' });
+});
+
+test('generic rel=me accepts a subject identified by profile URL and rejects unbound links', t => {
+  withHints(t, {});
+  const head = '<meta property="profile:username" content="alice">';
+  const footer = '<footer><a rel="me" href="https://footer.test/"></a></footer>';
+  assert.equal(metadata.extractProfile(SITE, 'alice', head + footer, 'text/html', 'https://example.com/u/alice'), null);
+  const subject = `<div itemscope itemtype="http://schema.org/Person">
+    <link itemprop="url" href="/u/alice"><a itemprop="sameAs" rel="me" href="https://alice.test/"></a></div>`;
+  assert.deepEqual(metadata.extractProfile(SITE, 'alice', head + subject + footer, 'text/html', 'https://example.com/u/alice'),
+    { links: ['https://alice.test/'] });
 });
 
 test('real found probe delivers extracted profile and reusable capture without changing verdict', async t => {

@@ -15,7 +15,7 @@
 const fs = require('fs');
 const net = require('net');
 const path = require('path');
-const { FIELDS, COUNT_FIELDS, SCHEMA_EPISTEMIC_STATE, validHttpsUrl, validIso, accountIdProvenance, cleanKeybaseProofs } = require('./lib/enrichment');
+const { FIELD_REGISTRY, FIELDS, COUNT_FIELDS, SCHEMA_EPISTEMIC_STATE, validHttpsUrl, validIso, accountIdProvenance, cleanKeybaseProofs } = require('./lib/enrichment');
 
 let cheerio = null;
 const loadCheerio = () => (cheerio = cheerio || require('cheerio'));
@@ -24,7 +24,7 @@ const DATE_FIELDS = new Set(['joined', 'lastActive', 'lastPosted']);
 const HEAD_SCHEMAS = new Set(['open_graph', 'twitter_card', 'meta', 'html_title']);
 const MAX_EXTENDED_BYTES = 524288;
 const MAX_LINKS = 12;
-const LIMITS = { name: 80, bio: 1000, location: 80 };
+const LIMITS = Object.fromEntries(['name', 'bio', 'location'].map(field => [field, FIELD_REGISTRY[field].maxLength]));
 const DEFAULT_IMAGE_PATTERN = /(^|[\/_.-])(logo|default|placeholder|favicon|apple-touch|no[-_]?avatar|blank|missing|og[-_]?image|og[-_]?default|share[-_]?image|social[-_]?(card|image|share))([\/_.-]|$)/i;
 
 /* ── Field helpers ─────────────────────────────────────────────────── */
@@ -547,7 +547,23 @@ function extractProfileDetails(site, username, body, contentType, pageUrl) {
       if (profile.bio && profile.bio === profile.name) { delete profile.bio; delete provenance.bio; }
     }
     const links = [];
-    $('a[rel~="me"], link[rel~="me"]').each((_, el) => links.push($(el).attr('href')));
+    // rel=me is relative to its author, not necessarily the page subject.
+    // Require the link to also be a sameAs property of an identified Person.
+    $('[itemscope][itemtype]').each((_, scope) => {
+      const types = ($(scope).attr('itemtype') || '').split(/\s+/);
+      if (!types.some(type => /^https?:\/\/schema\.org\/Person\/?$/.test(type))) return;
+      const owned = selector => $(scope).find(selector).filter((_, el) => $(el).closest('[itemscope]')[0] === scope);
+      const names = owned('[itemprop~="alternateName"]').map((_, el) =>
+        clean($(el).attr('content') || $(el).text())).get();
+      const urls = owned('[itemprop~="url"]').map((_, el) =>
+        clean($(el).attr('href') || $(el).attr('content') || $(el).text())).get();
+      if ((!names.length && !urls.length) || names.some(name => !identityMatchesUsername(name)) ||
+          urls.some(value => {
+            try { return !urlMatches(new URL(value, actualUrl)); } catch (_) { return true; }
+          })) return;
+      owned('a[rel~="me"][itemprop~="sameAs"], link[rel~="me"][itemprop~="sameAs"]')
+        .each((_, el) => links.push($(el).attr('href')));
+    });
     $('script[type="application/ld+json"]').each((_, el) => {
       let data;
       try { data = JSON.parse($(el).contents().text()); } catch (_) { return; }

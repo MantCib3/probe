@@ -830,6 +830,10 @@ function computePivotLeads(pins, options = {}) {
       sourceUrls.set(key, []);
     }
     const lead = leads.get(key);
+    if (!lead.url && value.url) {
+      lead.url = value.url;
+      if (value.site) lead.site = value.site;
+    }
     if (value.url) sourceUrls.get(key).push({ pinId: source.pinId, url: value.url });
     const identities = sourcePins.get(key);
     identities.add(source.pinId);
@@ -850,10 +854,12 @@ function computePivotLeads(pins, options = {}) {
     const profile = view?.profile;
     if (!profile) continue;
     const enrichment = view.enrichment;
-    const source = field => {
-      const p = enrichment?.fields?.[field]?.provenance;
+    const source = (field, link) => {
+      const entry = enrichment?.fields?.[field];
+      const p = field === 'links' && (!Array.isArray(entry?.value) || !entry.value.includes(link))
+        ? null : entry?.provenance;
       return { pinId: pin.localId || `pin-${index}`, pinLabel: stripControls(`${pin.name || 'Source'}${pin.username ? ` @${pin.username}` : ''}`),
-        field, provenance: p ? { epistemicState: p.epistemicState, schema: p.schema, host: p.source.host, observedAt: p.observedAt } : null };
+        field, provenance: p ? { epistemicState: p.epistemicState, schema: p.schema, host: p.source?.host || null, observedAt: p.observedAt } : null };
     };
     const own = typeof pin.username === 'string' ? pin.username.toLowerCase() : '';
     const validHandle = handle => typeof handle === 'string' && /^[A-Za-z0-9._-]{1,50}$/.test(handle)
@@ -869,14 +875,34 @@ function computePivotLeads(pins, options = {}) {
         for (const account of matches) {
           if (!validHandle(account.username)) continue;
           linkedHere.add(account.username.toLowerCase());
-          add('linked_handle', { handle: account.username, site: account.site, url }, source(field));
+          add('linked_handle', { handle: account.username, site: account.site, url }, source(field, url));
         }
         return;
       }
       const domain = new URL(url).hostname.toLowerCase().replace(/^www\./, '');
-      if (domain && domain !== ownHost) add('external_domain', { domain, url }, source(field));
+      if (domain && domain !== ownHost) add('external_domain', { domain, url }, source(field, url));
     };
     for (const url of profile.links) considerUrl(url, 'links');
+    for (const [field, site] of [['twitterUsername', 'Twitter'], ['githubUsername', 'GitHub']]) {
+      const handle = profile[field];
+      if (validHandle(handle)) add('linked_handle', { handle, site }, source(field));
+    }
+    for (const proof of profile.keybaseProofs || []) {
+      considerUrl(proof.url, 'keybaseProofs');
+      if (httpsUrl(proof.url) && validHandle(proof.nametag)) {
+        add('linked_handle', { handle: proof.nametag, site: proof.service }, source('keybaseProofs'));
+      }
+    }
+    for (const item of profile.mastodonFields || []) {
+      for (const url of item.urls || []) considerUrl(url, 'mastodonFields');
+    }
+    if (profile.contactEmail) {
+      const domain = profile.contactEmail.slice(profile.contactEmail.lastIndexOf('@') + 1).toLowerCase();
+      const url = httpsUrl(`https://${domain}/`);
+      if (url && new URL(url).hostname === domain && domain.includes('.') && domain !== ownHost) {
+        add('external_domain', { domain }, source('contactEmail'));
+      }
+    }
     const bio = profile.bio || '';
     if (/[\u0000-\u001f\u007f-\u009f\u200e\u200f\u202a-\u202e\u2066-\u2069]/u.test(bio)) continue;
     const urls = bio.match(/https:\/\/[^\s<>"']+/gi) || [];

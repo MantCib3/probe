@@ -1370,8 +1370,37 @@ function updateDorkPanel(target) {
   if (typeof renderNextProbe === 'function') renderNextProbe();
 }
 
+function pinIdentityKey(item) {
+  const sourceId = typeof item?.sourceId === 'string' ? item.sourceId : '';
+  const url = typeof item?.url === 'string' ? item.url : '';
+  const username = typeof item?.username === 'string' ? item.username : '';
+  if (sourceId) return `source:${sourceId}:${url || username || item?.name || ''}`;
+  if (url) return `url:${url}`;
+  if (username) return `username:${username}`;
+  return `name:${item?.name || ''}`;
+}
+
+function samePinIdentity(a, b) {
+  const aSource = typeof a?.sourceId === 'string' ? a.sourceId : '';
+  const bSource = typeof b?.sourceId === 'string' ? b.sourceId : '';
+  const aUrl = typeof a?.url === 'string' ? a.url : '';
+  const bUrl = typeof b?.url === 'string' ? b.url : '';
+  const aUsername = typeof a?.username === 'string' ? a.username : '';
+  const bUsername = typeof b?.username === 'string' ? b.username : '';
+  if (aSource && bSource) {
+    if (aSource !== bSource) return false;
+    if (aUsername && bUsername) return aUsername.toLowerCase() === bUsername.toLowerCase();
+    if (aUrl && bUrl) return aUrl === bUrl;
+    return a?.name === b?.name;
+  }
+  if (aUrl && bUrl) return aUrl === bUrl;
+  if (aUsername && bUsername) return aUsername.toLowerCase() === bUsername.toLowerCase();
+  return a?.name === b?.name;
+}
+
 function togglePin(r, btn) {
-  const idx = pinnedItems.findIndex(p => p.name === r.name);
+  const identity = pinIdentityKey(r);
+  const idx = pinnedItems.findIndex(p => pinIdentityKey(p) === identity || samePinIdentity(p, r));
   if (idx >= 0) {
     const [removedPin] = pinnedItems.splice(idx, 1);
     pinStore.deletePin(removedPin);
@@ -1403,6 +1432,7 @@ function togglePin(r, btn) {
       caseId: pinCaseId, captureId: r.captureId || null, confidence: r.confidence,
       confidenceKind: typeof r.confidence === 'number' ? 'uncalibrated_evidence_strength_bucket' : undefined,
       enrichment: r.enrichment || null,
+      profileProvenance: r.profileProvenance || null,
       reasonCodes: r.reasonCodes, statusCode: r.statusCode, detectionMethod: r.detectionMethod,
       displayName: r.displayName, resolvedBy: r.resolvedBy, verificationLabel: r.verificationLabel,
       scanMetadata,
@@ -1987,17 +2017,42 @@ async function compareAvatars() {
     groups[index].pins.push(pin);
   }
   if (!inputs.length) { status.textContent = 'No eligible public profile pictures (avatars) to compare.'; return; }
+  const results = inputs.map((input, index) => {
+    const reference = contentPictureReference(input.pictureUrl);
+    const savedPin = groups[index].pins.find(pin => pin.avatarHash &&
+      (!Object.hasOwn(pin.avatarHash, 'status') || pin.avatarHash.status === 'ok') &&
+      /^[0-9a-f]{16}$/.test(pin.avatarHash.hash || '') &&
+      isIsoTimestamp(pin.avatarHash.observedAt) &&
+      pin.avatarHash.pictureReference === reference);
+    return savedPin ? {
+      status: 'ok',
+      hash: savedPin.avatarHash.hash,
+      observedAt: savedPin.avatarHash.observedAt,
+      width: savedPin.avatarHash.width,
+      height: savedPin.avatarHash.height,
+      format: savedPin.avatarHash.format,
+      reused: true,
+    } : null;
+  });
+  const missingIndexes = results.flatMap((result, index) => result ? [] : [index]);
+  const reusedSaved = inputs.length - missingIndexes.length;
   button.disabled = true;
-  status.textContent = 'Complete the security check to compare profile pictures (avatar images).';
+  status.textContent = missingIndexes.length
+    ? 'Complete the security check to compare profile pictures (avatar images).'
+    : 'Comparing saved profile picture hashes…';
   try {
-    const cfToken = await acquireTurnstileToken('aux', 'turnstileContainerAux');
-    if (!cfToken) throw new Error('Security check failed.');
-    status.textContent = 'Comparing profile pictures…';
-    const response = await fetch('/api/avatar-hash', { method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ items: inputs, cfToken }) });
-    const data = await readApiResponse(response);
-    if (!response.ok || !Array.isArray(data.results) || data.results.length !== inputs.length) {
-      throw new Error(data.error || 'Unable to compare profile pictures.');
+    if (missingIndexes.length) {
+      const cfToken = await acquireTurnstileToken('aux', 'turnstileContainerAux');
+      if (!cfToken) throw new Error('Security check failed.');
+      status.textContent = 'Comparing profile pictures…';
+      const missingInputs = missingIndexes.map(index => inputs[index]);
+      const response = await fetch('/api/avatar-hash', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ items: missingInputs, cfToken }) });
+      const data = await readApiResponse(response);
+      if (!response.ok || !Array.isArray(data.results) || data.results.length !== missingInputs.length) {
+        throw new Error(data.error || 'Unable to compare profile pictures.');
+      }
+      missingIndexes.forEach((inputIndex, responseIndex) => { results[inputIndex] = data.results[responseIndex]; });
     }
     const counts = { compared: 0, matched: 0, defaultSuppressed: 0, lowInformation: 0, unsupported: 0, unavailable: 0 };
     const reasons = { invalid_url: 0, redirect_loop: 0, redirect_limit: 0, unsafe_redirect: 0,
@@ -2005,10 +2060,10 @@ async function compareAvatars() {
       network_error: 0, ineligible: 0, other: 0 };
     const formats = { png: 0, jpeg: 0 };
     const unsupportedFormats = { png: 0, jpeg: 0, webp: 0, gif: 0, svg: 0, avif: 0, other: 0 };
-    const hashes = data.results.map(result => result && result.status === 'ok'
-      && /^[0-9a-f]{16}$/.test(result.hash) && isIsoTimestamp(result.observedAt) ? result.hash : null);
+    const hashes = results.map(result => result && result.status === 'ok'
+      && /^[0-9a-f]{16}$/.test(result.hash || '') && isIsoTimestamp(result.observedAt) ? result.hash : null);
     for (let index = 0; index < inputs.length; index++) {
-      const result = data.results[index] || {};
+      const result = results[index] || {};
       if (hashes[index]) {
         counts.compared++;
         if (Object.hasOwn(formats, result.format)) formats[result.format]++;
@@ -2035,9 +2090,9 @@ async function compareAvatars() {
         await pinStore.putPin(pin);
       }
     }
-    const breakdown = Object.entries(reasons).filter(([, count]) => count).map(([reason, count]) => `${reason} ${count}/${inputs.length}`).join(', ') || 'none';
+    const breakdown = Object.entries(reasons).filter(([, count]) => count).map(([reason, count]) => `${reason} ${count}/${missingIndexes.length}`).join(', ') || 'none';
     const unsupported = Object.entries(unsupportedFormats).filter(([, count]) => count).map(([format, count]) => `${format} ${count}`).join(', ') || 'none';
-    status.textContent = `Compared ${counts.compared}; matched ${counts.matched}; skipped as default pictures ${counts.defaultSuppressed}; too little detail to compare ${counts.lowInformation}; unsupported format ${counts.unsupported}; unavailable ${counts.unavailable}. Unavailable reasons (attempted ${inputs.length}): ${breakdown}. Hashed formats: png ${formats.png}/${counts.compared}, jpeg ${formats.jpeg}/${counts.compared}. Unsupported formats: ${unsupported}.`;
+    status.textContent = `Compared ${counts.compared}; reused saved hashes ${reusedSaved}; matched ${counts.matched}; skipped as default pictures ${counts.defaultSuppressed}; too little detail to compare ${counts.lowInformation}; unsupported format ${counts.unsupported}; unavailable ${counts.unavailable}. Unavailable reasons (attempted ${missingIndexes.length}): ${breakdown}. Hashed formats: png ${formats.png}/${counts.compared}, jpeg ${formats.jpeg}/${counts.compared}. Unsupported formats: ${unsupported}.`;
     renderContentClues();
   } catch (error) {
     status.textContent = error.message || 'Unable to compare profile pictures.';
@@ -2278,7 +2333,7 @@ function updateNotepad() {
         ${linkHtml}
         <button class="np-unpin" data-unpin-idx="${i}" title="Remove">✕</button>
       </div>
-      ${profile ? profileBlockHtml(profile, enrichment, Object.prototype.hasOwnProperty.call(p, 'enrichment')) : ''}
+      ${profile ? profileBlockHtml(profile, p.profileProvenance || {}, enrichment, Object.prototype.hasOwnProperty.call(p, 'enrichment')) : ''}
       ${typeof p.confidence === 'number' ? `<div class="np-pin-meta"><strong>Status evidence:</strong> ${escHtml(statusEvidenceStrength(p))}. ${escHtml(STATUS_EVIDENCE_NOTE)}</div>` : ''}
       ${evidenceParts.length ? `<div class="np-pin-meta">${evidenceParts.map(escHtml).join(' · ')}</div>` : ''}
       ${disposition !== 'unreviewed' ? `<div class="np-analyst-note">Your decision on this item (analyst disposition): ${escHtml(displayValue(disposition))}</div>` : ''}
@@ -2421,7 +2476,9 @@ function updateNotepad() {
         if (removed.url && !pinnedItems.some(p => p.url === removed.url)) {
           delete captures[removed.url]; pinStore.deleteCapture(removed.url);
         }
-        const pb = resultsGrid.querySelector(`.pin-btn[data-pin-name="${CSS.escape(removed.name)}"]`);
+        const matchingResultIndex = results.findIndex(result => samePinIdentity(result, removed));
+        const pb = matchingResultIndex < 0 ? null
+          : resultsGrid.querySelector(`.result-card[data-result-index="${matchingResultIndex}"] .pin-btn`);
         if (pb) pb.classList.remove('pinned');
       }
       updateNotepad();
@@ -3574,12 +3631,16 @@ function exportMarkdown(mode = null) {
             const urlText = provenance.fetchedUrl ? `, captured URL ${mdUrl(provenance.fetchedUrl)}` : '';
             lines.push(`  - Provenance ${label}: ${state} via ${schema} from ${source}${observedText}${tierText}${identityText}${visibilityText}${urlText}; clue only, not identity proof`);
           }
-          if (profile.linkedAccounts.length && enrichment.fields.links) {
+          const recordedLinks = new Set(Array.isArray(enrichment.fields.links?.value)
+            ? enrichment.fields.links.value : []);
+          const attributedAccounts = profile.linkedAccounts.filter(account => recordedLinks.has(account.url));
+          if (attributedAccounts.length && enrichment.fields.links) {
             const linksProvenance = enrichment.fields.links.provenance;
             const source = markdownText(provenanceSourceLabel(linksProvenance.source));
             const observed = formatObservedAt(linksProvenance.observedAt || linksProvenance.fetchedAt);
             const observedText = observed ? `, observed ${markdownText(observed)}` : '';
-            lines.push(`  - Provenance linked accounts: inferred · derived from profile link from ${source}${observedText}; clue only, not identity proof`);
+            const accounts = attributedAccounts.map(account => `@${account.username}`).map(markdownText).join(', ');
+            lines.push(`  - Provenance linked accounts (captured subset: ${accounts}): inferred · derived from profile link from ${source}${observedText}; clue only, not identity proof`);
           }
         }
       }
@@ -4252,33 +4313,6 @@ function httpsUrl(value) {
   } catch (_) { return null; }
 }
 
-function normaliseProfile(raw) {
-  if (!raw || typeof raw !== 'object') return null;
-  const text = (v, max) => (typeof v === 'string' && v.trim() ? v.trim().slice(0, max) : null);
-  const count = v => (Number.isFinite(v) && v >= 0 ? Math.round(v) : null);
-  const day = v => (typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v) ? v : null);
-  const profile = {
-    picture  : httpsUrl(raw.picture),
-    name     : text(raw.name, 80),
-    bio      : text(raw.bio, 1000),
-    location : text(raw.location, 80),
-    links    : Array.isArray(raw.links) ? raw.links.map(httpsUrl).filter(Boolean).slice(0, 12) : [],
-    joined   : day(raw.joined),
-    followers: count(raw.followers),
-    following: count(raw.following),
-    posts    : count(raw.posts),
-    verified : raw.verified === true,
-    accountId: typeof raw.accountId === 'string' && /^[A-Za-z0-9_:.-]{1,64}$/.test(raw.accountId) ? raw.accountId : null,
-    lastActive: day(raw.lastActive),
-    contactEmail: typeof raw.contactEmail === 'string' && /^[^\s@<>"]{1,64}@[^\s@<>"]{1,190}$/.test(raw.contactEmail) ? raw.contactEmail : null,
-  };
-  profile.linkedAccounts = linkedAccountsFor(profile.links);
-  const hasAny = profile.picture || profile.name || profile.bio || profile.location || profile.links.length || profile.joined ||
-    profile.followers !== null || profile.following !== null || profile.posts !== null || profile.verified || profile.accountId ||
-    profile.lastActive || profile.contactEmail;
-  return hasAny ? profile : null;
-}
-
 function isPrivateProfileHost(value) {
   const host = String(value || '').toLowerCase().replace(/^\[|\]$/g, '').replace(/\.$/, '');
   if (!host || host === 'localhost' || host.endsWith('.localhost') || host.endsWith('.local') ||
@@ -4353,8 +4387,8 @@ function compactCount(n) {
   return String(n);
 }
 
-function profileBlockHtml(profile, enrichment = null, isCurrentCapture = false, provenance = {}) {
-  const extracted = field => provenance[field] && provenance[field].kind === 'extracted'
+function profileBlockHtml(profile, provenance = null, enrichment = null, isCurrentCapture = false) {
+  const extracted = field => provenance && provenance[field] && provenance[field].kind === 'extracted'
     ? ` <small title="${escHtml(`Extracted from ${provenance[field].schema || 'page metadata'}; not verified`)}">extracted · unverified</small>` : '';
   const facts = [];
   if (profile.verified) facts.push('<span class="profile-verified" title="The platform marks this account as verified">Verified</span>');
@@ -4507,7 +4541,7 @@ function makeCard(r, animDelay = 0) {
     ? `<div class="display-name">${escHtml(r.displayName)}</div>`
     : '';
   const profileHtml = profile
-    ? profileBlockHtml(profile, enrichment, Object.prototype.hasOwnProperty.call(r, 'enrichment'), r.profileProvenance || {}) : '';
+    ? profileBlockHtml(profile, r.profileProvenance || {}, enrichment, Object.prototype.hasOwnProperty.call(r, 'enrichment')) : '';
 
   const reasons = humanizeReasons(Array.isArray(r.reasonCodes) ? r.reasonCodes.slice(0, 2) : [], r.status);
   if (r.formatReason) reasons.push(r.formatReason);
@@ -4523,11 +4557,12 @@ function makeCard(r, animDelay = 0) {
     ? `<a href="${escHtml(urlAttr)}" target="_blank" rel="noopener noreferrer" class="site-url" style="margin-top:2px;font-size:0.72rem;">↗ open ${escHtml(r.name)}</a>`
     : '';
 
-  const isPinned = pinnedItems.some(p => p.name === r.name);
+  const pinKey = pinIdentityKey(r);
+  const isPinned = pinnedItems.some(p => pinIdentityKey(p) === pinKey || samePinIdentity(p, r));
   card.innerHTML = `
     <div class="card-top">
       ${cardHeadingHtml(r)}
-      <div class="card-top-right">${verificationBadge}${browserBadge}${scBadge}${categoryBadgeHtml(r.category)}<button class="pin-btn${isPinned ? ' pinned' : ''}" data-pin-name="${escHtml(r.name)}" title="Save to case notes (pin)">📌</button><button class="report-btn" data-report-site="${escHtml(r.name)}" title="Report incorrect result">⚑</button></div>
+      <div class="card-top-right">${verificationBadge}${browserBadge}${scBadge}${categoryBadgeHtml(r.category)}<button class="pin-btn${isPinned ? ' pinned' : ''}" data-pin-key="${escHtml(pinKey)}" title="Save to case notes (pin)">📌</button><button class="report-btn" data-report-site="${escHtml(r.name)}" title="Report incorrect result">⚑</button></div>
     </div>
     ${displayNameHtml}
     ${profileHtml}
@@ -5399,8 +5434,10 @@ function initEvents() {
     // Pin button
     const pinBtn = e.target.closest('.pin-btn');
     if (pinBtn) {
-      const name = pinBtn.dataset.pinName;
-      const r = results.find(res => res.name === name);
+      const key = pinBtn.dataset.pinKey;
+      const cardIndex = Number(pinBtn.closest('.result-card')?.dataset.resultIndex);
+      const r = Number.isInteger(cardIndex) && results[cardIndex]
+        ? results[cardIndex] : results.find(res => pinIdentityKey(res) === key);
       if (r) togglePin(r, pinBtn);
       return;
     }

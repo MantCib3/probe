@@ -5,11 +5,14 @@ const fs = require('node:fs');
 const http = require('node:http');
 const path = require('node:path');
 const test = require('node:test');
+const vm = require('node:vm');
 const { chromium } = require('playwright');
+const { ASSETS, buildAsset } = require('../build-assets');
+const { isPrivateHost } = require('../lib/net-guard');
 
 const root = path.join(__dirname, '..');
 const html = fs.readFileSync(path.join(root, 'index.html'), 'utf8');
-const script = fs.readFileSync(path.join(root, 'script.min.js'), 'utf8');
+const uiSource = fs.readFileSync(path.join(root, 'client/recursive-expansion-ui.js'), 'utf8');
 const css = fs.readFileSync(path.join(root, 'styles.min.css'), 'utf8');
 const sites = [
   { name: 'Social Fixture', url: 'https://social.example/{}', urlMain: 'https://social.example', undetectable: false },
@@ -24,6 +27,11 @@ async function waitForValue(read, predicate, message) {
   assert.fail(message);
 }
 const plcDid = 'did:plc:abcdefghijklmnopqrstuvwx';
+const capturedAt = '2026-03-05T12:00:00.000Z';
+const capturedField = value => ({ value, provenance: {
+  schema: 'account_json', epistemicState: 'observed',
+  source: { sourceId: 'bluesky', host: 'bsky.app' }, observedAt: capturedAt,
+} });
 const originalResult = {
   type: 'result',
   name: 'Bluesky',
@@ -40,7 +48,13 @@ const originalResult = {
       'https://social.example/docs/alice',
     ],
     linkedAccounts: [{ site: 'Social Fixture', username: 'former-name.example', url: 'https://social.example/former-name.example' }],
+    twitterUsername: 'captured_x',
+    githubUsername: 'captured-gh',
   },
+  enrichment: { schemaVersion: 1, kind: 'profile_enrichment', verdictContribution: 'none',
+    source: { host: 'bsky.app', fetchedUrl: 'https://bsky.app/profile/alice.example' },
+    observedAt: capturedAt,
+    fields: { twitterUsername: capturedField('captured_x'), githubUsername: capturedField('captured-gh') } },
   clues: [{
     kind: 'former_username',
     payload: {
@@ -61,7 +75,8 @@ function sse(response, payload) {
   response.write(`data: ${JSON.stringify(payload)}\n\n`);
 }
 
-function fixtureServer(t) {
+async function fixtureServer(t) {
+  const script = await buildAsset(ASSETS.find(asset => asset.output === 'script.min.js'));
   const requests = { recursive: [], scan: 0, closed: 0, configEnabled: true };
   const server = http.createServer(async (request, response) => {
     const url = new URL(request.url, 'http://127.0.0.1');
@@ -176,6 +191,90 @@ async function openOfflineBrowser(t) {
   return browser;
 }
 
+test('captured cross-references are individual unprobed leads with field provenance', async () => {
+  const calls = [];
+  const elements = new Map();
+  const ctx = vm.createContext({
+    URL, AbortController, TextDecoder, PROFILE_FIELD_NAMES: [], isPrivateProfileHost: isPrivateHost,
+    results: [], lastScannedTarget: 'alice',
+    document: {
+      getElementById(id) {
+        if (!elements.has(id)) elements.set(id, { textContent: '', hidden: false });
+        return elements.get(id);
+      },
+      querySelectorAll: () => [],
+    },
+    window: { confirm: () => true },
+    acquireTurnstileToken: async () => 'token',
+    fetch: async (url, options) => {
+      calls.push({ url, body: JSON.parse(options.body) });
+      return { ok: true, body: { getReader: () => ({ read: async () => ({ done: true }) }) } };
+    },
+  });
+  vm.runInContext(fs.readFileSync(path.join(root, 'client/profile-model.js'), 'utf8') + '\n' + uiSource, ctx);
+  ctx.buildLinkMatchers([
+    { name: 'GitHub', url: 'https://github.com/{}' },
+    { name: 'Social', url: 'https://social.example/{}' },
+    { name: 'Subdomain', url: 'https://{}.example/profile' },
+    { name: 'Denied', url: 'https://forum.breastcancernow.org/{}' },
+  ]);
+  ctx.results = [{
+    name: 'Fixture', status: 'found', url: 'https://origin.example/alice',
+    enrichment: { fields: {
+      twitterUsername: capturedField('captured_x'),
+      githubUsername: capturedField('captured-gh'),
+      keybaseProofs: capturedField([
+        { service: 'GitHub', nametag: 'claimed', url: 'https://proof.example/post' },
+        { service: 'GitHub', nametag: 'captured_x', url: 'https://proof.example/post' },
+        { service: 'GitHub', nametag: 'private-proof', url: 'https://127.0.0.1/post' },
+        { service: 'Unknown', nametag: 'unknown-service', url: 'https://proof.example/post' },
+      ]),
+      mastodonFields: capturedField([{ urls: [
+        'https://social.example/linked', 'https://social.example/docs/bad',
+        'https://social.example/with-query?ref=1', 'https://forum.breastcancernow.org/private',
+        'https://subuser.example/profile', 'https://127.0.0.1/local',
+      ] }]),
+      bio: capturedField('See @mentioned and https://social.example/bio-link'),
+      contactEmail: capturedField('secret@example.org'),
+    } },
+  }, { name: 'Not found', status: 'unknown', enrichment: { fields: {
+    githubUsername: capturedField('not-found'),
+  } } }];
+  const leads = ctx.recursiveCandidatesFromScan();
+  assert.deepEqual(Array.from(leads, lead => lead.value),
+    ['captured_x', 'captured-gh', 'claimed', 'linked', 'bio-link', 'mentioned']);
+  const lead = leads.find(item => item.value === 'captured_x');
+  assert.equal(lead.provenance.field, 'twitterUsername');
+  assert.equal(lead.provenance.schema, 'account_json');
+  assert.equal(lead.provenance.observedAt, capturedAt);
+  assert.equal(lead.sourceProfile, 'https://origin.example/alice');
+  assert.equal(calls.length, 0);
+  assert.ok(!JSON.stringify(leads).includes('secret@example.org'));
+  const hostileBio = ctx.recursiveCapturedClues({ enrichment: { fields: {
+    bio: capturedField('hello\u202e @hidden'),
+    githubUsername: capturedField('bad/handle'),
+  } } }, 'Fixture', null);
+  assert.equal(hostileBio.length, 0);
+  for (const [length, expected] of [[280, 1], [281, 1], [1000, 1], [1001, 0]]) {
+    const suffix = ' @later';
+    const bio = 'a'.repeat(length - suffix.length) + suffix;
+    const bioLeads = ctx.recursiveCapturedClues({ enrichment: { fields: {
+      bio: capturedField(bio),
+    } } }, 'Fixture', null);
+    assert.equal(bioLeads.length, expected, `bio length ${length}`);
+    if (expected) assert.equal(bioLeads[0].value, 'later');
+  }
+  vm.runInContext('recursiveBaseScanComplete = true; recursiveExpansionAvailable = true;', ctx);
+  await ctx.runRecursiveExpansion(lead, { disabled: false });
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].url, '/api/recursive-expansion');
+  assert.deepEqual(calls[0].body.seeds.map(seed => seed.value), ['captured_x']);
+  assert.equal(calls[0].body.seeds[0].confirmed, true);
+  assert.equal(calls[0].body.seeds[0].provenance.field, 'twitterUsername');
+  assert.deepEqual(calls[0].body.seeds[0].path, ['alice', 'captured_x']);
+  assert.deepEqual(calls[0].body.limits, { maxDepth: 2, maxBreadth: 5, maxNodes: 10, requests: 600, perHost: 10 });
+});
+
 test('offline UI uses only explicit, confirmed recursive seeds and preserves isolated partial results', { timeout: 90000 }, async t => {
   const browser = await openOfflineBrowser(t);
   if (!browser) return;
@@ -228,6 +327,9 @@ test('offline UI uses only explicit, confirmed recursive seeds and preserves iso
   const candidates = await page.locator('#recursiveExpansionCandidates').innerText();
   assert.match(candidates, /@bob/);
   assert.match(candidates, /former-name\.example/);
+  assert.match(candidates, /@captured_x/);
+  assert.match(candidates, /@captured-gh/);
+  assert.match(candidates, /captured twitterUsername from Bluesky/);
   assert.doesNotMatch(candidates, /@custom-person|@alice$/m, 'unrecognized custom-domain and non-account URL paths are not inferred as handles');
   assert.match(await page.locator('#recursiveExpansionEstimate').innerText(), /up to 1 source check/);
   assert.match(await page.locator('#recursiveExpansionEstimate').innerText(), /10 nodes/);

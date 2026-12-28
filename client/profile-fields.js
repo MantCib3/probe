@@ -13,7 +13,7 @@ const PROFILE_FIELDS = Object.freeze({
   "bio": {
     "label": "Bio",
     "kind": "text",
-    "maxLength": 280
+    "maxLength": 1000
   },
   "location": {
     "label": "Location",

@@ -205,7 +205,7 @@ for (const filename of ['script.js', 'script.min.js']) {
 
   test(`${filename}: extracted profile fields are visibly unverified`, () => {
     const html = vm.runInContext(`profileBlockHtml(normaliseProfile({
-      name: 'Alice', bio: 'x'.repeat(500), picture: 'https://example.com/a.png',
+      name: 'Alice', bio: 'x'.repeat(280), picture: 'https://example.com/a.png',
       links: ['https://example.com/alice']
     }), {
       name: {kind: 'extracted', schema: '<og:title>'},
@@ -214,7 +214,7 @@ for (const filename of ['script.js', 'script.min.js']) {
       links: {kind: 'extracted', schema: 'rel=me'}
     })`, context);
     assert.equal((html.match(/extracted · unverified/g) || []).length, 4);
-    assert.ok(html.includes('x'.repeat(500)));
+    assert.ok(html.includes('x'.repeat(280)));
     assert.ok(html.includes('&lt;og:title&gt;'));
     assert.ok(!html.includes('<og:title>'));
   });
@@ -260,19 +260,70 @@ for (const filename of ['script.js', 'script.min.js']) {
   });
 
   test(`${filename}: scan result preserves captured metadata and provenance only for found results`, () => {
+    if (filename === 'script.js') {
+      const source = fs.readFileSync(path.join(__dirname, '..', 'script.js'), 'utf8');
+      const start = source.indexOf("    if (msg.type === 'result') {");
+      const end = source.indexOf('\n      results.push(result);', start);
+      const liveBranch = source.slice(start, end);
+      assert.match(liveBranch, /const result = scanResultFromMessage\(msg\)/);
+    }
     vm.runInContext(`var scanMessage = {name: 'Example', status: 'found', sourceId: 'example',
       url: 'https://example.com/alice', profile: {name: 'Alice'},
       profileProvenance: {name: {kind: 'extracted', schema: 'og:title'}},
-      captureMetadata: {url: 'https://example.com/alice', title: 'Alice'}};
+      captureMetadata: {url: 'https://example.com/alice', title: 'Alice'},
+      enrichment: {schemaVersion: 1, kind: 'profile_enrichment', verdictContribution: 'none',
+        observedAt: '2026-12-19T08:00:00Z', source: {host: 'example.com'},
+        fields: {name: {value: 'Alice', provenance: {epistemicState: 'extracted',
+          schema: 'open_graph', source: {host: 'example.com'}, observedAt: '2026-12-19T08:00:00Z'}}}},
+      provenance: {decision: {status: 'found'}}, clues: [{kind: 'test'}]};
       var scanResult = scanResultFromMessage(scanMessage);`, context);
     assert.equal(vm.runInContext('scanResult.sourceId', context), 'example');
     assert.equal(vm.runInContext('scanResult.captureMetadata.title', context), 'Alice');
+    assert.equal(vm.runInContext('scanResult.profileProvenance.name.schema', context), 'og:title');
+    assert.equal(vm.runInContext('scanResult.enrichment.fields.name.value', context), 'Alice');
+    assert.equal(vm.runInContext('scanResult.provenance.decision.status', context), 'found');
+    assert.equal(vm.runInContext('scanResult.clues[0].kind', context), 'test');
     assert.match(vm.runInContext('makeCard(scanResult).innerHTML', context), /extracted · unverified/);
     vm.runInContext("scanMessage.status = 'unknown'; scanResult = scanResultFromMessage(scanMessage)", context);
     assert.equal(vm.runInContext('scanResult.captureMetadata', context), null);
     assert.equal(vm.runInContext('scanResult.profileProvenance', context), null);
   });
 }
+
+test('script.js: same-name results with distinct source URLs pin independently', () => {
+  const context = loadScript('script.js');
+  vm.runInContext(`
+    pinnedItems = []; captures = {};
+    ensureCurrentCaseId = () => 'case-fixture';
+    pinStore.putPin = () => {};
+    pinStore.deletePin = () => {};
+    pinStore.putCapture = () => {};
+    pinStore.deleteCapture = () => {};
+    fetchPinMeta = () => {};
+    const first = {name: 'Same source label', sourceId: 'same-source', username: 'alice',
+      status: 'found', url: 'https://example.test/alice'};
+    const second = {name: 'Same source label', sourceId: 'same-source', username: 'bob',
+      status: 'found', url: 'https://example.test/bob'};
+    const button = {classList: {add() {}, remove() {}}};
+    togglePin(first, button);
+    togglePin(second, button);
+    globalThis.__pinCountAfterBoth = pinnedItems.length;
+    togglePin(first, button);
+    globalThis.__remainingPinUrl = pinnedItems[0].url;
+    pinnedItems = [{name: 'Same source label', url: 'https://example.test/alice',
+      username: 'alice', status: 'found'}];
+    togglePin(first, button);
+    globalThis.__legacyPinWasRemoved = pinnedItems.length === 0;
+    pinnedItems = [{name: 'Same source label', sourceId: 'same-source',
+      username: 'alice', url: 'https://example.test/redirected-profile', status: 'found'}];
+    togglePin(first, button);
+    globalThis.__canonicalRedirectPinWasRemoved = pinnedItems.length === 0;
+  `, context);
+  assert.equal(vm.runInContext('__pinCountAfterBoth', context), 2);
+  assert.equal(vm.runInContext('__remainingPinUrl', context), 'https://example.test/bob');
+  assert.equal(vm.runInContext('__legacyPinWasRemoved', context), true);
+  assert.equal(vm.runInContext('__canonicalRedirectPinWasRemoved', context), true);
+});
 
 test('confidence-context copy and docs do not make identity or certainty claims', () => {
   const collectFiles = directory => fs.readdirSync(path.join(__dirname, '..', directory), { withFileTypes: true })

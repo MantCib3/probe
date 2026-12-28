@@ -457,7 +457,7 @@ The bounded JSON body (256 KB, five-second body timeout) supports:
   supplier modes use the existing guarded Zyte executor and do not support
   API/check URL, credential or request-adapter sources. No adapter is broadened.
 - `{"action":"status","runId":"UUID","offset":0}`: offset is optional.
-  Returns `{run,attempts,nextOffset}` (up to 100 attempts); start returns the
+  Returns `{run,attempts,nextOffset,metadataFieldYield}` (up to 100 attempts); start returns the
   same page. Observe returns `{attempt,runtimeFingerprint}`. All are wrapped
   in `{ok:true,benchmark:...,runtimeFingerprint}`. Run and every attempt retain
   the pinned deployment identity. Observe/start writes require the current
@@ -468,6 +468,12 @@ The bounded JSON body (256 KB, five-second body timeout) supports:
   fingerprint identify the original measurement deployment.
   Run status also includes the pinned deployment region (or null locally),
   `supplierStopped`, `createdAt` and `expiresAt`.
+  `metadataFieldYield` is computed from all already-recorded results in the run,
+  independent of the attempt page. Per source, it reports the count of `found`
+  outcomes and, for each registered profile field, the number and fraction of
+  those outcomes with a non-empty field. The report contains field names and
+  aggregate counts only, never usernames or field values; it dispatches no
+  requests and does not change benchmark records.
 
 ### Versioned benchmark lifecycle and shared budgets
 
