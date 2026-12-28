@@ -845,7 +845,6 @@ function computePivotLeads(pins, options = {}) {
   for (const [index, pin] of (Array.isArray(pins) ? pins : []).entries()) {
     if (!pin || pin.status !== 'found' || pin.analystDisposition === 'excluded' || pin.analystDisposition === 'rejected') continue;
     if (!pin.profile) continue;
-    if (Array.isArray(pin.profile?.links) && pin.profile.links.length > 12) continue;
     const view = profileView(pin);
     const profile = view?.profile;
     if (!profile) continue;
@@ -876,11 +875,9 @@ function computePivotLeads(pins, options = {}) {
       const domain = new URL(url).hostname.toLowerCase().replace(/^www\./, '');
       if (domain && domain !== ownHost) add('external_domain', { domain, url }, source(field));
     };
-    for (const url of profile.links) considerUrl(url, 'links');
+    for (const { url, field } of capturedPublicProfileLinks(profile)) considerUrl(url, field);
     const bio = profile.bio || '';
     if (/[\u0000-\u001f\u007f-\u009f\u200e\u200f\u202a-\u202e\u2066-\u2069]/u.test(bio)) continue;
-    const urls = bio.match(/https:\/\/[^\s<>"']+/gi) || [];
-    for (const url of urls.slice(0, 12)) considerUrl(url.replace(/[).,;]+$/, ''), 'bio');
     const re = /(?:^|[\s(])@([A-Za-z0-9._-]{2,50})(?![A-Za-z0-9._-])/g;
     for (const match of bio.matchAll(re)) {
       const handle = match[1].replace(/[._-]+$/, '');
