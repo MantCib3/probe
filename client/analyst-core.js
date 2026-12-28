@@ -830,6 +830,10 @@ function computePivotLeads(pins, options = {}) {
       sourceUrls.set(key, []);
     }
     const lead = leads.get(key);
+    if (!lead.url && value.url) {
+      lead.url = value.url;
+      if (value.site) lead.site = value.site;
+    }
     if (value.url) sourceUrls.get(key).push({ pinId: source.pinId, url: value.url });
     const identities = sourcePins.get(key);
     identities.add(source.pinId);
@@ -845,15 +849,16 @@ function computePivotLeads(pins, options = {}) {
   for (const [index, pin] of (Array.isArray(pins) ? pins : []).entries()) {
     if (!pin || pin.status !== 'found' || pin.analystDisposition === 'excluded' || pin.analystDisposition === 'rejected') continue;
     if (!pin.profile) continue;
-    if (Array.isArray(pin.profile?.links) && pin.profile.links.length > 12) continue;
     const view = profileView(pin);
     const profile = view?.profile;
     if (!profile) continue;
     const enrichment = view.enrichment;
-    const source = field => {
-      const p = enrichment?.fields?.[field]?.provenance;
+    const source = (field, link) => {
+      const entry = enrichment?.fields?.[field];
+      const p = field === 'links' && (!Array.isArray(entry?.value) || !entry.value.includes(link))
+        ? null : entry?.provenance;
       return { pinId: pin.localId || `pin-${index}`, pinLabel: stripControls(`${pin.name || 'Source'}${pin.username ? ` @${pin.username}` : ''}`),
-        field, provenance: p ? { epistemicState: p.epistemicState, schema: p.schema, host: p.source.host, observedAt: p.observedAt } : null };
+        field, provenance: p ? { epistemicState: p.epistemicState, schema: p.schema, host: p.source?.host || null, observedAt: p.observedAt } : null };
     };
     const own = typeof pin.username === 'string' ? pin.username.toLowerCase() : '';
     const validHandle = handle => typeof handle === 'string' && /^[A-Za-z0-9._-]{1,50}$/.test(handle)
@@ -869,18 +874,32 @@ function computePivotLeads(pins, options = {}) {
         for (const account of matches) {
           if (!validHandle(account.username)) continue;
           linkedHere.add(account.username.toLowerCase());
-          add('linked_handle', { handle: account.username, site: account.site, url }, source(field));
+          add('linked_handle', { handle: account.username, site: account.site, url }, source(field, url));
         }
         return;
       }
       const domain = new URL(url).hostname.toLowerCase().replace(/^www\./, '');
-      if (domain && domain !== ownHost) add('external_domain', { domain, url }, source(field));
+      if (domain && domain !== ownHost) add('external_domain', { domain, url }, source(field, url));
     };
-    for (const url of profile.links) considerUrl(url, 'links');
+    for (const { url, field } of capturedPublicProfileLinks(profile)) considerUrl(url, field);
+    for (const [field, site] of [['twitterUsername', 'Twitter'], ['githubUsername', 'GitHub']]) {
+      const handle = profile[field];
+      if (validHandle(handle)) add('linked_handle', { handle, site }, source(field));
+    }
+    for (const proof of profile.keybaseProofs || []) {
+      if (httpsUrl(proof.url) && validHandle(proof.nametag)) {
+        add('linked_handle', { handle: proof.nametag, site: proof.service }, source('keybaseProofs'));
+      }
+    }
+    if (profile.contactEmail) {
+      const domain = profile.contactEmail.slice(profile.contactEmail.lastIndexOf('@') + 1).toLowerCase();
+      const url = httpsUrl(`https://${domain}/`);
+      if (url && new URL(url).hostname === domain && domain.includes('.') && domain !== ownHost) {
+        add('external_domain', { domain }, source('contactEmail'));
+      }
+    }
     const bio = profile.bio || '';
     if (/[\u0000-\u001f\u007f-\u009f\u200e\u200f\u202a-\u202e\u2066-\u2069]/u.test(bio)) continue;
-    const urls = bio.match(/https:\/\/[^\s<>"']+/gi) || [];
-    for (const url of urls.slice(0, 12)) considerUrl(url.replace(/[).,;]+$/, ''), 'bio');
     const re = /(?:^|[\s(])@([A-Za-z0-9._-]{2,50})(?![A-Za-z0-9._-])/g;
     for (const match of bio.matchAll(re)) {
       const handle = match[1].replace(/[._-]+$/, '');
@@ -2639,7 +2658,10 @@ function exportProvenance(provenance) {
   if (provenance.decision && typeof provenance.decision === 'object' && !Array.isArray(provenance.decision)) {
     out.decision = {};
     if (typeof provenance.decision.status === 'string') out.decision.status = stripControls(provenance.decision.status, 100);
-    if (typeof provenance.decision.confidence === 'number') out.decision.confidence = provenance.decision.confidence;
+    if (typeof provenance.decision.confidence === 'number') {
+      out.decision.confidence = provenance.decision.confidence;
+      out.decision.confidenceKind = 'uncalibrated_evidence_strength_bucket';
+    }
     if (Array.isArray(provenance.decision.reasonCodes)) {
       out.decision.reasonCodes = provenance.decision.reasonCodes.filter(v => typeof v === 'string').slice(0, 200).map(v => stripControls(v, 500));
     }
@@ -2684,7 +2706,9 @@ function sanitiseAuthoredActivity(value, pin = null) {
         payload.authorMarker !== value.handle || !timestamp ||
         cleanUrl(payload.corroborationUrl) !== permalink || !sourceUrl ||
         !isIsoTimestamp(provenance.observedAt) ||
-        !['discourse_user_actions', 'reddit_public_overview'].includes(provenance.extractionMethod) ||
+        !(['discourse_user_actions', 'reddit_public_overview'].includes(provenance.extractionMethod) ||
+          (value.sourceId === 'GitHub' && provenance.extractionMethod === 'github_public_events') ||
+          (value.sourceId === 'Hacker News' && provenance.extractionMethod === 'hacker_news_firebase_submitted_item')) ||
         acquisitionClass !== 'first-party' ||
         typeof item.source !== 'string' || !item.source.trim() ||
         !timestamp || !isIsoTimestamp(item.timestamp) || item.timestamp !== timestamp ||
@@ -2766,6 +2790,8 @@ function sanitiseTraceClues(value, pinUrl) {
       }];
     }
     const resultUrl = safeTraceUrl(p.url);
+    const hasIndexedTier = clue.tier != null || clue.acquisitionClass != null;
+    if (hasIndexedTier && (clue.tier !== 'B' || clue.acquisitionClass !== 'indexed')) return [];
     const indexedSource = ['Instagram', 'X', 'Reddit'].includes(p.source);
     const validTier = clue.kind === 'indexed_authored' ? p.tier === 'explicit_author' : p.tier === 'mention';
     const coverage = typeof p.coverage === 'string' && p.coverage.length <= 180 &&
@@ -2777,6 +2803,7 @@ function sanitiseTraceClues(value, pinUrl) {
     return [{
       schemaVersion: 1, id: clue.id, kind: clue.kind, epistemicState: clue.epistemicState,
       vettingState: 'unvetted', verdictContribution: 'none', target,
+      ...(hasIndexedTier ? { tier: 'B', acquisitionClass: 'indexed' } : {}),
       payload: { url: resultUrl, source: p.source, tier: p.tier,
         label: `index-only, incomplete — ${p.tier === 'explicit_author' ? 'explicit author attribution' : 'mention'}; excerpt, not full text`,
         coverage, ...(p.timestamp ? { timestamp: new Date(p.timestamp).toISOString() } : {}),
@@ -2804,6 +2831,9 @@ function exportResult(result) {
       out.reasonCodes = value.filter(v => typeof v === 'string').slice(0, 200).map(v => stripControls(v, 500));
     }
   }
+  if (typeof result.confidence === 'number') {
+    out.confidenceKind = 'uncalibrated_evidence_strength_bucket';
+  }
   out.url = typeof result.url === 'string' && safeCaseUrl(result.url) !== '#' ? stripControls(result.url, 2000) : null;
   const archiveClues = typeof sanitiseArchiveClues === 'function' ? sanitiseArchiveClues(result.archiveClues, out.url) : [];
   if (archiveClues.length) out.archiveClues = archiveClues;
@@ -2813,6 +2843,31 @@ function exportResult(result) {
   const authoredActivity = typeof sanitiseAuthoredActivity === 'function'
     ? sanitiseAuthoredActivity(result.authoredActivity, result) : null;
   if (authoredActivity) out.authoredActivity = authoredActivity;
+  for (const clue of [...archiveClues, ...traceClues]) {
+    const clueProvenance = clue?.provenance && typeof clue.provenance === 'object' ? clue.provenance : {};
+    const payload = clue?.payload && typeof clue.payload === 'object' ? clue.payload : {};
+    clue.historicalPresentation = {
+      date: payload.timestamp || 'unknown',
+      dateType: clue.kind === 'archived_snapshot' ? 'capture' : 'index',
+      observedAt: clueProvenance.observedAt || 'unknown',
+      source: payload.source || 'unknown', sourceUrl: clueProvenance.sourceUrl || 'unavailable',
+      coverage: payload.coverage || 'denominator unknown', epistemicState: clue.epistemicState || 'unknown',
+      liveState: 'Live state not rechecked for this historical clue.',
+      ...(clue.kind === 'archived_snapshot' ? { currentHolder: 'The handle may now belong to someone else.' } : {}),
+    };
+  }
+  if (authoredActivity) for (const item of authoredActivity.items) {
+    const itemProvenance = item?.provenance && typeof item.provenance === 'object' ? item.provenance : {};
+    const clueProvenance = item?.clue?.provenance && typeof item.clue.provenance === 'object'
+      ? item.clue.provenance : {};
+    item.historicalPresentation = {
+      date: item.timestamp || 'unknown', dateType: 'post',
+      observedAt: itemProvenance.observedAt || 'unknown', source: item.source || 'unknown',
+      sourceUrl: clueProvenance.sourceUrl || 'unavailable', coverage: authoredActivity.coverage,
+      epistemicState: itemProvenance.epistemicState || 'unknown',
+      liveState: 'Live state not rechecked for this historical clue.',
+    };
+  }
   const view = typeof profileView === 'function'
     ? profileView({ profile: out.profile, enrichment: result.enrichment }) : null;
   const profile = view?.profile || result.profile;
@@ -2937,8 +2992,21 @@ function buildCaseBundle(mode = 'full') {
     generatedAt: new Date().toISOString(),
     pins,
     captures: captureEntries,
-    notes: `${screenshotOmissionNotice} ${observationNote} Confidence in this source's status only. It does not show that accounts belong to the same person.`,
+    notes: `${screenshotOmissionNotice} ${observationNote} Evidence concerns this source's status only. It does not show that accounts belong to the same person. Numeric confidence values are uncalibrated evidence-strength buckets, not probabilities.`,
   };
+  const historicalOrigins = [
+    pins.flatMap(pin => (pin.archiveClues || []).map(clue => clue?.provenance?.sourceUrl)),
+    pins.flatMap(pin => (pin.traceClues || []).map(clue => clue?.provenance?.sourceUrl)),
+    pins.flatMap(pin => (pin.authoredActivity?.items || []).map(item => item?.clue?.provenance?.sourceUrl)),
+  ];
+  if (historicalOrigins.some(urls => {
+    const origins = urls.flatMap(url => {
+      try { return [new URL(url).origin]; } catch (_) { return []; }
+    });
+    return origins.length >= 2 && new Set(origins).size === 1;
+  })) {
+    bundle.notes += ' Historical clues include single-origin returned items; volume is not independent corroboration and does not establish one person.';
+  }
   if (exportAnalyst) bundle.analyst = exportAnalyst;
   return bundle;
 }

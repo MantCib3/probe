@@ -9,6 +9,7 @@ const { fetchLink, extractLinks, resolveLinks, safeUrl, sameProfile } = require(
 const { setLookupOverride } = require('../lib/net-guard');
 process.env.NODE_ENV = 'test';
 process.env.TURNSTILE_HOSTNAMES = 'fixture.example';
+process.env.PROBE_STAGING = '1';
 delete process.env.TURNSTILE_SECRET;
 const { handleLinkGraph } = require('../lib/routes/intel');
 
@@ -110,6 +111,18 @@ test('sameAs backlink does not claim rel=me verification', async t => {
   upstream(t, { 'https://target.example/user': { body: '<script type="application/ld+json">{"sameAs":"https://source.example/alice"}</script>' } });
   const result = await fetchLink('https://target.example/user', 'https://source.example/alice');
   assert.equal(result.sameAsBacklink, true);
+  assert.equal(result.reciprocal, false);
+});
+
+test('lookalike authority and userinfo cannot establish reciprocal rel=me', async t => {
+  upstream(t, {
+    'https://target.example/user': { body: '<a rel="me" href="https://source.example/alice">back</a>' },
+    'https://source.example/alice': { body: [
+      'https://target.example.evil.test/user', 'https://sub.target.example/user',
+      'https://target.example@evil.test/user', 'https://target.example@target.example/user',
+    ].map(url => `<a rel="me" href="${url}">forward</a>`).join('') },
+  });
+  const result = await fetchLink('https://target.example/user', 'https://source.example/alice');
   assert.equal(result.reciprocal, false);
 });
 

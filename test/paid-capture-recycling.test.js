@@ -3,29 +3,48 @@
 // Brief F: paid capture rate config, credit recycling,
 // settle/truncation and the S3 capture fixes. Offline only.
 
+const previousNodeEnv = process.env.NODE_ENV;
+process.env.NODE_ENV = 'test';
 const assert = require('node:assert/strict');
 const test = require('node:test');
+test.after(() => {
+  if (previousNodeEnv === undefined) delete process.env.NODE_ENV;
+  else process.env.NODE_ENV = previousNodeEnv;
+});
 const http = require('node:http');
 const fs = require('node:fs');
 const fsp = require('node:fs/promises');
-const os = require('node:os');
 const path = require('node:path');
 const { randomUUID, createHash } = require('node:crypto');
 const { loadPrepaidConfig, PREPAID_CONSENT_VERSION } = require('../lib/billing/config');
 const { createBillingHandler, COOKIE, csrfFor, hash } = require('../lib/routes/billing');
 const { CaptureBudget, DuplicateGuard, evaluateCapture, validateScreenshot,
-  httpHop } = require('../lib/credit-capture');
+  httpHop, extractMetadata } = require('../lib/credit-capture');
 const { setTestHostAllowlist } = require('../lib/net-guard');
 setTestHostAllowlist(['127.0.0.1']);
 
+const TEST_IDENTITY = Object.freeze({ environment: 'staging', serviceName: 'probe-staging',
+  origin: 'https://staging.example.test', stripeMode: 'test', expectedLivemode: false, sandbox: true });
+const TEST_PREPAID_SWITCHES = {
+  admissionEnabled: true, checkoutEnabled: true, captureEnabled: true, zyteEnabled: true,
+};
 const site = { name: 'Fixture', sourceId: 'fixture', url: 'https://example.com/{}',
   checkMethod: 'message', positiveMsg: 'profile-marker', errorMsg: 'user not found' };
 const HTML = '<title>Alice profile</title><meta name="description" content="About Alice">profile-marker';
+test('capture title extraction skips malformed repeated openings', () => {
+  const html = '<title'.repeat(10000) + '<title class="page">Alice</title>';
+  assert.equal(extractMetadata(html, 'https://example.com/alice').title, 'Alice');
+});
+test('capture metadata extraction skips malformed repeated openings', () => {
+  const html = '<meta'.repeat(10000) + '<meta name="description" content="About Alice">';
+  assert.equal(extractMetadata(html, 'https://example.com/alice').description, 'About Alice');
+});
 const JPEG = Buffer.concat([Buffer.from([0xff, 0xd8]), Buffer.alloc(4092, 7),
   Buffer.from([0xff, 0xd9])]).toString('base64');
 const basePrepaid = { enabled: true, consentVersion: PREPAID_CONSENT_VERSION,
   creditsPerPack: 100, packPriceCents: 500, capCents: 1200, capMode: 'balance',
-  newGuestMaxPacks24h: 2, origin: 'https://staging.example.test', rates: [] };
+  newGuestMaxPacks24h: 2, origin: 'https://staging.example.test', rates: [],
+  identity: TEST_IDENTITY, ...TEST_PREPAID_SWITCHES };
 
 function fakeStore(balance, extra = () => ({})) {
   const token = 'b'.repeat(43);
@@ -56,7 +75,7 @@ function fakeStore(balance, extra = () => ({})) {
 }
 async function captureServer(t, store, token, options = {}) {
   const prepaid = { ...basePrepaid, ...(options.prepaid || {}) };
-  const config = { staging: true, enabled: false, origin: prepaid.origin,
+  const config = { staging: true, identity: TEST_IDENTITY, enabled: false, origin: prepaid.origin,
     rates: options.rates || [], prepaid };
   const handler = createBillingHandler({ config, sites: options.sites || [site],
     store, stripe: {}, env: {},
@@ -84,7 +103,8 @@ async function captureServer(t, store, token, options = {}) {
 
 test('prepaid config loads capture rates and requires Zyte key; empty rates disable', t => {
   const sites = require('../sites.json').filter(s => ['quora', 'fiverr'].includes(s.sourceId));
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'probe-brief-f-'));
+  const dir = path.join(__dirname, '..', 'billing-private', `fixture-${randomUUID()}`);
+  fs.mkdirSync(dir, { recursive: true });
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   const file = path.join(dir, 'rates.json');
   const card = { prepaidCreditsPerPack: 100, prepaidCapMode: 'balance',
@@ -93,13 +113,14 @@ test('prepaid config loads capture rates and requires Zyte key; empty rates disa
       hosts: [new URL(s.url.replaceAll('{}', 'probe')).hostname],
       supplierMicros: 5000, marginMicros: 25000 })) };
   fs.writeFileSync(file, JSON.stringify(card));
-  const env = { PAID_PREPAID_ENABLED: '1', STRIPE_SECRET_KEY: 'sk_test_fixture',
+  const env = { NODE_ENV: 'test', PROBE_ENVIRONMENT: 'staging', PROBE_STAGING: '1',
+    PAID_PREPAID_ENABLED: '1', STRIPE_SECRET_KEY: 'sk_test_fixture',
     STRIPE_WEBHOOK_SECRET: 'whsec_fixture', DATABASE_URL: 'postgres://fixture',
-    ZYTE_API_KEY: 'fixture', PAID_ORIGIN: 'https://staging.example.test',
+    ZYTE_API_KEY: 'fixture', PAID_ORIGIN: 'https://probe-staging.onrender.com',
     RESEND_API_KEY: 'fixture', RESEND_FROM: 'probe@example.test',
     RESEND_TO: 'operator@example.test', PAID_PREPAID_MIGRATIONS_VERIFIED: '1',
     PAID_RATE_CONFIG_PATH: file, TURNSTILE_SECRET: 'fixture',
-    TURNSTILE_HOSTNAMES: 'staging.example.test' };
+    TURNSTILE_HOSTNAMES: 'probe-staging.onrender.com' };
   const loaded = loadPrepaidConfig(env, true, sites);
   assert.equal(loaded.enabled, true);
   assert.ok(loaded.rates.length > 0, 'prepaid-enabled implies rates non-empty');
@@ -271,6 +292,12 @@ test('truncation: early-stop httpHop, screenshot bytes, Zyte body flag', async t
 });
 
 test('eligibility and block patterns: undetectable, URL pin, free capture, suppression hook', async t => {
+  const previousStaging = process.env.PROBE_STAGING;
+  process.env.PROBE_STAGING = '1';
+  t.after(() => {
+    if (previousStaging === undefined) delete process.env.PROBE_STAGING;
+    else process.env.PROBE_STAGING = previousStaging;
+  });
   const manual = { ...site, sourceId: 'manual', name: 'Manual', undetectable: true };
   const a = fakeStore(5);
   const captureA = await captureServer(t, a.store, a.token, { sites: [manual],
@@ -380,7 +407,13 @@ test('S3: envelope truncation, redirect cap, deadline, screenshot validation', a
   assert.ok(validateScreenshot(JPEG) >= 2048);
 });
 
-test('S3: free-capture client IP and eviction; pin too-large message preserved', async () => {
+test('S3: free-capture client IP and eviction; pin too-large message preserved', async t => {
+  const previousStaging = process.env.PROBE_STAGING;
+  process.env.PROBE_STAGING = '1';
+  t.after(() => {
+    if (previousStaging === undefined) delete process.env.PROBE_STAGING;
+    else process.env.PROBE_STAGING = previousStaging;
+  });
   const { rateLimited, evictHits, hits, handleFreeCapture, MAX_TRACKED_IPS } =
     require('../lib/routes/free-capture');
   hits.clear();

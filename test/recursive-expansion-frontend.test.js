@@ -5,11 +5,15 @@ const fs = require('node:fs');
 const http = require('node:http');
 const path = require('node:path');
 const test = require('node:test');
+const vm = require('node:vm');
 const { chromium } = require('playwright');
+const { ASSETS, buildAsset } = require('../build-assets');
+const { isPrivateHost } = require('../lib/net-guard');
 
 const root = path.join(__dirname, '..');
 const html = fs.readFileSync(path.join(root, 'index.html'), 'utf8');
-const script = fs.readFileSync(path.join(root, 'script.min.js'), 'utf8');
+const uiSource = fs.readFileSync(path.join(root, 'client/recursive-expansion-ui.js'), 'utf8');
+const script = buildAsset(ASSETS.find(asset => asset.output === 'script.min.js'));
 const css = fs.readFileSync(path.join(root, 'styles.min.css'), 'utf8');
 const sites = [
   { name: 'Social Fixture', url: 'https://social.example/{}', urlMain: 'https://social.example', undetectable: false },
@@ -24,6 +28,11 @@ async function waitForValue(read, predicate, message) {
   assert.fail(message);
 }
 const plcDid = 'did:plc:abcdefghijklmnopqrstuvwx';
+const capturedAt = '2026-03-05T12:00:00.000Z';
+const capturedField = value => ({ value, provenance: {
+  schema: 'account_json', epistemicState: 'observed',
+  source: { sourceId: 'bluesky', host: 'bsky.app' }, observedAt: capturedAt,
+} });
 const originalResult = {
   type: 'result',
   name: 'Bluesky',
@@ -39,8 +48,14 @@ const originalResult = {
       'https://custom.example/users/custom-person',
       'https://social.example/docs/alice',
     ],
-    linkedAccounts: [],
+    linkedAccounts: [{ site: 'Social Fixture', username: 'former-name.example', url: 'https://social.example/former-name.example' }],
+    twitterUsername: 'captured_x',
+    githubUsername: 'captured-gh',
   },
+  enrichment: { schemaVersion: 1, kind: 'profile_enrichment', verdictContribution: 'none',
+    source: { host: 'bsky.app', fetchedUrl: 'https://bsky.app/profile/alice.example' },
+    observedAt: capturedAt,
+    fields: { twitterUsername: capturedField('captured_x'), githubUsername: capturedField('captured-gh') } },
   clues: [{
     kind: 'former_username',
     payload: {
@@ -61,7 +76,8 @@ function sse(response, payload) {
   response.write(`data: ${JSON.stringify(payload)}\n\n`);
 }
 
-function fixtureServer(t) {
+async function fixtureServer(t) {
+  const script = await buildAsset(ASSETS.find(asset => asset.output === 'script.min.js'));
   const requests = { recursive: [], scan: 0, closed: 0, configEnabled: true };
   const server = http.createServer(async (request, response) => {
     const url = new URL(request.url, 'http://127.0.0.1');
@@ -71,7 +87,7 @@ function fixtureServer(t) {
     }
     if (url.pathname === '/script.min.js') {
       response.writeHead(200, { 'content-type': 'application/javascript' });
-      return response.end(script);
+      return response.end(await script);
     }
     if (url.pathname === '/styles.min.css') {
       response.writeHead(200, { 'content-type': 'text/css' });
@@ -99,7 +115,8 @@ function fixtureServer(t) {
     if (url.pathname === '/api/recursive-expansion') {
       let body = '';
       for await (const chunk of request) body += chunk;
-      const requestNumber = requests.recursive.push(JSON.parse(body));
+      const requestBody = JSON.parse(body);
+      const requestNumber = requests.recursive.push(requestBody);
       response.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-cache' });
       response.on('close', () => {
         if (!response.writableEnded) requests.closed++;
@@ -108,80 +125,46 @@ function fixtureServer(t) {
       sse(response, {
         type: 'start', username: 'alice', caps, plannedSourcesPerNode: 2, deadlineMs: 300000,
       });
-      if (requestNumber === 1) {
-        const bobNode = {
-          id: 'bob', value: 'bob', depth: 1, path: ['bob'], parent: null,
-          label: 'Linked Social Fixture from Bluesky', vetting: 'input_approved',
-          provenance: {
-            source: 'linked account listed by Bluesky',
-            sourceUrl: originalResult.url,
-            clueUrl: 'https://social.example/bob',
-            observedAt: '2026-03-05T12:00:00.000Z',
-          },
-          verdictContribution: 'none',
-        };
-        const formerNode = {
-          id: 'former-name.example', value: 'former-name.example', depth: 1,
-          path: ['former-name.example'], parent: null, label: 'Former Bluesky handle clue',
-          vetting: 'input_approved', provenance: {
-            source: 'Bluesky PLC audit log former-handle clue',
-            sourceUrl: originalResult.url,
-            clueUrl: `https://plc.directory/${plcDid}/log/audit`,
-            observedAt: '2026-03-05T12:00:00.000Z',
-            formerUse: { did: plcDid, formerHandle: 'former-name.example',
-              firstSeen: '2024-01-01T00:00:00.000Z', superseded: '2024-03-01T00:00:00.000Z' },
-          },
-          verdictContribution: 'none',
-        };
-        const manualNode = {
-          id: 'manual-confirmed', value: 'manual-confirmed', depth: 1,
-          path: ['manual-confirmed'], parent: null, label: 'Manual investigator-confirmed variant',
-          vetting: 'input_approved',
-          provenance: { source: 'investigator-supplied; manually confirmed', recordedAt: '2026-03-05T12:00:00.000Z' },
-          verdictContribution: 'none',
-        };
-        const childNode = {
-          id: 'charlie', value: 'charlie', depth: 2, path: ['bob', 'charlie'], parent: 'bob',
-          label: 'discovered lead', vetting: 'unvetted',
+      const seed = requestBody.seeds[0];
+      const node = {
+        ...seed, id: seed.value.toLowerCase(), sourcePlatform: seed.provenance.sourcePlatform,
+        sourceProfile: seed.provenance.sourceProfile, explicitlyConfirmed: true,
+        vetting: 'input_approved', verdictContribution: 'none',
+      };
+      sse(response, { type: 'node', node });
+      if (requestNumber >= 3) return undefined;
+      for (const [index, result] of [
+        { name: 'Social Fixture', sourceId: 'social-fixture', url: `https://social.example/${seed.value}`, status: 'found' },
+        { name: 'Code Fixture', sourceId: 'code-fixture', url: `https://code.example/${seed.value}`, status: 'not_found' },
+        { name: 'Malformed Fixture', sourceId: 'malformed-fixture', url: `https://malformed.example/${seed.value}` },
+      ].entries()) {
+        sse(response, { type: 'result', node, result, done: index + 1, total: 3 });
+      }
+      if (seed.value === 'bob') {
+        const child = {
+          id: 'charlie', value: 'charlie', depth: seed.depth + 1,
+          path: [...seed.path, 'charlie'], parent: 'bob', label: 'discovered lead',
+          discoveryKind: 'profile_link', explicitlyConfirmed: false, vetting: 'unvetted',
+          confirmationToken: 'signed-depth-two-lead-token',
+          sourcePlatform: 'Social Fixture', sourceProfile: 'https://social.example/bob',
           provenance: { source: 'Synthetic linked source', sourceUrl: 'https://social.example/bob',
             clueUrl: 'https://social.example/charlie', observedAt: '2026-03-05T12:01:00.000Z' },
-          warning: 'This lead may belong to a different person.',
-          verdictContribution: 'none',
+          warning: 'This lead may belong to a different person.', verdictContribution: 'none',
         };
-        sse(response, { type: 'node', node: bobNode });
-        sse(response, { type: 'node', node: formerNode });
-        sse(response, { type: 'node', node: manualNode });
-        sse(response, { type: 'node', node: childNode });
-        sse(response, {
-          type: 'result', node: bobNode,
-          result: { name: 'Social Fixture', sourceId: 'social-fixture', url: 'https://social.example/bob', status: 'found' },
-          done: 1, total: 2,
-        });
-        sse(response, {
-          type: 'result', node: bobNode,
-          result: { name: 'Code Fixture', sourceId: 'code-fixture', url: 'https://code.example/bob', status: 'not_found' },
-          done: 2, total: 2,
-        });
-        sse(response, {
-          type: 'result', node: bobNode,
-          result: { name: 'Malformed Fixture', sourceId: 'malformed-fixture', url: 'https://malformed.example/bob' },
-          done: 2, total: 2,
-        });
-        sse(response, {
-          type: 'finish',
-          partial: true,
-          reasons: ['max_depth', 'budget_exhausted', 'deadline_exceeded'],
-          stopDepth: 2,
-          counts: {
-            nodes: 4, completedSources: 2, plannedSources: 8, unprobedSources: 6,
-            unprobedNodes: 3, incompleteNodes: 3, omittedNodes: 1,
-          },
-          budget: { used: 2, requests: 2, perHost: { 'social.example': 2 } },
-        });
-        return response.end();
+        sse(response, { type: 'node', node: child });
       }
-      response.on('close', () => {});
-      return undefined;
+      sse(response, {
+        type: 'finish', partial: seed.value === 'bob',
+        reasons: seed.value === 'bob' ? ['confirmation_required'] : [],
+        stopDepth: seed.value === 'bob' ? 2 : null,
+        counts: {
+          nodes: seed.value === 'bob' ? 2 : 1, completedSources: 3, plannedSources: seed.value === 'bob' ? 6 : 3,
+          unprobedSources: seed.value === 'bob' ? 3 : 0, unprobedNodes: seed.value === 'bob' ? 1 : 0,
+          incompleteNodes: 0, omittedNodes: 0,
+        },
+        budget: { used: 0, requests: 0, perHost: {} },
+      });
+      return response.end();
     }
     response.writeHead(404);
     response.end();
@@ -208,6 +191,90 @@ async function openOfflineBrowser(t) {
   t.after(() => browser.close());
   return browser;
 }
+
+test('captured cross-references are individual unprobed leads with field provenance', async () => {
+  const calls = [];
+  const elements = new Map();
+  const ctx = vm.createContext({
+    URL, AbortController, TextDecoder, PROFILE_FIELD_NAMES: [], isPrivateProfileHost: isPrivateHost,
+    results: [], lastScannedTarget: 'alice',
+    document: {
+      getElementById(id) {
+        if (!elements.has(id)) elements.set(id, { textContent: '', hidden: false });
+        return elements.get(id);
+      },
+      querySelectorAll: () => [],
+    },
+    window: { confirm: () => true },
+    acquireTurnstileToken: async () => 'token',
+    fetch: async (url, options) => {
+      calls.push({ url, body: JSON.parse(options.body) });
+      return { ok: true, body: { getReader: () => ({ read: async () => ({ done: true }) }) } };
+    },
+  });
+  vm.runInContext(fs.readFileSync(path.join(root, 'client/profile-model.js'), 'utf8') + '\n' + uiSource, ctx);
+  ctx.buildLinkMatchers([
+    { name: 'GitHub', url: 'https://github.com/{}' },
+    { name: 'Social', url: 'https://social.example/{}' },
+    { name: 'Subdomain', url: 'https://{}.example/profile' },
+    { name: 'Denied', url: 'https://forum.breastcancernow.org/{}' },
+  ]);
+  ctx.results = [{
+    name: 'Fixture', status: 'found', url: 'https://origin.example/alice',
+    enrichment: { fields: {
+      twitterUsername: capturedField('captured_x'),
+      githubUsername: capturedField('captured-gh'),
+      keybaseProofs: capturedField([
+        { service: 'GitHub', nametag: 'claimed', url: 'https://proof.example/post' },
+        { service: 'GitHub', nametag: 'captured_x', url: 'https://proof.example/post' },
+        { service: 'GitHub', nametag: 'private-proof', url: 'https://127.0.0.1/post' },
+        { service: 'Unknown', nametag: 'unknown-service', url: 'https://proof.example/post' },
+      ]),
+      mastodonFields: capturedField([{ urls: [
+        'https://social.example/linked', 'https://social.example/docs/bad',
+        'https://social.example/with-query?ref=1', 'https://forum.breastcancernow.org/private',
+        'https://subuser.example/profile', 'https://127.0.0.1/local',
+      ] }]),
+      bio: capturedField('See @mentioned and https://social.example/bio-link'),
+      contactEmail: capturedField('secret@example.org'),
+    } },
+  }, { name: 'Not found', status: 'unknown', enrichment: { fields: {
+    githubUsername: capturedField('not-found'),
+  } } }];
+  const leads = ctx.recursiveCandidatesFromScan();
+  assert.deepEqual(Array.from(leads, lead => lead.value),
+    ['captured_x', 'captured-gh', 'claimed', 'linked', 'bio-link', 'mentioned']);
+  const lead = leads.find(item => item.value === 'captured_x');
+  assert.equal(lead.provenance.field, 'twitterUsername');
+  assert.equal(lead.provenance.schema, 'account_json');
+  assert.equal(lead.provenance.observedAt, capturedAt);
+  assert.equal(lead.sourceProfile, 'https://origin.example/alice');
+  assert.equal(calls.length, 0);
+  assert.ok(!JSON.stringify(leads).includes('secret@example.org'));
+  const hostileBio = ctx.recursiveCapturedClues({ enrichment: { fields: {
+    bio: capturedField('hello\u202e @hidden'),
+    githubUsername: capturedField('bad/handle'),
+  } } }, 'Fixture', null);
+  assert.equal(hostileBio.length, 0);
+  for (const [length, expected] of [[280, 1], [281, 1], [1000, 1], [1001, 0]]) {
+    const suffix = ' @later';
+    const bio = 'a'.repeat(length - suffix.length) + suffix;
+    const bioLeads = ctx.recursiveCapturedClues({ enrichment: { fields: {
+      bio: capturedField(bio),
+    } } }, 'Fixture', null);
+    assert.equal(bioLeads.length, expected, `bio length ${length}`);
+    if (expected) assert.equal(bioLeads[0].value, 'later');
+  }
+  vm.runInContext('recursiveBaseScanComplete = true; recursiveExpansionAvailable = true;', ctx);
+  await ctx.runRecursiveExpansion(lead, { disabled: false });
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].url, '/api/recursive-expansion');
+  assert.deepEqual(calls[0].body.seeds.map(seed => seed.value), ['captured_x']);
+  assert.equal(calls[0].body.seeds[0].confirmed, true);
+  assert.equal(calls[0].body.seeds[0].provenance.field, 'twitterUsername');
+  assert.deepEqual(calls[0].body.seeds[0].path, ['alice', 'captured_x']);
+  assert.deepEqual(calls[0].body.limits, { maxDepth: 2, maxBreadth: 5, maxNodes: 10, requests: 600, perHost: 10 });
+});
 
 test('offline UI uses only explicit, confirmed recursive seeds and preserves isolated partial results', { timeout: 90000 }, async t => {
   const browser = await openOfflineBrowser(t);
@@ -254,25 +321,41 @@ test('offline UI uses only explicit, confirmed recursive seeds and preserves iso
   await page.waitForFunction(() => document.getElementById('recursiveExpansionPanel').hidden === false);
   assert.equal(fixture.requests.scan, 1);
   assert.equal(fixture.requests.recursive.length, 0, 'opening a completed scan does not start another request');
+  const forkDisclosure = page.locator('#recursiveExpansionDisclosure');
+  assert.equal(await forkDisclosure.evaluate(element => element.open), false,
+    'the optional fork stays collapsed until explicitly opened');
+  assert.match(await forkDisclosure.locator('summary').innerText(), /optional follow-up/i);
+  await forkDisclosure.locator('summary').click();
   const consentCopy = await page.locator('#recursiveExpansionPanel').innerText();
-  assert.match(consentCopy, /automatically check additional leads/i);
-  assert.match(consentCopy, /not separately selectable before discovery/i);
+  assert.match(consentCopy, /fresh decision/i);
+  assert.match(consentCopy, /each hop can attach to the wrong account/i);
 
   const candidates = await page.locator('#recursiveExpansionCandidates').innerText();
   assert.match(candidates, /@bob/);
   assert.match(candidates, /former-name\.example/);
+  assert.match(candidates, /@captured_x/);
+  assert.match(candidates, /@captured-gh/);
+  assert.match(candidates, /captured twitterUsername from Bluesky/);
   assert.doesNotMatch(candidates, /@custom-person|@alice$/m, 'unrecognized custom-domain and non-account URL paths are not inferred as handles');
-  assert.match(await page.locator('#recursiveExpansionEstimate').innerText(), /1 sources per scan/);
-  assert.match(await page.locator('#recursiveExpansionEstimate').innerText(), /10 usernames \(nodes\) × 1/);
+  assert.match(await page.locator('#recursiveExpansionEstimate').innerText(), /up to 1 source check/);
+  assert.match(await page.locator('#recursiveExpansionEstimate').innerText(), /10 nodes/);
 
-  const candidateLabels = page.locator('#recursiveExpansionCandidates label');
-  await candidateLabels.filter({ hasText: '@bob' }).locator('input').check();
-  await candidateLabels.filter({ hasText: 'former-name.example' }).locator('input').check();
+  assert.equal(await page.locator('#recursiveExpansionCandidates [type="checkbox"]').count(), 0);
+  assert.equal(await page.locator('#recursiveExpansionStart').count(), 0, 'there is no bulk start control');
+  assert.doesNotMatch(consentCopy, /automatically check/i);
+  assert.match(consentCopy, /There is no “check all” action/);
+  const formerLead = page.locator('#recursiveExpansionCandidates .recursive-seed').filter({ hasText: 'former-name.example' });
+  assert.match(await formerLead.innerText(), /Source platform\/profile: Bluesky/);
+  assert.match(await formerLead.innerText(), /may now belong to someone else/);
+  await formerLead.locator('button').click();
+  assert.equal(fixture.requests.recursive.length, 0, 'dismissing a former-handle confirmation makes no request');
   await page.locator('#recursiveExpansionManual').fill('manual-confirmed');
-  await page.locator('#recursiveExpansionOptIn').check();
-  assert.equal(fixture.requests.recursive.length, 0, 'opt-in alone does not submit');
-  assert.equal(await page.locator('#recursiveExpansionStart').isEnabled(), true);
-  await page.locator('#recursiveExpansionStart').click();
+  const manualLead = page.locator('#recursiveExpansionCandidates .recursive-seed').filter({ hasText: 'manual-confirmed' });
+  assert.equal(await manualLead.locator('button').innerText(), 'Check this lead');
+  assert.equal(fixture.requests.recursive.length, 0, 'entering a lead does not probe it');
+  const bobLead = page.locator('#recursiveExpansionCandidates .recursive-seed').filter({ hasText: '@bob' });
+  assert.match(await bobLead.innerText(), /Account listed on the Bluesky profile/);
+  await bobLead.locator('button').click();
   await page.waitForFunction(() => document.getElementById('recursiveExpansionExport').hidden === false);
 
   const [submitted] = fixture.requests.recursive;
@@ -280,30 +363,22 @@ test('offline UI uses only explicit, confirmed recursive seeds and preserves iso
   assert.equal(submitted.cfToken, 'fixture-turnstile-aux');
   assert.deepEqual(await page.evaluate(() => window.__turnstileActions), ['scan', 'aux']);
   assert.deepEqual(submitted.limits, { maxDepth: 2, maxBreadth: 5, maxNodes: 10, requests: 600, perHost: 10 });
-  assert.ok(submitted.seeds.every(seed => seed.confirmed === true));
-  const bob = submitted.seeds.find(seed => seed.value === 'bob');
-  assert.deepEqual(bob.provenance, {
-    source: 'linked account listed by Bluesky',
-    sourceUrl: originalResult.url,
-    clueUrl: 'https://social.example/bob',
-    observedAt: '2026-03-05T12:00:00.000Z',
-  });
-  const former = submitted.seeds.find(seed => seed.value === 'former-name.example');
-  assert.equal(former.value, 'former-name.example', 'the entire former handle is kept, not its first label');
-  assert.equal(former.provenance.clueUrl, `https://plc.directory/${plcDid}/log/audit`);
-  assert.equal(former.provenance.observedAt, '2026-03-05T12:00:00.000Z');
-  const manual = submitted.seeds.find(seed => seed.value === 'manual-confirmed');
-  assert.equal(manual.provenance.source, 'investigator-supplied; manually confirmed');
-  assert.ok(manual.provenance.recordedAt);
-  assert.equal('sourceUrl' in manual.provenance, false);
+  assert.equal(submitted.seeds.length, 1, 'one confirmation submits exactly one lead');
+  assert.equal(submitted.seeds[0].value, 'bob');
+  assert.equal(submitted.seeds[0].confirmed, true);
+  assert.equal(submitted.seeds[0].depth, 1);
+  assert.deepEqual(submitted.seeds[0].path, ['alice', 'bob']);
+  assert.equal(submitted.seeds[0].provenance.clueUrl, 'https://social.example/bob');
+  assert.equal(submitted.seeds[0].provenance.sourcePlatform, 'Bluesky');
+  assert.equal(submitted.seeds[0].provenance.sourceProfile, originalResult.url);
 
   assert.match(await page.locator('#recursiveExpansionDenominator').innerText(), /up to 20 source checks/);
   assert.match(await page.locator('#recursiveExpansionDenominator').innerText(), /maximum runtime: 5 minutes/);
   assert.match(await page.locator('#recursiveExpansionProgress').innerText(), /for this expansion/);
-  assert.equal(await page.locator('#recursiveExpansionNodes .recursive-node').count(), 4);
+  assert.equal(await page.locator('#recursiveExpansionNodes .recursive-node').count(), 2);
   assert.equal(await page.locator('#recursiveExpansionNodes .recursive-parent-group').count(), 2);
   assert.match(await page.locator('#recursiveExpansionNodes .recursive-parent-group').first().locator('h3').innerText(),
-    /Found via @alice \(original scan username\)/);
+    /Found via @alice/);
   assert.match(await page.locator('#recursiveExpansionNodes [data-parent-id="bob"] h3').innerText(), /Found via @bob/);
   const bobNode = page.locator('#recursiveExpansionNodes [data-node-id="bob"]');
   assert.equal(await bobNode.locator('.recursive-node-results li').count(), 3);
@@ -313,20 +388,26 @@ test('offline UI uses only explicit, confirmed recursive seeds and preserves iso
   assert.doesNotMatch(await bobNode.locator('.recursive-node-results').innerText(), /Unknown/);
   assert.match(await bobNode.locator('.recursive-node-results').innerText(), /does not contribute to the original scan verdict/);
   assert.match(await bobNode.locator('.recursive-node-path').innerText(), /@alice → @bob/);
+  assert.match(await bobNode.locator('.recursive-node-justification').innerText(), /Source platform\/profile: Bluesky/);
+  assert.match(await bobNode.locator('.recursive-node-justification').innerText(), /why: linked account/i);
   assert.match(await bobNode.locator('.recursive-node-title').innerText(), /from @alice/);
-  assert.match(await bobNode.locator('.recursive-node-provenance').innerText(), /discovered lead — not shown to be the same person/);
-  assert.match(await page.locator('#recursiveExpansionNodes [data-node-id="former-name.example"] .recursive-node-provenance').innerText(),
-    /discovered lead — not shown to be the same person/);
-  assert.match(await page.locator('#recursiveExpansionNodes [data-node-id="manual-confirmed"] .recursive-node-provenance').innerText(),
-    /discovered lead — not shown to be the same person/);
-  assert.match(await page.locator('#recursiveExpansionNodes [data-node-id="charlie"] .recursive-node-path').innerText(),
-    /@alice → @bob → @charlie/);
-  assert.match(await page.locator('#recursiveExpansionStatus').innerText(), /Follow-up check partly done \(partial recursive expansion\)/);
-  assert.match(await page.locator('#recursiveExpansionStatus').innerText(), /depth 2 of 2/);
-  assert.match(await page.locator('#recursiveExpansionStatus').innerText(), /3 discovered usernames \(nodes\) were not checked \(unprobed\)/);
-  assert.match(await page.locator('#recursiveExpansionStatus').innerText(), /max depth, budget exhausted, deadline exceeded/);
-  assert.match(await page.locator('#recursiveExpansionStatus').innerText(), /server time limit was reached; returned results are partial/);
-  assert.match(await page.locator('#recursiveExpansionStatus').innerText(), /Unknown — that is not evidence a username is absent/);
+  const childNode = page.locator('#recursiveExpansionNodes [data-node-id="charlie"]');
+  assert.match(await childNode.locator('.recursive-node-path').innerText(), /@alice → @bob → @charlie/);
+  assert.match(await childNode.locator('.recursive-node-justification').innerText(), /why: profile link/);
+  assert.match(await childNode.locator('.recursive-node-waiting').innerText(), /has not been checked/);
+  assert.equal(await childNode.locator('[data-recursive-check-lead]').innerText(), 'Check this lead');
+  assert.equal(fixture.requests.recursive.length, 1, 'discovering a descendant does not probe it');
+  await childNode.locator('[data-recursive-check-lead]').click();
+  await page.waitForFunction(() => document.getElementById('recursiveExpansionExport').hidden === false);
+  assert.equal(fixture.requests.recursive.length, 2);
+  assert.equal(fixture.requests.recursive[1].seeds.length, 1);
+  assert.equal(fixture.requests.recursive[1].seeds[0].value, 'charlie');
+  assert.equal(fixture.requests.recursive[1].seeds[0].depth, 2);
+  assert.deepEqual(fixture.requests.recursive[1].seeds[0].path, ['alice', 'bob', 'charlie']);
+  assert.equal(fixture.requests.recursive[1].seeds[0].confirmationToken, 'signed-depth-two-lead-token');
+  assert.equal(await page.locator('#recursiveExpansionNodes .recursive-node-results li').count(), 6);
+  assert.match(await page.locator('#recursiveExpansionStatus').innerText(), /Follow-up check complete \(recursive expansion\)/);
+  assert.match(await page.locator('#recursiveExpansionStatus').innerText(), /deeper leads are less reliable/);
   assert.equal(await page.locator('#resultsGrid .result-card').count(), 1);
   assert.equal(await page.locator('#statChecked').innerText(), '1');
   assert.equal(await page.locator('#statTotal').innerText(), '1');
@@ -339,9 +420,10 @@ test('offline UI uses only explicit, confirmed recursive seeds and preserves iso
   const exported = JSON.parse(await page.evaluate(() => window.__exportedText));
   assert.equal(exported.label, 'Separate bounded recursive expansion');
   assert.equal(exported.verdictContribution, 'none');
-  assert.equal(exported.seeds.find(seed => seed.value === 'former-name.example').provenance.clueUrl,
-    `https://plc.directory/${plcDid}/log/audit`);
-  assert.equal(exported.finish.counts.unprobedNodes, 3);
+  assert.equal(exported.seeds.length, 2);
+  assert.equal(exported.seeds[1].value, 'charlie');
+  assert.equal('confirmationToken' in exported.seeds[1], false);
+  assert.equal(exported.finish.counts.unprobedNodes, 0);
 
   const oldFinishedRunGeneration = await page.evaluate(() => recursiveRunGeneration);
   const nextScanGeneration = await page.evaluate(() => notifyRecursiveScanStarted());
@@ -352,7 +434,6 @@ test('offline UI uses only explicit, confirmed recursive seeds and preserves iso
   assert.equal(await page.locator('#recursiveExpansionNodes').innerText(), '');
   assert.equal(await page.locator('#recursiveExpansionCandidates').innerText(), '');
   assert.equal(await page.locator('#recursiveExpansionExport').isHidden(), true);
-  assert.equal(await page.locator('#recursiveExpansionOptIn').isChecked(), false);
   assert.equal(await page.locator('#recursiveExpansionManual').inputValue(), '');
   assert.equal(await page.locator('#recursiveExpansionStatus').innerText(), '');
   await page.evaluate(({ oldGeneration, currentGeneration }) => {
@@ -365,16 +446,35 @@ test('offline UI uses only explicit, confirmed recursive seeds and preserves iso
   }, { oldGeneration: oldFinishedRunGeneration, currentGeneration: nextScanGeneration });
   assert.equal(await page.locator('#recursiveExpansionPanel').isHidden(), false,
     'only the current scan generation can reopen the panel');
+  assert.equal(await forkDisclosure.evaluate(element => element.open), false,
+    'a fresh scan resets the optional fork to its collapsed state');
+  await forkDisclosure.locator('summary').click();
   assert.equal(await page.locator('#recursiveExpansionNodes .recursive-node').count(), 0,
     'a late event from the completed run cannot restore cleared nodes');
+  const malformedLead = await page.evaluate(() => {
+    recursiveRenderNode({ id: null, value: null, depth: null, path: null, parent: null,
+      sourcePlatform: null, sourceProfile: null, discoveryKind: null, label: null, provenance: null });
+    return document.querySelector('#recursiveExpansionNodes .recursive-node').innerText;
+  });
+  assert.match(malformedLead, /@unknown/);
+  assert.match(malformedLead, /unavailable/);
+  assert.match(malformedLead, /Source platform\/profile: unknown · unknown/);
+  assert.match(malformedLead, /observed: unknown/);
+  const partialLead = await page.evaluate(() => {
+    recursiveRenderNode({ id: 'partial', value: 'partial', depth: 1, path: ['alice', null, 'partial'],
+      parent: null, provenance: { sourceUrl: 'not a URL', observedAt: '' } });
+    return document.querySelector('#recursiveExpansionNodes [data-node-id="partial"]').innerText;
+  });
+  assert.match(partialLead, /Provenance source unknown/);
+  assert.match(partialLead, /source URL unknown/);
+  assert.match(partialLead, /clue URL unknown/);
+  assert.match(partialLead, /observed time unknown/);
 
-  await page.locator('#recursiveExpansionCandidates label').filter({ hasText: '@bob' }).locator('input').check();
-  await page.locator('#recursiveExpansionOptIn').check();
-  await page.locator('#recursiveExpansionStart').click();
+  await page.locator('#recursiveExpansionCandidates .recursive-seed').filter({ hasText: '@bob' }).locator('button').click();
   await page.waitForFunction(() => document.getElementById('recursiveExpansionStop').hidden === false);
-  await waitForValue(() => fixture.requests.recursive.length, count => count === 2,
+  await waitForValue(() => fixture.requests.recursive.length, count => count === 3,
     'the cancellation fixture starts only after the POST begins');
-  assert.equal(fixture.requests.recursive.length, 2);
+  assert.equal(fixture.requests.recursive.length, 3);
   await page.locator('#recursiveExpansionStop').click();
   await page.waitForFunction(() => document.getElementById('recursiveExpansionStatus').textContent.includes('stopped by you'));
   await waitForValue(() => fixture.requests.closed, count => count === 1,
@@ -383,9 +483,9 @@ test('offline UI uses only explicit, confirmed recursive seeds and preserves iso
   assert.equal(await page.locator('#resultsGrid .result-card').count(), 1);
   assert.equal(await page.evaluate(() => results.length), 1);
 
-  await page.locator('#recursiveExpansionStart').click();
+  await page.locator('#recursiveExpansionCandidates .recursive-seed').filter({ hasText: '@bob' }).locator('button').click();
   await page.waitForFunction(() => document.getElementById('recursiveExpansionStop').hidden === false);
-  await waitForValue(() => fixture.requests.recursive.length, count => count === 3,
+  await waitForValue(() => fixture.requests.recursive.length, count => count === 4,
     'the active-run reset fixture starts only after the POST begins');
   const oldActiveRunGeneration = await page.evaluate(() => recursiveRunGeneration);
   await page.evaluate(() => notifyRecursiveScanStarted());
@@ -399,7 +499,6 @@ test('offline UI uses only explicit, confirmed recursive seeds and preserves iso
   assert.deepEqual(await page.evaluate(() => recursiveExpansionEvents), []);
   assert.equal(await page.locator('#recursiveExpansionNodes .recursive-node').count(), 0);
   assert.equal(await page.locator('#recursiveExpansionExport').isHidden(), true);
-  assert.equal(await page.locator('#recursiveExpansionOptIn').isChecked(), false);
   assert.equal(await page.locator('#recursiveExpansionManual').inputValue(), '');
   assert.equal(await page.locator('#recursiveExpansionStatus').innerText(), '');
   await waitForValue(() => fixture.requests.closed, count => count === 2,

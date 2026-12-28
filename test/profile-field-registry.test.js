@@ -25,7 +25,7 @@ test('registry records the client bounds for widened fields', () => {
   assert.deepEqual(FIELD_REGISTRY.groups, {
     label: 'Groups', kind: 'textList', maxItems: 10, maxLength: 40, stripControls: true,
   });
-  assert.equal(FIELD_REGISTRY.bio.maxLength, 280);
+  assert.equal(FIELD_REGISTRY.bio.maxLength, 1000);
   assert.equal(FIELD_REGISTRY.links.maxItems, 12);
   assert.equal(FIELD_REGISTRY.title.maxLength, 80);
   assert.deepEqual(FIELD_REGISTRY.keybaseProofs, {

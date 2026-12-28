@@ -7,6 +7,7 @@ const { createStripe, collect } = require('../lib/billing/stripe');
 const { execute } = require('../lib/billing/zyte');
 const { SITES } = require('../lib/config');
 const { paidSuppressionBlock, currentSuppression } = require('../lib/suppression');
+const { resolvePaidIdentity } = require('../lib/deployment-identity');
 
 async function tick(store, stripe, config, executeJob) {
   if (!config.enabled && !config.prepaid?.enabled) throw new Error('Paid execution disabled.');
@@ -34,8 +35,9 @@ async function tick(store, stripe, config, executeJob) {
   }
 }
 async function main(env = process.env) {
+  const identity = resolvePaidIdentity(env);
   const config = loadConfig(env, SITES);
-  if ((!config.enabled && !config.prepaid?.enabled) || env.PAID_WORKER_ENABLED !== '1') {
+  if (identity?.environment !== 'staging' || (!config.enabled && !config.prepaid?.enabled) || env.PAID_WORKER_ENABLED !== '1') {
     throw new Error('Disabled worker.');
   }
   const pool = createPool(env);
@@ -43,8 +45,8 @@ async function main(env = process.env) {
   process.once('SIGTERM', () => { stopped = true; });
   process.once('SIGINT', () => { stopped = true; });
   try {
-    const store = new Store(pool);
-    const stripe = config.enabled ? createStripe(env) : null;
+    const store = new Store(pool, { identity });
+    const stripe = config.enabled ? createStripe(env, identity) : null;
     do {
       try {
         await tick(store, stripe, config, job =>

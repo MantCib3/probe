@@ -1,12 +1,17 @@
 'use strict';
 
 // Brief G: identity, consent and suppression hardening.
+const previousNodeEnv = process.env.NODE_ENV;
+process.env.NODE_ENV = 'test';
 const assert = require('node:assert/strict');
 const test = require('node:test');
+test.after(() => {
+  if (previousNodeEnv === undefined) delete process.env.NODE_ENV;
+  else process.env.NODE_ENV = previousNodeEnv;
+});
 const http = require('node:http');
 const fs = require('node:fs');
 const fsp = require('node:fs/promises');
-const os = require('node:os');
 const path = require('node:path');
 const { randomUUID, createHash } = require('node:crypto');
 const { PGlite } = require('@electric-sql/pglite');
@@ -19,7 +24,13 @@ const { urlSuppressionCandidates } = require('../lib/suppression');
 const { handleFreeCapture } = require('../lib/routes/free-capture');
 const { serveRequestPath, setSecurityHeaders } = require('../lib/static');
 
-const prepaid = { enabled: true, consentVersion: PREPAID_CONSENT_VERSION,
+const TEST_IDENTITY = Object.freeze({ environment: 'staging', serviceName: 'probe-staging',
+  origin: 'https://staging.example.test', stripeMode: 'test', expectedLivemode: false, sandbox: true });
+const TEST_PREPAID_SWITCHES = {
+  admissionEnabled: true, checkoutEnabled: true, captureEnabled: true, zyteEnabled: true,
+};
+const prepaid = { enabled: true, identity: TEST_IDENTITY, ...TEST_PREPAID_SWITCHES,
+  consentVersion: PREPAID_CONSENT_VERSION,
   consentText: 'prepaid terms fixture', creditsPerPack: 100,
   packPriceCents: 500, capCents: 1200, capMode: 'balance',
   newGuestMaxPacks24h: 2, origin: 'https://staging.example.test' };
@@ -49,6 +60,9 @@ async function fixture(t) {
     return { query: client.query, release: () => release() };
   } };
   const store = new Store(pool);
+  const stripe = { checkout: { sessions: { async retrieve() {
+    throw new Error('test must configure a saved checkout before reuse');
+  } } } };
   const mails = [];
   const mailState = { delayMs: 0, fail: false, failures: [] };
   const sendMail = async message => {
@@ -58,7 +72,7 @@ async function fixture(t) {
     return { id: 'mail_fixture' };
   };
   async function serve(config) {
-    const handler = createBillingHandler({ config, store, stripe: {}, env: {}, notifyOperator: async () => {},
+    const handler = createBillingHandler({ config, store, stripe, env: {}, notifyOperator: async () => {},
       verifyToken: async token => token === 'fixture', sendMail,
       onMailFailure: label => mailState.failures.push(label) });
     const server = http.createServer((req, res) => {
@@ -68,7 +82,8 @@ async function fixture(t) {
     t.after(() => new Promise(resolve => server.close(resolve)));
     return server.address().port;
   }
-  const port = await serve({ staging: true, enabled: false, origin: prepaid.origin, rates: [], prepaid });
+  const port = await serve({ staging: true, identity: TEST_IDENTITY, enabled: false,
+    origin: prepaid.origin, rates: [], prepaid });
   const request = (pathname, { method = 'POST', body, token, port: usePort = port } = {}) =>
     new Promise((resolve, reject) => {
       const headers = { origin: prepaid.origin };
@@ -91,7 +106,7 @@ async function fixture(t) {
     return { id, token, recoveryCode };
   }
   const resetRates = () => db.query('DELETE FROM probe_billing.email_recovery_rate_limits');
-  return { db, store, mails, mailState, request, guest, serve, resetRates };
+  return { db, store, stripe, mails, mailState, request, guest, serve, resetRates };
 }
 const tokenFromMail = mail => mail.text.match(/#token=([A-Za-z0-9_-]{43})/)[1];
 async function attach(f, guest, email) {
@@ -227,7 +242,7 @@ test('Brief G identity: enumeration shape, async mail, squat reclaim/expiry, rep
   assert.equal(f.mails.length, requestMails + 1, 'attach quota is separate');
 
   // Removal works while prepaid is disabled.
-  const disabledPort = await f.serve({ staging: true, enabled: false,
+  const disabledPort = await f.serve({ staging: true, identity: TEST_IDENTITY, enabled: false,
     origin: prepaid.origin, rates: [], prepaid: { enabled: false } });
   const removed = await f.request('recovery-email/remove',
     { body: { removeRecoveryEmail: true }, token: owner.token, port: disabledPort });
@@ -293,9 +308,14 @@ test('new prepaid sessions require a confirmed recovery code; existing codes are
   const f = await fixture(t);
   let purchases = 0;
   let reservations = 0;
-  f.store.preparePackPurchase = async () => {
+  f.store.preparePackPurchase = async guestId => {
     purchases++;
-    return { state: 'ready', checkout_url: 'https://checkout.stripe.com/fixture' };
+    const purchase = { id: randomUUID(), guest_id: guestId, state: 'ready',
+      checkout_id: 'cs_fixture', checkout_url: 'https://checkout.stripe.com/fixture', credits: 100 };
+    f.stripe.checkout.sessions.retrieve = async id => ({ id, livemode: false, mode: 'payment',
+      status: 'open', url: purchase.checkout_url,
+      metadata: { probe_pack: purchase.id, probe_guest: guestId, probe_credits: '100' } });
+    return purchase;
   };
   f.store.reserveCredit = async () => { reservations++; };
   const created = await f.request('session', { body: { cfToken: 'fixture' } });
@@ -336,19 +356,21 @@ test('new prepaid sessions require a confirmed recovery code; existing codes are
 });
 
 test('Brief G consent pin: rate card must match v3 (100 credits, balance cap)', t => {
-  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'probe-brief-g-'));
+  const directory = path.join(__dirname, '..', 'billing-private', `fixture-${randomUUID()}`);
+  fs.mkdirSync(directory, { recursive: true });
   t.after(() => fs.rmSync(directory, { recursive: true, force: true }));
   const cardPath = path.join(directory, 'rates.json');
   const sites = require('../sites.json').filter(site => site.sourceId === 'quora');
   const sources = sites.map(site => ({ sourceId: site.sourceId, mode: 'http',
     hosts: [new URL(site.url.replaceAll('{}', 'probe')).hostname] }));
-  const env = { PAID_PREPAID_ENABLED: '1', STRIPE_SECRET_KEY: 'sk_test_fixture',
+  const env = { NODE_ENV: 'test', PROBE_ENVIRONMENT: 'staging', PROBE_STAGING: '1',
+    PAID_PREPAID_ENABLED: '1', STRIPE_SECRET_KEY: 'sk_test_fixture',
     STRIPE_WEBHOOK_SECRET: 'whsec_fixture', DATABASE_URL: 'postgres://fixture',
     ZYTE_API_KEY: 'fixture',
     RESEND_API_KEY: 'fixture', RESEND_FROM: 'probe@example.test',
     RESEND_TO: 'operator@example.test', PAID_PREPAID_MIGRATIONS_VERIFIED: '1',
-    PAID_ORIGIN: 'https://staging.example.test', TURNSTILE_SECRET: 'fixture',
-    TURNSTILE_HOSTNAMES: 'staging.example.test', PAID_RATE_CONFIG_PATH: cardPath };
+    PAID_ORIGIN: 'https://probe-staging.onrender.com', TURNSTILE_SECRET: 'fixture',
+    TURNSTILE_HOSTNAMES: 'probe-staging.onrender.com', PAID_RATE_CONFIG_PATH: cardPath };
   for (const [card, enabled] of [
     [{ prepaidCreditsPerPack: 50, prepaidCapMode: 'balance', prepaidNewGuestMaxPacks24h: 2 }, false],
     [{ prepaidCreditsPerPack: 100, prepaidCapMode: 'lifetime', prepaidNewGuestMaxPacks24h: 2 }, false],
@@ -370,10 +392,22 @@ test('Brief G pack route: explicit consent and fresh Turnstile before checkout',
   let purchases = 0;
   const store = {
     async authenticate() { return { id: 'guest-fixture', currency: 'usd', csrf_hash: hash(csrfFor(token)), recovery_code_hash: 'confirmed' }; },
-    async preparePackPurchase() { purchases++; return { state: 'ready', checkout_url: 'https://checkout.stripe.com/fixture' }; },
+    async preparePackPurchase(guestId) {
+      purchases++;
+      const purchase = { id: randomUUID(), guest_id: guestId, state: 'ready',
+        checkout_id: 'cs_fixture', checkout_url: 'https://checkout.stripe.com/fixture', credits: 100 };
+      stripe.checkout.sessions.retrieve = async id => ({ id, livemode: false, mode: 'payment',
+        status: 'open', url: purchase.checkout_url,
+        metadata: { probe_pack: purchase.id, probe_guest: guestId, probe_credits: '100' } });
+      return purchase;
+    },
   };
-  const config = { staging: true, enabled: false, origin: prepaid.origin, rates: [], prepaid };
-  const handler = createBillingHandler({ config, store, stripe: {}, env: {},
+  const stripe = { checkout: { sessions: { async retrieve() {
+    throw new Error('test must configure a saved checkout before reuse');
+  } } } };
+  const config = { staging: true, identity: TEST_IDENTITY, enabled: false,
+    origin: prepaid.origin, rates: [], prepaid };
+  const handler = createBillingHandler({ config, store, stripe, env: {},
     notifyOperator: async () => {},
     verifyToken: async value => value === 'fixture' });
   const server = http.createServer((req, res) =>
@@ -452,6 +486,12 @@ test('Brief G /recover: script inventory, fragment first, explicit confirm only'
 });
 
 test('Brief G suppression: URL candidates, paid fail-closed, free warn', async t => {
+  const previousStaging = process.env.PROBE_STAGING;
+  process.env.PROBE_STAGING = '1';
+  t.after(() => {
+    if (previousStaging === undefined) delete process.env.PROBE_STAGING;
+    else process.env.PROBE_STAGING = previousStaging;
+  });
   const sites = [
     { name: 'Fixture', sourceId: 'fixture', url: 'https://example.com/@{}' },
     { name: 'Sub', sourceId: 'sub', url: 'https://{}.example.net/' },
@@ -474,7 +514,7 @@ test('Brief G suppression: URL candidates, paid fail-closed, free warn', async t
       async reserveCredit() { reservations++; },
       async enqueue() { reservations++; },
     };
-    const config = { staging: true, enabled: true, origin: prepaid.origin, prepaid,
+    const config = { staging: true, identity: TEST_IDENTITY, enabled: true, origin: prepaid.origin, prepaid,
       rates: [{ sourceId: 'fixture', source: 'Fixture', hosts: ['example.com'], maximumMicros: 3000 }] };
     const handler = createBillingHandler({ config, sites, store, stripe: {}, env: {}, suppression });
     const server = http.createServer((req, res) =>
@@ -510,7 +550,7 @@ test('Brief G suppression: URL candidates, paid fail-closed, free warn', async t
   ]) {
     const blocked = await paidCall(unconfigured, endpoint, body);
     assert.equal(blocked.status, 503, endpoint);
-    assert.equal(blocked.body.error, 'suppression_unconfigured');
+    assert.equal(blocked.body.error, endpoint === 'jobs' ? 'paid_disabled' : 'suppression_unconfigured');
     assert.equal(blocked.reservations, 0);
   }
 

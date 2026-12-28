@@ -11,6 +11,8 @@ const test = require('node:test');
 process.env.NODE_ENV = 'test';
 process.env.TURNSTILE_SECRET = 'fixture-secret';
 process.env.TURNSTILE_HOSTNAMES = 'fixture.example';
+process.env.PROBE_STAGING = '1';
+process.env.STAGING_PROBE_KEY = 'a'.repeat(64);
 
 let hashImpl = async items => items.map(() => ({ status: 'ok', hash: '0123456789abcdef', observedAt: '2026-01-01T00:00:00.000Z' }));
 const backendPath = require.resolve('../lib/avatar-hash');
@@ -115,6 +117,8 @@ test('only catalogue-verified identities are hashed and results preserve positio
   assert.deepEqual(received, [good]);
   const { results } = JSON.parse(res.body);
   assert.deepEqual(results.map(result => result.status), ['unavailable', 'ok', 'unavailable', 'unavailable', 'unavailable']);
+  assert.deepEqual(results.filter(result => result.status === 'unavailable').map(result => result.reason),
+    ['ineligible', 'ineligible', 'ineligible', 'ineligible']);
   assert.ok(results.every(result => !Object.hasOwn(result, 'clue')));
 });
 

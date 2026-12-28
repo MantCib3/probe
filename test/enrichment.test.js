@@ -7,7 +7,7 @@ const path = require('node:path');
 const metadata = require('../profile-metadata');
 const enrichment = require('../lib/enrichment');
 const { stripClues, verdictProjection } = require('../lib/evidence-envelope');
-const { withProfile } = require('../lib/probe-engine');
+const { withProfile, mergeFollowUpProfile } = require('../lib/probe-engine');
 
 function hints(t, fields, extra = {}) {
   metadata.setHints({ sites: { Example: { fields, ...extra } } });
@@ -144,10 +144,27 @@ test('enrichment envelope is exact, capped, and rejects unknown or unsafe inputs
   assert.equal(envelope.source.sourceId, 'example-id');
   assert.equal(envelope.source.host, 'www.example.com');
   assert.equal(envelope.fields.name.value, 'Alice');
-  assert.equal(envelope.fields.bio.value.length, 280);
+  assert.equal(envelope.fields.bio.value, profile.bio);
   assert.equal(envelope.fields.picture, undefined);
   assert.deepEqual(envelope.fields.links.value, ['https://example.com/a']);
   assert.equal(envelope.fields.other, undefined);
+});
+
+test('enrichment preserves captured bio and link limits', () => {
+  const bio = 'x'.repeat(1000);
+  const links = Array.from({ length: 13 }, (_, i) => `https://example.com/${i}`);
+  const build = value => enrichment.buildEnrichment({
+    profile: { bio: value, links },
+    fields: {
+      bio: { schema: 'meta', epistemicState: 'extracted' },
+      links: { schema: 'link_rel', epistemicState: 'extracted' },
+    },
+    fetchedUrl: 'https://example.com/alice',
+  });
+  const envelope = build(bio);
+  assert.equal(envelope.fields.bio.value, bio);
+  assert.deepEqual(envelope.fields.links.value, links.slice(0, 12));
+  assert.equal(build(`${bio}extra`).fields.bio.value, `${'x'.repeat(999)}…`);
 });
 
 test('URL, schema, and epistemic allowlists reject unsafe values and missing fields stay absent', () => {
@@ -273,6 +290,33 @@ test('withProfile is synchronous, found-only, and never mutates verdict fields',
     const result = { status, confidence: 0.2, reasonCodes: [status], evidence: { checkedAt: '2026-12-18T05:43:39.054Z' } };
     assert.equal(withProfile(result, site, 'alice', body, 'text/html', 'https://example.com/u/alice'), result);
   }
+});
+
+test('reviewed links keep their own provenance when generic links are added', t => {
+  const site = { name: 'Example', category: 'test', url: 'https://example.com/u/{}' };
+  hints(t, { links: [{ schema: 'link_rel' }] }, {
+    followUp: { url: 'https://example.com/u/{}', fields: { name: [{ schema: 'html_title' }] } },
+  });
+  const body = `<meta property="profile:username" content="alice">
+    <a rel="me" href="https://reviewed.example/alice"></a>
+    <script type="application/ld+json">{"@type":"Person","alternateName":"alice","sameAs":["https://generic.example/alice"]}</script>`;
+  const original = { status: 'found', confidence: 0.9, reasonCodes: ['fixture'], evidence: { bodyHash: 'hash' } };
+  const before = structuredClone(original);
+  const captured = withProfile(original, site, 'alice', body, 'text/html', 'https://example.com/u/alice');
+  assert.deepEqual(captured.profile.links, ['https://reviewed.example/alice', 'https://generic.example/alice']);
+  assert.deepEqual(captured.enrichment.fields.links.value, ['https://reviewed.example/alice']);
+  assert.equal(captured.enrichment.fields.links.provenance.schema, 'link_rel');
+  assert.equal(captured.profileProvenance.links.schema, 'rel_me_same_as');
+  assert.deepEqual(verdictProjection(captured), verdictProjection(before));
+  assert.deepEqual(original, before);
+
+  const merged = mergeFollowUpProfile(captured, site, 'alice', {
+    body: '<title>Alice Smith</title>', contentType: 'text/html', url: 'https://example.com/u/alice',
+  });
+  assert.equal(merged.profile.name, 'Alice Smith');
+  assert.deepEqual(merged.enrichment.fields.links.value, ['https://reviewed.example/alice']);
+  assert.equal(merged.enrichment.fields.links.provenance.schema, 'link_rel');
+  assert.deepEqual(verdictProjection(merged), verdictProjection(before));
 });
 
 test('clues and enrichment cannot change verdict projections or evidence bytes', () => {

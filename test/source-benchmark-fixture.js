@@ -4,7 +4,7 @@ const assert = require('node:assert/strict');
 const { randomUUID } = require('node:crypto');
 const { createSourceBenchmark } = require('../lib/source-benchmark');
 
-const env = { PROBE_STAGING: '1', PAID_INFRA_ENABLED: '0', PAID_WORKER_ENABLED: '0',
+const env = { NODE_ENV: 'test', PROBE_ENVIRONMENT: 'staging', PROBE_STAGING: '1', PAID_INFRA_ENABLED: '0', PAID_WORKER_ENABLED: '0',
   PAID_MONEY_PATH_VERIFIED: '0', PAID_USD_MONEY_PATH_VERIFIED: '0', ZYTE_API_KEY: 'fixture-only' };
 const sites = [{ name: 'BenchmarkFixture', sourceId: 'benchmark-fixture', url: 'https://example.com/{}' }];
 const fingerprint = { catalogSha256: 'b'.repeat(64), catalogueHash: 'f'.repeat(64), classifierSha256: 'c'.repeat(64),
@@ -56,6 +56,10 @@ async function runBenchmarkFixture(pool) {
     assert.equal(first.run.region, 'fixture-region');
     assert.ok(first.run.createdAt);
     assert.ok(first.run.expiresAt);
+    const emptyYield = first.metadataFieldYield.sources[0];
+    assert.equal(emptyYield.foundOutcomes, 0);
+    assert.deepEqual(emptyYield.fields.find(field => field.field === 'bio'),
+      { field: 'bio', present: 0, rate: null });
     assert.deepEqual((await restarted({ action: 'start', manifest: input })).run.manifest, input);
     const reverseKeys = value => Array.isArray(value) ? value.map(reverseKeys)
       : value && typeof value === 'object' ? Object.fromEntries(Object.keys(value).reverse().map(key => [key, reverseKeys(value[key])])) : value;
@@ -111,7 +115,21 @@ async function runBenchmarkFixture(pool) {
     assert.equal(status.attempts.length, 5);
     assert.equal(status.run.supplierStopped, true);
     assert.deepEqual(status.attempts.find(attempt => attempt.id === blocked.id).diagnostic, blocked.diagnostic);
-    assert.equal((await service({ action: 'status', runId: input.runId, offset: 5 })).attempts.length, 0);
+    const yieldReport = status.metadataFieldYield.sources[0];
+    assert.equal(status.metadataFieldYield.denominator, 'found_outcomes');
+    assert.equal(yieldReport.site, sites[0].name);
+    assert.equal(yieldReport.foundOutcomes, 1);
+    assert.deepEqual(yieldReport.fields.find(field => field.field === 'bio'),
+      { field: 'bio', present: 1, rate: 1 });
+    assert.deepEqual(yieldReport.fields.find(field => field.field === 'name'),
+      { field: 'name', present: 0, rate: 0 });
+    const reportText = JSON.stringify(status.metadataFieldYield);
+    assert.equal(reportText.includes('Alice Fixture'), false);
+    assert.equal(reportText.includes('retained metadata'), false);
+    assert.equal(reportText.includes('alice'), false);
+    const nextPage = await service({ action: 'status', runId: input.runId, offset: 5 });
+    assert.equal(nextPage.attempts.length, 0);
+    assert.deepEqual(nextPage.metadataFieldYield, status.metadataFieldYield);
     const changed = createSourceBenchmark({ ...options, runtimeFingerprint: { ...fingerprint, metadataHintsSha256: 'f'.repeat(64) } });
     assert.deepEqual((await changed({ action: 'status', runId: input.runId })).run.runtimeFingerprint, fingerprint);
     await assert.rejects(changed(observe('direct')), /benchmark_runtime_mismatch/);

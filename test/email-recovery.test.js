@@ -14,7 +14,13 @@ const { createBillingHandler, COOKIE, csrfFor, hash, recoveryHash, normaliseEmai
   require('../lib/routes/billing');
 
 const hashOf = value => createHash('sha256').update(value).digest('hex');
-const prepaid = { enabled: true, consentVersion: PREPAID_CONSENT_VERSION, creditsPerPack: 50,
+const TEST_IDENTITY = Object.freeze({ environment: 'staging', serviceName: 'probe-staging',
+  origin: 'https://staging.example.test', stripeMode: 'test', expectedLivemode: false, sandbox: true });
+const TEST_PREPAID_SWITCHES = {
+  admissionEnabled: true, checkoutEnabled: true, captureEnabled: true, zyteEnabled: true,
+};
+const prepaid = { enabled: true, identity: TEST_IDENTITY, ...TEST_PREPAID_SWITCHES,
+  consentVersion: PREPAID_CONSENT_VERSION, creditsPerPack: 50,
   packPriceCents: 500, capCents: 1200, capMode: 'balance', newGuestMaxPacks24h: 2,
   origin: 'https://staging.example.test' };
 
@@ -43,7 +49,8 @@ async function fixture(t, handlerOptions = {}) {
   } };
   const store = new Store(pool);
   const mails = [];
-  const config = { staging: true, enabled: false, origin: prepaid.origin, rates: [], prepaid };
+  const config = { staging: true, identity: TEST_IDENTITY, enabled: false,
+    origin: prepaid.origin, rates: [], prepaid };
   const handler = createBillingHandler({ config, store, stripe: {},
     env: {}, verifyToken: async token => token === 'fixture',
     sendMail: async message => { mails.push(message); return { id: 'mail_fixture' }; },
@@ -86,6 +93,21 @@ async function fixture(t, handlerOptions = {}) {
   return { db, store, mails, request, guest };
 }
 const tokenFromMail = mail => mail.text.match(/#token=([A-Za-z0-9_-]{43})/)[1];
+function assertNoBalanceInMail(mail) {
+  const token = tokenFromMail(mail);
+  assert.doesNotMatch(mail.text.replace(`#token=${token}`, '#token='), /49|balance_credits|credits/);
+  return token;
+}
+
+test('balance disclosure checks ignore only the recovery token', () => {
+  const token = '49' + 'a'.repeat(41);
+  const link = `https://staging.example.test/recover#token=${token}`;
+  assert.equal(assertNoBalanceInMail({ text: link }), token);
+  for (const disclosure of ['49', 'balance_credits', 'credits', token]) {
+    assert.throws(() => assertNoBalanceInMail({ text: `${link}\n${disclosure}` }), assert.AssertionError);
+  }
+});
+
 async function attachAndVerify(f, guest, email) {
   const before = f.mails.length;
   const attached = await f.request('recovery-email',
@@ -119,8 +141,7 @@ test('email recovery: attach, verify, rebind rotates session, ledger untouched',
   assert.deepEqual(attached.body, { ok: true, verificationRequired: true });
   assert.equal(f.mails.length, 1);
   assert.equal(f.mails[0].to, 'alice@example.com');
-  assert.doesNotMatch(f.mails[0].text, /49|balance_credits|credits/);
-  const verifyToken = tokenFromMail(f.mails[0]);
+  const verifyToken = assertNoBalanceInMail(f.mails[0]);
 
   // Hash-only token storage; plaintext token nowhere in the table.
   const tokenRows = (await f.db.query('SELECT * FROM probe_billing.email_recovery_tokens')).rows;
@@ -162,8 +183,7 @@ test('email recovery: attach, verify, rebind rotates session, ledger untouched',
   assert.deepEqual(requested.body, { ok: true });
   assert.equal(f.mails.length, 2);
   assert.equal(f.mails[1].subject, 'Restore access to your PROBE balance');
-  assert.doesNotMatch(f.mails[1].text, /49|credits/);
-  const recoverToken = tokenFromMail(f.mails[1]);
+  const recoverToken = assertNoBalanceInMail(f.mails[1]);
   await assert.rejects(f.store.redeemVerifyToken(owner.id, emailTokenHash(recoverToken)),
     /invalid_email_token/);
 
@@ -332,7 +352,8 @@ test('email recovery: unconfigured mail fails closed at attach, generic at reque
   // Paid disabled: every new endpoint is 503 before dependencies.
   let calls = 0;
   const store = new Proxy({}, { get() { calls++; throw new Error('dependency forbidden'); } });
-  const disabled = createBillingHandler({ env: { PROBE_STAGING: '1' }, store, stripe: {} });
+  const disabled = createBillingHandler({
+    env: { NODE_ENV: 'test', PROBE_ENVIRONMENT: 'staging', PROBE_STAGING: '1' }, store, stripe: {} });
   const server = http.createServer((req, res) => {
     void disabled(new URL(req.url, 'http://localhost').pathname, req, res);
   });

@@ -4,9 +4,10 @@ The authored-activity adapter is available only when `PROBE_STAGING=1`. The
 case workspace reveals its controls only when `/api/public-config` reports the
 staging flag; the server also returns 404 for the endpoint outside that
 environment. It is not part of scans: an analyst must select a pinned,
-`found` Discourse or Reddit profile and explicitly request one activity page.
+`found` Discourse, Reddit, Hacker News or GitHub profile and explicitly request
+one activity page.
 
-The adapter resolves the profile against a Discourse URL template in the
+The Discourse adapter resolves the profile against a URL template in the
 catalogue; callers cannot choose a host or endpoint. It fetches the public
 profile JSON and one `user_actions.json` page (`filter=4,5`, limit 20), with no
 pagination, cookies, credentials, post-body fetch, or redirect following.
@@ -43,6 +44,31 @@ denominator is also unknown. It uses the same two-request per action policy
 and 12-request per host per worker-hour cap. Reddit responses may be blocked
 or unavailable; the adapter never attempts to bypass access controls.
 
-Indexed Instagram/X and public-archive retrieval are not yet connected. The
-existing general search snippets cannot reliably establish public authorship;
-they are not relabelled as authored activity.
+Hacker News uses its public Firebase user and item endpoints. To stay within
+the two-request budget, it verifies the exact account ID and inspects at most
+the first submitted item; deleted, dead, mismatched and unsupported items are
+omitted. This is not a complete history.
+
+GitHub checks the public user ID and login against the actor and author on one
+page of public events. Only attributable public issue, pull request, review
+and comment events with a supported permalink are included. The page is capped
+at 25 events and is not a complete activity history. Both adapters enforce the
+same robots, host-rate, response-size, timeout and suppression checks as the
+existing lane; an uncached policy requires a separate explicit request.
+
+For a pinned Found X or Instagram profile, a separate staging-only action
+requests one Bing index page and reuses the dork lane's indexed clue
+provenance. Only snippets explicitly naming the handle and attributing the
+result to it are retained. They are labelled indexed, incomplete, Tier B and
+unscored, not first-party activity or proof of authorship. The action checks
+robots and suppression, uses the shared auxiliary security check and rate
+limit, and fails unavailable rather than treating a blocked index as empty.
+The indexed action also requires the staging deployment identity when running
+in production mode. The existing multi-platform dork search remains separate.
+
+Other requested platforms remain unavailable in this lane: the catalogued
+Stack Overflow lookup is a display-name search rather than a unique Found
+account; credential-free, attributable YouTube, Disqus and WordPress activity
+retrieval has not been verified. This is not proof that those platforms have
+no public activity. Live API and robots reachability could not be verified
+from this environment; upstream blocks and policy failures remain unavailable.

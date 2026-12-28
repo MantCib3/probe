@@ -1,5 +1,6 @@
 'use strict';
 
+const { resolvePaidIdentity, samePaidIdentity } = require('../lib/deployment-identity');
 // Operator sweep for stranded prepaid pack purchases (Brief E).
 // Dry-run by default: lists stale open purchases (>25 hours, past the
 // Checkout lifetime) and parked purchases still unrefunded >1 hour
@@ -8,16 +9,20 @@
 // parks and auto-refunds an expired-but-paid pack), retries parked
 // refunds, and alerts the operator for every action taken.
 // Paid execution stays disabled; this script never enables it and
-// refuses a live Stripe key via createStripe.
+// pairs its Stripe key with the deployment identity.
 
 const { createPool } = require('../lib/billing/db');
-const { Store, problem } = require('../lib/billing/store');
+const { Store, problem, requirePaidIdentity } = require('../lib/billing/store');
 const { createStripe, completePack, refundParkedPack, alertOperator } = require('../lib/billing/stripe');
 const { loadConfig } = require('../lib/billing/config');
 const { SITES } = require('../lib/config');
 
 async function sweepPacks({ store, stripe, prepaid = { enabled: false }, notify,
   now = new Date(), apply = false } = {}) {
+  const identity = apply ? requirePaidIdentity(prepaid?.identity) : null;
+  if (apply && stripe?.paidIdentity && !samePaidIdentity(identity, stripe.paidIdentity)) {
+    throw problem('deployment_identity_mismatch', 503);
+  }
   const { staleOpen, parked } = await store.stalePackPurchases(now);
   const summary = {
     dryRun: !apply,
@@ -26,12 +31,13 @@ async function sweepPacks({ store, stripe, prepaid = { enabled: false }, notify,
     expired: [], completed: [], refundRetried: [], failed: [],
   };
   if (!apply) return summary;
-  const options = notify ? { notify } : {};
+  const options = notify ? { identity, notify } : { identity };
   for (const purchase of staleOpen) {
     try {
       let completed = false;
       if (purchase.checkout_id && stripe?.checkout?.sessions?.retrieve) {
         const checkout = await stripe.checkout.sessions.retrieve(purchase.checkout_id);
+        if (checkout.livemode !== identity.expectedLivemode) throw problem('stripe_mode_mismatch', 400);
         if (checkout.status === 'complete' && checkout.payment_status === 'paid') {
           await completePack(store, stripe,
             { id: `evt_pack_sweep_${purchase.id}`, type: 'checkout.session.completed' },
@@ -56,7 +62,7 @@ async function sweepPacks({ store, stripe, prepaid = { enabled: false }, notify,
     try {
       const intent = await stripe.paymentIntents.retrieve(purchase.payment_intent_id,
         { expand: ['latest_charge'] });
-      if (intent.livemode !== false || intent.id !== purchase.payment_intent_id) {
+      if (intent.livemode !== identity.expectedLivemode || intent.id !== purchase.payment_intent_id) {
         throw problem('cap_refund_verification_failed', 502);
       }
       await alertOperator(options, 'PROBE parked pack refund retried by sweep',
@@ -80,14 +86,14 @@ async function sweepPacks({ store, stripe, prepaid = { enabled: false }, notify,
 async function main(env = process.env, argv = process.argv.slice(2)) {
   const apply = argv.includes('--apply');
   if (argv.some(arg => arg !== '--apply')) throw problem('unknown_argument', 400);
-  if (env.PROBE_STAGING !== '1' ||
-      (env.RENDER && env.RENDER_SERVICE_NAME !== 'probe-staging')) {
-    throw problem('pack_sweep_staging_required', 503);
+  const identity = resolvePaidIdentity(env);
+  if (!identity) {
+    throw problem('pack_sweep_identity_required', 503);
   }
   const pool = createPool(env);
   try {
-    const store = new Store(pool);
-    const stripe = apply ? createStripe(env) : null;
+    const store = new Store(pool, { identity });
+    const stripe = apply ? createStripe(env, identity) : null;
     const prepaid = loadConfig(env, SITES).prepaid;
     const summary = await sweepPacks({ store, stripe, prepaid, apply });
     console.log(JSON.stringify({ ok: true, ...summary }, null, 2));

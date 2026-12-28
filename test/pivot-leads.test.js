@@ -23,6 +23,7 @@ function context() {
   const list = { innerHTML: '', querySelectorAll: () => [] };
   const ctx = vm.createContext({
     URL, pinnedItems: [], lastScannedTarget: '', scanActive: false,
+    resolvedPivotLinks: [],
     usernameInput: { value: '' }, scanBtn: { clicks: 0, click() { this.clicks++; } },
     $: id => id === 'npPivotLeadsList' ? list : null,
   });
@@ -35,6 +36,9 @@ function context() {
     ['function httpsUrl(', '\nfunction isPrivateProfileHost('],
     ['function isPrivateProfileHost(', '\nfunction compactCount('],
     ['function assessHandleRarity(', '\nfunction planHandlingExport(', analystCore],
+    ['const RESOLVED_PIVOT_LINK_LIMIT', '\nlet resolvedPivotLinks'],
+    ['function mergeResolvedPivotLinks(', '\nfunction plainEpistemicState('],
+    ['function pivotLinkCandidates(', '\nfunction renderPivotLeads('],
     ['function plainEpistemicState(', '\nfunction renderPivotLeads('],
     ['function renderPivotLeads(', '\nfunction ',],
     ['function probePivotHandle(', '\nfunction ',],
@@ -128,9 +132,8 @@ test('ignores ineligible pins and fields and rejects hostile profile data', () =
   const pins = [pin('1', profile, { status: 'unknown' }), pin('2', profile, { status: 'blocked' }),
     pin('3', profile, { status: 'not_found' }), pin('4', profile, { analystDisposition: 'excluded' }),
     pin('5', profile, { analystDisposition: 'rejected' }),
-    pin('6', { contactEmail: 'someone@example.test', name: '@somebody', location: '@elsewhere', picture: 'https://other.test/a' }),
-    pin('7', { bio: '@bad\u202ehandle', links: ['https://localhost/a', 'javascript:alert(1)'] }),
-    pin('8', { links: Array(13).fill('https://example.test/other') })];
+    pin('6', { name: '@somebody', location: '@elsewhere', picture: 'https://other.test/a' }),
+    pin('7', { bio: '@bad\u202ehandle https://example.test/other', links: ['https://localhost/a', 'javascript:alert(1)'] })];
   assert.equal(ctx.computePivotLeads(pins).totalLeads, 0);
 });
 
@@ -144,6 +147,116 @@ test('accepts twelve links and validates new profile fields', () => {
   assert.equal(profile.trustLevel, 0);
   assert.equal(profile.badgeCount, 0);
   assert.equal(ctx.normaliseProfile({ trustLevel: 11, badgeCount: -1, groups: ['ok', 1], lastPosted: '2021-02-29' }), null);
+});
+
+test('already-captured public links remain eligible when the saved profile exceeds its field cap', () => {
+  const { ctx } = context();
+  const links = Array.from({ length: 13 }, (_, i) => `https://example.test/user${i}`);
+  const result = ctx.computePivotLeads([pin('1', { links })]);
+  assert.equal(result.totalLeads, 12);
+  assert.deepEqual(plain(result.leads.map(lead => lead.handle)),
+    Array.from({ length: 12 }, (_, i) => `user${i}`).sort());
+});
+
+test('captured Mastodon and Keybase URLs are eligible pivot leads', () => {
+  const { ctx } = context();
+  const result = ctx.computePivotLeads([pin('1', {
+    mastodonFields: [{ name: 'Website', value: 'My site', urls: ['https://example.test/mastodon'] }],
+    keybaseProofs: [{ service: 'github', nametag: 'keybase', url: 'https://example.test/keybase' }],
+  })]);
+  assert.deepEqual(plain(result.leads.map(lead => [lead.handle, lead.sources[0].field])),
+    [['keybase', 'keybaseProofs'], ['mastodon', 'mastodonFields']]);
+});
+
+test('resolver requires selection and confirmation, then submits only the selected captured link', async () => {
+  const { ctx } = context();
+  const button = { disabled: false };
+  const status = { textContent: '' };
+  const select = { value: '', innerHTML: '' };
+  ctx.$ = id => ({ npResolveLinks: button, npResolveLinksStatus: status,
+    npResolveLinkSelect: select, npPivotLeadsList: ctx.__pivotLeadList })[id] || null;
+  ctx.__pivotLeadList = { innerHTML: '', querySelectorAll: () => [] };
+  ctx.pinnedItems = [pin('1', {
+    mastodonFields: [{ name: 'Website', value: 'My site', urls: ['https://other.test/site'] }],
+    keybaseProofs: [{ service: 'github', nametag: 'keybase', url: 'https://proof.test/keybase' }],
+  }, { name: '<img src=x>' })];
+  const confirmations = [];
+  let approved = false;
+  ctx.window = { confirm: prompt => { confirmations.push(prompt); return approved; } };
+  ctx.acquireTurnstileToken = async () => 'fixture-token';
+  ctx.readApiResponse = response => response.json();
+  let requests = 0;
+  let request;
+  ctx.fetch = async (url, options) => {
+    requests++;
+    const body = JSON.parse(options.body);
+    request = { url, body };
+    return { ok: true, json: async () => ({ results: body.links.map(link => ({
+      url: link.url, sourceUrl: link.sourceUrl, finalUrl: 'https://resolved.test/profile',
+      finalHost: 'resolved.test', relMe: [], sameAs: [],
+    })) }) };
+  };
+  vm.runInContext(between('async function resolvePivotLinks()', '\nfunction isPinnedDiscourseProfile('), ctx);
+  ctx.renderPivotLeads();
+  const candidates = ctx.pivotLinkCandidates();
+  assert.equal(candidates.length, 2);
+  assert.match(select.innerHTML, /other\.test\/site/);
+  assert.match(select.innerHTML, /proof\.test\/keybase/);
+  assert.match(select.innerHTML, /&lt;img src=x&gt;/);
+  assert.doesNotMatch(select.innerHTML, /<img/);
+  assert.equal(ctx.scanBtn.clicks, 0);
+
+  await vm.runInContext('resolvePivotLinks()', ctx);
+  assert.equal(requests, 0);
+  assert.equal(confirmations.length, 0);
+  assert.match(status.textContent, /Select one captured public link/);
+
+  select.value = candidates[1].key;
+  await vm.runInContext('resolvePivotLinks()', ctx);
+  assert.equal(requests, 0);
+  assert.equal(confirmations.length, 1);
+  assert.match(confirmations[0], /this one public link/);
+  assert.match(status.textContent, /Cancelled; no link was resolved/);
+
+  approved = true;
+  await vm.runInContext('resolvePivotLinks()', ctx);
+  assert.equal(request.url, '/api/link-graph');
+  assert.equal(request.body.links.length, 1);
+  assert.equal(request.body.links[0].url, 'https://proof.test/keybase');
+  assert.equal(request.body.links[0].pinId, '1');
+  assert.equal(confirmations.length, 2);
+  assert.match(status.textContent, /Resolved 1 of 1 links/);
+  assert.equal(ctx.resolvedPivotLinks.length, 1);
+  assert.equal(select.value, '');
+  assert.match(select.innerHTML, /other\.test\/site/);
+  assert.match(select.innerHTML, /proof\.test\/keybase/);
+  assert.equal(button.disabled, false);
+
+  select.value = candidates[0].key;
+  await vm.runInContext('resolvePivotLinks()', ctx);
+  assert.equal(request.body.links.length, 1);
+  assert.equal(request.body.links[0].url, 'https://other.test/site');
+  assert.equal(ctx.resolvedPivotLinks.length, 2, 'the earlier public-link resolution is preserved');
+
+  select.value = candidates[1].key;
+  await vm.runInContext('resolvePivotLinks()', ctx);
+  assert.equal(ctx.resolvedPivotLinks.length, 2, 'resolving the same link again replaces its entry');
+  assert.equal(requests, 3);
+  assert.equal(confirmations.length, 4);
+});
+
+test('resolved public links are deduplicated and retain a bounded history', () => {
+  const { ctx } = context();
+  const results = Array.from({ length: 14 }, (_, i) => ({
+    pinId: String(i), sourceUrl: `https://origin.test/${i}`, url: `https://other.test/${i}`,
+  }));
+  const bounded = ctx.mergeResolvedPivotLinks([], results);
+  assert.equal(bounded.length, 12);
+  assert.deepEqual(plain(bounded.map(result => result.pinId)),
+    Array.from({ length: 12 }, (_, i) => String(i + 2)));
+  const repeated = ctx.mergeResolvedPivotLinks(bounded, [results[13]]);
+  assert.equal(repeated.length, 12);
+  assert.equal(repeated.at(-1).pinId, '13');
 });
 
 test('profile cards render new values safely including false roles', () => {
