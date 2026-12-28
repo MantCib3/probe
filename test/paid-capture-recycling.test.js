@@ -31,6 +31,10 @@ test('capture title extraction skips malformed repeated openings', () => {
   const html = '<title'.repeat(10000) + '<title class="page">Alice</title>';
   assert.equal(extractMetadata(html, 'https://example.com/alice').title, 'Alice');
 });
+test('capture metadata extraction skips malformed repeated openings', () => {
+  const html = '<meta'.repeat(10000) + '<meta name="description" content="About Alice">';
+  assert.equal(extractMetadata(html, 'https://example.com/alice').description, 'About Alice');
+});
 const JPEG = Buffer.concat([Buffer.from([0xff, 0xd8]), Buffer.alloc(4092, 7),
   Buffer.from([0xff, 0xd9])]).toString('base64');
 const basePrepaid = { enabled: true, consentVersion: PREPAID_CONSENT_VERSION,
