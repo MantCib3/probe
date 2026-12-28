@@ -8,6 +8,7 @@ const crypto = require('node:crypto');
 const { randomUUID } = require('node:crypto');
 const { loadPrepaidConfig, PREPAID_CONSENT_VERSION } = require('../lib/billing/config');
 const { createBillingHandler, COOKIE, csrfFor, hash } = require('../lib/routes/billing');
+const { startPackPurchase, startSetup, startRecovery } = require('../lib/billing/stripe');
 
 const ORIGIN = 'https://staging.example.test';
 const TEST_TOKEN = 'f'.repeat(43);
@@ -15,6 +16,39 @@ const STAGING = { environment: 'staging', serviceName: 'probe-staging', origin: 
   stripeMode: 'test', expectedLivemode: false, sandbox: true };
 const PRODUCTION = { environment: 'production', serviceName: 'probe',
   origin: 'https://usernameprobe.com', stripeMode: 'live', expectedLivemode: true, sandbox: false };
+
+test('saved checkout URLs are revalidated in both Stripe modes for every checkout type', async () => {
+  const guestId = randomUUID();
+  const record = { id: randomUUID(), guest_id: guestId, state: 'ready',
+    checkout_id: 'cs_fixture', checkout_url: 'https://checkout.stripe.com/c/pay/fixture',
+    customer_id: 'cus_fixture', collection_id: randomUUID(), terms_hash: 'fixture-terms', credits: 100 };
+  const cases = [
+    { start: startPackPurchase, prepare: 'preparePackPurchase', mode: 'payment',
+      metadata: { probe_pack: record.id, probe_guest: guestId, probe_credits: '100' } },
+    { start: startSetup, prepare: 'prepareSetup', mode: 'setup',
+      metadata: { probe_setup: record.id, probe_guest: guestId, probe_terms: record.terms_hash } },
+    { start: startRecovery, prepare: 'prepareRecovery', mode: 'payment',
+      metadata: { probe_recovery: record.id, probe_collection: record.collection_id,
+        probe_guest: guestId, probe_terms: record.terms_hash } },
+  ];
+  for (const identity of [STAGING, PRODUCTION]) {
+    for (const { start, prepare, mode, metadata } of cases) {
+      for (const livemode of [false, true]) {
+        let retrieves = 0;
+        const stripe = { paidIdentity: identity, checkout: { sessions: { async retrieve(id) {
+          retrieves++;
+          return { id, livemode, mode, status: 'open', url: record.checkout_url,
+            customer: record.customer_id, metadata };
+        } } } };
+        const store = { [prepare]: async () => record };
+        const action = () => start(store, stripe, guestId, { identity, termsHash: record.terms_hash });
+        if (livemode === identity.expectedLivemode) assert.equal(await action(), record.checkout_url);
+        else await assert.rejects(action(), { publicCode: 'invalid_hosted_checkout' });
+        assert.equal(retrieves, 1);
+      }
+    }
+  }
+});
 
 async function fixtureServer(t, handler) {
   const server = http.createServer((req, res) =>

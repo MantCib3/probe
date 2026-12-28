@@ -36,6 +36,38 @@ test('migration checks accept exact legacy LF/CRLF SQL without replaying or rewr
   }
 });
 
+test('empty embedded Postgres applies 001–016 in order and reapplying is a no-op', { timeout: 300000 }, async t => {
+  const db = new PGlite();
+  t.after(() => db.close());
+  const files = fs.readdirSync(directory).filter(name => /^\d{3}-.+\.sql$/.test(name)).sort();
+  assert.deepEqual(files.map(name => name.slice(0, 3)),
+    Array.from({ length: 16 }, (_, index) => String(index + 1).padStart(3, '0')));
+  const statements = new Map(files.map(file => [fs.readFileSync(path.join(directory, file), 'utf8'), file]));
+  const executed = [];
+  const client = {
+    connection: { stream: { encrypted: true, authorized: true } }, release() {},
+    async query(sql, values) {
+      if (sql.includes('pg_advisory_xact_lock')) return { rows: [] };
+      if (sql.includes("current_setting('server_version_num')")) return { rows: [{ version: 170000 }] };
+      if (statements.has(sql)) {
+        executed.push(statements.get(sql));
+        await db.exec(sql);
+        return { rows: [], rowCount: 0 };
+      }
+      const result = await db.query(sql, values);
+      return { rows: result.rows, rowCount: /^\s*SELECT/i.test(sql) ? result.rows.length : result.affectedRows ?? result.rows.length };
+    },
+  };
+  const pool = { async connect() { return client; } };
+  assert.equal(await migrate(pool), 16);
+  const first = await db.query('SELECT version,sha256 FROM probe_billing.migrations ORDER BY version');
+  assert.deepEqual(executed, files);
+  assert.equal(await migrate(pool), 16);
+  const second = await db.query('SELECT version,sha256 FROM probe_billing.migrations ORDER BY version');
+  assert.deepEqual(executed, files);
+  assert.deepEqual(second.rows, first.rows);
+});
+
 test('migration runner applies 016 after 001–015 once and preserves checksums', { timeout: 300000 }, async t => {
   const db = new PGlite();
   t.after(() => db.close());
