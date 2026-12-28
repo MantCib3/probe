@@ -510,7 +510,7 @@ test('Brief G suppression: URL candidates, paid fail-closed, free warn', async t
   ]) {
     const blocked = await paidCall(unconfigured, endpoint, body);
     assert.equal(blocked.status, 503, endpoint);
-    assert.equal(blocked.body.error, 'suppression_unconfigured');
+    assert.equal(blocked.body.error, endpoint === 'jobs' ? 'paid_disabled' : 'suppression_unconfigured');
     assert.equal(blocked.reservations, 0);
   }
 

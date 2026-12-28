@@ -279,7 +279,8 @@ test('public pages share one stylesheet version and paid markup is prepaid-only'
   const privacy = read('privacy.html');
   assert.doesNotMatch(privacy, /sandbox|postpaid|AUD financial|allocation/i);
   for (const phrase of ['Zyte', 'Search web', 'HttpOnly', 'SameSite=Strict', 'keyed HMAC hashes',
-    'within five business days', 'within 14 days', 'OAIC', '[OPERATOR TO CONFIRM: log retention period]']) {
+    'within five business days', 'within 14 days', 'OAIC', 'log retention periods',
+    'have not yet been verified']) {
     assert.ok(privacy.includes(phrase), `privacy page should explain ${phrase}`);
   }
 });
