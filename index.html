@@ -523,9 +523,12 @@
       <section class="np-analyst-section">
         <details id="npPivotLeads" open>
           <summary>Other accounts to check (pivot leads)</summary>
-          <p class="np-analyst-note">Possible other accounts and links, worked out in this browser from saved profile details (captured profile fields). A lead does not assert the same person or account and does not change any verdict. Scanning a username (handle) starts a new scan and replaces current results; pins are kept.</p>
-          <p class="np-analyst-note">Checking linked pages (resolve links) fetches up to 12 public pages linked from saved profiles (pins). Nothing is fetched until you click.</p>
-          <button type="button" id="npResolveLinks">Check linked pages (resolve links)</button>
+          <p class="np-analyst-note">Possible other accounts and links, worked out in this browser from saved profile details (captured profile fields). A lead does not assert the same person or account and does not change any verdict. Scanning a username (handle) starts a new scan and replaces current results; pins are kept. Each scan is started manually from that lead's own button; no scans run automatically or in bulk.</p>
+          <p class="np-analyst-note">To check a captured public link, select one link and confirm the action. Each action resolves at most one public page; no links are fetched until you select, click, and confirm.</p>
+          <label for="npResolveLinkSelect">Captured public link (one at a time)
+            <select id="npResolveLinkSelect"><option value="">No eligible public links</option></select>
+          </label>
+          <button type="button" id="npResolveLinks">Resolve selected link</button>
           <p id="npResolveLinksStatus" aria-live="polite"></p>
           <div id="npPivotLeadsList"></div>
         </details>

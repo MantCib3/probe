@@ -187,6 +187,32 @@ function profileView(resultOrPin) {
   };
 }
 
+function capturedPublicProfileLinks(profile) {
+  if (!profile || typeof profile !== 'object') return [];
+  const links = [];
+  const add = (url, field) => {
+    const safe = httpsUrl(url);
+    if (safe) links.push({ url: safe, field });
+  };
+  for (const url of Array.isArray(profile.links) ? profile.links : []) add(url, 'links');
+  for (const item of Array.isArray(profile.mastodonFields) ? profile.mastodonFields : []) {
+    for (const url of Array.isArray(item?.urls) ? item.urls : []) add(url, 'mastodonFields');
+  }
+  for (const proof of Array.isArray(profile.keybaseProofs) ? profile.keybaseProofs : []) {
+    add(proof?.url, 'keybaseProofs');
+  }
+  const bioUrls = typeof profile.bio === 'string'
+    ? profile.bio.match(/https:\/\/[^\s<>"']+/gi) || [] : [];
+  for (const url of bioUrls) add(url.replace(/[).,;]+$/, ''), 'bio');
+  const seen = new Set();
+  return links.filter(link => {
+    const key = JSON.stringify([link.field, link.url]);
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+}
+
 function enrichmentStateLabel(state) {
   return state === 'observed' ? 'captured' : state;
 }

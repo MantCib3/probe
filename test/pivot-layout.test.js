@@ -24,6 +24,7 @@ test('research tools share a panel with manual pivots before search engines', ()
 });
 
 test('pivot panel stays unscrolled with a responsive divider and usable links', () => {
+  const $ = cheerio.load(read('index.html'));
   const css = read('styles.css');
   const rule = selector => {
     const escaped = selector.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -40,6 +41,9 @@ test('pivot panel stays unscrolled with a responsive divider and usable links', 
   assert.match(css, /\.dork-column\s*\{\s*border-left:\s*0;\s*border-top:\s*1px solid var\(--border\)/);
   assert.match(rule('.wmn-source-link'), /min-width:\s*24px/);
   assert.match(rule('.wmn-source-link'), /min-height:\s*24px/);
+  assert.equal($('#npResolveLinkSelect').length, 1);
+  assert.match($('#npPivotLeads').text(), /select one link and confirm/i);
+  assert.match($('#npPivotLeads').text(), /no scans run automatically or in bulk/i);
 
   const script = read('script.js');
   const list = { innerHTML: '' };
