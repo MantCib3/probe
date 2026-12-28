@@ -1,0 +1,20 @@
+[
+  {"name":"Positive", "url":"https://positive.example/{}", "checkMethod":"status_code", "expectedStatus":200, "positiveMsg":"profile"},
+  {"name":"Negative", "url":"https://negative.example/{}", "checkMethod":"message", "expectedStatus":200, "errorMsg":"Negative account missing"},
+  {"name":"Shellsite", "url":"https://shell.example/{}", "checkMethod":"message", "expectedStatus":200, "errorMsg":"Shellsite account missing", "caveat":"An app shell can hide the negative marker."},
+  {"name":"Generic", "url":"https://generic.example/{}", "checkMethod":"status_code", "errorMsg":"{}"},
+  {"name":"Username", "url":"https://username.example/{}", "expectedStatus":200, "usernameInBody":true},
+  {"name":"Guard", "url":"https://guard.example/{}", "checkMethod":"message"},
+  {"name":"Skip", "url":"https://skip.example/{}", "skipBodyCheck":true},
+  {"name":"Head", "url":"https://head.example/{}", "positiveMsg":"profile", "errorMsg":"Head missing", "requestAdapter":{"method":"HEAD","response":{"expectedStatus":204}}},
+  {"name":"Json", "url":"https://json.example/{}", "expectedStatus":200, "requestAdapter":{"method":"GET","response":{"json":{"positive":{"path":"/id","op":"exists"}}}}},
+  {"name":"Negative only", "url":"https://negative-only.example/{}", "expectedStatus":200, "requestAdapter":{"method":"GET","response":{"json":{"negative":{"path":"/error","op":"exists"}}}}},
+  {"name":"Abstain", "url":"https://abstain.example/{}", "abstainOn200":true},
+  {"name":"Redirect", "url":"https://redirect.example/{}", "expectedStatus":302, "authRedirectMeansFound":true},
+  {"name":"Unreachable", "url":"https://unreachable.example/{}", "expectedStatus":301},
+  {"name":"Credential", "url":"https://credential.example/{}", "expectedStatus":200, "credential":{"env":"TEST_KEY","overrides":{"requestAdapter":{"method":"GET","response":{"json":{"positive":{"path":"/id","op":"exists"}}}}}}},
+  {"name":"Auth", "url":"https://auth.example/{}", "requiresAuth":true, "redirectMeansFound":true},
+  {"name":"Unknown engine", "url":"https://engine.example/{}", "engineId":"new-engine"},
+  {"name":"Manual", "url":"https://manual.example/{}", "undetectable":true},
+  {"name":"Defunct", "url":"https://defunct.example/{}", "defunct":true}
+]

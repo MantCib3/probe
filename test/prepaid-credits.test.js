@@ -13,7 +13,13 @@ const { createBillingHandler, COOKIE, csrfFor, hash } = require('../lib/routes/b
 const { chooseCapturePath, DuplicateGuard } = require('../lib/credit-capture');
 
 const hashOf = value => createHash('sha256').update(value).digest('hex');
-const prepaid = { enabled: true, consentVersion: PREPAID_CONSENT_VERSION, creditsPerPack: 50,
+const TEST_IDENTITY = Object.freeze({ environment: 'staging', serviceName: 'probe-staging',
+  origin: 'https://staging.example.test', stripeMode: 'test', expectedLivemode: false, sandbox: true });
+const TEST_PREPAID_SWITCHES = {
+  admissionEnabled: true, checkoutEnabled: true, captureEnabled: true, zyteEnabled: true,
+};
+const prepaid = { enabled: true, identity: TEST_IDENTITY, ...TEST_PREPAID_SWITCHES,
+  consentVersion: PREPAID_CONSENT_VERSION, creditsPerPack: 50,
   packPriceCents: 500, capCents: 1200, capMode: 'lifetime', newGuestMaxPacks24h: 2,
   origin: 'https://staging.example.test' };
 
@@ -59,6 +65,11 @@ test('prepaid ledger: grant once, reserve/settle/refund, used key, stale release
   const guestId = await store.createGuest(hashOf(randomUUID()), hashOf(randomUUID()));
 
   const { purchase, checkout, intent, result } = await grantPack(store, guestId, 'evt_fixture_1');
+  assert.equal(purchase.consent_version, PREPAID_CONSENT_VERSION);
+  const consent = (await db.query('SELECT consent_version, consent_at FROM probe_billing.credit_accounts WHERE guest_id=$1',
+    [guestId])).rows[0];
+  assert.equal(consent.consent_version, PREPAID_CONSENT_VERSION);
+  assert.ok(consent.consent_at);
   assert.equal(result.granted, true);
   assert.equal((await store.creditStatus(guestId)).balanceCredits, 50);
   // Duplicate webhook grants once.
@@ -148,7 +159,12 @@ test('capture path table and duplicate guard', () => {
   assert.equal(guard.claim('guest', 'metadata', 'url:https://example.com/a'), null);
   assert.ok(guard.claim('guest', 'screenshot', 'url:https://example.com/a'));
   first.fail();
-  assert.ok(guard.claim('guest', 'metadata', 'url:https://example.com/a'));
+  // A failed capture cools down instead of freeing the target at once.
+  assert.equal(guard.claim('guest', 'metadata', 'url:https://example.com/a'), null);
+  const releasable = new DuplicateGuard('fixture-secret');
+  const claim = releasable.claim('guest', 'metadata', 'url:https://example.com/a');
+  claim.release();
+  assert.ok(releasable.claim('guest', 'metadata', 'url:https://example.com/a'));
 });
 
 /* Endpoint tests through the handler with a fake store/transport. */
@@ -160,7 +176,7 @@ function fakeStore(balance) {
   const state = { balance, settled: 0, refunded: 0, reserved: 0, usedKeys: new Set() };
   const store = {
     async authenticate() {
-      return { id: 'guest-1', currency: 'usd', csrf_hash: hash(csrfFor(token)) };
+      return { id: 'guest-1', currency: 'usd', csrf_hash: hash(csrfFor(token)), recovery_code_hash: 'confirmed' };
     },
     async status() { return { state: 'new', jobs: [] }; },
     async creditStatus() { return { balanceCredits: state.balance, reservedCredits: 0 }; },
@@ -176,9 +192,10 @@ function fakeStore(balance) {
   return { store, state, token };
 }
 async function captureServer(t, store, options = {}) {
-  const config = { staging: true, enabled: false, origin: prepaid.origin, rates: options.rates || [],
+  const config = { staging: true, identity: TEST_IDENTITY, enabled: false,
+    origin: prepaid.origin, rates: options.rates || [],
     prepaid };
-  const handler = createBillingHandler({ config, sites: [site], store, stripe: {}, ...options.handler });
+  const handler = createBillingHandler({ config, sites: options.sites || [site], store, stripe: {}, suppression: { suppressionConfigured: () => true, isSuppressed: () => false }, ...options.handler });
   const server = http.createServer((req, res) => { void handler(new URL(req.url, 'http://localhost').pathname, req, res); });
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
   t.after(() => new Promise(resolve => server.close(resolve)));
@@ -266,10 +283,61 @@ test('capture endpoint: rate-card profile pin uses Zyte path', async t => {
   assert.equal(state.settled, 1);
 });
 
+test('failed subdomain capture does not log the username or target hostname', async t => {
+  const { store, state, token } = fakeStore(3);
+  const subdomain = { ...site, sourceId: 'subdomain-fixture', url: 'https://{}.example.com/' };
+  const username = 'privatefixture';
+  const target = `https://${username}.example.com/`;
+  const logged = [];
+  const originalError = console.error;
+  console.error = (...args) => logged.push(args.join(' '));
+  t.after(() => { console.error = originalError; });
+  const capture = await captureServer(t, store, {
+    token, sites: [subdomain],
+    rates: [{ sourceId: subdomain.sourceId, hosts: ['example.com'] }],
+    handler: { captureZyteFetch: async () => ({
+      status: 404, headers: { 'content-type': 'text/html' }, body: '', url: target,
+    }) },
+  });
+  const result = await capture({ action: 'metadata', requestKey: randomUUID(),
+    sourceId: subdomain.sourceId, username });
+  assert.equal(result.body.error, 'capture_upstream_status');
+  assert.equal(state.refunded, 1);
+  assert.match(logged.join('\n'), /refunded_but_billed/);
+  assert.match(logged.join('\n'), /source=subdomain-fixture/);
+  assert.doesNotMatch(logged.join('\n'), /privatefixture|example\.com/);
+});
+
+test('refund failure does not log the subdomain target', async t => {
+  const { store, token } = fakeStore(3);
+  store.refundCredit = async () => { throw new Error('refund failed'); };
+  const subdomain = { ...site, sourceId: 'subdomain-fixture', url: 'https://{}.example.com/' };
+  const logged = [];
+  const originalError = console.error;
+  console.error = (...args) => logged.push(args.join(' '));
+  t.after(() => { console.error = originalError; });
+  const capture = await captureServer(t, store, {
+    token, sites: [subdomain],
+    rates: [{ sourceId: subdomain.sourceId, hosts: ['example.com'] }],
+    handler: { captureZyteFetch: async () => ({
+      status: 404, headers: { 'content-type': 'text/html' }, body: '',
+      url: 'https://privatefixture.example.com/',
+    }) },
+  });
+  const result = await capture({ action: 'metadata', requestKey: randomUUID(),
+    sourceId: subdomain.sourceId, username: 'privatefixture' });
+  assert.equal(result.body.error, 'capture_upstream_status');
+  assert.match(logged.join('\n'), /capture_refund_failed source=subdomain-fixture/);
+  assert.match(logged.join('\n'), /refunded_but_billed source=subdomain-fixture/);
+  assert.doesNotMatch(logged.join('\n'), /privatefixture|example\.com/);
+});
+
 test('capture endpoint: client disconnect before write refunds', async t => {
   const { store, state, token } = fakeStore(2);
-  const config = { staging: true, enabled: false, origin: prepaid.origin, rates: [], prepaid };
+  const config = { staging: true, identity: TEST_IDENTITY, enabled: false,
+    origin: prepaid.origin, rates: [], prepaid };
   const handler = createBillingHandler({ config, sites: [site], store, stripe: {},
+    suppression: { suppressionConfigured: () => true, isSuppressed: () => false },
     captureTransport: async () => {
       await new Promise(resolve => setTimeout(resolve, 150));
       return { status: 200, headers: { 'content-type': 'text/html' }, body: HTML };
@@ -304,7 +372,8 @@ test('screenshot endpoint: Zyte path charges 2, private target refused before Zy
     async () => {}), /capture_forbidden_url/);
   assert.equal(zyteCalls, 0);
 
-  const shot = Buffer.alloc(4096, 7).toString('base64');
+  const shot = Buffer.concat([Buffer.from([0xff, 0xd8]), Buffer.alloc(4092, 7),
+    Buffer.from([0xff, 0xd9])]).toString('base64');
   const ok = fakeStore(5);
   const capture = await captureServer(t, ok.store, { token: ok.token,
     handler: { captureScreenshotFetch: async () => ({ status: 200,
@@ -328,22 +397,24 @@ test('screenshot endpoint: Zyte path charges 2, private target refused before Zy
   assert.equal(blank.state.balance, 5);
 });
 
-test('prepaid consent wording reflects tiered pricing, cap and device storage at version v3', () => {
+test('prepaid consent wording reflects pricing, cap and refund handling at version v4', () => {
   const { PREPAID_CONSENT_VERSION, PREPAID_CONSENT_TEXT } = require('../lib/billing/config');
-  assert.equal(PREPAID_CONSENT_VERSION, 'prepaid-credits-v3');
+  assert.equal(PREPAID_CONSENT_VERSION, 'prepaid-credits-v4');
   assert.match(PREPAID_CONSENT_TEXT,
-    /A regular capture costs 1 credit, a hard capture costs 2 credits, and a page screenshot costs 2 credits/);
+    /Regular capture costs 1 credit; hard capture and screenshots cost 2/);
   assert.match(PREPAID_CONSENT_TEXT,
-    /Your held balance is capped at USD 12\. If a purchase would take your balance over the cap, no credits will be added and we will refund the payment in full\./);
+    /held balance including reservations is capped at USD 12/);
   assert.match(PREPAID_CONSENT_TEXT,
-    /losing both loses access to the balance\. If you give us an email for recovery, we store it only to restore access to your balance\./);
+    /Losing the session and both recovery methods may lose access to the balance/);
   assert.match(PREPAID_CONSENT_TEXT,
-    /Refunds are started automatically; your bank may take 5–10 business days to show it\. If the automatic refund fails, we will refund you manually within 3 business days\./);
+    /automatic refund is attempted; a failed refund requires operator attention/);
+  assert.doesNotMatch(PREPAID_CONSENT_TEXT, /business days/);
 });
 
 test('screenshot browserHtml respects editable paid read limit; image unaffected', async () => {
   const { fetchUrlScreenshot } = require('../lib/billing/zyte');
-  const shot = Buffer.alloc(4096, 7).toString('base64');
+  const shot = Buffer.concat([Buffer.from([0xff, 0xd8]), Buffer.alloc(4092, 7),
+    Buffer.from([0xff, 0xd9])]).toString('base64');
   const html = 'x'.repeat(600 * 1024) + '<title>Late</title>';
   const fetchImpl = async (url, init) => {
     const req = JSON.parse(init.body);

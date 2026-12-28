@@ -8,7 +8,7 @@ const { checkAccounting, accountingCheckAllowed } = require('../scripts/billing-
 const { runRecoveryFixtures } = require('../scripts/billing-recovery-check');
 
 test('hosted accounting fixtures require exact staging identity and all spending gates off', () => {
-  const env = { PROBE_STAGING: '1', PAID_INFRA_ENABLED: '0',
+  const env = { NODE_ENV: 'test', PROBE_ENVIRONMENT: 'staging', PROBE_STAGING: '1', PAID_INFRA_ENABLED: '0',
     PAID_WORKER_ENABLED: '0', PAID_MONEY_PATH_VERIFIED: '0' };
   assert.equal(accountingCheckAllowed(env), true);
   for (const name of Object.keys(env)) {
@@ -16,7 +16,9 @@ test('hosted accounting fixtures require exact staging identity and all spending
     assert.equal(accountingCheckAllowed({ ...env, [name]: name === 'PROBE_STAGING' ? '0' : '1' }), false);
   }
   assert.equal(accountingCheckAllowed({ ...env, RENDER: 'true', RENDER_SERVICE_NAME: 'probe' }), false);
-  assert.equal(accountingCheckAllowed({ ...env, RENDER: 'true', RENDER_SERVICE_NAME: 'probe-staging' }), true);
+  assert.equal(accountingCheckAllowed({ ...env, RENDER: 'true', RENDER_SERVICE_NAME: 'probe-staging', RENDER_GIT_COMMIT: 'a'.repeat(40) }), true);
+  assert.equal(accountingCheckAllowed({ ...env, PROBE_ENVIRONMENT: 'production', PROBE_STAGING: undefined,
+    RENDER: '1', RENDER_SERVICE_NAME: 'probe', RENDER_GIT_COMMIT: 'a'.repeat(40) }), false);
 });
 
 test('accounting preflight refuses populated ledgers and competing runs without writes', async () => {
@@ -50,8 +52,14 @@ test('real local PostgreSQL: cap race, durable recovery, reconciliation and webh
   const url = new URL(localUri);
   assert.ok(['localhost', '127.0.0.1', '[::1]'].includes(url.hostname), 'Remote databases are forbidden in this test.');
   assert.match(url.pathname, /^\/probe_billing_test_[a-z0-9_]+$/, 'Use a dedicated test database.');
-  const settings = { PROBE_STAGING: '1', PAID_INFRA_ENABLED: '0', PAID_WORKER_ENABLED: '0',
-    PAID_MONEY_PATH_VERIFIED: '0', PAID_USD_MONEY_PATH_VERIFIED: '0' };
+  // Brief G: claimJob fail-closes when suppression is unconfigured, so
+  // this gate configures an explicit empty fixture list (nobody
+  // suppressed) instead of weakening the claim-time check. The hosted
+  // accounting check keeps using the real environment and still fails
+  // closed there if suppression is missing.
+  const settings = { NODE_ENV: 'test', PROBE_ENVIRONMENT: 'staging', PROBE_STAGING: '1', PAID_INFRA_ENABLED: '0', PAID_WORKER_ENABLED: '0',
+    PAID_MONEY_PATH_VERIFIED: '0', PAID_USD_MONEY_PATH_VERIFIED: '0',
+    SUPPRESSION_HMAC_KEY: 'fixture-only-key', SUPPRESSION_HASHES: '', SUPPRESSION_FILE: '' };
   const previous = Object.fromEntries(Object.keys(settings).map(name => [name, process.env[name]]));
   Object.assign(process.env, settings);
   t.after(() => Object.entries(previous).forEach(([name, value]) => {

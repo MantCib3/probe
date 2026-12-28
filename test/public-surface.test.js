@@ -62,7 +62,7 @@ test('static server never serves private repository files (GET and HEAD)', t => 
 
 test('static server still serves every public page and asset (GET and HEAD agree)', () => {
   const publicPaths = [
-    '/', '/privacy', '/roadmap', '/blog', '/script.min.js', '/roadmap.min.js', '/styles.min.css',
+    '/', '/privacy', '/terms', '/roadmap', '/blog', '/script.min.js', '/roadmap.min.js', '/styles.min.css',
     '/editorial.min.css', '/sites.json', '/robots.txt', '/sitemap.xml', '/llms.txt',
     '/favicon.svg', '/.well-known/security.txt', '/social/probe-blog.png',
   ];
@@ -70,6 +70,26 @@ test('static server still serves every public page and asset (GET and HEAD agree
     assert.equal(get(pathname).statusCode, 200, `GET ${pathname}`);
     assert.equal(head(pathname).statusCode, 200, `HEAD ${pathname}`);
   }
+});
+
+test('terms route serves the prepaid terms and refund policy', () => {
+  const response = get('/terms');
+  assert.equal(response.statusCode, 200);
+  assert.match(String(response.body), /USD 5 pack provides 100 credits after verified payment/);
+  for (const phrase of ['disabled by default', 'invite-only beta', 'Stripe test mode',
+    'no automated change-of-mind refund window', 'Admission off:', 'Checkout off:',
+    'Capture off:', 'Hard-source service off:', 'operator reconciliation',
+    'expire after 90 days', 'device and browser profile may see them',
+    'Stripe may retain identity and payment records', 'pseudonymous references, consent and a credit ledger',
+    'store it only to restore access to your balance']) {
+    assert.ok(String(response.body).includes(phrase), phrase);
+  }
+  assert.match(String(response.body), /laws of Queensland, Australia/);
+  assert.match(String(response.body), /Credits have no programmed expiry/);
+  assert.doesNotMatch(String(response.body), /Within 14 days of purchase|within 3 business days/);
+  assert.match(String(response.body), /at least 18 years old/);
+  assert.doesNotMatch(String(response.body), /OPERATOR TO CONFIRM|support@usernameprobe\.com/);
+  assert.equal(head('/terms').statusCode, 200);
 });
 
 async function internalListener(t) {

@@ -17,22 +17,44 @@ function fixture(t, limit = 1000) {
   return file;
 }
 
-function reserveInChild(file, host) {
+function fixedClock() {
+  return {
+    wall: Date.now(),
+    monotonic: Number(process.hrtime.bigint() / 1000000n),
+  };
+}
+
+function reserveInChild(file, host, clock) {
   const modulePath = path.resolve(__dirname, '../tools/guarded-census-budget.js');
   const code = `try {
-    require(process.argv[1]).openBudget(process.argv[2]).reserve(process.argv[3]);
-    process.stdout.write('reserved');
+    const clock = process.argv[4] ? {
+      now: () => Number(process.argv[4]),
+      tick: () => Number(process.argv[5]),
+      bootId: () => 'concurrency-test-boot',
+    } : undefined;
+    require(process.argv[1]).openBudget(process.argv[2], clock).reserve(process.argv[3]);
+    process.stdout.write(JSON.stringify({ result: 'reserved' }));
   } catch (error) {
-    process.stdout.write(error.code || 'error');
+    const causes = [];
+    for (let current = error; current && causes.length < 6; current = current.cause) {
+      causes.push({ name: current.name, code: current.code || null, message: current.message });
+    }
+    process.stdout.write(JSON.stringify({ result: error.code || 'error', causes }));
   }`;
   return new Promise((resolve, reject) => {
-    const child = spawn(process.execPath, ['-e', code, modulePath, file, host], { stdio: ['ignore', 'pipe', 'pipe'] });
+    const args = ['-e', code, modulePath, file, host];
+    if (clock) args.push(String(clock.wall), String(clock.monotonic));
+    const child = spawn(process.execPath, args, { stdio: ['ignore', 'pipe', 'pipe'] });
     let output = '';
     let stderr = '';
     child.stdout.on('data', chunk => { output += chunk; });
     child.stderr.on('data', chunk => { stderr += chunk; });
     child.on('error', reject);
-    child.on('exit', code => code === 0 ? resolve(output) : reject(new Error(stderr)));
+    child.on('close', (code, signal) => {
+      if (code !== 0) return reject(new Error(`Child closed with code ${code} (signal ${signal}); stdout=${output}; stderr=${stderr}`));
+      try { resolve(JSON.parse(output)); }
+      catch (error) { reject(new Error(`Child returned invalid result; stdout=${output}; stderr=${stderr}`, { cause: error })); }
+    });
   });
 }
 
@@ -89,32 +111,53 @@ test('missing, replaced, corrupt or unsafe budget files fail closed', t => {
 
 test('concurrent processes atomically share the same host cap', async t => {
   const file = fixture(t);
-  const results = await Promise.all(Array.from({ length: 12 }, () => reserveInChild(file, 'shared.example')));
-  assert.equal(results.filter(result => result === 'reserved').length, 6);
-  assert.equal(results.filter(result => result === 'staging_guard_request_cap').length, 6);
-  assert.throws(() => openBudget(file).reserve('shared.example'), { code: 'staging_guard_request_cap' });
+  const clock = fixedClock();
+  const results = await Promise.all(Array.from({ length: 12 }, () => reserveInChild(file, 'shared.example', clock)));
+  const outcomes = results.map(result => result.result);
+  const unexpected = results.map((result, index) => ({ index, ...result }))
+    .filter(result => !['reserved', 'staging_guard_request_cap'].includes(result.result));
+  t.diagnostic(`host-cap child outcomes: ${JSON.stringify(outcomes)}`);
+  if (unexpected.length) t.diagnostic(`unexpected child details: ${JSON.stringify(unexpected)}`);
+  assert.equal(outcomes.filter(result => result === 'reserved').length, 6);
+  assert.equal(outcomes.filter(result => result === 'staging_guard_request_cap').length, 6);
+  assert.deepEqual(unexpected, []);
+  assert.throws(() => openBudget(file, {
+    now: () => clock.wall,
+    tick: () => clock.monotonic,
+    bootId: () => 'concurrency-test-boot',
+  }).reserve('shared.example'), { code: 'staging_guard_request_cap' });
 });
 
 test('concurrent processes atomically share the lifetime campaign cap across hosts', async t => {
   const file = fixture(t, 3);
-  const results = await Promise.all(Array.from({ length: 10 }, (_, i) => reserveInChild(file, `host${i}.example`)));
-  assert.equal(results.filter(result => result === 'reserved').length, 3);
-  assert.equal(results.filter(result => result === 'staging_guard_request_cap').length, 7);
+  const clock = fixedClock();
+  const results = await Promise.all(Array.from({ length: 10 }, (_, i) => reserveInChild(file, `host${i}.example`, clock)));
+  const outcomes = results.map(result => result.result);
+  assert.equal(outcomes.filter(result => result === 'reserved').length, 3);
+  assert.equal(outcomes.filter(result => result === 'staging_guard_request_cap').length, 7);
+  assert.deepEqual(results.filter(result => !['reserved', 'staging_guard_request_cap'].includes(result.result)), []);
 });
 
 test('the 1500-request campaign stops exactly at its limit under concurrent final reservations', async t => {
   const file = fixture(t, 1500);
-  openBudget(file).reserve('initial.example');
+  const clock = fixedClock();
+  openBudget(file, {
+    now: () => clock.wall,
+    tick: () => clock.monotonic,
+    bootId: () => 'concurrency-test-boot',
+  }).reserve('initial.example');
   const db = new DatabaseSync(file);
   try {
     db.prepare(`WITH RECURSIVE prior(n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM prior WHERE n < 1498)
       INSERT INTO reservations (host, reserved_at) SELECT 'previous.example', ? FROM prior`)
-      .run(Date.now() - 7_200_000);
+      .run(clock.wall - 7_200_000);
   } finally { db.close(); }
   assert.equal(openBudget(file).status().used, 1499);
-  const results = await Promise.all(Array.from({ length: 8 }, (_, i) => reserveInChild(file, `final${i}.example`)));
-  assert.equal(results.filter(result => result === 'reserved').length, 1);
-  assert.equal(results.filter(result => result === 'staging_guard_request_cap').length, 7);
+  const results = await Promise.all(Array.from({ length: 8 }, (_, i) => reserveInChild(file, `final${i}.example`, clock)));
+  const outcomes = results.map(result => result.result);
+  assert.equal(outcomes.filter(result => result === 'reserved').length, 1);
+  assert.equal(outcomes.filter(result => result === 'staging_guard_request_cap').length, 7);
+  assert.deepEqual(results.filter(result => !['reserved', 'staging_guard_request_cap'].includes(result.result)), []);
   assert.deepEqual(openBudget(file).status(), { requestLimit: 1500, used: 1500, remaining: 0 });
 });
 
