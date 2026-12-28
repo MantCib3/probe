@@ -49,7 +49,36 @@
     const list = document.getElementById('usernameVariantsList');
     if (!input || !button || !list) return;
 
-    input.addEventListener('input', () => { list.replaceChildren(); });
+    const help = document.getElementById('usernameVariantsHelp');
+    let disclosure = document.getElementById('usernameVariantsDisclosure');
+    let summary = disclosure?.querySelector('summary');
+    if (!disclosure) {
+      disclosure = document.createElement('details');
+      disclosure.id = 'usernameVariantsDisclosure';
+      summary = document.createElement('summary');
+      summary.textContent = 'Unprobed spelling leads';
+      disclosure.append(summary);
+      const container = button.parentNode;
+      container.insertBefore(disclosure, button);
+    }
+    if (!summary) {
+      summary = document.createElement('summary');
+      summary.textContent = 'Unprobed spelling leads';
+      disclosure.prepend(summary);
+    }
+    disclosure.append(button);
+    if (help) disclosure.append(help);
+    disclosure.append(list);
+    summary.textContent = 'Unprobed spelling leads';
+    disclosure.open = false;
+    button.textContent = 'Generate spelling leads';
+    if (help) {
+      help.textContent = 'These are unprobed spelling leads only. Generate up to 24 by changing separators, joining parts, or removing existing digits. Choose each lead separately to fill the search field; it is not checked unless you start a scan.';
+    }
+
+    input.addEventListener('input', () => {
+      list.replaceChildren();
+    });
     button.addEventListener('click', () => {
       list.replaceChildren();
       const variants = usernameVariants(input.value).filter(value => value.length <= input.maxLength);

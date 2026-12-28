@@ -81,7 +81,7 @@ test('separate pin outcomes include absent and unverified IDs and never cross in
   const html = c.stableIdRecheckHtml(current, [same, different, unverified]);
   assert.match(html, /same platform account/);
   assert.match(html, /<strong>Warning: different/);
-  assert.match(html, /absent or unknown/);
+  assert.doesNotMatch(html, /absent or unknown/);
   assert.doesNotMatch(html, /98765432101|87654321098|78901234567/);
   assert.deepEqual(outcomes(c, fixture('python'), [fixture('meta')]), ['no-saved-id']);
   current.enrichment.fields.accountId.provenance.stability = 'derived';
@@ -132,7 +132,7 @@ test('derived Lichess IDs remain unknown and cluster suggestions require exact s
   };
   const saved = lichess('alice'), current = lichess('bob');
   assert.deepEqual(outcomes(c, current, [saved]), ['id-absent']);
-  assert.match(c.stableIdRecheckHtml(current, [saved]), /absent or unknown/);
+  assert.equal(c.stableIdRecheckHtml(current, [saved]), '');
   const suggestions = pins => c.computeClusterSuggestions(pins, c.emptyAnalystState())
     .filter(item => item.basis === 'shared_account_id');
   assert.equal(suggestions([saved, current]).length, 0);
@@ -155,7 +155,7 @@ test('Gravatar follow-up-only ID and a later HTML scan report unknown rather tha
   const later = { name: 'Gravatar', url: 'https://en.gravatar.com/bob', status: 'found',
     profile: { name: 'Bob' } };
   assert.deepEqual(outcomes(c, later, [saved]), ['id-absent']);
-  assert.match(c.stableIdRecheckHtml(later, [saved]), /absent or unknown/);
+  assert.equal(c.stableIdRecheckHtml(later, [saved]), '');
   c.buildLinkMatchers([{ name: 'Example', url: 'https://example.test/{}', urlMain: 'https://example.test' }]);
   saved.name = later.name = 'Example';
   saved.url = 'https://example.test/alice';

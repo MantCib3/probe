@@ -673,6 +673,8 @@ function notifyRecursiveScanStarted() {
   recursiveActiveRun = null;
   const panel = document.getElementById('recursiveExpansionPanel');
   if (panel) panel.hidden = true;
+  const disclosure = document.getElementById('recursiveExpansionDisclosure');
+  if (disclosure) disclosure.open = false;
   document.getElementById('recursiveExpansionCandidates')?.replaceChildren();
   const manual = document.getElementById('recursiveExpansionManual');
   if (manual) manual.value = '';
@@ -709,6 +711,18 @@ function notifyRecursiveScanComplete(username, generation = recursiveBaseScanGen
 function initRecursiveExpansionUI() {
   const panel = document.getElementById('recursiveExpansionPanel');
   if (!panel) return;
+  if (!document.getElementById('recursiveExpansionDisclosure')) {
+    const disclosure = document.createElement('details');
+    disclosure.id = 'recursiveExpansionDisclosure';
+    disclosure.className = 'recursive-expansion-disclosure';
+    const summary = document.createElement('summary');
+    summary.textContent = 'Optional follow-up: explore linked username clues';
+    const content = document.createElement('div');
+    content.className = 'recursive-expansion-disclosure-content';
+    while (panel.firstChild) content.append(panel.firstChild);
+    disclosure.append(summary, content);
+    panel.append(disclosure);
+  }
   panel.hidden = true;
   document.getElementById('recursiveExpansionManual')?.addEventListener('input', recursiveRenderManualLead);
   document.getElementById('recursiveExpansionStop')?.addEventListener('click', stopRecursiveExpansion);

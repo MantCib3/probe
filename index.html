@@ -131,9 +131,12 @@
         <button class="btn btn-primary" id="scanBtn">SCAN</button>
       </div>
       <div class="username-variants">
-        <button type="button" class="btn" id="usernameVariantsButton" aria-describedby="usernameVariantsHelp">Other spellings to try (username variants)</button>
-        <p id="usernameVariantsHelp">These guesses are leads only — other spellings of the same username, not other people. Finding a variant does not show that accounts belong to the same person. Up to 24 unique leads swap, add or remove separators, join parts, or strip existing leading or trailing digits; no new names, years or locations are added. Choose a lead to fill the search field, then scan it separately if you wish.</p>
-        <ul id="usernameVariantsList" aria-live="polite"></ul>
+        <details id="usernameVariantsDisclosure">
+          <summary>Unprobed spelling leads</summary>
+          <p id="usernameVariantsHelp">These are unprobed spelling leads only. Generate up to 24 by changing separators, joining parts, or removing existing digits. Choose each lead separately to fill the search field; it is not checked unless you start a scan.</p>
+          <button type="button" class="btn" id="usernameVariantsButton" aria-describedby="usernameVariantsHelp">Other spellings to try (username variants)</button>
+          <ul id="usernameVariantsList" aria-live="polite"></ul>
+        </details>
       </div>
       <!-- Engine wave is subscription-only; toggle hidden until billing gates it. -->
       <label class="toggle-label" hidden>
@@ -307,22 +310,27 @@
       </div>
 
       <section id="recursiveExpansionPanel" class="recursive-expansion-panel" aria-labelledby="recursiveExpansionHeading" hidden>
-        <h2 id="recursiveExpansionHeading">Explore linked username clues</h2>
-        <p>Optional, separate follow-up after this scan. A fresh decision is required for every lead: discovered leads are not checked until you confirm that specific lead using its “Check this lead” button. Each confirmation checks only that one lead; anything it discovers is shown unprobed and needs its own confirmation. A lead is not proof of the same person. Former handles may now belong to someone else. Each hop can attach to the wrong account; deeper leads are less reliable. This does not change the scan, its counts, verdicts, or standard exports.</p>
-        <p>Request budget: up to 600 source requests, at most 10 per host; at most 10 usernames in total, following links at most 2 steps out and at most 5 new usernames at each step (10 nodes, depth 2, breadth 5), and five minutes maximum runtime (server-enforced). No paid credits are used. A source may involve zero, one, or multiple requests.</p>
-        <p>Each lead check is separate and subject to the time and request limits, depth, breadth and node caps, suppression, source restrictions, and rate limits. Unchecked leads are unknown, not absent. There is no “check all” action.</p>
-        <p id="recursiveExpansionEstimate" role="status" aria-live="polite"></p>
-        <div id="recursiveExpansionCandidates" class="recursive-expansion-candidates"></div>
-        <label for="recursiveExpansionManual">Enter one spelling you confirmed yourself (optional; it appears as an unprobed lead)</label>
-        <input id="recursiveExpansionManual" maxlength="50" autocomplete="off" spellcheck="false">
-        <div class="recursive-expansion-actions">
-          <button type="button" class="btn" id="recursiveExpansionStop" hidden>Stop follow-up check</button>
-          <button type="button" class="btn" id="recursiveExpansionExport" hidden>Export follow-up results (separate recursive JSON)</button>
-        </div>
-        <p id="recursiveExpansionDenominator" role="status" aria-live="polite"></p>
-        <p id="recursiveExpansionProgress" role="status" aria-live="polite"></p>
-        <p id="recursiveExpansionStatus" role="status" aria-live="polite"></p>
-        <div id="recursiveExpansionNodes" class="recursive-expansion-nodes" aria-live="polite"></div>
+        <details id="recursiveExpansionDisclosure" class="recursive-expansion-disclosure">
+          <summary>Optional follow-up: explore linked username clues</summary>
+          <div class="recursive-expansion-disclosure-content">
+            <h2 id="recursiveExpansionHeading">Explore linked username clues</h2>
+            <p>Optional, separate follow-up after this scan. A fresh decision is required for every lead: discovered leads are not checked until you confirm that specific lead using its “Check this lead” button. Each confirmation checks only that one lead; anything it discovers is shown unprobed and needs its own confirmation. A lead is not proof of the same person. Former handles may now belong to someone else. Each hop can attach to the wrong account; deeper leads are less reliable. This does not change the scan, its counts, verdicts, or standard exports.</p>
+            <p>Request budget: up to 600 source requests, at most 10 per host; at most 10 usernames in total, following links at most 2 steps out and at most 5 new usernames at each step (10 nodes, depth 2, breadth 5), and five minutes maximum runtime (server-enforced). No paid credits are used. A source may involve zero, one, or multiple requests.</p>
+            <p>Each lead check is separate and subject to the time and request limits, depth, breadth and node caps, suppression, source restrictions, and rate limits. Unchecked leads are unknown, not absent. There is no “check all” action.</p>
+            <p id="recursiveExpansionEstimate" role="status" aria-live="polite"></p>
+            <div id="recursiveExpansionCandidates" class="recursive-expansion-candidates"></div>
+            <label for="recursiveExpansionManual">Enter one spelling you confirmed yourself (optional; it appears as an unprobed lead)</label>
+            <input id="recursiveExpansionManual" maxlength="50" autocomplete="off" spellcheck="false">
+            <div class="recursive-expansion-actions">
+              <button type="button" class="btn" id="recursiveExpansionStop" hidden>Stop follow-up check</button>
+              <button type="button" class="btn" id="recursiveExpansionExport" hidden>Export follow-up results (separate recursive JSON)</button>
+            </div>
+            <p id="recursiveExpansionDenominator" role="status" aria-live="polite"></p>
+            <p id="recursiveExpansionProgress" role="status" aria-live="polite"></p>
+            <p id="recursiveExpansionStatus" role="status" aria-live="polite"></p>
+            <div id="recursiveExpansionNodes" class="recursive-expansion-nodes" aria-live="polite"></div>
+          </div>
+        </details>
       </section>
 
     </div>
@@ -488,142 +496,155 @@
       <div class="sp-detach-bar" id="spDetachBar">
         <span class="np-drag-icon">⋯</span>
       </div>
-      <input class="np-title-input" id="npTitle" type="text" placeholder="Title…" spellcheck="false" autocomplete="off" aria-label="Case note title">
       <div class="np-format-bar">
         <button class="np-fmt-btn" id="npFmtBold" title="Bold"><b>B</b></button>
         <button class="np-fmt-btn" id="npFmtUnder" title="Underline"><u>U</u></button>
         <button class="np-fmt-btn" id="npFmtBullet" title="Bullet list">•</button>
         <span class="np-fmt-sep"></span>
-        <button class="np-fmt-btn np-export-btn" id="npExportBtn" title="Export notes as markdown" aria-label="Export notes as markdown">↓</button>
-        <button class="np-fmt-btn" id="npExportBundleBtn" title="Export case bundle" aria-label="Export case bundle">⇩</button>
-        <button class="np-fmt-btn" id="npImportBundleBtn" title="Import case bundle" aria-label="Import case bundle">⇧</button>
-        <input type="file" id="npBundleFile" accept=".json,application/json" hidden>
         <button class="np-icon-btn" id="notepadDetachBtn" title="Detach from edge">⊞</button>
         <button class="np-icon-btn" id="notepadCloseBtn" title="Close">✕</button>
       </div>
       <div id="npCaseWarning" role="alert" aria-live="assertive" class="np-case-warning" style="display:none"></div>
-      <div class="np-editor" id="npEditor" contenteditable="true" spellcheck="false" role="textbox" aria-label="Case notes" aria-multiline="true"></div>
-      <section class="np-analyst-section" aria-labelledby="npRequirementHeading">
-        <h3 class="np-pins-label" id="npRequirementHeading">What you need to decide (requirement)</h3>
-        <form class="np-analyst-form" id="npRequirement">
-          <label>Decision to make<input id="npReqDecision" type="text" maxlength="1000" placeholder="What decision will this help you make?…"></label>
-          <label>Deadline<input id="npReqDeadline" type="date"></label>
-          <label>When to stop (stop criteria)<input id="npReqStop" type="text" maxlength="2000" placeholder="When will you stop?…"></label>
-          <button id="npReqSave" type="submit">Save what you need to decide</button>
-        </form>
-      </section>
-      <section class="np-analyst-section" aria-label="Compare possible explanations worksheet (ACH)">
-        <details id="npAchSection">
-          <summary>Compare possible explanations (analysis of competing hypotheses, ACH)</summary>
-          <p class="np-analyst-note">Rate how each saved item (pin) fits each possible explanation (hypothesis). Your ratings are working notes, not a verdict. Status evidence applies only to a source's status and does not show that accounts belong to the same person.</p>
-          <div id="npAchWorksheet"></div>
-          <button type="button" class="np-capture-dl" id="npAchClear">Clear worksheet</button>
-        </details>
-      </section>
-      <section class="np-analyst-section">
-        <details id="npPivotLeads" open>
-          <summary>Other accounts to check (pivot leads)</summary>
-          <p class="np-analyst-note">Possible other accounts and links, worked out in this browser from saved profile details (captured profile fields). A lead does not assert the same person or account and does not change any verdict. Scanning a username (handle) starts a new scan and replaces current results; pins are kept.</p>
-          <p class="np-analyst-note">Checking linked pages (resolve links) fetches up to 12 public pages linked from saved profiles (pins). Nothing is fetched until you click.</p>
-          <button type="button" id="npResolveLinks">Check linked pages (resolve links)</button>
-          <p id="npResolveLinksStatus" aria-live="polite"></p>
-          <div id="npPivotLeadsList"></div>
-        </details>
-      </section>
-      <div id="turnstileContainerAux"></div>
-      <section class="np-analyst-section" id="npArchiveSection" hidden>
-        <details open>
-          <summary>Old saved copies of pages — clues only (archived public captures)</summary>
-          <p class="np-analyst-note">One request to the Wayback public index per selected saved profile (pin), at most 20 returned items. Public/indexed only, never all — we do not know how many exist in total (denominator unknown). Returned-item counts do not establish independent corroboration or one person. Old copies do not change verdicts or show the current state. Some sensitive sites are hidden from this list (suppressed).</p>
-          <label>Saved profile (pin) <select id="npArchivePin"></select></label>
-          <label>Exact username (handle) <input id="npArchiveHandle" maxlength="50" autocomplete="off"></label>
-          <label><input type="checkbox" id="npArchiveOverride"> Show this sensitive site anyway, for this session only (explicit override)</label>
-          <button type="button" id="npArchiveLookup">Look up old saved copies</button>
-          <p id="npArchiveStatus" aria-live="polite"></p>
-          <div id="npArchiveList"></div>
-          <div id="npIndexedStatus" aria-live="polite"></div>
-          <button type="button" id="npIndexedLookup">Search public pages found by search engines (indexed public activity) · 8 requests maximum</button>
-          <div id="npIndexedList"></div>
-          <p class="np-analyst-note">Search one Bing index page for a Found X or Instagram profile. Snippets are index-only, incomplete clues, not first-party activity or proof of authorship. Results are unscored Tier B, with unknown total; they stay with the local pin. A robots policy check and security check are required.</p>
-          <label for="npSelectedIndexedPin">Found X or Instagram pin</label>
-          <select id="npSelectedIndexedPin"></select>
-          <button type="button" id="npSelectedIndexedLookup">Search one indexed page</button>
-          <p id="npSelectedIndexedStatus" aria-live="polite"></p>
-        </details>
-      </section>
-      <section class="np-analyst-section">
-        <details id="npContentClues" open>
-          <summary>Matching words and pictures (content &amp; image clues)</summary>
-          <p class="np-analyst-note">Worked out from saved profile text and picture links (captured profile text and picture references). Same picture reference ≠ same image content ≠ same person. Avatar images are fetched only when you click Compare profile pictures (avatar images), for up to 12 unique picture and profile URL pairs; visual similarity is not face recognition. Clues do not assert the same account or change any verdict.</p>
-          <button type="button" id="npCompareAvatars">Compare profile pictures (avatar images)</button>
-          <p id="npCompareAvatarsStatus" aria-live="polite"></p>
-          <div id="npContentCluesList"></div>
-        </details>
-      </section>
-      <section class="np-analyst-section">
-        <details id="npAuthoredActivity" hidden>
-          <summary>Public posts by this account (authored-activity clues)</summary>
-          <p class="np-analyst-note">Only when you ask, and only for a saved (pinned), Found Discourse, Reddit, Hacker News or GitHub profile. Public/indexed only, never all; at most 25 returned items per request. Returned-item counts do not establish independent corroboration or one person. Results stay in this browser and case export. These are supporting clues only (Tier B observations), not proof of identity and never affect a verdict. Some sensitive sites are hidden (suppressed); site crawling rules (robots), per-site limits and the extra security check apply. An initial access-policy check may require you to request activity again.</p>
-          <label for="npDiscoursePinSelect">Saved public profile (pinned)</label>
-          <select id="npDiscoursePinSelect"></select>
-          <button type="button" id="npFetchDiscourseActivity">Fetch public posts (authored activity)</button>
-          <p id="npDiscourseActivityStatus" aria-live="polite"></p>
-          <div id="npDiscourseActivityList"></div>
-        </details>
-      </section>
-      <section class="np-analyst-section">
-        <details id="npNextProbe">
-          <summary>What to check next (next probe)</summary>
-          <p class="np-analyst-note">Suggested next manual checks, ordered by how much a result could change the picture. PROBE does not fetch or open these sources; opening a source is a visit from your browser and may be visible to that source. The order is a rough guide (heuristic), not a probability that an account exists.</p>
-          <div id="npNextProbeList"></div>
-          <div id="npNextProbeTasks"></div>
-          <details><summary>Dismissed recommendations</summary><div id="npNextProbeDismissals"></div></details>
-        </details>
-      </section>
-      <section class="np-analyst-section">
-        <details id="npClusters">
-          <summary>Groups that may share one source (independence clusters)</summary>
-          <p class="np-analyst-note">These groups record which saved items (pins) may come from the same origin, so supporting evidence (corroboration) is not counted twice. A cluster does not assert the same person or account. Mark a saved item as independent by giving it its own group (cluster).</p>
-          <div id="npClusterSummary"></div>
-          <div id="npClusterList"></div>
-          <div id="npClusterSuggestions"></div>
-          <details><summary>Dismissed suggestions</summary><div id="npClusterSuggestionDismissals"></div></details>
-        </details>
-      </section>
-      <section class="np-analyst-section">
-        <details id="npHandling">
-          <summary>Sharing rules (handling)</summary>
-          <p class="np-analyst-note">These markings are sharing instructions (handling) for exports from this browser. They do not encrypt or protect data. Unmarked does not mean cleared to share.</p>
-          <label>Sharing rule for this case (case handling)
-            <select id="npCaseHandling">
-              <option value="">Not marked (unmarked)</option>
-              <option value="shareable">Shareable</option>
-              <option value="share_with_conditions">Share with conditions</option>
-              <option value="local_only">Local only</option>
-            </select>
-          </label>
-          <label id="npCaseHandlingNoteLabel">Conditions<input id="npCaseHandlingNote" maxlength="500"></label>
-          <div id="npHandlingSummary"></div>
-          <div id="npExportCheckpoint" class="np-export-checkpoint" aria-live="polite"></div>
-        </details>
-      </section>
-      <section class="np-analyst-section" id="npAnalystLogSection" aria-labelledby="npAnalystLogHeading">
-        <h3 class="np-pins-label" id="npAnalystLogHeading">Your notes log (analyst log) <span id="npActionCount">0</span></h3>
-        <div class="np-analyst-log" id="npActionLog"></div>
-        <div class="np-analyst-actions"><button type="button" id="npAnnotateCase">Add case note to log</button></div>
-        <p class="np-analyst-note">Your ratings and decisions about saved items (grades and dispositions) are your judgements. They do not change PROBE verdicts. Reverting an action for a removed pin records the revert but does not restore the pin.</p>
-      </section>
-      <div class="np-pins-section">
-        <span class="np-pins-label">saved items (pinned) <span id="npPinCount">0</span></span>
-        <div class="np-pins" id="npPins"><span class="np-empty">No pins yet</span></div>
-        <button class="np-capture-dl" id="npClearSaved" style="display:none">Clear saved items, page copies &amp; notes (pins, captures, analyst work)</button>
-        <p class="np-storage-note" role="note">Your notes and saved items (analyst work) are saved in this browser. Screenshots are limited to about 2 megabytes (MiB) each. The oldest screenshots may be removed toward a soft 25-megabyte (MiB) target; profile details (metadata) can exceed it. Browser storage failures show a visible warning; export the case bundle for metadata and notes, and download screenshots separately.</p>
-        <div id="npCapturesSection" style="display:none"><span class="np-pins-label">saved page copies (captures) <span id="npCaptureCount">0</span></span><div id="npCaptures"></div></div>
-        <div class="np-url-row">
-          <input class="np-url-input" id="npUrlInput" type="url" placeholder="+ paste URL to pin" autocomplete="off" aria-label="URL to pin">
-          <button class="np-url-btn" id="npAddUrl" title="Add" aria-label="Add pinned URL">↵</button>
+      <details class="np-workspace-group" id="npQuestionGroup">
+        <summary>Question</summary>
+        <div class="np-workspace-group-content">
+          <input class="np-title-input" id="npTitle" type="text" placeholder="Title…" spellcheck="false" autocomplete="off" aria-label="Case note title">
+          <div class="np-editor" id="npEditor" contenteditable="true" spellcheck="false" role="textbox" aria-label="Case notes" aria-multiline="true"></div>
+          <section class="np-analyst-section" aria-labelledby="npRequirementHeading">
+            <h3 class="np-pins-label" id="npRequirementHeading">What you need to decide (requirement)</h3>
+            <form class="np-analyst-form" id="npRequirement">
+              <label>Decision to make<input id="npReqDecision" type="text" maxlength="1000" placeholder="What decision will this help you make?…"></label>
+              <label>Deadline<input id="npReqDeadline" type="date"></label>
+              <label>When to stop (stop criteria)<input id="npReqStop" type="text" maxlength="2000" placeholder="When will you stop?…"></label>
+              <button id="npReqSave" type="submit">Save what you need to decide</button>
+            </form>
+          </section>
         </div>
-      </div>
+      </details>
+      <details class="np-workspace-group" id="npPinsGroup">
+        <summary>Evidence pins</summary>
+        <div class="np-workspace-group-content">
+          <div class="np-pins-section">
+            <span class="np-pins-label">saved items (pinned) <span id="npPinCount">0</span></span>
+            <div class="np-pins" id="npPins"><span class="np-empty">No pins yet</span></div>
+            <button class="np-capture-dl" id="npClearSaved" style="display:none">Clear saved items, page copies &amp; notes (pins, captures, analyst work)</button>
+            <p class="np-storage-note" role="note">Your notes and saved items (analyst work) are saved in this browser. Screenshots are limited to about 2 megabytes (MiB) each. The oldest screenshots may be removed toward a soft 25-megabyte (MiB) target; profile details (metadata) can exceed it. Browser storage failures show a visible warning; export the case bundle for metadata and notes, and download screenshots separately.</p>
+            <div id="npCapturesSection" style="display:none"><span class="np-pins-label">saved page copies (captures) <span id="npCaptureCount">0</span></span><div id="npCaptures"></div></div>
+            <div class="np-url-row">
+              <input class="np-url-input" id="npUrlInput" type="url" placeholder="+ paste URL to pin" autocomplete="off" aria-label="URL to pin">
+              <button class="np-url-btn" id="npAddUrl" title="Add" aria-label="Add pinned URL">↵</button>
+            </div>
+          </div>
+        </div>
+      </details>
+      <details class="np-workspace-group" id="npEvidenceGroup">
+        <summary>More evidence actions</summary>
+        <div class="np-workspace-group-content">
+          <section class="np-analyst-section">
+            <details id="npPivotLeads">
+              <summary>Other accounts to check (pivot leads)</summary>
+              <p class="np-analyst-note">Possible other accounts and links, worked out in this browser from saved profile details (captured profile fields). A lead does not assert the same person or account and does not change any verdict. Scanning a username (handle) starts a new scan and replaces current results; pins are kept.</p>
+              <p class="np-analyst-note">Checking linked pages (resolve links) fetches up to 12 public pages linked from saved profiles (pins). Nothing is fetched until you click.</p>
+              <button type="button" id="npResolveLinks">Check linked pages (resolve links)</button>
+              <p id="npResolveLinksStatus" aria-live="polite"></p>
+              <div id="npPivotLeadsList"></div>
+            </details>
+          </section>
+          <div id="turnstileContainerAux"></div>
+          <section class="np-analyst-section" id="npArchiveSection" hidden>
+            <details id="npArchiveDetails">
+              <summary>Old saved copies of pages — clues only (archived public captures)</summary>
+              <p class="np-analyst-note">One request to the Wayback public index per selected saved profile (pin), at most 20 returned items. Public/indexed only, never all — we do not know how many exist in total (denominator unknown). Returned-item counts do not establish independent corroboration or one person. Old copies do not change verdicts or show the current state. Some sensitive sites are hidden from this list (suppressed).</p>
+              <label>Saved profile (pin) <select id="npArchivePin"></select></label>
+              <label>Exact username (handle) <input id="npArchiveHandle" maxlength="50" autocomplete="off"></label>
+              <label><input type="checkbox" id="npArchiveOverride"> Show this sensitive site anyway, for this session only (explicit override)</label>
+              <button type="button" id="npArchiveLookup">Look up old saved copies</button>
+              <p id="npArchiveStatus" aria-live="polite"></p>
+              <div id="npArchiveList"></div>
+              <div id="npIndexedStatus" aria-live="polite"></div>
+              <button type="button" id="npIndexedLookup">Search public pages found by search engines (indexed public activity) · 8 requests maximum</button>
+              <div id="npIndexedList"></div>
+              <p class="np-analyst-note">Search one Bing index page for a Found X or Instagram profile. Snippets are index-only, incomplete clues, not first-party activity or proof of authorship. Results are unscored Tier B, with unknown total; they stay with the local pin. A robots policy check and security check are required.</p>
+              <label for="npSelectedIndexedPin">Found X or Instagram pin</label>
+              <select id="npSelectedIndexedPin"></select>
+              <button type="button" id="npSelectedIndexedLookup">Search one indexed page</button>
+              <p id="npSelectedIndexedStatus" aria-live="polite"></p>
+            </details>
+          </section>
+          <section class="np-analyst-section">
+            <details id="npAuthoredActivity" hidden>
+              <summary>Public posts by this account (authored-activity clues)</summary>
+              <p class="np-analyst-note">Only when you ask, and only for a saved (pinned), Found Discourse, Reddit, Hacker News or GitHub profile. Public/indexed only, never all; at most 25 returned items per request. Returned-item counts do not establish independent corroboration or one person. Results stay in this browser and case export. These are supporting clues only (Tier B observations), not proof of identity and never affect a verdict. Some sensitive sites are hidden (suppressed); site crawling rules (robots), per-site limits and the extra security check apply. An initial access-policy check may require you to request activity again.</p>
+              <label for="npDiscoursePinSelect">Saved public profile (pinned)</label>
+              <select id="npDiscoursePinSelect"></select>
+              <button type="button" id="npFetchDiscourseActivity">Fetch public posts (authored activity)</button>
+              <p id="npDiscourseActivityStatus" aria-live="polite"></p>
+              <div id="npDiscourseActivityList"></div>
+            </details>
+          </section>
+        </div>
+      </details>
+      <details class="np-workspace-group" id="npCompareGroup">
+        <summary>Compare/explain</summary>
+        <div class="np-workspace-group-content">
+          <section class="np-analyst-section" aria-label="Compare possible explanations worksheet (ACH)">
+            <details id="npAchSection">
+              <summary>Compare possible explanations (analysis of competing hypotheses, ACH)</summary>
+              <p class="np-analyst-note">Rate how each saved item (pin) fits each possible explanation (hypothesis). Your ratings are working notes, not a verdict. Status evidence applies only to a source's status and does not show that accounts belong to the same person.</p>
+              <div id="npAchWorksheet"></div>
+              <button type="button" class="np-capture-dl" id="npAchClear">Clear worksheet</button>
+            </details>
+          </section>
+          <section class="np-analyst-section">
+            <details id="npContentClues">
+              <summary>Matching words and pictures (content &amp; image clues)</summary>
+              <p class="np-analyst-note">Worked out from saved profile text and picture links (captured profile text and picture references). Same picture reference ≠ same image content ≠ same person. Avatar images are fetched only when you click Compare profile pictures (avatar images), for up to 12 unique picture and profile URL pairs; visual similarity is not face recognition. Clues do not assert the same account or change any verdict.</p>
+              <button type="button" id="npCompareAvatars">Compare profile pictures (avatar images)</button>
+              <p id="npCompareAvatarsStatus" aria-live="polite"></p>
+              <div id="npContentCluesList"></div>
+            </details>
+          </section>
+        </div>
+      </details>
+      <details class="np-workspace-group" id="npDecideGroup">
+        <summary>Case log</summary>
+        <div class="np-workspace-group-content">
+          <section class="np-analyst-section" id="npAnalystLogSection" aria-labelledby="npAnalystLogHeading">
+            <h3 class="np-pins-label" id="npAnalystLogHeading">Your notes log (analyst log) <span id="npActionCount">0</span></h3>
+            <div class="np-analyst-log" id="npActionLog"></div>
+            <div class="np-analyst-actions"><button type="button" id="npAnnotateCase">Add case note to log</button></div>
+            <p class="np-analyst-note">Your ratings and decisions about saved items (grades and dispositions) are your judgements. They do not change PROBE verdicts. Reverting an action for a removed pin records the revert but does not restore the pin.</p>
+          </section>
+        </div>
+      </details>
+      <details class="np-workspace-group" id="npExportGroup">
+        <summary>Export</summary>
+        <div class="np-workspace-group-content">
+          <section class="np-analyst-section">
+            <div id="npHandling">
+              <h3>Before export: sharing rules</h3>
+              <p class="np-analyst-note">These markings are sharing instructions (handling) for exports from this browser. They do not encrypt or protect data. Unmarked does not mean cleared to share.</p>
+              <label>Sharing rule for this case (case handling)
+                <select id="npCaseHandling">
+                  <option value="">Not marked (unmarked)</option>
+                  <option value="shareable">Shareable</option>
+                  <option value="share_with_conditions">Share with conditions</option>
+                  <option value="local_only">Local only</option>
+                </select>
+              </label>
+              <label id="npCaseHandlingNoteLabel">Conditions<input id="npCaseHandlingNote" maxlength="500"></label>
+              <div id="npHandlingSummary"></div>
+              <div id="npExportCheckpoint" class="np-export-checkpoint" aria-live="polite"></div>
+            </div>
+          </section>
+          <div class="np-export-actions">
+            <button class="np-fmt-btn np-export-btn" id="npExportBtn" title="Export notes as markdown" aria-label="Export notes as markdown">↓</button>
+            <button class="np-fmt-btn" id="npExportBundleBtn" title="Export case bundle" aria-label="Export case bundle">⇩</button>
+            <button class="np-fmt-btn" id="npImportBundleBtn" title="Import case bundle" aria-label="Import case bundle">⇧</button>
+            <input type="file" id="npBundleFile" accept=".json,application/json" hidden>
+          </div>
+        </div>
+      </details>
     </div>
   </div>
 
