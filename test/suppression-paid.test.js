@@ -13,7 +13,7 @@ process.env.SUPPRESSION_HASHES = suppressionDigest(key, username, 'fixture');
 delete process.env.SUPPRESSION_FILE;
 const { createBillingHandler, COOKIE, csrfFor, hash } = require('../lib/routes/billing');
 
-test('paid catalogue capture and enqueue reject suppression before reserving', async t => {
+test('paid catalogue capture rejects suppression and legacy enqueue is disabled before reserving', async t => {
   const token = 'f'.repeat(43);
   let reservations = 0;
   const store = {
@@ -44,8 +44,8 @@ test('paid catalogue capture and enqueue reject suppression before reserving', a
       req.on('error', reject);
       req.end(body);
     });
-    assert.equal(result.status, 403);
-    assert.equal(result.body.error, 'suppressed');
+    assert.equal(result.status, endpoint === 'capture' ? 403 : 503);
+    assert.equal(result.body.error, endpoint === 'capture' ? 'suppressed' : 'paid_disabled');
   }
   assert.equal(reservations, 0);
 });
