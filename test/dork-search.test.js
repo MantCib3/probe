@@ -156,13 +156,19 @@ test('each tab queries only its own engine, in provider order', async () => {
   }
 });
 
-test('all failed attempts produce 502, but a genuine empty page is not a failure', async () => {
+test('all failed attempts produce explicit unavailability, but a genuine empty page is not a failure', async () => {
   const failure = await request('google', ['{"code":429}']);
-  assert.equal(failure.status, 502);
-  assert.deepEqual(failure.body, { ok: false, error: 'Dork lookup failed.' });
+  assert.equal(failure.status, 503);
+  assert.deepEqual(failure.body, { ok: false, error: 'Search engine temporarily unavailable.',
+    engine: 'google', requestedEngine: 'google', unavailable: true });
   const unmarked = await request('google', ['<html>bot wall</html>']);
-  assert.equal(unmarked.status, 502);
-  assert.deepEqual(unmarked.body, { ok: false, error: 'Dork lookup failed.' });
+  assert.equal(unmarked.status, 503);
+  assert.equal(unmarked.body.engine, 'google');
+  assert.equal(unmarked.body.unavailable, true);
+  const otherEngineFailure = await request('yandex', ['<html>bot wall</html>']);
+  assert.equal(otherEngineFailure.status, 503);
+  assert.equal(otherEngineFailure.body.engine, 'yandex');
+  assert.equal(otherEngineFailure.calls[0][0], 'https://r.jina.ai/http://yandex.com/search/?text=%22torvalds%22');
   const empty = await request('bing', ['<html>No results found</html>', '{"code":429}']);
   assert.equal(empty.status, 200);
   assert.deepEqual(empty.body, { ok: true, target: 'torvalds', engine: 'bing',
@@ -174,6 +180,13 @@ test('all failed attempts produce 502, but a genuine empty page is not a failure
   assert.deepEqual(hidden.body, { ok: true, results: [] });
   const recovered = await request('bing', ['<html>No results found</html>', `## [Result](${bingLink('https://example.org/a').replace(/&amp;/g, '&')})\nSnippet`]);
   assert.equal(recovered.body.results[0].url, 'https://example.org/a');
+});
+
+test('unsupported engines are rejected instead of silently substituting Google', async () => {
+  const result = await request('ask', []);
+  assert.equal(result.status, 400);
+  assert.deepEqual(result.body, { ok: false, error: 'Unsupported search engine.' });
+  assert.equal(result.calls.length, 0);
 });
 
 test('indexed trace requests are exact-site, selected-engine clues with unknown coverage', async t => {
@@ -238,7 +251,8 @@ function between(source, start, end) {
 test('route and tab handler preserve failure handling and explicit-search consent', () => {
   assert.match(route, /lite\.duckduckgo\.com\/lite/);
   assert.match(route, /if \(!receivedPage && lastError\) throw lastError/);
-  assert.match(route, /ok: false, error: 'Dork lookup failed\.'/);
+  assert.match(route, /error: 'Search engine temporarily unavailable\.'/);
+  assert.match(route, /if \(!\['google', 'bing', 'ddg', 'yandex'\]\.includes\(engine\)\)/);
   const tabs = between(script, 'if (dorkTabs) {', '\n  if (dorkSearchBtn)');
   assert.match(tabs, /dorkResultsCache\.has\(cacheKey\)/);
   assert.match(tabs, /renderDorkResults\(searched, false\)/);
@@ -300,7 +314,7 @@ test('switching tabs restores cached results without searching', () => {
 });
 
 for (const filename of ['script.js', 'script.min.js']) {
-  test(`${filename}: real renderer keeps 502 failure distinct from empty and labels the provider`, async () => {
+  test(`${filename}: real renderer keeps 503 unavailability distinct from empty and labels the provider`, async () => {
     const status = {};
     const list = { querySelectorAll: () => [] };
     const elements = { dorkStatus: status, dorkResultsList: list, dorkSearchBtn: {} };
@@ -318,10 +332,11 @@ for (const filename of ['script.js', 'script.min.js']) {
     }
     vm.runInContext(fs.readFileSync(path.join(root, filename), 'utf8'), context);
     vm.runInContext("lastScannedTarget = 'alice'; activeDorkEngine = 'google'", context);
-    response = { ok: false, json: async () => ({ ok: false, error: 'Dork lookup failed.' }) };
+    response = { ok: false, json: async () => ({ ok: false,
+      error: 'Search engine temporarily unavailable.', engine: 'google', unavailable: true }) };
     await vm.runInContext('runDorkSearch()', context);
-    assert.equal(status.textContent, 'Search-engine lookup failed.');
-    assert.match(list.innerHTML, /Search failed/);
+    assert.equal(status.textContent, 'Google is currently unavailable. Try another engine or try again later.');
+    assert.match(list.innerHTML, /Google is currently unavailable/);
     assert.doesNotMatch(status.textContent + list.innerHTML, /No (?:indexed references|results)/i);
 
     response = { ok: true, json: async () => ({ ok: true, results: [] }) };

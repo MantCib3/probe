@@ -1600,8 +1600,25 @@ function renderNextProbe() {
     }
 }
 
+const RESOLVED_PIVOT_LINK_LIMIT = 12;
 let resolvedPivotLinks = [];
 let discourseActivityPending = false;
+
+function mergeResolvedPivotLinks(existing, incoming) {
+  const merged = new Map();
+  for (const result of [...(Array.isArray(existing) ? existing : []),
+    ...(Array.isArray(incoming) ? incoming : [])]) {
+    if (!result || typeof result !== 'object') continue;
+    const sourceUrl = httpsUrl(result.sourceUrl);
+    const url = httpsUrl(result.url);
+    if (!sourceUrl || !url) continue;
+    const pinId = typeof result.pinId === 'string' ? result.pinId : '';
+    const key = JSON.stringify([pinId, sourceUrl, url]);
+    if (merged.has(key)) merged.delete(key);
+    merged.set(key, { ...result, pinId, sourceUrl, url });
+  }
+  return [...merged.values()].slice(-RESOLVED_PIVOT_LINK_LIMIT);
+}
 
 function plainEpistemicState(state) {
   switch (state) {
@@ -1623,7 +1640,41 @@ function displayCoverage(coverage) {
     .replace(/denominator unknown/i, 'total unknown (denominator unknown)');
 }
 
+function pivotLinkCandidates() {
+  const candidates = [];
+  const seen = new Set();
+  for (const pin of pinnedItems) {
+    if (pin.status !== 'found' || ['excluded', 'rejected'].includes(pin.analystDisposition)) continue;
+    const sourceUrl = httpsUrl(pin.url);
+    const profile = profileView(pin)?.profile;
+    if (!sourceUrl || !profile) continue;
+    for (const { url, field } of capturedPublicProfileLinks(profile)) {
+      const safe = httpsUrl(url);
+      if (!safe) continue;
+      const pinId = pin.localId || '';
+      const key = JSON.stringify([pinId, sourceUrl, safe]);
+      if (seen.has(key)) continue;
+      seen.add(key);
+      candidates.push({ key, url: safe, sourceUrl, handle: pin.username,
+        sourceId: pin.sourceId, pinId: pin.localId,
+        label: `${pin.name || 'Saved profile'}${pin.username ? ` @${pin.username}` : ''} · ${field} · ${safe}` });
+    }
+  }
+  return candidates;
+}
+
+function renderPivotLinkSelector() {
+  const select = $('npResolveLinkSelect');
+  if (!select) return;
+  const candidates = pivotLinkCandidates();
+  select.innerHTML = `<option value="">${candidates.length ? 'Select one captured link…' : 'No eligible public links'}</option>`
+    + candidates.map(candidate =>
+      `<option value="${escHtml(candidate.key)}">${escHtml(candidate.label)}</option>`).join('');
+  select.value = '';
+}
+
 function renderPivotLeads() {
+  renderPivotLinkSelector();
   const list = $('npPivotLeadsList');
   if (!list) return;
   const computed = computePivotLeads(pinnedItems, { currentUsername: lastScannedTarget,
@@ -1634,7 +1685,7 @@ function renderPivotLeads() {
     return;
   }
   if (!computed.totalLeads && !computed.totalRejected) {
-    list.innerHTML = '<p class="np-empty">No other accounts to check (pivot leads) in saved profiles yet. Leads come only from saved profile links and bios.</p>';
+    list.innerHTML = '<p class="np-empty">No other accounts to check (pivot leads) in saved profiles yet. Leads come only from captured public profile links, profile-field URLs, and bios.</p>';
     return;
   }
   const labels = { linked_handle: 'Linked handle', external_domain: 'External domain', bio_mention: 'Mentioned in bio' };
@@ -1932,24 +1983,20 @@ async function lookupSelectedIndexedTraces() {
 async function resolvePivotLinks() {
   const button = $('npResolveLinks');
   const status = $('npResolveLinksStatus');
+  const select = $('npResolveLinkSelect');
   if (!button || !status || button.disabled) return;
-  const inputs = [];
-  for (const pin of pinnedItems) {
-    if (pin.status !== 'found' || ['excluded', 'rejected'].includes(pin.analystDisposition)) continue;
-    const sourceUrl = httpsUrl(pin.url);
-    const profile = profileView(pin)?.profile;
-    if (!sourceUrl || !profile) continue;
-    const bioUrls = (profile.bio || '').match(/https:\/\/[^\s<>"']+/gi) || [];
-    for (const raw of [...profile.links, ...bioUrls.map(url => url.replace(/[).,;]+$/, ''))]) {
-      const url = httpsUrl(raw);
-      if (url && !inputs.some(item => item.url === url && item.sourceUrl === sourceUrl)) {
-        inputs.push({ url, sourceUrl, handle: pin.username, sourceId: pin.sourceId, pinId: pin.localId });
-      }
-      if (inputs.length >= 12) break;
-    }
-    if (inputs.length >= 12) break;
+  const candidates = pivotLinkCandidates();
+  if (!candidates.length) { status.textContent = 'No eligible public links to resolve.'; return; }
+  const selected = candidates.find(candidate => candidate.key === select?.value);
+  if (!selected) { status.textContent = 'Select one captured public link before resolving it.'; return; }
+  const input = {
+    url: selected.url, sourceUrl: selected.sourceUrl, handle: selected.handle,
+    sourceId: selected.sourceId, pinId: selected.pinId,
+  };
+  if (!window.confirm(`Resolve this one public link from ${selected.label}? This makes one link-resolution request; no username scan will run.`)) {
+    status.textContent = 'Cancelled; no link was resolved.';
+    return;
   }
-  if (!inputs.length) { status.textContent = 'No eligible public links to resolve.'; return; }
   button.disabled = true;
   status.textContent = 'Complete the security check to resolve links.';
   try {
@@ -1957,11 +2004,12 @@ async function resolvePivotLinks() {
     if (!cfToken) throw new Error('Security check failed or timed out.');
     status.textContent = 'Resolving public links…';
     const response = await fetch('/api/link-graph', { method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ links: inputs, cfToken }) });
+      body: JSON.stringify({ links: [input], cfToken }) });
     const data = await readApiResponse(response);
     if (!response.ok || !Array.isArray(data.results)) throw new Error(data.error || 'Unable to resolve links.');
-    resolvedPivotLinks = data.results.map((result, index) => ({ ...result, pinId: inputs[index]?.pinId }));
-    status.textContent = `Resolved ${data.results.filter(result => result.finalUrl).length} of ${inputs.length} links.`;
+    resolvedPivotLinks = mergeResolvedPivotLinks(resolvedPivotLinks,
+      data.results.map(result => ({ ...result, pinId: input.pinId })));
+    status.textContent = `Resolved ${data.results.filter(result => result.finalUrl).length} of 1 links.`;
     renderPivotLeads();
   } catch (error) {
     status.textContent = `${error.message || 'Unable to resolve links.'} Please retry.`;
@@ -4071,7 +4119,11 @@ async function runDorkSearch() {
       signal: AbortSignal.timeout(15000),
     });
     const payload = await response.json();
-    if (!response.ok || !payload.ok) throw new Error(payload.error || 'Search-engine lookup failed');
+    if (!response.ok || !payload.ok) {
+      const error = new Error(payload.error || 'Search-engine lookup failed');
+      error.unavailable = payload.unavailable === true && payload.engine === engine;
+      throw error;
+    }
     if (lastScannedTarget !== target || dorkSearchGeneration !== generation) return;
     const results = (Array.isArray(payload.results) ? payload.results : []).slice(0, 8).map((item, idx) => ({
       title: item.title || `Result ${idx + 1}`,
@@ -4090,8 +4142,14 @@ async function runDorkSearch() {
     if (lastScannedTarget === target && dorkSearchGeneration === generation && activeDorkEngine === engine) {
       dorkResults = [];
       dorkProvider = '';
-      dorkStatus.textContent = (err && err.name === 'TimeoutError') ? 'Search-engine lookup timed out.' : 'Search-engine lookup failed.';
-      dorkResultsList.innerHTML = '<div class="wmn-empty">Search failed. Try again when ready.</div>';
+      const engineLabel = { google: 'Google', bing: 'Bing', ddg: 'DuckDuckGo', yandex: 'Yandex' }[engine] || 'Selected search engine';
+      const message = err && err.unavailable
+        ? `${engineLabel} is currently unavailable. Try another engine or try again later.`
+        : (err && err.name === 'TimeoutError')
+          ? `${engineLabel} search timed out.`
+          : `${engineLabel} search failed.`;
+      dorkStatus.textContent = message;
+      dorkResultsList.innerHTML = `<div class="wmn-empty">${escHtml(message)}</div>`;
     }
   } finally {
     if (dorkSearchGeneration === generation) {
@@ -4591,7 +4649,12 @@ function profileBlockHtml(profile, provenance = null, enrichment = null, isCurre
     </div>`;
 }
 
-function attachProfileAvatar(card, picture) {
+function xAvatarStatusHtml(result, profile) {
+  if (result.name !== 'X (Twitter)' || result.status !== 'found' || profile?.picture) return '';
+  return '<div class="reason-codes">Avatar unavailable: no X profile picture was captured. The configured X oEmbed check has no reviewed avatar extraction.</div>';
+}
+
+function attachProfileAvatar(card, picture, reportFailure = false) {
   const block = card.querySelector('.profile-meta');
   if (!block) return;
   const img = document.createElement('img');
@@ -4605,6 +4668,12 @@ function attachProfileAvatar(card, picture) {
   img.addEventListener('error', () => {
     img.remove();
     block.classList.remove('has-avatar');
+    if (reportFailure) {
+      const notice = document.createElement('div');
+      notice.className = 'reason-codes';
+      notice.textContent = 'Avatar unavailable: the captured image could not be loaded by this browser.';
+      block.append(notice);
+    }
   }, { once: true });
   img.src = picture;
   block.prepend(img);
@@ -4751,6 +4820,7 @@ function makeCard(r, animDelay = 0) {
     </div>
     ${displayNameHtml}
     ${profileHtml}
+    ${xAvatarStatusHtml(r, profile)}
     ${confidenceHtml}
     ${badgeHtml}
     ${manualLink}
@@ -4760,7 +4830,7 @@ function makeCard(r, animDelay = 0) {
     ${detailsHtml}
   `;
 
-  if (profile && profile.picture) attachProfileAvatar(card, profile.picture);
+  if (profile && profile.picture) attachProfileAvatar(card, profile.picture, r.name === 'X (Twitter)');
 
   // Store profile URL for archive.org fallback
   card.dataset.profileUrl = r.url || '';

@@ -150,13 +150,17 @@ for (const filename of ['script.js', 'script.min.js']) {
     const fixture = tokenWaitFixture(filename);
     const button = { disabled: false };
     const status = { textContent: '' };
+    const select = { value: '' };
     const container = fixture.context.document.getElementById();
     fixture.context.document.getElementById = id =>
-      id === 'npResolveLinks' ? button : id === 'npResolveLinksStatus' ? status : container;
+      id === 'npResolveLinks' ? button : id === 'npResolveLinksStatus' ? status
+        : id === 'npResolveLinkSelect' ? select : container;
+    fixture.context.window.confirm = () => true;
     fixture.context.fetch = async () => ({ ok: true, json: async () => ({ results: [] }) });
     vm.runInContext(`pinnedItems = [{ localId: '1', status: 'found', username: 'alice',
       url: 'https://origin.test/alice', profile: { links: ['https://other.test/'] } }];
       renderPivotLeads = () => {}; readApiResponse = response => response.json();`, fixture.context);
+    select.value = vm.runInContext('pivotLinkCandidates()[0].key', fixture.context);
     fixture.onRender = () => { throw new Error('render failed'); };
     await vm.runInContext('resolvePivotLinks()', fixture.context);
     assert.equal(button.disabled, false);
