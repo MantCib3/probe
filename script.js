@@ -4471,7 +4471,7 @@ function profileBlockHtml(profile, provenance = null, enrichment = null, isCurre
   if (profile.followers !== null) facts.push(`<span>${escHtml(compactCount(profile.followers))} followers</span>`);
   if (profile.following !== null) facts.push(`<span>${escHtml(compactCount(profile.following))} following</span>`);
   if (profile.posts !== null) facts.push(`<span>${escHtml(compactCount(profile.posts))} posts</span>`);
-  if (profile.accountId) facts.push(`<span>Account ID ${escHtml(profile.accountId)}${extracted('accountId')}</span>`);
+  if (profile.accountId) facts.push(`<span>Account ID: ${escHtml(profile.accountId)}${extracted('accountId')}</span>`);
   if (profile.lastPosted) facts.push(`<span>Last posted ${escHtml(profile.lastPosted)}</span>`);
   if (profile.trustLevel != null) facts.push(`<span>Trust level ${escHtml(profile.trustLevel)}</span>`);
   if (profile.badgeCount != null) facts.push(`<span>${escHtml(compactCount(profile.badgeCount))} badges</span>`);

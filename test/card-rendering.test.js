@@ -138,7 +138,7 @@ for (const filename of ['script.js', 'script.min.js']) {
       const html = card.innerHTML;
       assert.ok(html.indexOf('class="status-badge found"') < html.indexOf('Alice Profile'));
       assert.ok(html.indexOf('Alice Profile') < html.indexOf('Status evidence:'));
-      assert.ok(html.indexOf('Status evidence:') < html.indexOf('https://example.com/alice'));
+      assert.ok(html.indexOf('Status evidence:') < html.indexOf('class="site-url"'));
       assert.match(html, /class="result-details"><summary>Why this result<\/summary>/);
       assert.doesNotMatch(html, /Full profile fields and audit/);
       assert.match(html, /Trust level 2/);
@@ -150,7 +150,8 @@ for (const filename of ['script.js', 'script.min.js']) {
       assert.ok(html.includes('class="reason-codes interpretation-warning"><strong>Warning: different permanent account ID'));
       assert.match(html, /May now belong to someone else — lead only, not identity proof/);
       assert.match(html, /class="historical-date-label">2024-01-01T00:00:00\.000Z to 2024-01-02T00:00:00\.000Z · Historical former-handle clue \(old username\)/);
-      assert.equal((html.match(/<details\b/g) || []).length, 2);
+      assert.match(html, /<summary>More links \(1\)<\/summary>/);
+      assert.equal((html.match(/<details\b/g) || []).length, 3);
       assert.doesNotMatch(html, /<(?:details)[^>]* open(?:[ =>])/);
       assert.match(html, /class="card-top"[\s\S]*class="pin-btn[^"]*"[^>]*title="Pin"[^>]*>📌 <span class="pin-label">Pin<\/span>[\s\S]*class="report-btn"[^>]*title="Report"[^>]*>⚑ <span>Report<\/span>/);
     });
@@ -268,7 +269,7 @@ for (const filename of ['script.js', 'script.min.js']) {
       accountId: '12345', joined: '2020-03-19',
       links: Array.from({length: 12}, (_, i) => 'https://link' + i + '.example/path')
     }))`, context);
-    assert.match(html, /Account ID 12345/);
+    assert.match(html, /Account ID: 12345/);
     assert.match(html, /Joined 2020-03-19/);
     assert.match(html, /More links \(10\)/);
     assert.equal((html.match(/<a href=/g) || []).length, 12);
