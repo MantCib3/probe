@@ -6,7 +6,7 @@ const http = require('node:http');
 const fs = require('node:fs');
 const crypto = require('node:crypto');
 const { randomUUID } = require('node:crypto');
-const { loadPrepaidConfig, PREPAID_CONSENT_VERSION } = require('../lib/billing/config');
+const { loadConfig, loadPrepaidConfig, PREPAID_CONSENT_VERSION } = require('../lib/billing/config');
 const { createBillingHandler, COOKIE, csrfFor, hash } = require('../lib/routes/billing');
 const { startPackPurchase, startSetup, startRecovery } = require('../lib/billing/stripe');
 
@@ -56,9 +56,9 @@ async function fixtureServer(t, handler) {
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
   t.after(() => new Promise(resolve => server.close(resolve)));
   const port = server.address().port;
-  return (pathname, body) => new Promise((resolve, reject) => {
+  return (pathname, body, method = 'POST') => new Promise((resolve, reject) => {
     const req = http.request({ host: '127.0.0.1', port, path: pathname,
-      method: 'POST',
+      method,
       headers: { origin: ORIGIN, cookie: `${COOKIE}=${TEST_TOKEN}`,
         'content-type': 'application/json', 'x-probe-csrf': csrfFor(TEST_TOKEN) } },
     res => {
@@ -71,6 +71,71 @@ async function fixtureServer(t, handler) {
     req.end(JSON.stringify(body));
   });
 }
+
+test('mock disable and rollback deny paid operations until re-enabled', async t => {
+  const guest = { id: randomUUID(), currency: 'usd', csrf_hash: hash(csrfFor(TEST_TOKEN)),
+    recovery_code_hash: 'confirmed' };
+  const purchase = { id: randomUUID(), guest_id: guest.id, state: 'ready',
+    credits: 100, checkout_id: 'cs_fixture', checkout_url: 'https://checkout.stripe.com/c/pay/fixture' };
+  let prepares = 0;
+  const store = {
+    async authenticate() { return guest; },
+    async hasPackHistory() { return true; },
+    async preparePackPurchase() { prepares++; return purchase; },
+  };
+  const stripe = { paidIdentity: STAGING, checkout: { sessions: { async retrieve(id) {
+    return { id, livemode: false, mode: 'payment', status: 'open', url: purchase.checkout_url,
+      metadata: { probe_guest: guest.id, probe_pack: purchase.id, probe_credits: '100' } };
+  } } } };
+  const prepaid = { enabled: true, identity: STAGING, origin: ORIGIN,
+    admissionEnabled: true, checkoutEnabled: true, captureEnabled: true, zyteEnabled: true,
+    consentVersion: PREPAID_CONSENT_VERSION, creditsPerPack: 100 };
+  const config = { identity: STAGING, enabled: false, origin: ORIGIN, prepaid };
+  const request = await fixtureServer(t, createBillingHandler({ config, store, stripe,
+    notifyOperator: async () => {}, verifyToken: async () => true }));
+  const pack = () => request('/api/paid/pack', { consent: true,
+    consentVersion: PREPAID_CONSENT_VERSION, cfToken: 'fixture' });
+  assert.equal((await pack()).status, 200);
+  prepaid.enabled = false;
+  for (const [path, body, method] of [
+    ['/api/paid/pack', {}, 'POST'], ['/api/paid/capture', { action: 'metadata' }, 'POST'],
+    ['/api/paid/capture', { action: 'screenshot' }, 'POST'], ['/api/paid/status', {}, 'GET'],
+  ]) {
+    assert.equal((await request(path, body, method)).status, 503);
+  }
+  assert.equal(prepares, 1);
+  prepaid.checkoutEnabled = false;
+  prepaid.captureEnabled = false;
+  prepaid.zyteEnabled = false;
+  prepaid.enabled = true;
+  assert.equal((await pack()).body.error, 'checkout_disabled');
+  assert.equal((await request('/api/paid/capture', { action: 'screenshot' })).body.error, 'capture_disabled');
+  assert.equal(prepares, 1);
+  prepaid.checkoutEnabled = true;
+  prepaid.captureEnabled = true;
+  prepaid.zyteEnabled = true;
+  assert.equal((await pack()).status, 200);
+  assert.equal(prepares, 2);
+});
+
+test('unset or mismatched deployment identity denies paid routes before store access', async t => {
+  const staging = { PROBE_ENVIRONMENT: 'staging', PROBE_STAGING: '1', NODE_ENV: 'test' };
+  assert.equal(loadConfig(staging).identity.environment, 'staging');
+  for (const env of [
+    { ...staging, PROBE_ENVIRONMENT: undefined },
+    { ...staging, RENDER: '1', RENDER_SERVICE_NAME: 'probe' },
+  ]) {
+    const config = loadConfig({ ...env, PAID_PREPAID_ENABLED: '1',
+      PAID_CHECKOUT_ENABLED: '1', PAID_CAPTURE_ENABLED: '1', PAID_ZYTE_ENABLED: '1' });
+    assert.equal(config.identity, null);
+    assert.equal(config.prepaid.enabled, false);
+    const request = await fixtureServer(t, createBillingHandler({ config, env: {} }));
+    for (const [path, body, method] of [
+      ['/api/paid/pack', {}, 'POST'], ['/api/paid/capture', { action: 'metadata' }, 'POST'],
+      ['/api/paid/capture', { action: 'screenshot' }, 'POST'], ['/api/paid/status', {}, 'GET'],
+    ]) assert.equal((await request(path, body, method)).status, 404);
+  }
+});
 
 test('all admission and checkout switch combinations gate only their lane', async t => {
   const guest = { id: randomUUID(), currency: 'usd', csrf_hash: hash(csrfFor(TEST_TOKEN)),
