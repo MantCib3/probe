@@ -960,13 +960,19 @@ function togglePin(r, btn) {
     }
     btn.classList.remove('pinned');
   } else {
+    const picture = r.status === 'found' && r.profile ? httpsUrl(r.profile.picture) : null;
     pinnedItems.push({ name: r.name, url: r.url || '', status: r.status, category: r.category || '',
       sourceId: r.sourceId || null,
+      scanMetadata: r.status === 'found' && r.captureMetadata && r.captureMetadata.url === r.url ? r.captureMetadata : null,
       username: r.username || lastScannedTarget || (usernameInput ? usernameInput.value.trim() : '') });
     pinStore.putPin(pinnedItems[pinnedItems.length - 1]);
     btn.classList.add('pinned');
-    // Auto-fetch metadata for newly pinned item
-    if (r.url) fetchPinMeta(pinnedItems.length - 1);
+    if (r.url && picture && !captures[r.url]) {
+      captures[r.url] = { metadata: { ogImage: picture }, screenshot: '', mimeType: '' };
+      pinStore.putCapture(r.url, captures[r.url]);
+    } else if (r.url && !picture) {
+      fetchPinMeta(pinnedItems.length - 1);
+    }
   }
   updateNotepad();
 }
@@ -1058,6 +1064,16 @@ async function captureFreePin(idx, btn) {
   if (!p) return;
   btn.disabled = true;
   try {
+    if (p.scanMetadata) {
+      if (p.url) {
+        captures[p.url] = { ...(captures[p.url] || {}), metadata: { ...(captures[p.url]?.metadata || {}), ...p.scanMetadata } };
+        pinStore.putCapture(p.url, captures[p.url]);
+      }
+      p.captureError = '';
+      p.capturedMetadata = p.scanMetadata;
+      pinStore.putPin(p);
+      return;
+    }
     const res = await fetch('/api/capture/free', {
       method: 'POST', credentials: 'same-origin',
       headers: { 'Content-Type': 'application/json' },
@@ -1067,7 +1083,7 @@ async function captureFreePin(idx, btn) {
     if (!res.ok) throw new Error(data.error === 'free_capture_automatic_sources_only'
       ? 'Free capture covers automatic catalogue sources only; use paid capture for this pin.'
       : (data.error || 'Free capture failed.'));
-    if (p.url) { captures[p.url] = { ...(captures[p.url] || {}), metadata: data.metadata }; pinStore.putCapture(p.url, captures[p.url]); }
+    if (p.url) { captures[p.url] = { ...(captures[p.url] || {}), metadata: { ...(captures[p.url]?.metadata || {}), ...data.metadata } }; pinStore.putCapture(p.url, captures[p.url]); }
     p.captureError = data.truncated ? 'Free capture truncated at 512 KiB.' : '';
     p.capturedMetadata = data.metadata;
   } catch (error) {
@@ -1211,6 +1227,7 @@ function renderCaptures() {
       m.ogSiteName    ? `<span class="np-cap-field"><b>Site</b> ${escHtml(m.ogSiteName)}</span>` : '',
     ].filter(Boolean).join('');
     return `<div class="np-capture-card" data-cap-url="${escHtml(url)}">
+      ${httpsUrl(m.ogImage) ? `<img class="np-capture-thumb" src="${escHtml(httpsUrl(m.ogImage))}" alt="" loading="lazy" referrerpolicy="no-referrer">` : ''}
       <div class="np-capture-info">
         <div class="np-capture-domain">${safeDomain}</div>
         ${title !== domain ? `<div class="np-capture-title">${safeTitle}</div>` : ''}
@@ -1805,9 +1822,9 @@ function normaliseProfile(raw) {
   const profile = {
     picture  : httpsUrl(raw.picture),
     name     : text(raw.name, 80),
-    bio      : text(raw.bio, 280),
+    bio      : text(raw.bio, 1000),
     location : text(raw.location, 80),
-    links    : Array.isArray(raw.links) ? raw.links.map(httpsUrl).filter(Boolean).slice(0, 5) : [],
+    links    : Array.isArray(raw.links) ? raw.links.map(httpsUrl).filter(Boolean).slice(0, 12) : [],
     joined   : day(raw.joined),
     followers: count(raw.followers),
     following: count(raw.following),
@@ -1845,7 +1862,7 @@ function linkedAccountsFor(links) {
     const hit = linkMatchers.find(matcher => matcher.regex.test(bare));
     if (hit) found.push({ site: hit.name, username: bare.match(hit.regex)[1], url: link });
   }
-  return found.slice(0, 5);
+  return found.slice(0, 12);
 }
 
 function compactCount(n) {
@@ -1854,31 +1871,35 @@ function compactCount(n) {
   return String(n);
 }
 
-function profileBlockHtml(profile) {
+function profileBlockHtml(profile, provenance = {}) {
+  const extracted = field => provenance[field] && provenance[field].kind === 'extracted'
+    ? ` <small title="${escHtml(`Extracted from ${provenance[field].schema || 'page metadata'}; not verified`)}">extracted · unverified</small>` : '';
   const facts = [];
   if (profile.verified) facts.push('<span class="profile-verified" title="The platform marks this account as verified">Verified</span>');
-  if (profile.location) facts.push(`<span>${escHtml(profile.location)}</span>`);
-  if (profile.joined) facts.push(`<span>Joined ${escHtml(profile.joined.slice(0, 7))}</span>`);
+  if (profile.location) facts.push(`<span>${escHtml(profile.location)}${extracted('location')}</span>`);
+  if (profile.joined) facts.push(`<span>Joined ${escHtml(profile.joined)}${extracted('joined')}</span>`);
   if (profile.lastActive) facts.push(`<span>Active ${escHtml(profile.lastActive)}</span>`);
   if (profile.followers !== null) facts.push(`<span>${escHtml(compactCount(profile.followers))} followers</span>`);
   if (profile.following !== null) facts.push(`<span>${escHtml(compactCount(profile.following))} following</span>`);
   if (profile.posts !== null) facts.push(`<span>${escHtml(compactCount(profile.posts))} posts</span>`);
+  if (profile.accountId) facts.push(`<span>Account ID ${escHtml(profile.accountId)}</span>`);
   if (profile.contactEmail) facts.push(`<span title="Shown publicly on the profile">${escHtml(profile.contactEmail)}</span>`);
   const linked = new Set(profile.linkedAccounts.map(account => account.url));
-  profile.linkedAccounts.forEach(account => {
-    facts.push(`<a href="${escHtml(account.url)}" target="_blank" rel="noopener noreferrer nofollow" title="Linked from this profile">${escHtml(account.site)} @${escHtml(account.username)}</a>`);
-  });
-  profile.links.filter(link => !linked.has(link)).slice(0, 2).forEach(link => {
+  const links = profile.linkedAccounts.map(account =>
+    `<a href="${escHtml(account.url)}" target="_blank" rel="noopener noreferrer nofollow" title="Linked from this profile">${escHtml(account.site)} @${escHtml(account.username)}</a>`);
+  profile.links.filter(link => !linked.has(link)).forEach(link => {
     let host = link;
     try { host = new URL(link).hostname.replace(/^www\./, ''); } catch (_) {}
-    facts.push(`<a href="${escHtml(link)}" target="_blank" rel="noopener noreferrer nofollow">${escHtml(host)}</a>`);
+    links.push(`<a href="${escHtml(link)}" target="_blank" rel="noopener noreferrer nofollow">${escHtml(host)}</a>`);
   });
   return `
-    <div class="profile-meta${profile.picture ? ' has-avatar' : ''}" title="Read from the public profile page during this scan. Not stored. A match is a lead, not proof of identity.">
+    <div class="profile-meta${profile.picture ? ' has-avatar' : ''}" title="Read from the public profile page during this scan. A match is a lead, not proof of identity.">
       <div class="profile-text">
-        ${profile.name ? `<div class="profile-name">${escHtml(profile.name)}</div>` : ''}
-        ${profile.bio ? `<div class="profile-bio">${escHtml(profile.bio)}</div>` : ''}
+        ${profile.name ? `<div class="profile-name">${escHtml(profile.name)}${extracted('name')}</div>` : ''}
+        ${profile.picture ? extracted('picture') : ''}
+        ${profile.bio ? `<div class="profile-bio">${escHtml(profile.bio)}${extracted('bio')}</div>` : ''}
         ${facts.length ? `<div class="profile-facts">${facts.join('')}</div>` : ''}
+        ${links.length ? `<div class="profile-facts">${links.slice(0, 2).join('')}${links.length > 2 ? `<details><summary>More links (${links.length - 2})</summary>${links.slice(2).join('')}</details>` : ''}${extracted('links')}</div>` : ''}
       </div>
     </div>`;
 }
@@ -1928,10 +1949,10 @@ function makeCard(r, animDelay = 0) {
     : `<span class="site-url">${urlDisplay}</span>`;
 
   const profile = r.status === 'found' ? normaliseProfile(r.profile) : null;
-  const displayNameHtml = !profile && r.displayName
+  const displayNameHtml = (!profile || !profile.name) && r.displayName
     ? `<div class="display-name">${escHtml(r.displayName)}</div>`
     : '';
-  const profileHtml = profile ? profileBlockHtml(profile) : '';
+  const profileHtml = profile ? profileBlockHtml(profile, r.profileProvenance || {}) : '';
 
   const reasons = humanizeReasons(Array.isArray(r.reasonCodes) ? r.reasonCodes.slice(0, 2) : []);
   if (r.formatReason) reasons.push(r.formatReason);

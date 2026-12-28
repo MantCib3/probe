@@ -8,11 +8,12 @@
  * app state, JSON API bodies) onto a fixed set of card fields. Which schema
  * is trusted per source comes from metadata-hints.json, which the accuracy
  * lab generates by comparing real accounts against random controls. Sources
- * without hints get nothing: the failure mode is "less detail", never
- * "wrong detail". Nothing here is stored.
+ * without hints may use identity-bound generic head metadata. Nothing here
+ * is stored.
  */
 
 const fs = require('fs');
+const net = require('net');
 const path = require('path');
 
 let cheerio = null;
@@ -24,7 +25,8 @@ const COUNT_FIELDS = new Set(['followers', 'following', 'posts']);
 const DATE_FIELDS = new Set(['joined', 'lastActive']);
 const HEAD_SCHEMAS = new Set(['open_graph', 'twitter_card', 'meta', 'html_title']);
 const MAX_EXTENDED_BYTES = 524288;
-const LIMITS = { name: 80, bio: 280, location: 80 };
+const MAX_LINKS = 12;
+const LIMITS = { name: 80, bio: 1000, location: 80 };
 const DEFAULT_IMAGE_PATTERN = /(^|[\/_.-])(logo|default|placeholder|favicon|apple-touch|no[-_]?avatar|blank|missing|og[-_]?image|og[-_]?default|share[-_]?image|social[-_]?(card|image|share))([\/_.-]|$)/i;
 
 /* ── Field helpers ─────────────────────────────────────────────────── */
@@ -73,7 +75,7 @@ function scalarFor(field, value) {
   if (Array.isArray(value)) {
     if (field === 'links') {
       const list = value.map(v => (typeof v === 'string' ? v : v && (v.url || v.href || v.link))).filter(v => typeof v === 'string' && /^https?:/.test(v));
-      return list.length ? list.slice(0, 5).join(' | ') : null;
+      return list.length ? list.slice(0, MAX_LINKS).join(' | ') : null;
     }
     return null;
   }
@@ -391,7 +393,7 @@ function finalise(field, raw, rule, ctx) {
       const list = String(raw).split(' | ')
         .map(link => absoluteHttps(decodeEntities(link.trim()), ctx.pageUrl))
         .filter(link => link && link.indexOf('://') === link.lastIndexOf('://'));
-      return list.length ? [...new Set(list)].slice(0, 5) : null;
+      return list.length ? [...new Set(list)].slice(0, MAX_LINKS) : null;
     }
     case 'joined':
     case 'lastActive': return normaliseDate(raw);
@@ -413,7 +415,149 @@ function headSlice(body) {
 /* Returns { picture?, name?, bio?, location?, links?, joined?, followers? }
  * or null. Only call for results already classified as found. */
 function extractProfile(site, username, body, contentType, pageUrl) {
-  return extractWith(hintFor(site), site, username, body, contentType, pageUrl);
+  return extractProfileDetails(site, username, body, contentType, pageUrl).profile;
+}
+
+// Generic metadata is a clue, not a verified attribute. Require an explicit
+// page identity, and never infer identity from a username mentioned in prose.
+function extractProfileDetails(site, username, body, contentType, pageUrl) {
+  const hint = hintFor(site);
+  const profile = extractWith(hint, site, username, body, contentType, pageUrl) || {};
+  const provenance = {};
+  if (!body || (contentType && !/^(?:text\/html|application\/xhtml\+xml)(?:\s*;|$)/i.test(contentType)) ||
+      /^[\s]*[\[{]/.test(body)) {
+    return { profile: Object.keys(profile).length ? profile : null, provenance };
+  }
+  try {
+    const $ = loadCheerio().load(body);
+    const meta = name => $(`meta[property="${name}"], meta[name="${name}"]`).map((_, el) => clean($(el).attr('content'))).get().filter(Boolean);
+    const identities = meta('profile:username');
+    const target = username.toLowerCase();
+    const identityMatchesUsername = value => String(value).trim().replace(/^@/, '').toLowerCase() === target;
+    if (identities.some(value => !identityMatchesUsername(value))) return { profile: Object.keys(profile).length ? profile : null, provenance };
+    const expectedUrl = new URL(site.url.replace(/\{\}/g, encodeURIComponent(username)));
+    const actualUrl = new URL(pageUrl || expectedUrl.href);
+    const comparable = url => `${url.origin}${url.pathname.replace(/\/+$/, '')}${url.search}`;
+    const usernameInUrl = (() => {
+      try {
+        return decodeURIComponent(expectedUrl.pathname).split('/').some(part => identityMatchesUsername(part)) ||
+          expectedUrl.hostname.split('.').some(part => identityMatchesUsername(part));
+      } catch (_) { return false; }
+    })();
+    const identityUrls = [...meta('og:url'), ...$('link[rel~="canonical"]').map((_, el) => $(el).attr('href')).get()]
+      .map(value => { try { return new URL(value, actualUrl); } catch (_) { return null; } }).filter(Boolean);
+    const urlMatches = url => comparable(url) === comparable(expectedUrl);
+    if (identityUrls.some(url => !urlMatches(url))) return { profile: Object.keys(profile).length ? profile : null, provenance };
+    const pageMatched = identities.length > 0 ||
+      (usernameInUrl && comparable(actualUrl) === comparable(expectedUrl) && identityUrls.length > 0 && identityUrls.every(urlMatches));
+    if (!pageMatched) return { profile: Object.keys(profile).length ? profile : null, provenance };
+    const title = clean($('title').first().text()) || '';
+    const heads = [...meta('og:title'), ...meta('twitter:title'), title].join(' ');
+    if (/\b(log[ -]?in|sign[ -]?(?:in|up)|access denied|not found|captcha|verify (?:you|your)|just a moment)\b/i.test(heads)) {
+      return { profile: Object.keys(profile).length ? profile : null, provenance };
+    }
+    const ctx = { site, username, hint: {}, pageUrl: actualUrl.href };
+    if (!hint) {
+      for (const [field, entries] of Object.entries({
+        picture: [['open_graph', meta('og:image')[0] || meta('og:image:url')[0] || meta('og:image:secure_url')[0]], ['twitter_card', meta('twitter:image')[0] || meta('twitter:image:src')[0]]],
+        name: [['open_graph', meta('og:title')[0]], ['twitter_card', meta('twitter:title')[0]]],
+        bio: [['open_graph', meta('og:description')[0]], ['twitter_card', meta('twitter:description')[0]]],
+      })) {
+        for (const [schema, raw] of entries) {
+          if (!raw) continue;
+          const value = finalise(field, raw, {}, ctx);
+          if (value === null || value === undefined) continue;
+          if (field === 'picture') {
+            const image = new URL(value);
+            if (image.username || image.password || image.hostname === 'localhost' || image.hostname.endsWith('.localhost') ||
+                net.isIP(image.hostname.replace(/^\[|\]$/g, ''))) continue;
+          }
+          if (field === 'bio' && /\b(log[ -]?in|sign[ -]?(?:in|up)|access denied|not found|captcha)\b/i.test(value)) continue;
+          profile[field] = value;
+          provenance[field] = { kind: 'extracted', schema };
+          break;
+        }
+      }
+      if (profile.bio && profile.bio === profile.name) { delete profile.bio; delete provenance.bio; }
+    }
+    const links = [];
+    $('a[rel~="me"], link[rel~="me"]').each((_, el) => links.push($(el).attr('href')));
+    $('script[type="application/ld+json"]').each((_, el) => {
+      let data;
+      try { data = JSON.parse($(el).contents().text()); } catch (_) { return; }
+      const walk = (node, depth) => {
+        if (!node || typeof node !== 'object' || depth > 12) return;
+        if (Array.isArray(node)) { node.slice(0, 200).forEach(item => walk(item, depth + 1)); return; }
+        const types = [].concat(node['@type'] || []);
+        const nodeUrl = typeof node.url === 'string' ? (() => { try { return new URL(node.url, actualUrl); } catch (_) { return null; } })() : null;
+        const nameMatches = typeof node.alternateName === 'string' && identityMatchesUsername(node.alternateName);
+        const urlMatched = nodeUrl && urlMatches(nodeUrl);
+        if (types.includes('Person') && (nameMatches || urlMatched) &&
+            (!nodeUrl || urlMatched) && (typeof node.alternateName !== 'string' || nameMatches)) {
+          links.push(...[].concat(node.sameAs || []));
+        }
+        for (const key of ['@graph', 'mainEntity', 'author']) walk(node[key], depth + 1);
+      };
+      walk(data, 0);
+    });
+    const safeLinks = links.filter(link => typeof link === 'string' && /^https?:\/\//i.test(link))
+      .map(link => absoluteHttps(decodeEntities(link), actualUrl.href))
+      .filter(link => {
+        if (!link || isSelfLink(link, hostOf(site))) return false;
+        const url = new URL(link);
+        return !url.username && !url.password && url.hostname !== 'localhost' && !url.hostname.endsWith('.localhost') &&
+          !net.isIP(url.hostname.replace(/^\[|\]$/g, ''));
+      });
+    const existing = Array.isArray(profile.links) ? profile.links : [];
+    const combined = [...new Set([...existing, ...safeLinks])].slice(0, MAX_LINKS);
+    if (combined.length > existing.length) {
+      profile.links = combined;
+      provenance.links = { kind: 'extracted', schema: 'rel_me_same_as' };
+    }
+  } catch (_) { /* Invalid pages contribute no generic metadata. */ }
+  return { profile: Object.keys(profile).length ? profile : null, provenance };
+}
+
+function extractEngineProfile(site, username, body, pageUrl) {
+  const policy = site.enginePolicy;
+  if (!policy || policy.identity !== 'discourse-json-username' ||
+      typeof policy.positiveJsonPointer !== 'string' || !policy.positiveJsonPointer.startsWith('/')) return null;
+  try {
+    const parts = policy.positiveJsonPointer.slice(1).split('/').map(part => part.replace(/~1/g, '/').replace(/~0/g, '~'));
+    const identityKey = parts.pop();
+    let account = JSON.parse(body);
+    for (const part of parts) {
+      if (!account || typeof account !== 'object' || !Object.hasOwn(account, part)) return null;
+      account = account[part];
+    }
+    if (!account || typeof account !== 'object' || Array.isArray(account) ||
+        !Object.hasOwn(account, identityKey) || !identityMatches(account[identityKey], username, {})) return null;
+    const ctx = { site, username, hint: {}, pageUrl };
+    const profile = {};
+    const provenance = {};
+    const values = {
+      name: account.name,
+      bio: account.bio_raw || account.bio_excerpt,
+      picture: typeof account.avatar_template === 'string' ? account.avatar_template.replace(/\{size\}/g, '120') : null,
+    };
+    for (const [field, raw] of Object.entries(values)) {
+      if (typeof raw !== 'string') continue;
+      const value = finalise(field, raw, {}, ctx);
+      if (value === null || value === undefined) continue;
+      if (field === 'picture') {
+        const url = new URL(value);
+        if (url.username || url.password || url.hostname === 'localhost' || url.hostname.endsWith('.localhost') ||
+            net.isIP(url.hostname.replace(/^\[|\]$/g, ''))) continue;
+      }
+      profile[field] = value;
+      provenance[field] = { kind: 'extracted', schema: 'discourse_json' };
+    }
+    return Object.keys(profile).length ? { profile, provenance } : null;
+  } catch (_) { return null; }
+}
+
+function cleanDisplayName(site, username, value) {
+  return typeof value === 'string' ? finalise('name', value, {}, { site, username, hint: {} }) : null;
 }
 
 /* The follow-up GET for fields the scan page cannot supply, or null when the
@@ -566,7 +710,7 @@ function extractAccountObject(body, username, rule) {
     if (typeof html === 'string') {
       const $ = loadCheerio().load(html);
       const links = [...new Set($('a[href]').map((_, el) => $(el).attr('href')).get()
-        .filter(link => /^https?:\/\//i.test(link)))].slice(0, 5);
+        .filter(link => /^https?:\/\//i.test(link)))].slice(0, MAX_LINKS);
       if (links.length) fields.links = { value: links.join(' | ') };
     }
   }
@@ -684,7 +828,7 @@ function extractPage(body, username, rule) {
     if (field === 'links') {
       const list = pageValue($, spec, true);
       const links = (list || []).filter(link => /^https?:\/\//i.test(link));
-      if (links.length) fields.links = { value: [...new Set(links)].slice(0, 5).join(' | ') };
+      if (links.length) fields.links = { value: [...new Set(links)].slice(0, MAX_LINKS).join(' | ') };
       continue;
     }
     const value = pageValue($, spec);
@@ -714,6 +858,9 @@ module.exports = {
   MAX_EXTENDED_BYTES,
   extractAll,
   extractProfile,
+  extractProfileDetails,
+  extractEngineProfile,
+  cleanDisplayName,
   extractWith,
   findUserObject,
   followUpPlan,

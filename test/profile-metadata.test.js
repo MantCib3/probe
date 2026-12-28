@@ -19,9 +19,98 @@ function withHints(t, sites) {
   t.after(() => metadata.setHints(JSON.parse(require('node:fs').readFileSync(require.resolve('../metadata-hints.json'), 'utf8'))));
 }
 
-test('no hint for a source means no profile', t => {
+test('unhinted generic metadata requires a page identity', t => {
   withHints(t, {});
   assert.equal(metadata.extractProfile(SITE, 'alice', ogPage('<meta property="og:title" content="Alice Smith">'), 'text/html', SITE.url), null);
+});
+
+test('unhinted OG and Twitter fields carry provenance and reject conflicting identities', t => {
+  withHints(t, {});
+  const { withProfile } = require('../lib/probe-engine');
+  const result = { status: 'found', statusCode: 200, url: 'https://example.com/u/alice' };
+  const page = `<head><meta property="profile:username" content="Alice">
+    <meta property="og:title" content="Alice Smith - Example">
+    <meta name="twitter:description" content="Painter">
+    <meta name="twitter:image" content="https://cdn.example.com/alice.jpg"></head>`;
+  const found = withProfile(result, SITE, 'alice', page, 'text/html', result.url);
+  assert.deepEqual(found.profile, { picture: 'https://cdn.example.com/alice.jpg', name: 'Alice Smith', bio: 'Painter' });
+  assert.deepEqual(found.profileProvenance, {
+    picture: { kind: 'extracted', schema: 'twitter_card' },
+    name: { kind: 'extracted', schema: 'open_graph' },
+    bio: { kind: 'extracted', schema: 'twitter_card' },
+  });
+  const conflict = page.replace('</head>', '<meta property="profile:username" content="bob"></head>');
+  assert.equal(withProfile(result, SITE, 'alice', conflict, 'text/html', result.url).profile, undefined);
+  assert.equal(withProfile({ ...result, status: 'not_found' }, SITE, 'alice', page, 'text/html', result.url).profile, undefined);
+  const wall = page.replace('Alice Smith - Example', 'Sign in');
+  assert.equal(withProfile(result, SITE, 'alice', wall, 'text/html', result.url).profile, undefined);
+  const unsafe = page.replace('https://cdn.example.com/alice.jpg', 'http://127.0.0.1/image.jpg');
+  assert.equal(withProfile(result, SITE, 'alice', unsafe, 'text/html', result.url).profile.picture, undefined);
+});
+
+test('canonical identity requires the fetched profile URL and an exact username', t => {
+  withHints(t, {});
+  const page = '<link rel="canonical" href="https://example.com/u/alice"><meta property="og:title" content="Alice Smith">';
+  assert.deepEqual(metadata.extractProfile(SITE, 'alice', page, 'text/html', 'https://example.com/u/alice'), { name: 'Alice Smith' });
+  assert.equal(metadata.extractProfile(SITE, 'alice', page, 'text/html', 'https://example.com/search'), null);
+  assert.equal(metadata.extractProfile(SITE, 'ali', page, 'text/html', 'https://example.com/u/ali'), null);
+});
+
+test('identity-bound rel=me and sameAs add up to twelve links without admitting other people', t => {
+  withHints(t, { Example: { fields: { name: [{ schema: 'open_graph' }] } } });
+  const links = Array.from({ length: 11 }, (_, i) => `<a rel="me" href="https://host${i}.test/alice">link</a>`).join('');
+  const ld = `<script type="application/ld+json">${JSON.stringify([
+    { '@type': 'Person', alternateName: 'alice', sameAs: ['https://last.test/alice', 'https://extra.test/alice'] },
+    { '@type': 'Person', alternateName: 'bob', sameAs: ['https://wrong.test/bob'] },
+    { '@type': 'Person', alternateName: 'bob', url: 'https://example.com/u/alice', sameAs: ['https://wrong.test/conflict'] },
+  ])}</script>`;
+  const page = `<meta property="profile:username" content="alice"><meta property="og:title" content="Alice Smith">${links}${ld}`;
+  const details = metadata.extractProfileDetails(SITE, 'alice', page, 'text/html', 'https://example.com/u/alice');
+  assert.equal(details.profile.links.length, 12);
+  assert.equal(details.profile.links[11], 'https://last.test/alice');
+  assert.deepEqual(details.provenance.links, { kind: 'extracted', schema: 'rel_me_same_as' });
+  assert.equal(metadata.extractProfile(SITE, 'bob', page, 'text/html', 'https://example.com/u/bob').links, undefined);
+});
+
+test('real found probe delivers extracted profile and reusable capture without changing verdict', async t => {
+  withHints(t, {});
+  const port = await serve(t, (req, res) => {
+    res.writeHead(200, { 'content-type': 'text/html' });
+    res.end('<head><title>Alice Smith</title><meta property="profile:username" content="alice"><meta property="og:title" content="Alice Smith"></head>');
+  });
+  const site = { name: 'Local', category: 'test', url: `http://127.0.0.1:${port}/u/{}` };
+  const result = await probeWithDeadline(site, 'alice', PROBE_DEADLINE_MS).promise;
+  assert.equal(result.status, 'found');
+  assert.equal(result.profile.name, 'Alice Smith');
+  assert.equal(result.profileProvenance.name.schema, 'open_graph');
+  assert.equal(result.captureMetadata.title, 'Alice Smith');
+  assert.equal(result.captureMetadata.url, site.url.replace('{}', 'alice'));
+});
+
+test('bio and reviewed link extraction remain bounded at the expanded limits', t => {
+  withHints(t, { Example: { fields: { bio: [{ schema: 'meta' }], links: [{ schema: 'link_rel' }] } } });
+  const links = Array.from({ length: 14 }, (_, i) => `<a rel="me" href="https://host${i}.test/alice"></a>`).join('');
+  const page = `<meta name="description" content="${'x'.repeat(1200)}">${links}`;
+  const profile = metadata.extractProfile(SITE, 'alice', page, 'text/html', 'https://example.com/u/alice');
+  assert.equal(profile.bio.length, 1000);
+  assert.equal(profile.links.length, 12);
+});
+
+test('scan HTML capture is reusable only for the actual found profile URL', t => {
+  withHints(t, { Example: { fields: { bio: [{ schema: 'meta' }] } } });
+  const { withProfile } = require('../lib/probe-engine');
+  const url = 'https://example.com/u/alice';
+  const result = { status: 'found', statusCode: 200, url, displayName: 'Alice Smith' };
+  const html = `<title>Alice Smith</title><meta name="description" content="${'x'.repeat(1500)}">`;
+  const found = withProfile(result, SITE, 'alice', html, 'text/html; charset=utf-8', url);
+  assert.equal(found.profile.name, 'Alice Smith');
+  assert.equal(found.profileProvenance.name.schema, 'html_title');
+  assert.equal(found.captureMetadata.description.length, 1000);
+  assert.equal(found.captureMetadata.url, url);
+  assert.equal(withProfile(result, SITE, 'alice', html, 'text/html', 'https://example.com/api/alice').captureMetadata, undefined);
+  assert.equal(withProfile(result, SITE, 'alice', html, 'application/json', url).captureMetadata, undefined);
+  assert.equal(withProfile({ ...result, status: 'unknown' }, SITE, 'alice', html, 'text/html', url).captureMetadata, undefined);
+  assert.equal(withProfile(result, SITE, 'alice', '<html>empty</html>', 'text/html', url).captureMetadata, undefined);
 });
 
 test('template, brand suffix, placeholders and entities are cleaned', t => {
