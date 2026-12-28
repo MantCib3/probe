@@ -56,7 +56,8 @@ test('result cards show the X limitation even when no profile block exists', () 
     safeUrl: value => value, escHtml: value => String(value),
     profileView: () => null, humanizeReasons: () => [],
     cardHeadingHtml: () => '', categoryBadgeHtml: () => '',
-    stableIdRecheckHtml: () => '', formerHandleCluesHtml: () => '',
+    stableIdRecheckParts: () => ({ warnings: '', content: '' }),
+    formerHandleCluesHtml: () => ({ warnings: '', content: '', dateLabels: '' }),
     pinnedItems: [],
   });
   vm.runInContext(source.slice(start, end) + source.slice(makeCardStart, makeCardEnd), context);
