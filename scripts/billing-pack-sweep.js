@@ -24,14 +24,21 @@ async function sweepPacks({ store, stripe, prepaid = { enabled: false }, notify,
     throw problem('deployment_identity_mismatch', 503);
   }
   const { staleOpen, parked } = await store.stalePackPurchases(now);
+  const usStateSales = await store.usStateSalesCounts();
   const summary = {
     dryRun: !apply,
+    usStateSales,
+    stateSalesThreshold: 150,
+    stateSalesAlerts: usStateSales.filter(({ count }) => count >= 150),
     staleOpen: staleOpen.map(purchase => purchase.id),
     parked: parked.map(purchase => purchase.id),
     expired: [], completed: [], refundRetried: [], failed: [],
   };
   if (!apply) return summary;
   const options = notify ? { identity, notify } : { identity };
+  for (const { state, count } of usStateSales) {
+    if (count >= 150) console.error(`[billing:state-sales] ALERT state=${state} cumulative_gross_count=${count} threshold=150 action=operator_review`);
+  }
   for (const purchase of staleOpen) {
     try {
       let completed = false;
@@ -71,6 +78,7 @@ async function sweepPacks({ store, stripe, prepaid = { enabled: false }, notify,
         parked: true, newlyParked: false, purchaseId: purchase.id,
         paymentIntentId: purchase.payment_intent_id,
         amountCents: Number(purchase.amount_cents), refundId: purchase.refund_id,
+        parkReason: purchase.review_reason,
       }, intent, options);
       summary.refundRetried.push(purchase.id);
     } catch (error) {

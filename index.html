@@ -165,6 +165,15 @@
               <summary>Prepaid credit terms (full text)</summary>
               <p id="paidPackTerms"></p>
             </details>
+            <label for="paidCountry">Country for checkout</label>
+            <select id="paidCountry" aria-describedby="paidCountryStatus">
+              <option value="">Select a country</option>
+              <option value="AU">Australia</option>
+              <option value="NZ">New Zealand</option>
+              <option value="US">United States</option>
+              <option value="OTHER">Other</option>
+            </select>
+            <p id="paidCountryStatus" role="status" aria-live="polite">Paid packs are not offered for countries outside the selectable list. Other means unavailable for now; no charge will be made. Expansion requires further checks.</p>
             <label><input type="checkbox" id="paidPackConsent"> <span>I agree to the <a href="/terms" target="_blank" rel="noopener">Terms</a> and <a href="/privacy" target="_blank" rel="noopener">Privacy Policy</a></span></label>
             <div id="paidInviteLabel" hidden>
               <p>Where required, an invite is bound to one guest. Other admission and checkout limits still apply.</p>
@@ -656,6 +665,6 @@
     </div>
   </div>
 
-  <script src="script.min.js?v=72" defer></script>
+  <script src="script.min.js?v=73" defer></script>
 </body>
 </html>

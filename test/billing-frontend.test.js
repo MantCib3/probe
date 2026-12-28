@@ -374,6 +374,7 @@ test('offline browser: prepaid summary and collapsed terms preserve consent gati
   await page.locator('#paidPack details summary').click();
   assert.equal(await page.locator('#paidPackTerms').isVisible(), true);
   await page.locator('#paidPackConsent').check();
+  await page.locator('#paidCountry').selectOption('US');
   assert.equal(await page.locator('#paidBuyPack').isDisabled(), true);
   assert.match(await page.locator('#paidPackStatus').textContent(), /Create and save a recovery code first/);
   const controls = await page.evaluate(() => paidCaptureControlsHtml(0));
@@ -442,6 +443,8 @@ test('offline browser: invite submission is private and admission failures are g
     "\nfunction updateNotepad() {}\nasync function acquireTurnstileToken() { return 'fixture-token'; }\n";
   const requests = [];
   let failure = 'invite_required';
+  let packUnderReview = false;
+  let packOutcome = null;
   const prepaid = { enabled: true, checkoutEnabled: true, captureEnabled: false, zyteEnabled: true,
     admissionRequired: true, admissionEnabled: false, consentText: 'Terms', consentVersion: 'v1',
     packPriceCents: 700, creditsPerPack: 140, capCents: 1500 };
@@ -458,6 +461,10 @@ test('offline browser: invite submission is private and admission failures are g
     if (url.pathname === '/api/paid/status') return route.fulfill({ json: {
       state: 'active', csrf: 'fixture', debtMicros: '0', reservedMicros: '0', paidMicros: '0',
       capMicros: null, jobs: [], collections: [], recoveryCodeConfigured: true,
+      credits: { balanceCredits: 140, reservedCredits: 0,
+        packPurchase: packUnderReview
+          ? { state: 'uncertain', reviewReason: 'billing_address_invalid' }
+          : packOutcome },
     } });
     if (url.pathname === '/api/paid/pack') return route.fulfill({ status: 403, json: { error: failure } });
     return route.fulfill({ status: 404, body: '' });
@@ -470,6 +477,10 @@ test('offline browser: invite submission is private and admission failures are g
   assert.match(await page.locator('#paidRates').textContent(), /capture is currently unavailable/);
   assert.equal(await page.locator('#paidInviteCode').isVisible(), true);
   await page.locator('#paidPackConsent').check();
+  await page.locator('#paidCountry').selectOption('OTHER');
+  assert.equal(await page.locator('#paidBuyPack').isDisabled(), true);
+  assert.match(await page.locator('#paidPackStatus').textContent(), /currently unavailable.*No charge/);
+  await page.locator('#paidCountry').selectOption('AU');
   for (const code of ['invite_required', 'prepaid_admission_closed', 'beta_pack_cap_reached', 'unexpected secret detail']) {
     failure = code;
     await page.locator('#paidInviteCode').fill(' private-invite ');
@@ -479,13 +490,52 @@ test('offline browser: invite submission is private and admission failures are g
     assert.equal(await page.locator('#paidInviteCode').inputValue(), '');
     assert.doesNotMatch(await page.locator('#paidStatus').textContent(), /invite_required|prepaid_admission_closed|beta_pack_cap_reached|secret detail|private-invite/);
   }
+  for (const code of ['territory_unavailable', 'invalid_billing_country']) {
+    failure = code;
+    await page.locator('#paidInviteCode').fill(' private-invite ');
+    await page.locator('#paidBuyPack').click();
+    await page.waitForFunction(() => document.getElementById('paidStatus').textContent.includes('unavailable') &&
+      document.getElementById('paidStatus').textContent.includes('No charge'));
+    assert.equal(await page.locator('#paidInviteCode').inputValue(), '');
+    assert.doesNotMatch(await page.locator('#paidStatus').textContent(), /territory_unavailable|invalid_billing_country|private-invite/);
+  }
+  failure = 'pack_purchase_pending_operator_review';
+  await page.locator('#paidInviteCode').fill(' private-invite ');
+  await page.locator('#paidBuyPack').click();
+  await page.waitForFunction(() => document.getElementById('paidStatus').textContent.includes('earlier checkout is still pending'));
+  assert.doesNotMatch(await page.locator('#paidStatus').textContent(), /pack_purchase_pending_operator_review|private-invite/);
   assert.deepEqual(requests.filter(item => item.path === '/api/paid/pack').map(item => item.body.inviteCode),
-    Array(4).fill('private-invite'));
+    Array(7).fill('private-invite'));
+  assert.ok(requests.filter(item => item.path === '/api/paid/pack').every(item => item.body.country === 'AU'));
   await page.locator('#paidBuyPack').click();
   await page.waitForFunction(() => document.getElementById('paidBuyPack').disabled === false);
   assert.equal(Object.hasOwn(requests.filter(item => item.path === '/api/paid/pack').at(-1).body, 'inviteCode'), false);
   assert.equal(requests.filter(item => item.path !== '/api/paid/pack').some(item => item.body?.inviteCode), false);
   assert.equal(await page.evaluate(() => localStorage.length + sessionStorage.length), 0);
+  packUnderReview = true;
+  await page.reload();
+  await page.locator('#paid').evaluate(element => { element.open = true; });
+  await page.waitForFunction(() => document.getElementById('paidPackStatus').textContent.includes('under review'));
+  assert.equal(await page.locator('#paidBuyPack').isDisabled(), true);
+  assert.doesNotMatch(await page.locator('#paidPackStatus').textContent(), /billing_address_invalid|refund completed|cap_exceeded/);
+  packUnderReview = false;
+  packOutcome = { state: 'refunded', reviewReason: 'billing_address_invalid' };
+  await page.reload();
+  await page.locator('#paid').evaluate(element => { element.open = true; });
+  await page.locator('#paidPackConsent').check();
+  await page.locator('#paidCountry').selectOption('AU');
+  await page.waitForFunction(() => document.getElementById('paidPackStatus').textContent.includes('refund may be pending or completed'));
+  assert.doesNotMatch(await page.locator('#paidPackStatus').textContent(), /billing_address_invalid|under review/);
+  assert.equal(await page.locator('#paidBuyPack').isEnabled(), true);
+  packOutcome = { state: 'disputed', reviewReason: 'dispute_open' };
+  await page.reload();
+  await page.locator('#paid').evaluate(element => { element.open = true; });
+  await page.locator('#paidPackConsent').check();
+  await page.locator('#paidCountry').selectOption('AU');
+  await page.waitForFunction(() => document.getElementById('paidPackStatus').textContent.includes('refund may be pending or completed'));
+  assert.doesNotMatch(await page.locator('#paidPackStatus').textContent(), /dispute_open|under review/);
+  assert.equal(await page.locator('#paidBuyPack').isEnabled(), true);
+  packOutcome = null;
   prepaid.checkoutEnabled = false;
   await page.reload();
   await page.locator('#paid').evaluate(element => { element.open = true; });

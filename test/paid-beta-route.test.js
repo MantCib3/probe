@@ -119,7 +119,7 @@ test('paid pack route passes verified invite claim options into prepaid storage'
     });
     request.on('error', reject);
     request.end(JSON.stringify({ consent: true, consentVersion: PREPAID_CONSENT_VERSION,
-      cfToken: 'fresh-paid-token', inviteCode }));
+      cfToken: 'fresh-paid-token', inviteCode, country: 'AU' }));
   });
 
   assert.equal(response.status, 200, JSON.stringify(response.body));

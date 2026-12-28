@@ -3,6 +3,8 @@
 let paidCaptureEnabled = false;
 let paidZyteEnabled = false;
 let paidRecoveryCodeConfigured = false;
+let paidPackPurchaseUnderReview = false;
+let paidPackPurchaseTerminalOutcome = false;
 const paidRecoveryPrompt = 'Create and save a recovery code first.';
 
 function setPaidRecoveryCodeConfigured(configured) {
@@ -23,6 +25,10 @@ function revealPaidPanelIfEnabled(panel, config) {
 function paidCheckoutAvailable(config) {
   const prepaid = config?.prepaid;
   return Boolean(prepaid?.enabled && prepaid.checkoutEnabled === true);
+}
+
+function paidCountryAvailable(country) {
+  return ['AU', 'NZ', 'US'].includes(country);
 }
 
 function paidCaptureAvailable(config) {
@@ -252,11 +258,20 @@ document.addEventListener('DOMContentLoaded', async () => {
     element('paidRedeemRecoveryEmail').disabled = busy || !emailAvailable;
     element('paidConfirmCode').disabled = busy || !csrf ||
       element('paidCodeOutput').hidden || !element('paidCodeSaved').checked;
-    element('paidBuyPack').disabled = busy || !paidCheckoutAvailable(config) ||
+    const paidCountry = element('paidCountry').value;
+    element('paidBuyPack').disabled = busy || paidPackPurchaseUnderReview || !paidCheckoutAvailable(config) ||
+      !paidCountryAvailable(paidCountry) ||
       !element('paidPackConsent').checked || (!paidRecoveryCodeConfigured &&
         (element('paidCodeOutput').hidden || !element('paidCodeSaved').checked));
-    element('paidPackStatus').textContent = !paidCheckoutAvailable(config) ? 'Credit pack checkout is currently unavailable.' :
-      paidRecoveryCodeConfigured ? '' : paidRecoveryPrompt;
+    element('paidPackStatus').textContent = paidPackPurchaseUnderReview
+      ? 'Pack purchase is under review. No additional credits have been added; a refund may be pending. Please do not buy again while this review is open.'
+      : paidPackPurchaseTerminalOutcome
+        ? 'Purchase was not credited; a refund may be pending or completed. Contact support if needed.'
+      : paidCountry === 'OTHER'
+        ? 'Paid credit packs are currently unavailable for this country. No charge will be made.'
+        : !paidCheckoutAvailable(config) ? 'Credit pack checkout is currently unavailable.' :
+          !paidCountry ? 'Select Australia, New Zealand, the United States, or Other before checkout.' :
+          paidRecoveryCodeConfigured ? '' : paidRecoveryPrompt;
   };
   document.addEventListener('paid-recovery-code-change', sync);
   async function api(path, body) {
@@ -326,6 +341,16 @@ document.addEventListener('DOMContentLoaded', async () => {
       element('paidPackBalance').textContent =
         `Prepaid balance: ${status.credits.balanceCredits} credits` +
         `${status.credits.reservedCredits ? ` (${status.credits.reservedCredits} reserved)` : ''}.`;
+      const packPurchase = status.credits.packPurchase;
+      paidPackPurchaseUnderReview = Boolean(packPurchase &&
+        packPurchase.state === 'uncertain' &&
+        typeof packPurchase.reviewReason === 'string' && packPurchase.reviewReason.length > 0);
+      paidPackPurchaseTerminalOutcome = Boolean(packPurchase &&
+        ['refunded', 'disputed'].includes(packPurchase.state) &&
+        typeof packPurchase.reviewReason === 'string' && packPurchase.reviewReason.length > 0);
+    } else {
+      paidPackPurchaseUnderReview = false;
+      paidPackPurchaseTerminalOutcome = false;
     }
     notice.textContent = `${paidModePrefix(config)}${state}. A return from Stripe never authorizes spending by itself.`;
     element('paidMeter').textContent = `Confirmed debt ${paidUsd(status.debtMicros)}; reserved pending usage ${paidUsd(status.reservedMicros)}; collected ${paidUsd(status.paidMicros)}. Lifetime cap: ${status.capMicros === null ? 'none (credit limit still applies)' : paidUsd(status.capMicros)}. Sub-cent balances carry forward.${status.remainder && status.remainder.numerator !== '0' ? ` Additional exact fractional usage carried: ${status.remainder.numerator}/${status.remainder.denominator} of one USD millionth.` : ''}`;
@@ -380,12 +405,18 @@ document.addEventListener('DOMContentLoaded', async () => {
           invalid_email_token: 'That recovery link is invalid, expired or already used. Request a new one or use your recovery code.',
           session_required_for_verification: 'Sign in or restore your session first, then confirm the recovery email link.',
           explicit_recovery_email_consent_required: 'Confirm storing the email only to restore access to your balance.',
+          territory_unavailable: 'Paid credit packs are unavailable for this territory. No charge was made.',
+          invalid_billing_country: 'Paid credit packs are unavailable for this territory. No charge was made.',
+          pack_purchase_pending_operator_review: 'An earlier checkout is still pending; contact support before trying again.',
           legacy_currency_frozen: legacyMessage,
         };
         if (error.message === 'recovery_code_required') setPaidRecoveryCodeConfigured(false);
-        const message = error.endpoint === 'pack' && error.message !== 'recovery_code_required'
-          ? 'Credit pack checkout is unavailable. Check your eligibility and try again later'
-          : messages[error.message] || error.message;
+        const honestPackMessage = ['territory_unavailable', 'invalid_billing_country', 'pack_purchase_pending_operator_review'].includes(error.message);
+        const message = honestPackMessage
+          ? messages[error.message]
+          : error.endpoint === 'pack' && error.message !== 'recovery_code_required'
+            ? 'Credit pack checkout is unavailable. Check your eligibility and try again later'
+            : messages[error.message] || error.message;
         notice.textContent = `${paidModePrefix(config)}${message}. No automatic paid retry.`;
         if (sheet.open) element('paidSessionStatus').textContent = notice.textContent;
       }
@@ -489,13 +520,23 @@ document.addEventListener('DOMContentLoaded', async () => {
     window.location.assign(url.href);
   }
   element('paidPackConsent').addEventListener('change', sync);
+  element('paidCountry').addEventListener('change', sync);
   action('paidBuyPack', async () => {
     const inviteCode = element('paidInviteCode').value.trim();
-    element('paidInviteCode').value = '';
+    const country = element('paidCountry').value;
     if (!paidCheckoutAvailable(config)) throw new Error('Credit pack checkout is currently unavailable.');
+    if (!paidCountryAvailable(country)) {
+      throw new Error(country === 'OTHER'
+        ? 'Paid credit packs are unavailable for this country. No charge will be made.'
+        : 'Select a country before checkout.');
+    }
     if (!element('paidPackConsent').checked) {
       throw new Error('Agree to the Terms and Privacy Policy before buying a pack.');
     }
+    if (paidPackPurchaseUnderReview) {
+      throw new Error('This pack purchase is under review. No additional credits have been added; do not buy again while review is open.');
+    }
+    element('paidInviteCode').value = '';
     await session();
     if (!element('paidCodeOutput').hidden && !element('paidCodeSaved').checked) {
       throw new Error('Save your private recovery code and confirm it is saved, then click buy again.');
@@ -510,7 +551,8 @@ document.addEventListener('DOMContentLoaded', async () => {
     const cfToken = await paidTurnstile();
     if (!cfToken) throw new Error('Security check failed; try again.');
     const pack = await api('pack', { consent: true,
-      consentVersion: config.prepaid.consentVersion, cfToken, ...(inviteCode ? { inviteCode } : {}) });
+      consentVersion: config.prepaid.consentVersion, cfToken, country,
+      ...(inviteCode ? { inviteCode } : {}) });
     element('paidPackConsent').checked = false;
     goToStripe(pack.url);
   });

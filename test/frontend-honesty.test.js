@@ -268,6 +268,17 @@ test('prepaid switches fail closed and sandbox copy follows payment identity', (
   assert.equal(vm.runInContext('paidCheckoutAvailable(config)', context), true, 'existing admitted sessions may buy');
 });
 
+test('country selection does not affect or gate free scans', () => {
+  assert.doesNotMatch(script, /navigator\.geolocation/);
+  const scanStart = script.indexOf('function initEvents()');
+  const scanEnd = script.indexOf('function ', scanStart + 1);
+  const scanBlock = script.slice(scanStart, scanEnd);
+  assert.doesNotMatch(scanBlock, /paidCountry|country/);
+  const packStart = script.indexOf("const pack = await api('pack'");
+  assert.ok(packStart >= 0);
+  assert.match(script.slice(packStart, packStart + 240), /\bcountry\b/);
+});
+
 test('case-file storage disclosure identifies the soft cap and visible failure warning', () => {
   assert.match(read('index.html'), /soft 25-megabyte \(MiB\) target; profile details \(metadata\) can exceed it/);
   assert.match(read('index.html'), /Browser storage failures show a visible warning/);
@@ -295,6 +306,10 @@ test('public pages share one stylesheet version and paid markup is prepaid-only'
   assert.doesNotMatch(paidPanel, /sandbox|postpaid/i);
   assert.match(paidPanel, /href="\/terms"/);
   assert.match(paidPanel, /href="\/privacy"/);
+  assert.match(paidPanel, /Australia<\/option>/);
+  assert.match(paidPanel, /New Zealand<\/option>/);
+  assert.match(paidPanel, /United States<\/option>/);
+  assert.match(paidPanel, /<option value="OTHER">Other<\/option>/);
   for (const id of ['paidTerms', 'paidPackTerms']) {
     assert.match(paidPanel, new RegExp(`<details[^>]*>\\s*<summary>[^<]+</summary>\\s*<p id="${id}"`));
   }

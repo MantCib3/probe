@@ -204,7 +204,7 @@ test('rollback switches stop purchases and capture while preserving status, reco
   prepaid.admissionEnabled = false;
   prepaid.checkoutEnabled = false;
   const pack = await request('/api/paid/pack', { method: 'POST', headers,
-    body: { consent: true, consentVersion: PREPAID_CONSENT_VERSION, cfToken: 'fixture' } });
+    body: { consent: true, consentVersion: PREPAID_CONSENT_VERSION, cfToken: 'fixture', country: 'AU' } });
   assert.equal(pack.body.error, 'checkout_disabled');
   prepaid.captureEnabled = false;
   prepaid.zyteEnabled = false;
@@ -277,7 +277,7 @@ test('pack purchase requires a fresh paid-action Turnstile token before Checkout
   const token = 'p'.repeat(43);
   const owner = { id: randomUUID(), currency: 'usd', csrf_hash: hash(csrfFor(token)), recovery_code_hash: 'confirmed' };
   const purchase = { id: randomUUID(), guest_id: owner.id, state: 'ready', credits: 100,
-    checkout_id: 'cs_fixture', checkout_url: 'https://checkout.stripe.com/c/pay/fixture' };
+    checkout_id: 'cs_fixture', checkout_url: 'https://checkout.stripe.com/c/pay/fixture', selected_country: 'AU' };
   const verifyCalls = [];
   let prepared = 0;
   const store = {
@@ -289,7 +289,7 @@ test('pack purchase requires a fresh paid-action Turnstile token before Checkout
   };
   const config = { identity, staging: true, enabled: false, origin: ORIGIN, rates: [], prepaid: prepaidOn };
   const stripe = { checkout: { sessions: { retrieve: async id => ({
-    id, livemode: false, mode: 'payment', status: 'open', url: purchase.checkout_url,
+    id, livemode: false, mode: 'payment', status: 'open', url: purchase.checkout_url, billing_address_collection: 'required',
     metadata: { probe_pack: purchase.id, probe_guest: owner.id, probe_credits: '100' },
   }) } } };
   const request = await fixtureServer(t, createBillingHandler({
@@ -302,16 +302,16 @@ test('pack purchase requires a fresh paid-action Turnstile token before Checkout
   }));
   const headers = { origin: ORIGIN, cookie: `${COOKIE}=${token}`,
     'content-type': 'application/json', 'x-probe-csrf': csrfFor(token) };
-  const consent = { consent: true, consentVersion: PREPAID_CONSENT_VERSION };
+  const consent = { consent: true, consentVersion: PREPAID_CONSENT_VERSION, country: 'AU' };
   const missing = await request('/api/paid/pack', { method: 'POST', headers, body: consent });
   assert.equal(missing.status, 403);
   assert.equal(missing.body.error, 'security_check_failed');
   const wrong = await request('/api/paid/pack',
-    { method: 'POST', headers, body: { ...consent, cfToken: 'stale-or-foreign' } });
+    { method: 'POST', headers, body: { ...consent, cfToken: 'stale-or-foreign', country: 'AU' } });
   assert.equal(wrong.status, 403);
   assert.equal(prepared, 0);
   const ok = await request('/api/paid/pack',
-    { method: 'POST', headers, body: { ...consent, cfToken: 'fresh-fixture-token' } });
+    { method: 'POST', headers, body: { ...consent, cfToken: 'fresh-fixture-token', country: 'AU' } });
   assert.equal(ok.status, 200);
   assert.equal(ok.body.creditsPerPack, 100);
   assert.equal(prepared, 1);

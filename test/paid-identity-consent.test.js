@@ -311,9 +311,9 @@ test('new prepaid sessions require a confirmed recovery code; existing codes are
   f.store.preparePackPurchase = async guestId => {
     purchases++;
     const purchase = { id: randomUUID(), guest_id: guestId, state: 'ready',
-      checkout_id: 'cs_fixture', checkout_url: 'https://checkout.stripe.com/fixture', credits: 100 };
+      checkout_id: 'cs_fixture', checkout_url: 'https://checkout.stripe.com/fixture', credits: 100, selected_country: 'AU' };
     f.stripe.checkout.sessions.retrieve = async id => ({ id, livemode: false, mode: 'payment',
-      status: 'open', url: purchase.checkout_url,
+      status: 'open', url: purchase.checkout_url, billing_address_collection: 'required',
       metadata: { probe_pack: purchase.id, probe_guest: guestId, probe_credits: '100' } });
     return purchase;
   };
@@ -325,7 +325,7 @@ test('new prepaid sessions require a confirmed recovery code; existing codes are
   const status = await statusOf(f, guest);
   assert.equal(status.body.recoveryCodeConfigured, false);
   assert.equal(status.body.recoveryCodePending, true);
-  const packBody = { consent: true, consentVersion: PREPAID_CONSENT_VERSION, cfToken: 'fixture' };
+  const packBody = { consent: true, consentVersion: PREPAID_CONSENT_VERSION, cfToken: 'fixture', country: 'AU' };
   const captureBody = { action: 'metadata', requestKey: randomUUID(), url: 'https://example.com/alice' };
   for (const [endpoint, body] of [['pack', packBody], ['capture', captureBody]]) {
     const result = await f.request(endpoint, { body, token });
@@ -395,9 +395,9 @@ test('Brief G pack route: explicit consent and fresh Turnstile before checkout',
     async preparePackPurchase(guestId) {
       purchases++;
       const purchase = { id: randomUUID(), guest_id: guestId, state: 'ready',
-        checkout_id: 'cs_fixture', checkout_url: 'https://checkout.stripe.com/fixture', credits: 100 };
+        checkout_id: 'cs_fixture', checkout_url: 'https://checkout.stripe.com/fixture', credits: 100, selected_country: 'AU' };
       stripe.checkout.sessions.retrieve = async id => ({ id, livemode: false, mode: 'payment',
-        status: 'open', url: purchase.checkout_url,
+        status: 'open', url: purchase.checkout_url, billing_address_collection: 'required',
         metadata: { probe_pack: purchase.id, probe_guest: guestId, probe_credits: '100' } });
       return purchase;
     },
@@ -426,10 +426,10 @@ test('Brief G pack route: explicit consent and fresh Turnstile before checkout',
     req.on('error', reject);
     req.end(JSON.stringify(body));
   });
-  assert.equal((await call({ cfToken: 'fixture' })).status, 403);
-  assert.equal((await call({ consent: true, consentVersion: PREPAID_CONSENT_VERSION })).status, 403);
+  assert.equal((await call({ cfToken: 'fixture', country: 'AU' })).status, 403);
+  assert.equal((await call({ consent: true, consentVersion: PREPAID_CONSENT_VERSION, country: 'AU' })).status, 403);
   assert.equal(purchases, 0);
-  const ok = await call({ consent: true, consentVersion: PREPAID_CONSENT_VERSION, cfToken: 'fixture' });
+  const ok = await call({ consent: true, consentVersion: PREPAID_CONSENT_VERSION, cfToken: 'fixture', country: 'AU' });
   assert.equal(ok.status, 200);
   assert.equal(ok.body.url, 'https://checkout.stripe.com/fixture');
   assert.equal(ok.body.creditsPerPack, 100);

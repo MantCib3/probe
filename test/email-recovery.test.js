@@ -206,7 +206,8 @@ test('email recovery: attach, verify, rebind rotates session, ledger untouched',
   assert.equal(statusAfter.body.credits.balanceCredits, 49);
   assert.equal(statusAfter.body.credits.reservedCredits, 1);
   assert.deepEqual(statusAfter.body.credits.packPurchase,
-    { state: 'uncertain', reviewReason: 'cap_exceeded' });
+    { state: 'uncertain', reviewReason: 'operator_review',
+      message: 'This purchase was not completed. If payment was taken, a refund may be pending or completed. Contact support if needed.' });
   assert.deepEqual(statusAfter.body.recoveryEmail,
     { maskedEmail: 'a•••@example.com', verified: true });
   assert.equal(statusAfter.body.recoveryEmailPending, false);

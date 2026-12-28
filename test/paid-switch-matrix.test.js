@@ -48,7 +48,7 @@ test('all admission and checkout switch combinations gate only their lane', asyn
     async hasPackHistory() { return history; },
     async preparePackPurchase() {
       prepared++;
-      return { state: 'new', id: randomUUID(), credits: 100, amount_cents: 500 };
+      return { state: 'new', id: randomUUID(), credits: 100, amount_cents: 500, selected_country: 'AU' };
     },
     async packReady() {},
     async packUncertain() {},
@@ -89,7 +89,7 @@ test('all admission and checkout switch combinations gate only their lane', asyn
       prepaid.captureEnabled = true;
       prepaid.zyteEnabled = true;
       const response = await request('/api/paid/pack',
-        { consent: true, consentVersion: PREPAID_CONSENT_VERSION, cfToken: 'fixture' });
+        { consent: true, consentVersion: PREPAID_CONSENT_VERSION, cfToken: 'fixture', country: 'AU' });
       if (!checkout) assert.equal(response.body.error, 'checkout_disabled');
       else if (!admission) assert.equal(response.body.error, 'admission_disabled');
       else {
@@ -101,7 +101,7 @@ test('all admission and checkout switch combinations gate only their lane', asyn
         history = true;
         prepared = 0;
         const admitted = await request('/api/paid/pack',
-          { consent: true, consentVersion: PREPAID_CONSENT_VERSION, cfToken: 'fixture' });
+          { consent: true, consentVersion: PREPAID_CONSENT_VERSION, cfToken: 'fixture', country: 'AU' });
         if (admission) {
           assert.equal(admitted.status, 200);
         } else {

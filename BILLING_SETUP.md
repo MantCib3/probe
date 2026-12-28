@@ -1642,6 +1642,19 @@ enable during holidays or while unwatched. Gradual enable only: flag/allowlist
 or low purchase cap first, a real end-to-end purchase and refund, watch
 webhooks and alerts for a day, then widen.
 
+The checkout territory allow-list is Australia, New Zealand and the United
+States. An unavailable or mismatched billing address must not result in
+credits; check parked purchases and refund failures. Review any expansion
+before enabling it. Free scans are not territory-restricted.
+
+US state sales monitoring is an operational warning, not a tax determination.
+Counts are cumulative verified gross paid transactions by billing state,
+including transactions later refunded or disputed. Investigate missing or
+invalid state details and review applicable state-specific periods and rules;
+the warning at 150 transactions does not establish a tax obligation or
+replace professional advice. The existing `npm run billing:pack-sweep` dry run
+reports the counts without changing purchases.
+
 - [ ] Stripe Radar default rules on; block on CVC and postcode failures.
       Alerts on disputes, webhook failures, failed-payment spikes and unusual
       credit-grant volume.

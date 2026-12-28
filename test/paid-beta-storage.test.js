@@ -11,7 +11,7 @@ const { PrepaidStore } = require('../lib/billing/prepaid');
 const hash = value => createHash('sha256').update(value).digest('hex');
 const config = { enabled: true, creditsPerPack: 100, packPriceCents: 500,
   consentVersion: 'fixture', newGuestMaxPacks24h: 50, capMode: 'balance', capCents: 1200 };
-const allowed = inviteHash => ({ inviteHash, admissionEnabled: true });
+const allowed = inviteHash => ({ inviteHash, admissionEnabled: true, country: 'AU' });
 
 async function fixture(t) {
   const db = new PGlite();
@@ -75,15 +75,15 @@ test('no invite row without invite; admission uses purchase history, not expired
   const { db, store, guest, state } = await fixture(t);
   const id = await guest();
   await assert.rejects(store.preparePackPurchase(id, config, null,
-    { inviteHash: null, admissionEnabled: false }), { publicCode: 'prepaid_admission_closed', status: 503 });
+    { inviteHash: null, admissionEnabled: false, country: 'AU' }), { publicCode: 'prepaid_admission_closed', status: 503 });
   const first = await store.preparePackPurchase(id, config, null, allowed(null));
   assert.equal(await store.hasPackHistory(id), true);
   assert.equal((await store.preparePackPurchase(id, config, null,
-    { inviteHash: null, admissionEnabled: false })).id, first.id);
+    { inviteHash: null, admissionEnabled: false, country: 'AU' })).id, first.id);
   await state(first.id, 'expired');
   assert.equal(await store.hasPackHistory(id), false);
   await assert.rejects(store.preparePackPurchase(id, config, null,
-    { inviteHash: null, admissionEnabled: false }), { publicCode: 'prepaid_admission_closed' });
+    { inviteHash: null, admissionEnabled: false, country: 'AU' }), { publicCode: 'prepaid_admission_closed' });
   assert.equal((await db.query('SELECT count(*)::int AS n FROM probe_billing.beta_invites')).rows[0].n, 0);
 });
 

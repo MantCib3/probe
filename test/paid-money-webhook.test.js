@@ -61,7 +61,7 @@ async function newGuest(store) {
 function checkoutFor(purchase, guestId) {
   return { id: `cs_${purchase.id}`, livemode: false, mode: 'payment', status: 'complete',
     payment_status: 'paid', currency: 'usd', payment_intent: `pi_${purchase.id}`,
-    amount_total: 500,
+    amount_total: 500, customer_details: { address: { country: 'AU' } },
     metadata: { probe_pack: purchase.id, probe_guest: guestId, probe_credits: '50' } };
 }
 function intentFor(purchase, guestId, extra = {}) {
@@ -70,7 +70,7 @@ function intentFor(purchase, guestId, extra = {}) {
     metadata: { probe_pack: purchase.id, probe_guest: guestId }, ...extra };
 }
 async function prepareReady(store, guestId, config = prepaid) {
-  const purchase = await store.preparePackPurchase(guestId, config);
+  const purchase = await store.preparePackPurchase(guestId, config, null, { country: 'AU' });
   await store.packReady(purchase.id, { id: `cs_${purchase.id}`, url: 'https://checkout.stripe.com/x' });
   return purchase;
 }
@@ -377,37 +377,37 @@ test('velocity for all guests, per-IP limit, config bound, concurrent and strand
   const oldGuest = await newGuest(store);
   await db.query("UPDATE probe_billing.guests SET created_at=now()-interval '3 days' WHERE id=$1", [oldGuest]);
   for (let i = 0; i < 2; i++) {
-    const purchase = await store.preparePackPurchase(oldGuest, prepaid);
+    const purchase = await store.preparePackPurchase(oldGuest, prepaid, null, { country: 'AU' });
     await db.query("UPDATE probe_billing.credit_purchases SET state='expired' WHERE id=$1", [purchase.id]);
   }
-  await assert.rejects(store.preparePackPurchase(oldGuest, prepaid), /pack_velocity_limit/);
+  await assert.rejects(store.preparePackPurchase(oldGuest, prepaid, null, { country: 'AU' }), /pack_velocity_limit/);
 
   // Per-IP pack-start limit across guests.
   const ipHash = hashOf('203.0.113.7');
   for (let i = 0; i < 2; i++) {
     const guestId = await newGuest(store);
-    const purchase = await store.preparePackPurchase(guestId, prepaid, ipHash);
+    const purchase = await store.preparePackPurchase(guestId, prepaid, ipHash, { country: 'AU' });
     assert.equal(purchase.start_ip_hash, ipHash);
     await db.query("UPDATE probe_billing.credit_purchases SET state='expired' WHERE id=$1", [purchase.id]);
   }
   const blockedGuest = await newGuest(store);
-  await assert.rejects(store.preparePackPurchase(blockedGuest, prepaid, ipHash),
+  await assert.rejects(store.preparePackPurchase(blockedGuest, prepaid, ipHash, { country: 'AU' }),
     /pack_velocity_limit/);
-  const otherIp = await store.preparePackPurchase(blockedGuest, prepaid, hashOf('203.0.113.8'));
+  const otherIp = await store.preparePackPurchase(blockedGuest, prepaid, hashOf('203.0.113.8'), { country: 'AU' });
   assert.ok(otherIp.id);
 
   // Concurrent prepare returns one purchase; creating/uncertain is
   // returned for idempotent Checkout re-creation with the same key.
   const guestId = await newGuest(store);
   const [first, second] = await Promise.all([
-    store.preparePackPurchase(guestId, prepaid), store.preparePackPurchase(guestId, prepaid)]);
+    store.preparePackPurchase(guestId, prepaid, null, { country: 'AU' }), store.preparePackPurchase(guestId, prepaid, null, { country: 'AU' })]);
   assert.equal(first.id, second.id);
   const rows = (await db.query(
     'SELECT count(*)::int AS count FROM probe_billing.credit_purchases WHERE guest_id=$1',
     [guestId])).rows[0];
   assert.equal(rows.count, 1);
   await store.packUncertain(first.id);
-  const stranded = await store.preparePackPurchase(guestId, prepaid);
+  const stranded = await store.preparePackPurchase(guestId, prepaid, null, { country: 'AU' });
   assert.equal(stranded.id, first.id);
   assert.equal(stranded.state, 'uncertain');
   const checkoutKeys = [];
@@ -418,11 +418,12 @@ test('velocity for all guests, per-IP limit, config bound, concurrent and strand
       card: { available: true, display_preference: { value: 'on' } },
       link: { display_preference: { value: 'off' } } }] }) },
     checkout: { sessions: { create: async (params, opts) => {
+      assert.equal(params.billing_address_collection, 'required');
       checkoutKeys.push(opts.idempotencyKey);
       return { id: `cs_${first.id}`, livemode: false, url: 'https://checkout.stripe.com/x' };
     } } },
   };
-  const url = await startPackPurchase(store, stripe, guestId, prepaid);
+  const url = await startPackPurchase(store, stripe, guestId, prepaid, null, { country: 'AU' });
   assert.equal(url, 'https://checkout.stripe.com/x');
   assert.deepEqual(checkoutKeys, [`probe-pack-checkout-${first.id}`]);
   assert.equal((await purchaseRow(db, first.id)).state, 'ready');
@@ -533,7 +534,7 @@ test('sweep dry-run changes nothing, apply expires stale and retries parked with
   const alerts = [];
   const notify = async (subject, text) => { alerts.push({ subject, text }); };
   const staleGuest = await newGuest(store);
-  const stale = await store.preparePackPurchase(staleGuest, prepaid);
+  const stale = await store.preparePackPurchase(staleGuest, prepaid, null, { country: 'AU' });
   await db.query("UPDATE probe_billing.credit_purchases SET created_at=now()-interval '26 hours' WHERE id=$1",
     [stale.id]);
   const parkedGuest = await newGuest(store);
@@ -572,7 +573,7 @@ test('pack purchase refuses unless operator mail is configured', async t => {
   let prepareCalls = 0;
   let preparedIpHash = null;
   const stripe = { checkout: { sessions: { async retrieve(id) {
-    return { id, livemode: false, mode: 'payment', status: 'open',
+    return { id, livemode: false, mode: 'payment', status: 'open', billing_address_collection: 'required',
       url: purchase.checkout_url,
       metadata: { probe_pack: purchase.id, probe_guest: purchase.guest_id, probe_credits: '50' } };
   } } } };
@@ -585,13 +586,13 @@ test('pack purchase refuses unless operator mail is configured', async t => {
       prepareCalls++;
       preparedIpHash = ipHash;
       purchase = { id: randomUUID(), guest_id: guestId, state: 'ready', checkout_id: 'cs_fixture',
-        checkout_url: 'https://checkout.stripe.com/x', credits: 50, amount_cents: 500 };
+        checkout_url: 'https://checkout.stripe.com/x', credits: 50, amount_cents: 500, selected_country: 'AU' };
       return purchase;
     },
   };
   const config = { staging: true, identity: TEST_IDENTITY, enabled: false,
     origin: prepaid.origin, rates: [], prepaid };
-  const body = { consent: true, consentVersion: PREPAID_CONSENT_VERSION, cfToken: 'fixture' };
+  const body = { consent: true, consentVersion: PREPAID_CONSENT_VERSION, cfToken: 'fixture', country: 'AU' };
   const headers = { Origin: prepaid.origin, Cookie: `${COOKIE}=${token}`,
     'X-Probe-CSRF': csrfFor(token) };
 
@@ -609,4 +610,183 @@ test('pack purchase refuses unless operator mail is configured', async t => {
   assert.equal(allowedResponse.body.url, 'https://checkout.stripe.com/x');
   assert.equal(prepareCalls, 1);
   assert.match(preparedIpHash, /^[a-f0-9]{64}$/);
+});
+
+test('selected country is required and bound to the existing checkout before Stripe', async t => {
+  const { db, store } = await fixtureDb(t);
+  const guest = await newGuest(store);
+  for (const country of [undefined, '', 'au', 'GB', null, 42]) {
+    await assert.rejects(store.preparePackPurchase(guest, prepaid, null, { country }),
+      /invalid_billing_country/);
+  }
+  const purchase = await store.preparePackPurchase(guest, prepaid, null, { country: 'NZ' });
+  assert.equal(purchase.selected_country, 'NZ');
+  assert.equal((await store.preparePackPurchase(guest, prepaid, null, { country: 'NZ' })).id, purchase.id);
+  let calls = 0;
+  const stripe = { accounts: { retrieve: async () => { calls++; } } };
+  await assert.rejects(startPackPurchase(store, stripe, guest, prepaid, null, { country: 'US' }),
+    /pack_purchase_pending_operator_review/);
+  await db.query('UPDATE probe_billing.credit_purchases SET selected_country=NULL WHERE id=$1', [purchase.id]);
+  await assert.rejects(startPackPurchase(store, stripe, guest, prepaid, null, { country: 'NZ' }),
+    /pack_purchase_pending_operator_review/);
+  assert.equal(calls, 0);
+});
+
+test('pack route rejects unlisted country before Stripe and kill switch takes precedence', async t => {
+  const token = 'b'.repeat(43);
+  let creates = 0;
+  const store = { authenticate: async () => ({ id: 'guest', currency: 'usd',
+    csrf_hash: hash(csrfFor(token)), recovery_code_hash: 'confirmed' }) };
+  const stripe = { checkout: { sessions: { create: async () => { creates++; } } } };
+  const config = { identity: TEST_IDENTITY, enabled: false, origin: prepaid.origin,
+    rates: [], prepaid: { ...prepaid } };
+  const request = await signedRequest(t, createBillingHandler({ config, store, stripe,
+    notifyOperator: async () => {}, verifyToken: async () => true }));
+  const headers = { Origin: prepaid.origin, Cookie: `${COOKIE}=${token}`, 'X-Probe-CSRF': csrfFor(token) };
+  const body = { consent: true, consentVersion: PREPAID_CONSENT_VERSION, cfToken: 'fixture', country: 'GB' };
+  const rejected = await request('/api/paid/pack', { body, headers });
+  assert.equal(rejected.status, 400);
+  assert.equal(rejected.body.error, 'invalid_billing_country');
+  config.prepaid.checkoutEnabled = false;
+  const disabled = await request('/api/paid/pack', { body, headers });
+  assert.equal(disabled.status, 503);
+  assert.equal(disabled.body.error, 'checkout_disabled');
+  assert.equal(creates, 0);
+});
+
+test('test-mode webhook grants each supported country after address verification', async t => {
+  const { store } = await fixtureDb(t);
+  for (const country of ['AU', 'NZ', 'US']) {
+    const guest = await newGuest(store);
+    const purchase = await store.preparePackPurchase(guest, prepaid, null, { country });
+    const checkout = checkoutFor(purchase, guest);
+    checkout.customer_details.address = { country, ...(country === 'US' ? { state: 'CA' } : {}) };
+    const intent = intentFor(purchase, guest, { latest_charge: {
+      billing_details: { address: { country, ...(country === 'US' ? { state: 'California' } : {}) } } } });
+    const { stripe } = fakeStripe({ checkouts: new Map([[checkout.id, checkout]]),
+      intents: new Map([[intent.id, intent]]) });
+    const event = { id: `evt_happy_${country}`, livemode: false, type: 'checkout.session.completed',
+      data: { object: { id: checkout.id, metadata: checkout.metadata } } };
+    const result = await processWebhook(store, stripe, event, prepaid, { notify: async () => {} });
+    assert.equal(result.granted, true, country);
+    assert.equal((await store.creditStatus(guest)).balanceCredits, 50);
+  }
+});
+
+test('address failures park and refund; US gross counts use authoritative session state', async t => {
+  const { db, store } = await fixtureDb(t);
+  const cases = [
+    { selected: 'AU', address: null },
+    { selected: 'AU', address: { country: 'NZ' } },
+    { selected: 'AU', address: { country: 'GB' } },
+    { selected: 'AU', address: { country: 'AU' }, charge: { country: 'NZ' } },
+    { selected: 'US', address: { country: 'US' } },
+    { selected: 'US', address: { country: 'US', state: 'XX' } },
+    { selected: 'US', address: { country: 'US', state: ['CA'] } },
+    { selected: 'AU', address: { country: 'au' } },
+    { selected: 'US', address: { country: 'US', state: 'ca' }, charge: { country: 'US', state: 'NV' }, counted: true },
+    { selected: 'AU', address: { country: 'US', state: 'California' }, counted: true },
+    { selected: null, address: { country: 'AU' } },
+  ];
+  const notices = [];
+  for (const [index, item] of cases.entries()) {
+    const guest = await newGuest(store);
+    const purchase = await store.preparePackPurchase(guest, prepaid, null, { country: item.selected || 'AU' });
+    if (!item.selected) await db.query('UPDATE probe_billing.credit_purchases SET selected_country=NULL WHERE id=$1', [purchase.id]);
+    const checkout = checkoutFor(purchase, guest);
+    checkout.customer_details = { address: item.address };
+    const intent = intentFor(purchase, guest, item.charge
+      ? { latest_charge: { billing_details: { address: item.charge } } } : {});
+    const { stripe, createCalls, refundsById } = fakeStripe({
+      checkouts: new Map([[checkout.id, checkout]]), intents: new Map([[intent.id, intent]]) });
+    const event = { id: `evt_address_${index}`, livemode: false, type: 'checkout.session.completed',
+      data: { object: { id: checkout.id, metadata: checkout.metadata } } };
+    const result = await processWebhook(store, stripe, event, prepaid,
+      { notify: async (subject, text) => notices.push({ subject, text }) });
+    assert.equal(result.parkReason, 'billing_address_invalid');
+    assert.equal(result.capExceeded, false);
+    assert.equal((await store.creditStatus(guest)).packPurchase.reviewReason, 'operator_review');
+    assert.equal((await store.creditStatus(guest)).balanceCredits, 0);
+    assert.equal((await purchaseRow(db, purchase.id)).verified_us_state, item.counted ? 'CA' : null);
+    assert.equal(createCalls.length, 1);
+    const retried = await processWebhook(store, stripe, event, prepaid, { notify: async () => {} });
+    assert.equal(retried.capExceeded, false);
+    assert.equal(createCalls.length, 1);
+    if (index === 0) {
+      refundsById.get('re_1').status = 'failed';
+      await processWebhook(store, stripe, { id: 'evt_address_refund_failed', livemode: false,
+        type: 'refund.failed', data: { object: { id: 're_1', status: 'failed',
+          payment_intent: intent.id } } }, prepaid, { notify: async () => {} });
+      assert.equal(createCalls.length, 2);
+      assert.notEqual(createCalls[0].key, createCalls[1].key);
+      await db.query("UPDATE probe_billing.credit_purchases SET parked_at=now()-interval '2 hours' WHERE id=$1", [purchase.id]);
+      const swept = await sweepPacks({ store, stripe, prepaid, apply: true, notify: async () => {} });
+      assert.ok(swept.refundRetried.includes(purchase.id));
+      assert.equal(createCalls.length, 2);
+      await store.revokePackCredits({ id: 'evt_address_refunded', type: 'charge.refunded' },
+        intent.id, 'refund', 500);
+      const status = (await store.creditStatus(guest)).packPurchase;
+      assert.equal(status.state, 'refunded');
+      assert.equal(status.reviewReason, 'operator_review');
+      assert.match(status.message, /refund may be pending or completed/i);
+      assert.doesNotMatch(JSON.stringify(status), /billing_address_invalid/);
+      assert.notEqual((await store.preparePackPurchase(guest, prepaid, null, { country: 'AU' })).id, purchase.id);
+    }
+  }
+  assert.equal(notices.filter(x => x.text.includes('reason=billing_address_invalid')).length, cases.length);
+  assert.ok(notices.some(x => x.subject === 'PROBE state sales monitoring incomplete'));
+  assert.deepEqual(await store.usStateSalesCounts(), [{ state: 'CA', count: 2 }]);
+});
+
+test('US threshold counts each verified paid purchase once, including parked and refunded', async t => {
+  const { db, store } = await fixtureDb(t);
+  const seedGuest = await newGuest(store);
+  await db.query(`INSERT INTO probe_billing.credit_purchases
+    (id,guest_id,state,credits,amount_cents,consent_version,verified_us_state)
+    SELECT gen_random_uuid(),$1,'refunded',50,500,'fixture','CA' FROM generate_series(1,149)`, [seedGuest]);
+  const guests = await Promise.all([newGuest(store), newGuest(store)]);
+  const purchases = await Promise.all(guests.map(guest =>
+    store.preparePackPurchase(guest, prepaid, null, { country: 'US' })));
+  const checkouts = purchases.map((purchase, i) => ({ ...checkoutFor(purchase, guests[i]),
+    customer_details: { address: { country: 'US', state: 'California' } } }));
+  const intents = purchases.map((purchase, i) => intentFor(purchase, guests[i]));
+  const { stripe } = fakeStripe({ checkouts: new Map(checkouts.map(c => [c.id, c])),
+    intents: new Map(intents.map(i => [i.id, i])) });
+  const alerts = [];
+  const events = checkouts.map((checkout, i) => ({ id: `evt_threshold_${i}`, livemode: false,
+    type: 'checkout.session.completed', data: { object: { id: checkout.id, metadata: checkout.metadata } } }));
+  const results = await Promise.all(events.map(event => processWebhook(store, stripe, event, prepaid,
+    { notify: async (subject, text) => alerts.push({ subject, text }) })));
+  assert.deepEqual(results.map(r => r.stateCount).sort(), [150, 151]);
+  assert.equal(alerts.filter(a => a.subject.includes('state sales threshold')).length, 1);
+  await processWebhook(store, stripe, events[0], prepaid, { notify: async () => {} });
+  assert.deepEqual(await store.usStateSalesCounts(), [{ state: 'CA', count: 151 }]);
+  await store.revokePackCredits({ id: 'evt_threshold_refund', type: 'charge.refunded' }, intents[0].id, 'refund', 500);
+  assert.deepEqual(await store.usStateSalesCounts(), [{ state: 'CA', count: 151 }]);
+  const dry = await sweepPacks({ store });
+  assert.deepEqual(dry.usStateSales, [{ state: 'CA', count: 151 }]);
+  assert.deepEqual(dry.stateSalesAlerts, [{ state: 'CA', count: 151 }]);
+  const sweepAlerts = [];
+  const logged = [];
+  const originalError = console.error;
+  console.error = message => logged.push(message);
+  try {
+    await sweepPacks({ store, stripe, prepaid, apply: true,
+      notify: async (subject, text) => sweepAlerts.push({ subject, text }) });
+  } finally { console.error = originalError; }
+  assert.equal(sweepAlerts.filter(a => a.subject.includes('state sales threshold')).length, 0);
+  assert.ok(logged.some(line => /ALERT state=CA cumulative_gross_count=151 threshold=150/.test(line)));
+  const lateGuest = await newGuest(store);
+  const latePurchase = await store.preparePackPurchase(lateGuest, prepaid, null, { country: 'US' });
+  await db.query("UPDATE probe_billing.credit_purchases SET state='refunded' WHERE id=$1", [latePurchase.id]);
+  const lateCheckout = checkoutFor(latePurchase, lateGuest);
+  lateCheckout.customer_details.address = { country: 'US', state: 'CA' };
+  const lateIntent = intentFor(latePurchase, lateGuest);
+  const lateStripe = fakeStripe({ checkouts: new Map([[lateCheckout.id, lateCheckout]]),
+    intents: new Map([[lateIntent.id, lateIntent]]) }).stripe;
+  const lateEvent = { id: 'evt_late_count', livemode: false, type: 'checkout.session.completed',
+    data: { object: { id: lateCheckout.id, metadata: lateCheckout.metadata } } };
+  assert.equal((await processWebhook(store, lateStripe, lateEvent, prepaid, { notify: async () => {} })).terminal, true);
+  await processWebhook(store, lateStripe, lateEvent, prepaid, { notify: async () => {} });
+  assert.deepEqual(await store.usStateSalesCounts(), [{ state: 'CA', count: 152 }]);
 });

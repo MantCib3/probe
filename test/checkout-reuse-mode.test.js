@@ -22,7 +22,7 @@ function fixture(kind, identity) {
   const guestId = 'guest_fixture';
   const record = {
     id: ids[kind], guest_id: guestId, state: 'ready', checkout_id: 'cs_fixture', checkout_url: url,
-    credits: 100, customer_id: 'cus_fixture', collection_id: ids.collection, terms_hash: 'terms_fixture',
+    credits: 100, selected_country: 'AU', customer_id: 'cus_fixture', collection_id: ids.collection, terms_hash: 'terms_fixture',
   };
   const metadata = kind === 'setup'
     ? { probe_setup: record.id, probe_guest: guestId, probe_terms: 'terms_fixture' }
@@ -32,7 +32,7 @@ function fixture(kind, identity) {
         probe_guest: guestId, probe_terms: record.terms_hash };
   const checkout = {
     id: 'cs_fixture', livemode: identity.expectedLivemode, mode: kind === 'setup' ? 'setup' : 'payment',
-    status: 'open', url, customer: 'cus_fixture', metadata,
+    status: 'open', url, customer: 'cus_fixture', metadata, billing_address_collection: 'required',
   };
   const calls = [];
   const store = {
@@ -47,7 +47,7 @@ function fixture(kind, identity) {
   const invoke = () => kind === 'setup'
     ? startSetup(store, stripe, guestId, { identity, termsHash: 'terms_fixture' })
     : kind === 'pack'
-      ? startPackPurchase(store, stripe, guestId, { identity })
+      ? startPackPurchase(store, stripe, guestId, { identity }, null, { country: 'AU' })
       : startRecovery(store, stripe, guestId, { identity, termsHash: 'terms_fixture' });
   return { record, checkout, calls, invoke, stripe };
 }
