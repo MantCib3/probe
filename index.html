@@ -568,12 +568,17 @@
               <div id="npIndexedStatus" aria-live="polite"></div>
               <button type="button" id="npIndexedLookup">Search public pages found by search engines (indexed public activity) · 8 requests maximum</button>
               <div id="npIndexedList"></div>
+              <p class="np-analyst-note">Search one Bing index page for a Found X or Instagram profile. Snippets are index-only, incomplete clues, not first-party activity or proof of authorship. Results are unscored Tier B, with unknown total; they stay with the local pin. A robots policy check and security check are required.</p>
+              <label for="npSelectedIndexedPin">Found X or Instagram pin</label>
+              <select id="npSelectedIndexedPin"></select>
+              <button type="button" id="npSelectedIndexedLookup">Search one indexed page</button>
+              <p id="npSelectedIndexedStatus" aria-live="polite"></p>
             </details>
           </section>
           <section class="np-analyst-section">
             <details id="npAuthoredActivity" hidden>
               <summary>Public posts by this account (authored-activity clues)</summary>
-              <p class="np-analyst-note">Only when you ask, and only for a saved (pinned), Found Discourse or Reddit profile. Public/indexed only, never all; at most 25 returned items per request. Returned-item counts do not establish independent corroboration or one person. Results stay in this browser and case export. These are supporting clues only (Tier B observations), not proof of identity and never affect a verdict. Some sensitive sites are hidden (suppressed); site crawling rules (robots), per-site limits and the extra security check apply. An initial access-policy check may require you to request activity again.</p>
+              <p class="np-analyst-note">Only when you ask, and only for a saved (pinned), Found Discourse, Reddit, Hacker News or GitHub profile. Public/indexed only, never all; at most 25 returned items per request. Returned-item counts do not establish independent corroboration or one person. Results stay in this browser and case export. These are supporting clues only (Tier B observations), not proof of identity and never affect a verdict. Some sensitive sites are hidden (suppressed); site crawling rules (robots), per-site limits and the extra security check apply. An initial access-policy check may require you to request activity again.</p>
               <label for="npDiscoursePinSelect">Saved public profile (pinned)</label>
               <select id="npDiscoursePinSelect"></select>
               <button type="button" id="npFetchDiscourseActivity">Fetch public posts (authored activity)</button>
@@ -647,6 +652,6 @@
     </div>
   </div>
 
-  <script src="script.min.js?v=69" defer></script>
+  <script src="script.min.js?v=70" defer></script>
 </body>
 </html>

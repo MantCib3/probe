@@ -1750,6 +1750,7 @@ function historicalProvenance(value) {
 }
 
 function renderArchiveClues() {
+  if (typeof renderSelectedIndexedPins === 'function') renderSelectedIndexedPins();
   const select = $('npArchivePin');
   const list = $('npArchiveList');
   if (!select || !list) return;
@@ -1858,6 +1859,64 @@ async function lookupIndexedTraces() {
   } finally { button.disabled = false; }
 }
 
+function indexedPinTarget(pin) {
+  if (!pin || pin.status !== 'found' || ['excluded', 'rejected'].includes(pin.analystDisposition) ||
+      typeof pin.username !== 'string') return null;
+  const sourceId = pin.sourceId || pin.name;
+  const spec = sourceId === 'X (Twitter)' ? { site: 'x.com', host: 'x.com', re: /^[A-Za-z0-9_]{1,15}$/ }
+    : sourceId === 'Instagram' ? { site: 'instagram.com', host: 'www.instagram.com', re: /^[A-Za-z0-9._]{1,30}$/ } : null;
+  if (!spec || !spec.re.test(pin.username)) return null;
+  try {
+    const url = new URL(pin.url);
+    if (url.protocol !== 'https:' || url.hostname !== spec.host || url.username || url.password || url.port ||
+        url.search || url.hash || ![`/${pin.username}`.toLowerCase(), `/${pin.username}/`.toLowerCase()].includes(url.pathname.toLowerCase())) return null;
+    return { target: pin.username, sourceId, profileUrl: url.href, site: spec.site, pinStatus: 'found' };
+  } catch (_) { return null; }
+}
+
+function renderSelectedIndexedPins() {
+  const select = $('npSelectedIndexedPin');
+  if (!select) return;
+  const previous = select.value;
+  select.innerHTML = pinnedItems.filter(indexedPinTarget).map(pin =>
+    `<option value="${escHtml(ensurePinId(pin))}">${escHtml(pin.name || pin.url)}</option>`).join('');
+  if (previous && [...select.options].some(option => option.value === previous)) select.value = previous;
+}
+
+async function lookupSelectedIndexedTraces() {
+  const button = $('npSelectedIndexedLookup');
+  const status = $('npSelectedIndexedStatus');
+  const pin = pinnedItems.find(item => item.localId === $('npSelectedIndexedPin')?.value);
+  if (!button || !status || button.disabled) return;
+  const target = indexedPinTarget(pin);
+  if (!target) {
+    status.textContent = 'Select a Found X or Instagram pin with its exact matching profile and username.';
+    return;
+  }
+  button.disabled = true;
+  status.textContent = 'Complete the security check for one Bing index page; a robots policy check may also be required.';
+  try {
+    const cfToken = await acquireTurnstileToken('aux', 'turnstileContainerAux');
+    if (!cfToken || !pinnedItems.includes(pin) || JSON.stringify(indexedPinTarget(pin)) !== JSON.stringify(target)) {
+      throw new Error('Security check failed or selected pin changed.');
+    }
+    const response = await fetch('/api/dork-search?mode=selected-indexed', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ ...target, cfToken }), signal: AbortSignal.timeout(15000), cache: 'no-store' });
+    const data = await response.json();
+    if (!response.ok || !data.ok || data.site !== target.site || !Array.isArray(data.clues)) throw new Error('Indexed lookup unavailable.');
+    if (!pinnedItems.includes(pin) || JSON.stringify(indexedPinTarget(pin)) !== JSON.stringify(target)) return;
+    pin.traceClues = typeof sanitiseTraceClues === 'function'
+      ? sanitiseTraceClues((pin.traceClues || []).concat(data.clues)) : [];
+    pin.indexedHandle = target.target;
+    await pinStore.putPin(pin);
+    status.textContent = `${data.clues.length} index-only clues returned; incomplete, denominator unknown. These are not first-party activity or proof of authorship.`;
+    renderArchiveClues();
+  } catch (error) {
+    status.textContent = `${error.message || 'Indexed lookup unavailable.'} Unavailable does not mean no activity.`;
+  } finally { button.disabled = false; }
+}
+
 async function resolvePivotLinks() {
   const button = $('npResolveLinks');
   const status = $('npResolveLinksStatus');
@@ -1903,7 +1962,14 @@ function isPinnedDiscourseProfile(pin) {
   if (!url) return false;
   try {
     const parsed = new URL(url);
+    if ((pin.sourceId || pin.name) === 'Hacker News') {
+      return parsed.href === `https://news.ycombinator.com/user?id=${encodeURIComponent(pin.username)}`;
+    }
     if (parsed.search || parsed.hash) return false;
+    if ((pin.sourceId || pin.name) === 'GitHub') {
+      return parsed.origin === 'https://github.com' &&
+        parsed.pathname === `/${encodeURIComponent(pin.username)}`;
+    }
     if (/discourse/i.test(pin.name || '')) {
       return typeof (pin.sourceId || pin.name) === 'string' &&
         parsed.pathname === `/u/${encodeURIComponent(pin.username)}`;
@@ -1926,7 +1992,7 @@ function renderDiscourseActivity() {
   button.disabled = !eligible.length || discourseActivityPending;
   const pin = eligible.find(item => item.localId === select.value) || eligible[0];
   if (!pin) {
-    list.innerHTML = '<p class="np-empty">Save (pin) a Found Discourse or Reddit profile before fetching its public posts (authored activity).</p>';
+    list.innerHTML = '<p class="np-empty">Save (pin) a supported Found profile before fetching its public posts (authored activity).</p>';
     return;
   }
   const activity = typeof sanitiseAuthoredActivity === 'function'
@@ -2271,7 +2337,7 @@ function pinEvidenceActionsHtml(pin, index) {
     <p class="np-analyst-note">These are optional clues, not proof of identity. Nothing is fetched until you confirm in the next section. Link and picture checks use all eligible saved profiles.</p>
     ${excluded ? '<p class="np-analyst-note">Include this saved profile before using these shortcuts.</p>' : ''}
     ${actions.map(([, action, label]) => `<button type="button" data-pin-evidence="${action}" data-pin-idx="${index}">${label}</button>`).join('')}
-    ${!activityAvailable ? '<p class="np-analyst-note">Public posts are available only for eligible saved Discourse or Reddit profiles when enabled.</p>' : ''}
+    ${!activityAvailable ? '<p class="np-analyst-note">Public posts are available only for eligible saved Discourse, Reddit, Hacker News or GitHub profiles when enabled.</p>' : ''}
     ${!archiveAvailable ? '<p class="np-analyst-note">Archive and indexed lookups need an eligible profile URL, a simple username, and the feature enabled.</p>' : ''}
     ${!linkAvailable ? '<p class="np-analyst-note">Linked-profile checks need an included profile with a public HTTPS link.</p>' : ''}
     ${!avatarAvailable ? '<p class="np-analyst-note">Picture comparison needs an included profile with a public HTTPS picture.</p>' : ''}
@@ -5762,6 +5828,7 @@ document.addEventListener('DOMContentLoaded', () => {
   initRecursiveExpansionUI();
   $('npArchiveLookup')?.addEventListener('click', lookupArchiveClues);
   $('npIndexedLookup')?.addEventListener('click', lookupIndexedTraces);
+  $('npSelectedIndexedLookup')?.addEventListener('click', lookupSelectedIndexedTraces);
   $('npArchivePin')?.addEventListener('change', () => {
     const pin = pinnedItems.find(item => item.localId === $('npArchivePin').value);
     if ($('npArchiveHandle')) $('npArchiveHandle').value = pin?.username || '';
