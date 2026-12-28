@@ -4,11 +4,11 @@ const fs = require('node:fs');
 const { createPool } = require('../lib/billing/db');
 const { checkDatabase, safeDatabaseError } = require('./billing-check');
 const { saveAllocation } = require('../lib/billing/usage-allocation');
+const { resolvePaidIdentity } = require('../lib/deployment-identity');
 
 async function main(env = process.env, argv = process.argv.slice(2)) {
-  if (env.PROBE_STAGING !== '1' || env.PAID_INFRA_ENABLED !== '0' ||
-      env.PAID_WORKER_ENABLED !== '0' || env.PAID_ALLOCATION_ENABLED !== '1' ||
-      (env.RENDER && env.RENDER_SERVICE_NAME !== 'probe-staging')) {
+  if (resolvePaidIdentity(env)?.environment !== 'staging' || env.PAID_INFRA_ENABLED !== '0' ||
+      env.PAID_WORKER_ENABLED !== '0' || env.PAID_ALLOCATION_ENABLED !== '1') {
     throw new Error('Usage allocation: staging, disabled execution/worker and explicit allocation enablement required.');
   }
   if (argv.length !== 2) throw new Error('Usage allocation: provide a Stats import ID and a private membership-manifest JSON path.');

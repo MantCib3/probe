@@ -18,9 +18,16 @@ const { execute, targetFor, classifyResponse, readHttpProviderData,
 const { createBillingHandler, COOKIE, csrfFor, recoveryHash, hash, readRaw } = require('../lib/routes/billing');
 const { tick } = require('../scripts/billing-worker');
 
-const config = { staging: true, enabled: true, origin: 'https://staging.example.test',
+const TEST_IDENTITY = Object.freeze({ environment: 'staging', serviceName: 'probe-staging',
+  origin: 'https://staging.example.test', stripeMode: 'test', expectedLivemode: false, sandbox: true });
+const RESOLVED_STAGING_IDENTITY = Object.freeze({ ...TEST_IDENTITY,
+  origin: 'https://probe-staging.onrender.com' });
+const PREPAID_OFF = { enabled: false, identity: TEST_IDENTITY,
+  admissionEnabled: false, checkoutEnabled: false, captureEnabled: false, zyteEnabled: false };
+const config = { staging: true, identity: TEST_IDENTITY, enabled: true, origin: 'https://staging.example.test',
   consentVersion: CONSENT_VERSION, consentText: CONSENT_TEXT, termsHash: 'a'.repeat(64),
   creditMicros: 1000000, thresholdMicros: 500000, minimumCents: 1,
+  prepaid: PREPAID_OFF,
   rates: [{ sourceId: 'fixture', source: 'Fixture', mode: 'http', hosts: ['example.com'], supplierMicros: 2000,
     marginMicros: 1000, maximumMicros: 3000 }] };
 const site = { name: 'Fixture', sourceId: 'fixture', category: 'developer', url: 'https://example.com/{}',
@@ -68,7 +75,8 @@ async function fixtureServer(t, handler) {
 test('disabled and non-staging endpoints never initialize dependencies or spend', async t => {
   let calls = 0;
   const store = new Proxy({}, { get() { calls++; throw new Error('external dependency forbidden'); } });
-  const request = await fixtureServer(t, createBillingHandler({ env: { PROBE_STAGING: '1' }, store, stripe: {} }));
+  const request = await fixtureServer(t, createBillingHandler({
+    env: { NODE_ENV: 'test', PROBE_ENVIRONMENT: 'staging', PROBE_STAGING: '1' }, store, stripe: {} }));
   assert.equal((await request('config')).body.enabled, false);
   assert.equal((await request('jobs', { method: 'POST', body: {} })).status, 503);
   for (const endpoint of ['replacement','recovery','resume','recovery-code','restore-session']) {
@@ -80,7 +88,8 @@ test('disabled and non-staging endpoints never initialize dependencies or spend'
   const other = await fixtureServer(t, createBillingHandler({ env: {}, store, stripe: {} }));
   assert.equal((await other('config')).status, 404);
   assert.equal(loadConfig({ PROBE_STAGING: '1', PAID_INFRA_ENABLED: '1' }, [site]).enabled, false);
-  assert.throws(() => createStripe({ STRIPE_SECRET_KEY: 'sk_live_fixture' }), /sandbox_key/);
+  assert.throws(() => createStripe({ NODE_ENV: 'test', PROBE_ENVIRONMENT: 'staging', PROBE_STAGING: '1',
+    STRIPE_SECRET_KEY: 'sk_live_fixture' }, RESOLVED_STAGING_IDENTITY), /sandbox_key/);
 });
 test('billing handler logs safe database diagnostics and returns a generic error', async t => {
   const logs = [];
@@ -185,11 +194,12 @@ test('paid expansion IDs resolve only to their approved catalog targets and rate
     allocationPolicy: 'domain-window-equal-share-usd-v1', costBasis: 'pre-credit', measured: true,
     measurementReference: 'UNIT-TEST-ONLY-NOT-LAUNCH-RATES', creditMicros: config.creditMicros,
     thresholdMicros: config.thresholdMicros, minimumCents: 50, sources: rates }));
-  const env = { PROBE_STAGING: '1', PAID_INFRA_ENABLED: '1', PAID_MONEY_PATH_VERIFIED: '1',
+  const env = { NODE_ENV: 'test', PROBE_ENVIRONMENT: 'staging', PROBE_STAGING: '1',
+    PAID_INFRA_ENABLED: '1', PAID_MONEY_PATH_VERIFIED: '1',
     PAID_USD_MONEY_PATH_VERIFIED: '1', STRIPE_SECRET_KEY: 'sk_test_fixture',
     STRIPE_WEBHOOK_SECRET: 'whsec_fixture', ZYTE_API_KEY: 'fixture', DATABASE_URL: 'not-contacted',
-    PAID_ORIGIN: config.origin, PAID_RATE_CONFIG_PATH: file, TURNSTILE_SECRET: 'fixture',
-    TURNSTILE_HOSTNAMES: 'staging.example.test' };
+    PAID_ORIGIN: 'https://probe-staging.onrender.com', PAID_RATE_CONFIG_PATH: file, TURNSTILE_SECRET: 'fixture',
+    TURNSTILE_HOSTNAMES: 'probe-staging.onrender.com' };
   const loaded = loadConfig(env, sites);
   assert.equal(loaded.enabled, true);
   assert.equal(loaded.rates.length, 22);
@@ -197,17 +207,28 @@ test('paid expansion IDs resolve only to their approved catalog targets and rate
 test('recovery routes require the owning cookie, same origin, CSRF and explicit current consent; settlement and resume are separate actions', async t => {
   const token = 'r'.repeat(43);
   const owner = { ...guest(), state: 'action_required', csrf_hash: hash(csrfFor(token)) };
+  const recoverySetup = { id: randomUUID(), guest_id: owner.id,
+    collection_id: randomUUID(), terms_hash: config.termsHash,
+    customer_id: owner.customer_id, checkout_id: 'cs_recovery_fixture',
+    checkout_url: 'https://checkout.stripe.com/c/pay/fixture#intact' };
   let resumed = 0;
   let prepared = 0;
   const store = {
     async authenticate(value) { return value === hash(token) ? owner : null; },
     async prepareRecovery(id) {
       assert.equal(id, owner.id); prepared++;
-      return { state: 'ready', checkout_url: 'https://checkout.stripe.com/c/pay/fixture#intact' };
+      return { ...recoverySetup, state: 'ready' };
     },
     async resume(id, terms) { assert.equal(id, owner.id); assert.equal(terms.termsHash, config.termsHash); resumed++; },
   };
-  const request = await fixtureServer(t, createBillingHandler({ config, store, stripe: {} }));
+  const stripe = { checkout: { sessions: { async retrieve(id) {
+    assert.equal(id, recoverySetup.checkout_id);
+    return { id, livemode: false, mode: 'payment', status: 'open', url: recoverySetup.checkout_url,
+      customer: owner.customer_id, metadata: { probe_recovery: recoverySetup.id,
+        probe_collection: recoverySetup.collection_id, probe_guest: owner.id,
+        probe_terms: recoverySetup.terms_hash } };
+  } } } };
+  const request = await fixtureServer(t, createBillingHandler({ config, store, stripe }));
   const headers = { origin: config.origin, 'content-type': 'application/json',
     cookie: `${COOKIE}=${token}`, 'x-probe-csrf': csrfFor(token) };
   const body = { consent: true, consentVersion: CONSENT_VERSION, termsHash: config.termsHash, settleDebt: true };
@@ -245,11 +266,12 @@ test('real rate parser requires explicit gates, measured per-source USD rates, p
     measurementReference: 'UNIT-TEST-ONLY-NOT-LAUNCH-RATES', creditMicros: config.creditMicros,
     thresholdMicros: config.thresholdMicros, minimumCents: 50, sources: pilotRates };
   fs.writeFileSync(file, JSON.stringify(card));
-  const env = { PROBE_STAGING: '1', PAID_INFRA_ENABLED: '1', PAID_MONEY_PATH_VERIFIED: '1',
+  const env = { NODE_ENV: 'test', PROBE_ENVIRONMENT: 'staging', PROBE_STAGING: '1',
+    PAID_INFRA_ENABLED: '1', PAID_MONEY_PATH_VERIFIED: '1',
     PAID_USD_MONEY_PATH_VERIFIED: '1',
     STRIPE_SECRET_KEY: 'sk_test_fixture', STRIPE_WEBHOOK_SECRET: 'whsec_fixture', ZYTE_API_KEY: 'fixture',
-    DATABASE_URL: 'not-contacted', PAID_ORIGIN: config.origin, PAID_RATE_CONFIG_PATH: file,
-    TURNSTILE_SECRET: 'fixture', TURNSTILE_HOSTNAMES: 'staging.example.test' };
+    DATABASE_URL: 'not-contacted', PAID_ORIGIN: RESOLVED_STAGING_IDENTITY.origin, PAID_RATE_CONFIG_PATH: file,
+    TURNSTILE_SECRET: 'fixture', TURNSTILE_HOSTNAMES: 'probe-staging.onrender.com' };
   assert.equal(loadConfig(env, pilotSites).enabled, true);
   assert.equal(loadConfig(env, pilotSites).rates.length, 13);
   assert.equal(loadConfig(env, pilotSites).rates[0].maximumMicros, 180000);
@@ -422,12 +444,17 @@ test('setup requires explicit current consent and does not authorize through a r
   assert.equal(setupCalls, 0);
 });
 test('hosted setup creation uses durable ownership metadata and distinct idempotency keys', async () => {
-  const setup = { id: randomUUID(), state: 'creating', customer_id: null };
+  const setup = { id: randomUUID(), state: 'creating', customer_id: null,
+    checkout_id: null, checkout_url: null };
   const calls = [];
   const store = {
-    async prepareSetup() { return setup; },
+    async prepareSetup(guestId, terms) {
+      setup.guest_id = guestId; setup.terms_hash = terms.termsHash; return setup;
+    },
     async setupCustomer(id, customer) { assert.equal(id, setup.id); setup.customer_id = customer; },
-    async setupReady(id, checkout) { setup.state = 'ready'; setup.checkout_url = checkout.url; },
+    async setupReady(id, checkout) {
+      setup.state = 'ready'; setup.checkout_id = checkout.id; setup.checkout_url = checkout.url;
+    },
     async setupUncertain() { throw new Error('unexpected'); },
   };
   const stripe = {
@@ -444,6 +471,11 @@ test('hosted setup creation uses durable ownership metadata and distinct idempot
       assert.equal(params.setup_intent_data.metadata.probe_setup, setup.id);
       assert.equal(params.success_url.includes('?'), false);
       return { id: 'cs_test_fixture', livemode: false, url: 'https://checkout.stripe.com/c/pay/cs_test_fixture' };
+    }, async retrieve(id) {
+      assert.equal(id, setup.checkout_id);
+      return { id, livemode: false, mode: 'setup', status: 'open', url: setup.checkout_url,
+        customer: setup.customer_id, metadata: { probe_setup: setup.id, probe_guest: setup.guest_id,
+        probe_terms: config.termsHash } };
     } } },
   };
   const id = randomUUID();
@@ -468,23 +500,26 @@ test('Stripe account must be Australian with USD settlement before new hosted se
 });
 test('sandbox readiness retrieves only AU/USD configuration and never exposes identity or secrets', async () => {
   let calls = 0;
+  const identityEnv = { NODE_ENV: 'test', PROBE_ENVIRONMENT: 'staging', PROBE_STAGING: '1' };
   const stripe = { accounts: { async retrieve() {
     calls++;
     return { country: 'AU', default_currency: 'aud', id: 'acct_private', email: 'private@example.com' };
   } } };
-  const result = await checkSandboxConfiguration(stripe, { STRIPE_WEBHOOK_SECRET: 'whsec_private' });
+  const result = await checkSandboxConfiguration(stripe,
+    { ...identityEnv, STRIPE_WEBHOOK_SECRET: 'whsec_private' }, TEST_IDENTITY);
   assert.deepEqual(result, { country: 'AU', currency: 'usd', settlementCurrency: 'aud', mode: 'test', webhookSecretConfigured: true,
     stripeRequests: 1, paymentRequests: 0, providerRequests: 0, acceptanceVerified: false });
   assert.equal(calls, 1);
   assert.equal(JSON.stringify(result).includes('private'), false);
-  assert.equal((await checkSandboxConfiguration(stripe, {})).webhookSecretConfigured, false);
-  assert.throws(() => createStripe({ STRIPE_SECRET_KEY: 'sk_live_private' }), /sandbox_key_required/);
+  assert.equal((await checkSandboxConfiguration(stripe, identityEnv, TEST_IDENTITY)).webhookSecretConfigured, false);
+  assert.throws(() => createStripe({ ...identityEnv, STRIPE_SECRET_KEY: 'sk_live_private' },
+    RESOLVED_STAGING_IDENTITY), /sandbox_key_required/);
   await assert.rejects(checkSandboxConfiguration({ accounts: { async retrieve() {
     return { country: 'US', default_currency: 'aud' };
-  } } }, {}), /australian_aud_account_required/);
+  } } }, identityEnv, TEST_IDENTITY), /australian_aud_account_required/);
 });
 test('current Checkout uses a verified dedicated card-only configuration, not removed payment_method_types', async () => {
-  assert.equal(await cardOnlyConfiguration({ paymentMethodConfigurations }), 'pmc_fixture');
+  assert.equal(await cardOnlyConfiguration({ paymentMethodConfigurations }, TEST_IDENTITY), 'pmc_fixture');
   let created;
   const defaults = { id: 'pmc_default', is_default: true, livemode: false,
     card: { available: true, display_preference: { value: 'on' } },
@@ -495,7 +530,7 @@ test('current Checkout uses a verified dedicated card-only configuration, not re
       return { ...defaults, id: 'pmc_new', active: true, name: params.name,
         link: { available: true, display_preference: { value: 'off' } } };
     } };
-  assert.equal(await cardOnlyConfiguration({ paymentMethodConfigurations: api }), 'pmc_new');
+  assert.equal(await cardOnlyConfiguration({ paymentMethodConfigurations: api }, TEST_IDENTITY), 'pmc_new');
   assert.equal(created.params.card.display_preference.preference, 'on');
   assert.equal(created.params.link.display_preference.preference, 'off');
   assert.equal(created.opts.idempotencyKey, 'probe-sandbox-card-only-setup-config-v1');
@@ -505,11 +540,11 @@ test('current Checkout uses a verified dedicated card-only configuration, not re
     const invalid = { ...base, ...override };
     await assert.rejects(cardOnlyConfiguration({ paymentMethodConfigurations: {
       async list() { return { data: [invalid], has_more: false }; },
-    } }), /card_configuration_required/);
+    } }, TEST_IDENTITY), /card_configuration_required/);
   }
   await assert.rejects(cardOnlyConfiguration({ paymentMethodConfigurations: {
     async list() { return { data: [], has_more: true }; },
-  } }), /payment_configuration_operator_review/);
+  } }, TEST_IDENTITY), /payment_configuration_operator_review/);
 });
 test('webhook consumes signed raw bytes; invalid signatures and live events never authorize', async t => {
   const sdk = new Stripe('sk_test_fixture');
@@ -532,7 +567,8 @@ test('locked billing accepts real signatures only for isolated sandbox setup fix
   const guestId = randomUUID();
   const setupId = randomUUID();
   const sdk = new Stripe('sk_test_fixture');
-  const env = { PROBE_STAGING: '1', PAID_INFRA_ENABLED: '0', PAID_WORKER_ENABLED: '0',
+  const env = { NODE_ENV: 'test', PROBE_ENVIRONMENT: 'staging', PROBE_STAGING: '1',
+    PAID_INFRA_ENABLED: '0', PAID_WORKER_ENABLED: '0',
     PAID_MONEY_PATH_VERIFIED: '0', STRIPE_SECRET_KEY: 'sk_test_fixture', STRIPE_WEBHOOK_SECRET: 'whsec_fixture' };
   const event = { id: 'evt_acceptance', type: 'checkout.session.completed', livemode: false,
     data: { object: { id: 'cs_test_fixture', metadata: { probe_setup: setupId } } } };
@@ -549,7 +585,9 @@ test('locked billing accepts real signatures only for isolated sandbox setup fix
   sdk.setupIntents.retrieve = async () => ({ livemode: false, status: 'succeeded', usage: 'off_session', payment_method: 'pm_fixture' });
   sdk.paymentMethods.retrieve = async () => ({ livemode: false, type: 'card' });
   const store = { async setupForCheckout() { return { id: setupId }; }, async confirmSetup() { confirms++; } };
-  const request = await fixtureServer(t, createBillingHandler({ env, config: { ...config, enabled: false },
+  const sandboxConfig = { ...config, identity: RESOLVED_STAGING_IDENTITY,
+    prepaid: { ...PREPAID_OFF, identity: RESOLVED_STAGING_IDENTITY }, enabled: false };
+  const request = await fixtureServer(t, createBillingHandler({ env, config: sandboxConfig,
     store, stripe: sdk, acceptancePool: pool }));
   assert.equal((await request('webhook', { method: 'POST', headers: { 'stripe-signature': 'bad' }, body: event })).status, 400);
   assert.equal(reads, 0);
@@ -579,12 +617,12 @@ test('verified SetupIntent must be succeeded off-session test card before confir
     paymentMethods: { async retrieve() { return { id: 'pm_fixture', customer: 'cus_fixture', type: 'card', livemode: false }; } },
   };
   const store = { async setupForCheckout() { return { id: setupId }; }, async confirmSetup() { confirmations++; } };
-  await processWebhook(store, stripe, event);
+  await processWebhook(store, stripe, event, { identity: TEST_IDENTITY });
   intent.status = 'requires_action';
-  await assert.rejects(processWebhook(store, stripe, event), /setup_not_verified/);
+  await assert.rejects(processWebhook(store, stripe, event, { identity: TEST_IDENTITY }), /setup_not_verified/);
   intent.status = 'succeeded';
   intent.livemode = true;
-  await assert.rejects(processWebhook(store, stripe, event), /setup_not_verified/);
+  await assert.rejects(processWebhook(store, stripe, event, { identity: TEST_IDENTITY }), /setup_not_verified/);
   assert.equal(confirmations, 1);
 });
 test('duplicate setup webhook does not reapply consent and revocation remains terminal in SQL', async () => {
@@ -1053,15 +1091,16 @@ test('collection retries are keyed to durable claims, cents leave remainder, sta
     assert.equal(params.off_session, true); assert.equal(params.confirm, true); assert.equal(params.currency, 'usd');
     assert.equal(params.payment_method_configuration, 'pmc_fixture');
     assert.equal(Object.hasOwn(params, 'payment_method_types'), false);
-    return { id: 'pi_fixture', status: 'succeeded' };
+    return { id: 'pi_fixture', status: 'succeeded', livemode: false };
   } } };
-  const store = { async paymentResult() { results++; }, async freezeCollection() { frozen++; } };
+  const store = { identity: TEST_IDENTITY,
+    async paymentResult() { results++; }, async freezeCollection() { frozen++; } };
   await collect(store, stripe, collection); await collect(store, stripe, collection);
   assert.equal(keys[0], keys[1]);
   assert.equal(results, 2);
   await collect(store, stripe, { ...collection, created_at: new Date(Date.now() - 21 * 3600000) });
   assert.equal(frozen, 1); assert.equal(keys.length, 2);
-  const sql = new Store(poolWith(async () => ({ rows: [] })));
+  const sql = new Store(poolWith(async () => ({ rows: [] })), { identity: TEST_IDENTITY });
   await sql.claimCollection(config);
   assert.match(sql.pool.queries[1].sql, /interval '1 day'/);
   assert.match(sql.pool.queries[1].sql, /'claimed','pending','uncertain','failed'/);
@@ -1077,7 +1116,7 @@ test('payment failure and uncertainty suspend spending; succeeded webhook cannot
     if (sql.includes("SET state='succeeded'")) collection.state = 'succeeded';
     return { rows: [], rowCount: 1 };
   });
-  const store = new Store(pool);
+  const store = new Store(pool, { identity: TEST_IDENTITY });
   const intent = { id: 'pi_fixture', amount: 1, amount_received: 1, currency: 'usd', livemode: false,
     customer: owner.customer_id, payment_method: owner.payment_method_id, status: 'succeeded',
     metadata: { probe_collection: collection.id, probe_guest: owner.id } };
@@ -1089,7 +1128,8 @@ test('payment failure and uncertainty suspend spending; succeeded webhook cannot
   await store.paymentResult(collection.id, { ...intent, status: 'requires_action' });
   assert.equal(pool.queries.some(q => q.sql.includes("ELSE 'action_required'")), true);
   let frozen = 0; let uncertain = 0;
-  await assert.rejects(collect({ async collectionUncertain() { uncertain++; }, async freezeCollection() { frozen++; } },
+  await assert.rejects(collect({ identity: TEST_IDENTITY,
+    async collectionUncertain() { uncertain++; }, async freezeCollection() { frozen++; } },
     { accounts, paymentMethodConfigurations, paymentIntents: { async create() { throw new Error('network'); } } },
     { ...collection, created_at: new Date() }), /payment_uncertain/);
   assert.equal(uncertain, 1); assert.equal(frozen, 1);
@@ -1122,12 +1162,14 @@ test('declines retain strict ownership when Stripe clears the primary payment me
     customer: owner.customer_id, payment_method: null, status: 'requires_payment_method',
     metadata: { probe_collection: collection.id, probe_guest: owner.id },
     last_payment_error: { payment_method: { id: owner.payment_method_id } } };
-  await new Store(pool).paymentResult(collection.id, intent);
+  const store = new Store(pool, { identity: TEST_IDENTITY });
+  await store.paymentResult(collection.id, intent);
   assert.ok(pool.queries.some(q => q.sql.includes("SET state='failed'")));
-  await assert.rejects(new Store(pool).paymentResult(collection.id, { ...intent,
+  await assert.rejects(store.paymentResult(collection.id, { ...intent,
     last_payment_error: { payment_method: { id: 'pm_foreign' } } }), /payment_ownership_mismatch/);
   let frozen = 0;
-  await assert.rejects(collect({ async paymentResult() { throw new Error('failed ledger'); },
+  await assert.rejects(collect({ identity: TEST_IDENTITY,
+    async paymentResult() { throw new Error('failed ledger'); },
     async collectionUncertain() {}, async freezeCollection() { frozen++; } },
   { accounts, paymentMethodConfigurations, paymentIntents: { async create() {
     throw Object.assign(new Error('declined'), { payment_intent: intent });

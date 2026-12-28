@@ -27,7 +27,7 @@ $credential = Import-Clixml -LiteralPath $secretPath
 $secureKey = $credential
 $pointer = [IntPtr]::Zero
 $key = $null
-$names = @('PROBE_STAGING', 'PAID_INFRA_ENABLED', 'ZYTE_STATS_API_KEY', 'DATABASE_URL', 'DATABASE_CA_CERT_PATH')
+$names = @('NODE_ENV', 'PROBE_STAGING', 'PROBE_ENVIRONMENT', 'PAID_INFRA_ENABLED', 'ZYTE_STATS_API_KEY', 'DATABASE_URL', 'DATABASE_CA_CERT_PATH')
 $previous = @{}
 foreach ($name in $names) { $previous[$name] = [Environment]::GetEnvironmentVariable($name, 'Process') }
 
@@ -59,6 +59,8 @@ try {
             [Uri]::EscapeDataString([Runtime.InteropServices.Marshal]::PtrToStringBSTR($passwordPointer)))
     }
     $env:PROBE_STAGING = '1'
+    $env:PROBE_ENVIRONMENT = 'staging'
+    $env:NODE_ENV = 'development'
     $env:PAID_INFRA_ENABLED = '0'
     $env:ZYTE_STATS_API_KEY = $key
     if ($CaCertificatePath) {

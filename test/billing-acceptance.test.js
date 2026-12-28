@@ -3,15 +3,46 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { randomUUID, createHash } = require('node:crypto');
-const { acceptanceAllowed, runSetupAcceptance, runPaymentAcceptance, assertAcceptanceEvent, TERMS_HASH } = require('../lib/billing/acceptance');
+const { acceptanceAllowed, runSetupAcceptance: runSetup, runPaymentAcceptance: runPayment,
+  runRecoveryAcceptance, assertAcceptanceEvent, TERMS_HASH } = require('../lib/billing/acceptance');
+const { resolvePaidIdentity } = require('../lib/deployment-identity');
+const acceptanceEnv = { NODE_ENV: 'test', PROBE_ENVIRONMENT: 'staging', PROBE_STAGING: '1',
+  PAID_INFRA_ENABLED: '0', PAID_WORKER_ENABLED: '0', PAID_MONEY_PATH_VERIFIED: '0',
+  STRIPE_SECRET_KEY: 'sk_test_fixture', STRIPE_WEBHOOK_SECRET: 'whsec_fixture' };
+const testStripe = stripe => ({ ...stripe, paidIdentity: resolvePaidIdentity(acceptanceEnv) });
+const runSetupAcceptance = (pool, stripe, input) => runSetup(pool, testStripe(stripe), input, acceptanceEnv);
+const runPaymentAcceptance = (pool, stripe, input) => runPayment(pool, testStripe(stripe), input, acceptanceEnv);
+
+test('all exported acceptance runners reject unsafe identity before database or provider access', async () => {
+  const pool = new Proxy({}, { get() { throw new Error('unexpected database access'); } });
+  const staging = resolvePaidIdentity(acceptanceEnv);
+  const productionEnv = { ...acceptanceEnv, PROBE_ENVIRONMENT: 'production', PROBE_STAGING: undefined,
+    RENDER: '1', RENDER_SERVICE_NAME: 'probe' };
+  const production = resolvePaidIdentity(productionEnv);
+  const runners = [runSetup, runPayment, runRecoveryAcceptance];
+  for (const runner of runners) {
+    for (const [env, stripe] of [
+      [productionEnv, { paidIdentity: production }],
+      [{}, { paidIdentity: staging }],
+      [{ ...acceptanceEnv, STRIPE_SECRET_KEY: 'sk_live_fixture' }, { paidIdentity: staging }],
+      [{ ...acceptanceEnv, PAID_WORKER_ENABLED: '1' }, { paidIdentity: staging }],
+      [acceptanceEnv, { paidIdentity: production }],
+      [acceptanceEnv, {}],
+    ]) {
+      await assert.rejects(runner(pool, stripe, {}, env), { publicCode: 'acceptance_unavailable', status: 503 });
+    }
+  }
+});
 
 test('sandbox acceptance requires disabled spending, test credentials and signing secret', () => {
-  const env = { PROBE_STAGING: '1', PAID_INFRA_ENABLED: '0', PAID_WORKER_ENABLED: '0',
+  const env = { NODE_ENV: 'test', PROBE_ENVIRONMENT: 'staging', PROBE_STAGING: '1', PAID_INFRA_ENABLED: '0', PAID_WORKER_ENABLED: '0',
     PAID_MONEY_PATH_VERIFIED: '0', STRIPE_SECRET_KEY: 'sk_test_fixture', STRIPE_WEBHOOK_SECRET: 'whsec_fixture' };
   assert.equal(acceptanceAllowed(env), true);
   for (const key of Object.keys(env)) assert.equal(acceptanceAllowed({ ...env, [key]: '' }), false);
   assert.equal(acceptanceAllowed({ ...env, STRIPE_SECRET_KEY: 'sk_live_fixture' }), false);
   assert.equal(acceptanceAllowed({ ...env, RENDER: '1', RENDER_SERVICE_NAME: 'probe' }), false);
+  assert.equal(acceptanceAllowed({ ...env, PROBE_ENVIRONMENT: 'production', PROBE_STAGING: undefined,
+    RENDER: '1', RENDER_SERVICE_NAME: 'probe', RENDER_GIT_COMMIT: 'a'.repeat(40) }), false);
 });
 
 test('acceptance status proves a signed setup event without exposing payment or customer records', async () => {

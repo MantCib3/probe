@@ -499,13 +499,14 @@ test('paid metadata selects catalogue or URL body based on the pin', async () =>
   context.document.querySelector = () => null;
   context.pinStore.putCapture = async () => {};
   context.fetch = async (url, options) => {
-    if (url === '/api/paid/config') return { json: async () => ({ prepaid: { enabled: true } }) };
+    if (url === '/api/paid/config') return { ok: true, json: async () => ({ prepaid: { enabled: true, captureEnabled: true } }) };
     if (url === '/api/paid/status') return { ok: true, json: async () => ({
       credits: {}, csrf: 'fixture', recoveryCodeConfigured: true,
     }) };
     bodies.push(JSON.parse(options.body));
     return { ok: true, json: async () => ({ metadata: {} }) };
   };
+  vm.runInContext(functionSlice('paidCaptureAvailable'), context);
   vm.runInContext(between('async function captureMetadataPin(', '\nasync function capturePin('), context);
   await vm.runInContext('captureMetadataPin(0, {})', context);
   await vm.runInContext('captureMetadataPin(1, {})', context);

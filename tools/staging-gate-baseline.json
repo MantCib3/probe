@@ -1,22 +1,14 @@
 {
-  "lib/billing/config.js": 2,
   "lib/billing/store.js": 1,
   "lib/control-probe.js": 1,
   "lib/routes/dork-search.js": 1,
   "lib/routes/lab-view.js": 1,
   "lib/routes/recursive-expansion.js": 3,
-  "lib/routes/staging.js": 9,
+  "lib/routes/staging.js": 8,
   "lib/routes/trace-archive.js": 1,
   "lib/scan-follow-up.js": 3,
   "lib/static.js": 3,
-  "scripts/billing-accounting-check.js": 2,
-  "scripts/billing-allocate.js": 2,
-  "scripts/billing-check.js": 3,
-  "scripts/billing-migrate.js": 2,
-  "scripts/billing-pack-sweep.js": 2,
-  "scripts/billing-reconcile.js": 2,
   "scripts/env-check.js": 2,
-  "scripts/zyte-stats-import.js": 1,
   "server.js": 3,
   "staging-probe.js": 1
 }

@@ -4,7 +4,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
 const { createPool, transaction } = require('../lib/billing/db');
-const { hasVerifiedTls } = require('./billing-check');
+const { hasVerifiedTls, setupIdentityAllowed } = require('./billing-check');
 
 async function migrate(pool) {
   return transaction(pool, async client => {
@@ -40,9 +40,8 @@ async function migrate(pool) {
   });
 }
 async function main() {
-  if (process.env.PROBE_STAGING !== '1' || process.env.PAID_INFRA_ENABLED !== '0' ||
-      (process.env.RENDER && process.env.RENDER_SERVICE_NAME !== 'probe-staging')) {
-    throw new Error('Staging and disabled execution required.');
+  if (!setupIdentityAllowed(process.env) || process.env.PAID_INFRA_ENABLED !== '0') {
+    throw new Error('Recognized identity and disabled execution required.');
   }
   const pool = createPool();
   try { console.log(`[billing:migrate] verified ${await migrate(pool)} migration(s).`); }
