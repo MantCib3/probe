@@ -53,7 +53,7 @@ function fixture(kind, identity) {
 }
 
 for (const identity of modes) {
-  for (const kind of ['setup', 'pack', 'recovery']) {
+  for (const kind of ['pack', 'recovery']) {
     test(`${identity.stripeMode} ${kind} reuse retrieves and verifies the stored checkout`, async () => {
       const f = fixture(kind, identity);
       assert.equal(await f.invoke(), url);
@@ -104,3 +104,24 @@ for (const identity of modes) {
     });
   }
 }
+
+test('legacy postpaid setup cannot create or reuse checkout in any environment', async () => {
+  for (const identity of modes) {
+    for (const replacement of [false, true]) {
+      let prepared = false;
+      await assert.rejects(startSetup({ prepareSetup: async () => { prepared = true; } },
+        {}, 'guest_fixture', { identity }, replacement), { publicCode: 'postpaid_setup_unavailable', status: 503 });
+      assert.equal(prepared, false);
+    }
+  }
+});
+
+test('old pack checkout without required address collection is not reused', async () => {
+  const f = fixture('pack', modes[0]);
+  for (const value of [undefined, 'auto']) {
+    f.checkout.billing_address_collection = value;
+    await assert.rejects(f.invoke(), { publicCode: 'pack_checkout_legacy_address', status: 409 });
+  }
+  f.checkout.metadata = {};
+  await assert.rejects(f.invoke(), { publicCode: 'invalid_hosted_checkout', status: 502 });
+});

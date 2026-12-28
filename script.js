@@ -263,15 +263,16 @@ document.addEventListener('DOMContentLoaded', async () => {
       !paidCountryAvailable(paidCountry) ||
       !element('paidPackConsent').checked || (!paidRecoveryCodeConfigured &&
         (element('paidCodeOutput').hidden || !element('paidCodeSaved').checked));
-    element('paidPackStatus').textContent = paidPackPurchaseUnderReview
-      ? 'Pack purchase is under review. No additional credits have been added; a refund may be pending. Please do not buy again while this review is open.'
-      : paidPackPurchaseTerminalOutcome
-        ? 'Purchase was not credited; a refund may be pending or completed. Contact support if needed.'
-      : paidCountry === 'OTHER'
+    const checkoutStatus = paidCountry === 'OTHER'
         ? 'Paid credit packs are currently unavailable for this country. No charge will be made.'
         : !paidCheckoutAvailable(config) ? 'Credit pack checkout is currently unavailable.' :
           !paidCountry ? 'Select Australia, New Zealand, the United States, or Other before checkout.' :
           paidRecoveryCodeConfigured ? '' : paidRecoveryPrompt;
+    element('paidPackStatus').textContent = paidPackPurchaseUnderReview
+      ? 'Pack purchase is under review. No additional credits have been added; a refund may be pending. Please do not buy again while this review is open.'
+      : [paidPackPurchaseTerminalOutcome
+        ? 'Purchase was not credited; a refund may be pending or completed. Contact support if needed.' : '',
+      checkoutStatus].filter(Boolean).join(' ');
   };
   document.addEventListener('paid-recovery-code-change', sync);
   async function api(path, body) {
@@ -408,10 +409,14 @@ document.addEventListener('DOMContentLoaded', async () => {
           territory_unavailable: 'Paid credit packs are unavailable for this territory. No charge was made.',
           invalid_billing_country: 'Paid credit packs are unavailable for this territory. No charge was made.',
           pack_purchase_pending_operator_review: 'An earlier checkout is still pending; contact support before trying again.',
+          pack_checkout_country_mismatch: 'An earlier checkout uses a different country. Select its original country to continue, or contact support to resolve it before retrying with your new country. Do not pay twice.',
+          pack_checkout_legacy_country: 'An earlier checkout has no recorded country and cannot be reused. Contact support to resolve it, then retry. Do not pay twice.',
+          pack_checkout_legacy_address: 'An earlier checkout cannot collect the required billing address and cannot be reused. Contact support to resolve it, then retry. Do not pay twice.',
           legacy_currency_frozen: legacyMessage,
         };
         if (error.message === 'recovery_code_required') setPaidRecoveryCodeConfigured(false);
-        const honestPackMessage = ['territory_unavailable', 'invalid_billing_country', 'pack_purchase_pending_operator_review'].includes(error.message);
+        const honestPackMessage = ['territory_unavailable', 'invalid_billing_country', 'pack_purchase_pending_operator_review',
+          'pack_checkout_country_mismatch', 'pack_checkout_legacy_country', 'pack_checkout_legacy_address'].includes(error.message);
         const message = honestPackMessage
           ? messages[error.message]
           : error.endpoint === 'pack' && error.message !== 'recovery_code_required'

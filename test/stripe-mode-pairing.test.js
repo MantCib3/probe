@@ -203,7 +203,8 @@ for (const env of envs) {
   test(`${identity.stripeMode}: sweep retries only same-mode parked payments`, async () => {
     let intentLive = live;
     const purchase = { id: packId, payment_intent_id: 'pi', amount_cents: 500 };
-    const store = { stalePackPurchases: async () => ({ staleOpen: [], parked: [purchase] }), usStateSalesCounts: async () => [],
+    const store = { stalePackPurchases: async () => ({ staleOpen: [], parked: [purchase] }),
+      pendingStateMonitoringAlerts: async () => [], usStateSalesCounts: async () => [],
       claimPackRefund: async () => ({ key: 'key', attempt: 1 }), recordPackRefund: async () => {} };
     const stripe = { paymentIntents: { retrieve: async () => ({ id: 'pi', amount: 500, livemode: intentLive }) },
       refunds: { create: async () => ({ id: 're', livemode: live, payment_intent: 'pi',

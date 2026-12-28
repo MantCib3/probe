@@ -12,7 +12,7 @@ const { loadConfig, CONSENT_VERSION, CONSENT_TEXT, PILOT_SOURCE_IDS,
   APPROVED_SOURCE_IDS, PILOT_SUPPLIER_MICROS, PILOT_MARGIN_MICROS, paidTargetTemplate } = require('../lib/billing/config');
 const { transaction } = require('../lib/billing/db');
 const { Store, reserveAllowed, centsForDebt, intentPaymentMethodId } = require('../lib/billing/store');
-const { startSetup, processWebhook, collect, createStripe, assertAustralianAccount, checkSandboxConfiguration, cardOnlyConfiguration } = require('../lib/billing/stripe');
+const { processWebhook, collect, createStripe, assertAustralianAccount, checkSandboxConfiguration, cardOnlyConfiguration } = require('../lib/billing/stripe');
 const { execute, targetFor, classifyResponse, readHttpProviderData,
   decodeHttpBodyPrefix, PAID_MAX_BODY } = require('../lib/billing/zyte');
 const { createBillingHandler, COOKIE, csrfFor, recoveryHash, hash, readRaw } = require('../lib/routes/billing');
@@ -443,54 +443,21 @@ test('setup requires explicit current consent and does not authorize through a r
   assert.equal((await request('setup', { headers })).status, 405);
   assert.equal(setupCalls, 0);
 });
-test('hosted setup creation uses durable ownership metadata and distinct idempotency keys', async () => {
-  const setup = { id: randomUUID(), state: 'creating', customer_id: null,
-    checkout_id: null, checkout_url: null };
-  const calls = [];
-  const store = {
-    async prepareSetup(guestId, terms) {
-      setup.guest_id = guestId; setup.terms_hash = terms.termsHash; return setup;
-    },
-    async setupCustomer(id, customer) { assert.equal(id, setup.id); setup.customer_id = customer; },
-    async setupReady(id, checkout) {
-      setup.state = 'ready'; setup.checkout_id = checkout.id; setup.checkout_url = checkout.url;
-    },
-    async setupUncertain() { throw new Error('unexpected'); },
-  };
-  const stripe = {
-    accounts,
-    paymentMethodConfigurations,
-    customers: { async create(params, opts) { calls.push({ params, opts }); return { id: 'cus_fixture' }; } },
-    checkout: { sessions: { async create(params, opts) {
-      calls.push({ params, opts });
-      assert.equal(params.mode, 'setup');
-      assert.equal(params.currency, 'usd');
-      assert.equal(params.payment_method_configuration, 'pmc_fixture');
-      assert.equal(Object.hasOwn(params, 'payment_method_types'), false);
-      assert.equal(params.customer, 'cus_fixture');
-      assert.equal(params.setup_intent_data.metadata.probe_setup, setup.id);
-      assert.equal(params.success_url.includes('?'), false);
-      return { id: 'cs_test_fixture', livemode: false, url: 'https://checkout.stripe.com/c/pay/cs_test_fixture' };
-    }, async retrieve(id) {
-      assert.equal(id, setup.checkout_id);
-      return { id, livemode: false, mode: 'setup', status: 'open', url: setup.checkout_url,
-        customer: setup.customer_id, metadata: { probe_setup: setup.id, probe_guest: setup.guest_id,
-        probe_terms: config.termsHash } };
-    } } },
-  };
-  const id = randomUUID();
-  const first = await startSetup(store, stripe, id, config);
-  assert.equal(await startSetup(store, stripe, id, config), first);
-  assert.equal(calls.length, 2);
-  assert.notEqual(calls[0].opts.idempotencyKey, calls[1].opts.idempotencyKey);
-});
-test('uncertain setup is persisted rather than silently re-created', async () => {
-  let uncertain = 0;
-  const store = { async prepareSetup() { return { id: randomUUID(), state: 'creating', customer_id: 'cus_fixture' }; },
-    async setupUncertain() { uncertain++; } };
-  await assert.rejects(startSetup(store, { accounts, paymentMethodConfigurations, checkout: { sessions: { async create() { throw new Error('network'); } } } },
-    randomUUID(), config), /setup_uncertain/);
-  assert.equal(uncertain, 1);
+test('staging setup and replacement refuse even valid consent before checkout work', async t => {
+  const token = 'x'.repeat(43);
+  const owner = { ...guest(), csrf_hash: hash(csrfFor(token)) };
+  let prepared = 0;
+  const store = { async authenticate() { return owner; }, async prepareSetup() { prepared++; } };
+  const request = await fixtureServer(t, createBillingHandler({ config, store, stripe: {} }));
+  const headers = { origin: config.origin, cookie: `${COOKIE}=${token}`, 'content-type': 'application/json',
+    'x-probe-csrf': csrfFor(token) };
+  for (const route of ['setup', 'replacement']) {
+    const response = await request(route, { method: 'POST', headers,
+      body: { consent: true, consentVersion: CONSENT_VERSION, termsHash: config.termsHash } });
+    assert.equal(response.status, 503);
+    assert.equal(response.body.error, 'postpaid_setup_unavailable');
+  }
+  assert.equal(prepared, 0);
 });
 test('Stripe account must be Australian with USD settlement before new hosted setup/collection', async () => {
   await assertAustralianAccount({ accounts });

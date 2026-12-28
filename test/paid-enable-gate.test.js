@@ -11,7 +11,7 @@ const crypto = require('node:crypto');
 const fs = require('node:fs');
 const path = require('node:path');
 const { randomUUID } = require('node:crypto');
-const { loadPrepaidConfig, PREPAID_CONSENT_VERSION, CONSENT_VERSION,
+const { loadConfig, loadPrepaidConfig, PREPAID_CONSENT_VERSION, CONSENT_VERSION,
   APPROVED_SOURCE_IDS } = require('../lib/billing/config');
 const { createBillingHandler, COOKIE, csrfFor, hash, webhookEventClass } =
   require('../lib/routes/billing');
@@ -67,6 +67,20 @@ test('prepaid-only deployment returns 503 for every postpaid route before handle
   assert.equal(publicConfig.status, 200);
   assert.equal(publicConfig.body.enabled, false);
   assert.equal(publicConfig.body.prepaid.enabled, true);
+});
+
+test('normal production configuration cannot expose legacy postpaid setup or replacement', async t => {
+  const env = { NODE_ENV: 'production', PROBE_ENVIRONMENT: 'production', PAID_INFRA_ENABLED: '1',
+    PAID_MONEY_PATH_VERIFIED: '1', PAID_USD_MONEY_PATH_VERIFIED: '1' };
+  const config = loadConfig(env, []);
+  assert.equal(config.enabled, false);
+  const { store, state } = forbiddenStore();
+  const request = await fixtureServer(t, createBillingHandler({ env, config, store, stripe: {} }));
+  for (const route of ['setup', 'replacement']) {
+    const res = await request(`/api/paid/${route}`, { method: 'POST', body: {} });
+    assert.ok([404, 503].includes(res.status));
+  }
+  assert.equal(state.calls, 0);
 });
 
 test('postpaid-only deployment returns 503 for every prepaid route before handler work', async t => {

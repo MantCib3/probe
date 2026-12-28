@@ -87,6 +87,10 @@ deployment, migration, live charge, or supplier request.
   outstanding signed events and refunds; do not roll back migrations.
   `billing:pack-sweep` is read-only unless explicitly run
   with `--apply`; apply can contact Stripe and requires separate authorization.
+  Its apply mode also retries pending state-monitoring alerts; webhook
+  redelivery retries those alerts as well. A pending alert is acknowledged
+  only after operator notification succeeds, and alert delivery runs after
+  the purchase's refund attempt.
 - Before any beta, obtain explicit operator sign-off for Stripe account
   KYC, tax, Radar and alerting; webhook delivery and refund monitoring;
   database migration, RLS/access controls and tested backups; production
@@ -198,11 +202,20 @@ a prepaid-only deployment never exposes postpaid handlers:
 
 | Surface | Routes | Gate |
 |---|---|---|
-| Postpaid | `setup`, `replacement`, `recovery`, `resume`, `revoke`, `cap`, `jobs` | `503 paid_disabled` unless postpaid is enabled |
+| Postpaid | `setup`, `replacement`, `recovery`, `resume`, `revoke`, `cap`, `jobs` | `503 paid_disabled` unless postpaid is enabled. `setup` and `replacement` also return `503 postpaid_setup_unavailable` when enabled, including in staging: legacy setup lacks billing-territory enforcement. |
 | Prepaid | `pack`, `capture`, `recovery-email` and its `request`/`redeem`/`remove` routes | `503 prepaid_disabled` unless prepaid is enabled |
 | Shared | `session`, `status`, `recovery-code`, `restore-session` | `503` when both surfaces are disabled |
 | Public | `GET config` | Always readable on staging; reports both surfaces |
 | Webhook | `POST webhook` | Signed events only; see below |
+
+If a previous pack checkout has a different or missing country, or did
+not require a billing address, it is not replaced automatically. For a
+country change the customer may return to the original country. Otherwise,
+support can inspect the Stripe session and, if it is still open and unpaid,
+expire it in Stripe; wait for its verified expiry webhook to resolve the
+purchase before asking the customer to retry. If payment has completed or
+its outcome is uncertain, resolve the payment instead; never clear the
+purchase or create another checkout blindly.
 
 Consent routes reject a missing `termsHash` explicitly; it must
 never compare equal to an absent configured hash.
@@ -829,6 +842,10 @@ and Stripe readiness share the 30-second limit. Presence of a webhook secret
 is **not** proof of signature delivery or successful payment acceptance.
 
 ### Isolated hosted Stripe setup acceptance
+
+The historical setup-start procedure below is currently disabled by
+`postpaid_setup_unavailable`, including for isolated acceptance, until
+legacy setup can enforce the billing-territory policy.
 
 With the three spending switches still exactly `0`, a configured test key and
 webhook signing secret, operators can POST to

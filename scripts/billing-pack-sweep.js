@@ -2,9 +2,9 @@
 
 const { resolvePaidIdentity, samePaidIdentity } = require('../lib/deployment-identity');
 // Operator sweep for stranded prepaid pack purchases (Brief E).
-// Dry-run by default: lists stale open purchases (>25 hours, past the
-// Checkout lifetime) and parked purchases still unrefunded >1 hour
-// after parking, and changes nothing. With --apply it expires stale
+// Dry-run by default: lists pending state-monitoring alerts, stale open
+// purchases (>25 hours, past the Checkout lifetime) and parked purchases
+// still unrefunded >1 hour after parking, and changes nothing. With --apply it expires stale
 // open purchases (completing any that Stripe shows as paid, which
 // parks and auto-refunds an expired-but-paid pack), retries parked
 // refunds, and alerts the operator for every action taken.
@@ -13,7 +13,7 @@ const { resolvePaidIdentity, samePaidIdentity } = require('../lib/deployment-ide
 
 const { createPool } = require('../lib/billing/db');
 const { Store, problem, requirePaidIdentity } = require('../lib/billing/store');
-const { createStripe, completePack, refundParkedPack, alertOperator } = require('../lib/billing/stripe');
+const { createStripe, completePack, refundParkedPack, alertOperator, deliverStateMonitoringAlert } = require('../lib/billing/stripe');
 const { loadConfig } = require('../lib/billing/config');
 const { SITES } = require('../lib/config');
 
@@ -24,6 +24,7 @@ async function sweepPacks({ store, stripe, prepaid = { enabled: false }, notify,
     throw problem('deployment_identity_mismatch', 503);
   }
   const { staleOpen, parked } = await store.stalePackPurchases(now);
+  const pendingAlerts = await store.pendingStateMonitoringAlerts();
   const usStateSales = await store.usStateSalesCounts();
   const summary = {
     dryRun: !apply,
@@ -32,10 +33,16 @@ async function sweepPacks({ store, stripe, prepaid = { enabled: false }, notify,
     stateSalesAlerts: usStateSales.filter(({ count }) => count >= 150),
     staleOpen: staleOpen.map(purchase => purchase.id),
     parked: parked.map(purchase => purchase.id),
-    expired: [], completed: [], refundRetried: [], failed: [],
+    stateMonitoringAlerts: pendingAlerts.map(purchase => purchase.id),
+    stateMonitoringAlertRetried: [], expired: [], completed: [], refundRetried: [], failed: [],
   };
   if (!apply) return summary;
   const options = notify ? { identity, notify } : { identity };
+  for (const purchase of pendingAlerts) {
+    if (await deliverStateMonitoringAlert(store, purchase.id, options)) {
+      summary.stateMonitoringAlertRetried.push(purchase.id);
+    }
+  }
   for (const { state, count } of usStateSales) {
     if (count >= 150) console.error(`[billing:state-sales] ALERT state=${state} cumulative_gross_count=${count} threshold=150 action=operator_review`);
   }

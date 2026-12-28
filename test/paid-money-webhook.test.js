@@ -625,11 +625,35 @@ test('selected country is required and bound to the existing checkout before Str
   let calls = 0;
   const stripe = { accounts: { retrieve: async () => { calls++; } } };
   await assert.rejects(startPackPurchase(store, stripe, guest, prepaid, null, { country: 'US' }),
-    /pack_purchase_pending_operator_review/);
+    /pack_checkout_country_mismatch/);
   await db.query('UPDATE probe_billing.credit_purchases SET selected_country=NULL WHERE id=$1', [purchase.id]);
   await assert.rejects(startPackPurchase(store, stripe, guest, prepaid, null, { country: 'NZ' }),
-    /pack_purchase_pending_operator_review/);
+    /pack_checkout_legacy_country/);
   assert.equal(calls, 0);
+});
+
+test('country conflict and legacy checkout stay blocked until verified expiry, then permit a new purchase', async t => {
+  const { db, store } = await fixtureDb(t);
+  for (const kind of ['country', 'null', 'address']) {
+    const guest = await newGuest(store);
+    const purchase = await prepareReady(store, guest);
+    if (kind === 'null') await db.query('UPDATE probe_billing.credit_purchases SET selected_country=NULL WHERE id=$1', [purchase.id]);
+    const checkout = { ...checkoutFor(purchase, guest), status: 'open', payment_status: 'unpaid',
+      url: 'https://checkout.stripe.com/x', billing_address_collection: kind === 'address' ? 'auto' : 'required' };
+    const { stripe } = fakeStripe({ checkouts: new Map([[checkout.id, checkout]]) });
+    const country = kind === 'country' ? 'NZ' : 'AU';
+    await assert.rejects(startPackPurchase(store, stripe, guest, prepaid, null, { country }),
+      { publicCode: { country: 'pack_checkout_country_mismatch', null: 'pack_checkout_legacy_country',
+        address: 'pack_checkout_legacy_address' }[kind] });
+    assert.equal((await purchaseRow(db, purchase.id)).state, 'ready');
+    checkout.status = 'expired';
+    await processWebhook(store, stripe, { id: `evt_expire_${randomUUID()}`, livemode: false,
+      type: 'checkout.session.expired', data: { object: { id: checkout.id, metadata: checkout.metadata } } }, prepaid);
+    assert.equal((await purchaseRow(db, purchase.id)).state, 'expired');
+    const retry = await store.preparePackPurchase(guest, prepaid, null, { country });
+    assert.notEqual(retry.id, purchase.id);
+    assert.equal(retry.selected_country, country);
+  }
 });
 
 test('pack route rejects unlisted country before Stripe and kill switch takes precedence', async t => {
@@ -736,6 +760,131 @@ test('address failures park and refund; US gross counts use authoritative sessio
   assert.equal(notices.filter(x => x.text.includes('reason=billing_address_invalid')).length, cases.length);
   assert.ok(notices.some(x => x.subject === 'PROBE state sales monitoring incomplete'));
   assert.deepEqual(await store.usStateSalesCounts(), [{ state: 'CA', count: 2 }]);
+});
+
+test('incomplete state monitoring alerts once per purchase across retries and concurrent redeliveries', async t => {
+  const { db, store } = await fixtureDb(t);
+  const checkouts = new Map();
+  const intents = new Map();
+  const { stripe, createCalls } = fakeStripe({ checkouts, intents });
+  const notices = [];
+  const notify = async (subject, text) => notices.push({ subject, text });
+  const purchaseFor = async () => {
+    const guest = await newGuest(store);
+    const purchase = await prepareReady(store, guest);
+    const checkout = checkoutFor(purchase, guest);
+    checkout.customer_details.address = null;
+    const intent = intentFor(purchase, guest);
+    checkouts.set(checkout.id, checkout);
+    intents.set(intent.id, intent);
+    return { purchase, checkout, intent,
+      event: { id: `evt_${purchase.id}`, livemode: false, type: 'checkout.session.completed',
+        data: { object: { id: checkout.id, metadata: checkout.metadata } } } };
+  };
+  const first = await purchaseFor();
+  const createRefund = stripe.refunds.create;
+  let fail = true;
+  stripe.refunds.create = async (...args) => {
+    if (fail) { fail = false; throw new Error('temporary refund failure'); }
+    return createRefund(...args);
+  };
+  await assert.rejects(processWebhook(store, stripe, first.event, prepaid, { notify }), /cap_refund_failed/);
+  const firstRow = await purchaseRow(db, first.purchase.id);
+  assert.equal(firstRow.state_monitoring_alerted_at, null);
+  assert.ok(firstRow.state_monitoring_alert_pending_at);
+  await Promise.all([
+    processWebhook(store, stripe, first.event, prepaid, { notify }),
+    processWebhook(store, stripe, { ...first.event, id: 'evt_distinct_redelivery' }, prepaid, { notify }),
+  ]);
+  assert.ok((await purchaseRow(db, first.purchase.id)).state_monitoring_alerted_at);
+  assert.ok(createCalls.length >= 1);
+  assert.equal(new Set(createCalls.map(call => call.key)).size, 1);
+  await store.revokePackCredits({ id: 'evt_monitoring_refunded', type: 'charge.refunded' },
+    first.intent.id, 'refund', 500);
+  await processWebhook(store, stripe, first.event, prepaid, { notify });
+  const second = await purchaseFor();
+  await Promise.all([
+    processWebhook(store, stripe, second.event, prepaid, { notify }),
+    processWebhook(store, stripe, { ...second.event, id: 'evt_concurrent_redelivery' }, prepaid, { notify }),
+  ]);
+  const alerts = notices.filter(notice => notice.subject === 'PROBE state sales monitoring incomplete');
+  assert.equal(alerts.length, 2);
+  assert.ok(alerts.some(alert => alert.text.includes(first.purchase.id)));
+  assert.ok(alerts.some(alert => alert.text.includes(second.purchase.id)));
+});
+
+test('failed state-monitoring delivery stays pending, does not block refund, and retries from sweep', async t => {
+  const { db, store } = await fixtureDb(t);
+  const guest = await newGuest(store);
+  const purchase = await prepareReady(store, guest);
+  const checkout = checkoutFor(purchase, guest);
+  checkout.customer_details.address = null;
+  const intent = intentFor(purchase, guest);
+  const checkouts = new Map([[checkout.id, checkout]]);
+  const intents = new Map([[intent.id, intent]]);
+  const { stripe, createCalls } = fakeStripe({
+    checkouts, intents });
+  const event = { id: 'evt_alert_mail_failure', livemode: false, type: 'checkout.session.completed',
+    data: { object: { id: checkout.id, metadata: checkout.metadata } } };
+  let attempts = 0;
+  let fail = true;
+  let holdDelivery = false;
+  let signalDelivery;
+  let finishDelivery;
+  const deliveryStarted = new Promise(resolve => { signalDelivery = resolve; });
+  const deliveryHold = new Promise(resolve => { finishDelivery = resolve; });
+  const notify = async subject => {
+    if (subject === 'PROBE state sales monitoring incomplete') {
+      attempts++;
+      if (fail) throw new Error('mail unavailable');
+      if (holdDelivery) {
+        signalDelivery();
+        await deliveryHold;
+      }
+    }
+  };
+  const logs = [];
+  const originalError = console.error;
+  console.error = message => logs.push(message);
+  try {
+    await processWebhook(store, stripe, event, prepaid, { notify });
+    const pending = await purchaseRow(db, purchase.id);
+    assert.ok(pending.state_monitoring_alert_pending_at);
+    assert.equal(pending.state_monitoring_alerted_at, null);
+    assert.equal(pending.state_monitoring_alert_lease_until, null);
+    assert.ok(pending.refund_id);
+    assert.equal(createCalls.length, 1);
+    fail = false;
+    holdDelivery = true;
+    const firstRetry = processWebhook(store, stripe, event, prepaid, { notify });
+    await deliveryStarted;
+    await processWebhook(store, stripe, { ...event, id: 'evt_alert_concurrent_redelivery' }, prepaid, { notify });
+    assert.equal(attempts, 2);
+    finishDelivery();
+    await firstRetry;
+    holdDelivery = false;
+    const delivered = await purchaseRow(db, purchase.id);
+    assert.equal(delivered.state_monitoring_alert_pending_at, null);
+    assert.ok(delivered.state_monitoring_alerted_at);
+    assert.equal(createCalls.length, 1);
+    const next = await prepareReady(store, await newGuest(store));
+    const nextCheckout = checkoutFor(next, next.guest_id);
+    nextCheckout.customer_details.address = null;
+    const nextIntent = intentFor(next, next.guest_id);
+    checkouts.set(nextCheckout.id, nextCheckout);
+    intents.set(nextIntent.id, nextIntent);
+    const nextEvent = { id: 'evt_alert_sweep_retry', livemode: false, type: 'checkout.session.completed',
+      data: { object: { id: nextCheckout.id, metadata: nextCheckout.metadata } } };
+    fail = true;
+    await processWebhook(store, stripe, nextEvent, prepaid, { notify });
+    fail = false;
+    const swept = await sweepPacks({ store, stripe, prepaid, apply: true, notify });
+    assert.deepEqual(swept.stateMonitoringAlertRetried, [next.id]);
+    assert.ok((await purchaseRow(db, next.id)).state_monitoring_alerted_at);
+  } finally { console.error = originalError; }
+  assert.equal(attempts, 4);
+  assert.ok(logs.some(message => message.includes('ALERT_EMAIL_FAILED')));
+  assert.equal(logs.filter(message => message.includes('ALERT incomplete billing')).length, 4);
 });
 
 test('US threshold counts each verified paid purchase once, including parked and refunded', async t => {
