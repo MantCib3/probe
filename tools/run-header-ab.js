@@ -8,6 +8,40 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { execFileSync } = require('node:child_process');
 
+async function fetchHealth(url, headers, { fetchImpl = fetch, wait = ms => new Promise(resolve => setTimeout(resolve, ms)), now = Date.now } = {}) {
+  const maxRetries = 5;
+  for (let attempt = 0; ; attempt++) {
+    const response = await fetchImpl(url, { headers, signal: AbortSignal.timeout(180000) });
+    const retryableStatus = [429, 502, 503].includes(response.status);
+    let health;
+    let invalidJson = false;
+    if (!retryableStatus) {
+      try {
+        health = await response.json();
+      } catch (error) {
+        if (!(error instanceof SyntaxError)) throw error;
+        invalidJson = true;
+      }
+    }
+    if (!retryableStatus && !invalidJson) {
+      if (!response.ok) throw new Error(`Staging health failed: HTTP ${response.status}`);
+      return health;
+    }
+    if (attempt === maxRetries) {
+      throw new Error(`Staging health failed: HTTP ${response.status}${invalidJson ? ' (invalid JSON)' : ''} after ${maxRetries} retries`);
+    }
+    const retryAfter = response.headers.get('retry-after');
+    let retryAfterMs = 0;
+    if (retryAfter && /^\d+$/.test(retryAfter.trim())) {
+      retryAfterMs = Number(retryAfter.trim()) * 1000;
+    } else if (retryAfter) {
+      const date = Date.parse(retryAfter);
+      if (Number.isFinite(date)) retryAfterMs = Math.max(0, date - now());
+    }
+    await wait(Math.min(60000, Math.max(1000 * 2 ** attempt, retryAfterMs)));
+  }
+}
+
 async function main() {
   const [originText, manifestPath, outputPath] = process.argv.slice(2);
   const secret = process.env.STAGING_PROBE_KEY || '';
@@ -22,7 +56,7 @@ async function main() {
   }
   const origin = new URL(originText);
   const headers = { Authorization: `Bearer ${secret}`, 'Content-Type': 'application/json' };
-  const health = await (await fetch(new URL('/api/staging-health', origin), { headers, signal: AbortSignal.timeout(180000) })).json();
+  const health = await fetchHealth(new URL('/api/staging-health', origin), headers);
   if (!health.ok || health.deployment.commit !== commit) throw new Error('Deployed commit differs from this checkout.');
 
   const manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8'));
@@ -80,12 +114,16 @@ function summarize({ commit, health, rows, manifest }) {
     sources, rows };
 }
 
-main().then(result => {
-  const report = summarize(result);
-  fs.writeFileSync(process.argv[4], JSON.stringify(report, null, 2), { flag: 'wx' });
-  console.log('\nsaved');
-}).catch(error => {
-  if (error.rows) fs.writeFileSync(`${process.argv[4]}.partial.json`, JSON.stringify({ error: error.message, rows: error.rows }, null, 2), { flag: 'wx' });
-  console.error(error.message);
-  process.exitCode = 1;
-});
+if (require.main === module) {
+  main().then(result => {
+    const report = summarize(result);
+    fs.writeFileSync(process.argv[4], JSON.stringify(report, null, 2), { flag: 'wx' });
+    console.log('\nsaved');
+  }).catch(error => {
+    if (error.rows) fs.writeFileSync(`${process.argv[4]}.partial.json`, JSON.stringify({ error: error.message, rows: error.rows }, null, 2), { flag: 'wx' });
+    console.error(error.message);
+    process.exitCode = 1;
+  });
+}
+
+module.exports = { fetchHealth };

@@ -1,0 +1,30 @@
+<!DOCTYPE html>
+<html lang="en-GB">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="robots" content="noindex, nofollow">
+  <title>PROBE | Confirm recovery link</title>
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <!-- The recovery token arrives in the URL fragment. The only
+       script on this page is same-origin and clears the fragment
+       before anything else runs; no third-party script, font or
+       stylesheet is loaded. Turnstile (the one permitted
+       third-party script) is loaded lazily, only after the user
+       clicks confirm and the fragment is long gone. -->
+  <script src="/recover.min.js?v=1"></script>
+  <style>
+    body { font-family: system-ui, -apple-system, "Segoe UI", sans-serif; margin: 2rem auto; max-width: 34rem; padding: 0 1rem; line-height: 1.5; color: #111; }
+    button { font: inherit; padding: 0.6rem 1.2rem; cursor: pointer; }
+    button:disabled { cursor: not-allowed; opacity: 0.6; }
+  </style>
+</head>
+<body>
+  <h1>Confirm recovery link</h1>
+  <p id="recoverIntro">This link can restore access to a PROBE prepaid balance, or verify a recovery email. Nothing happens until you confirm below. Anyone with this link can restore the balance, so treat it like a recovery code.</p>
+  <p id="recoverStatus" role="status" aria-live="polite">Checking the link…</p>
+  <div id="turnstileContainerRecover"></div>
+  <button type="button" id="recoverConfirm" disabled>Confirm and continue</button>
+  <p><a href="/">Return to PROBE</a></p>
+</body>
+</html>

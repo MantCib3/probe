@@ -85,7 +85,7 @@
   },
   {
     "name": "Bluesky",
-    "url": "https://bsky.app/profile/{}",
+    "url": "https://bsky.app/profile/{}.bsky.social",
     "urlMain": "https://bsky.app",
     "category": "social",
     "checkMethod": "status_code",
@@ -322,7 +322,7 @@
     "urlMain": "https://keybase.io",
     "category": "developer",
     "checkMethod": "message",
-    "apiUrl": "https://keybase.io/_/api/1.0/user/lookup.json?usernames={}&fields=basics",
+    "apiUrl": "https://keybase.io/_/api/1.0/user/lookup.json?usernames={}&fields=basics,proofs_summary",
     "skipBodyCheck": true,
     "cors": true,
     "requestAdapter": {
@@ -2145,7 +2145,9 @@
     "category": "developer",
     "checkMethod": "message",
     "errorMsg": "\"type\":\"UserNotFound\"",
-    "expectedStatus": 200
+    "expectedStatus": 200,
+    "undetectable": true,
+    "caveat": "Profile responses cannot be distinguished from a shell without positive identity evidence; check manually."
   },
   {
     "name": "AtCoder",
