@@ -1170,9 +1170,13 @@ function setResearchOpen(open) {
 }
 
 function statusBadgeHtml(status) {
-  const label = STATUS_LABEL[status] || String(status || 'unknown').toUpperCase();
+  const label = statusText(status);
   const help = status === 'deleted' ? 'The source page reported deleted or suspended at check time; this is not proof of deletion.' : label;
   return `<span class="status-badge ${escHtml(status || 'unknown')}" role="img" aria-label="${escHtml(help)}" title="${escHtml(help)}">${escHtml(label)}</span>`;
+}
+
+function statusText(status) {
+  return STATUS_LABEL[status] || String(status || 'unknown').toUpperCase();
 }
 
 function categoryBadgeHtml(category = 'misc') {
@@ -1182,7 +1186,7 @@ function categoryBadgeHtml(category = 'misc') {
 }
 
 function cardHeadingHtml(result) {
-  return `<div class="card-heading">${statusBadgeHtml(result.status)}<div class="site-name" title="${escHtml(result.name)}">${escHtml(result.name)}</div></div>`;
+  return `<div class="card-heading">${statusBadgeHtml(result.status)}<span class="card-verdict-text">${escHtml(statusText(result.status))}</span><div class="site-name" title="${escHtml(result.name)}">${escHtml(result.name)}</div></div>`;
 }
 
 function setScanAction(done) {
@@ -1370,7 +1374,22 @@ function updateDorkPanel(target) {
   if (typeof renderNextProbe === 'function') renderNextProbe();
 }
 
+function setPinButtonLabel(btn, pinned) {
+  const label = btn.querySelector?.('.pin-label');
+  if (label) label.textContent = pinned ? 'Unpin' : 'Pin';
+  const text = pinned ? 'Unpin' : 'Pin';
+  btn.setAttribute?.('aria-label', text);
+  btn.title = text;
+}
+
 function togglePin(r, btn) {
+  const updateLabel = pinned => {
+    const label = btn.querySelector?.('.pin-label');
+    if (label) label.textContent = pinned ? 'Unpin' : 'Pin';
+    const text = pinned ? 'Unpin' : 'Pin';
+    btn.setAttribute?.('aria-label', text);
+    btn.title = text;
+  };
   const idx = pinnedItems.findIndex(p => p.name === r.name);
   if (idx >= 0) {
     const [removedPin] = pinnedItems.splice(idx, 1);
@@ -1379,6 +1398,7 @@ function togglePin(r, btn) {
       delete captures[removedPin.url]; pinStore.deleteCapture(removedPin.url);
     }
     btn.classList.remove('pinned');
+    updateLabel(false);
   } else {
     const pinCaseId = (typeof ensureCurrentCaseId === 'function')
       ? ensureCurrentCaseId()
@@ -1408,6 +1428,7 @@ function togglePin(r, btn) {
     pinnedItems.push(pin);
     pinStore.putPin(pin);
     btn.classList.add('pinned');
+    updateLabel(true);
     // Auto-fetch metadata for newly pinned item
     if (r.url) fetchPinMeta(pinnedItems.length - 1);
   }
@@ -1920,6 +1941,7 @@ async function loadDiscourseActivityConfig() {
   } catch (_) {
     section.hidden = true;
   }
+  updateNotepad();
 }
 
 async function fetchPinnedDiscourseActivity() {
@@ -2194,6 +2216,70 @@ function hasAnalystStateEntries() {
       || Object.keys(ach.hypothesisNotes || {}).length || ach.assumptions?.length || ach.sensitivity?.length);
 }
 
+function pinEvidenceActionsHtml(pin, index) {
+  if (pin.status !== 'found') return '';
+  const validHandle = /^[A-Za-z0-9._-]{1,50}$/.test(pin.username || '');
+  const excluded = ['excluded', 'rejected'].includes(pin.analystDisposition);
+  const archiveAvailable = !excluded && $('npArchiveSection')?.hidden === false && pin.url && safeCaseUrl(pin.url) !== '#' && validHandle;
+  const activityAvailable = !excluded && $('npAuthoredActivity')?.hidden === false && isPinnedDiscourseProfile(pin);
+  const profile = profileView(pin)?.profile;
+  const linkAvailable = !excluded && httpsUrl(pin.url) && profile &&
+    [...(profile.links || []), ...((profile.bio || '').match(/https:\/\/[^\s<>"']+/gi) || [])]
+      .some(url => httpsUrl(url.replace(/[).,;]+$/, '')));
+  const avatarAvailable = !excluded && httpsUrl(pin.url) && httpsUrl(profile?.picture);
+  const actions = [
+    [activityAvailable, 'activity', 'See public posts/comments'],
+    [archiveAvailable, 'archive', 'Look up archived captures'],
+    [archiveAvailable, 'indexed', 'Search indexed mentions'],
+    [linkAvailable, 'links', 'Check linked profiles'],
+    [avatarAvailable, 'avatars', 'Compare profile pictures'],
+  ].filter(([available]) => available);
+  return `<details class="np-pin-evidence"><summary>More evidence from this profile</summary>
+    <p class="np-analyst-note">These are optional clues, not proof of identity. Nothing is fetched until you confirm in the next section. Link and picture checks use all eligible saved profiles.</p>
+    ${excluded ? '<p class="np-analyst-note">Include this saved profile before using these shortcuts.</p>' : ''}
+    ${actions.map(([, action, label]) => `<button type="button" data-pin-evidence="${action}" data-pin-idx="${index}">${label}</button>`).join('')}
+    ${!activityAvailable ? '<p class="np-analyst-note">Public posts are available only for eligible saved Discourse or Reddit profiles when enabled.</p>' : ''}
+    ${!archiveAvailable ? '<p class="np-analyst-note">Archive and indexed lookups need an eligible profile URL, a simple username, and the feature enabled.</p>' : ''}
+    ${!linkAvailable ? '<p class="np-analyst-note">Linked-profile checks need an included profile with a public HTTPS link.</p>' : ''}
+    ${!avatarAvailable ? '<p class="np-analyst-note">Picture comparison needs an included profile with a public HTTPS picture.</p>' : ''}
+  </details>`;
+}
+
+function openPinEvidenceAction(pin, action) {
+  if (!pin || pin.status !== 'found' || ['excluded', 'rejected'].includes(pin.analystDisposition) || !pinnedItems.includes(pin)) return;
+  const available = {
+    activity: $('npAuthoredActivity')?.hidden === false && isPinnedDiscourseProfile(pin),
+    archive: $('npArchiveSection')?.hidden === false && pin.url && safeCaseUrl(pin.url) !== '#' && /^[A-Za-z0-9._-]{1,50}$/.test(pin.username || ''),
+    indexed: $('npArchiveSection')?.hidden === false && pin.url && safeCaseUrl(pin.url) !== '#' && /^[A-Za-z0-9._-]{1,50}$/.test(pin.username || ''),
+    links: true,
+    avatars: true,
+  };
+  if (!available[action]) return;
+  const sectionId = { activity: 'npAuthoredActivity', archive: 'npArchiveDetails', indexed: 'npArchiveDetails', links: 'npPivotLeads', avatars: 'npContentClues' }[action];
+  const section = $(sectionId);
+  if (!section) return;
+  const group = $(action === 'avatars' ? 'npCompareGroup' : 'npEvidenceGroup');
+  if (group) {
+    group.open = true;
+    group.querySelectorAll('details').forEach(details => { details.open = false; });
+  }
+  section.open = true;
+  if (action === 'activity') {
+    const select = $('npDiscoursePinSelect');
+    if (!select || ![...select.options].some(option => option.value === pin.localId)) return;
+    select.value = pin.localId;
+    renderDiscourseActivity();
+  } else if (action === 'archive' || action === 'indexed') {
+    const select = $('npArchivePin');
+    if (!select || ![...select.options].some(option => option.value === pin.localId)) return;
+    select.value = pin.localId;
+    if ($('npArchiveHandle')) $('npArchiveHandle').value = pin.username;
+  }
+  const target = $({ activity: 'npFetchDiscourseActivity', archive: 'npArchiveLookup', indexed: 'npIndexedLookup', links: 'npResolveLinks', avatars: 'npCompareAvatars' }[action]);
+  target?.focus();
+  target?.scrollIntoView({ block: 'nearest' });
+}
+
 function updateNotepad() {
   const npPins     = $('npPins');
   const npPinCount = $('npPinCount');
@@ -2270,6 +2356,7 @@ function updateNotepad() {
         <button class="np-unpin" data-unpin-idx="${i}" title="Remove">✕</button>
       </div>
       ${profile ? profileBlockHtml(profile, enrichment, Object.prototype.hasOwnProperty.call(p, 'enrichment')) : ''}
+      ${pinEvidenceActionsHtml(p, i)}
       ${typeof p.confidence === 'number' ? `<div class="np-pin-meta"><strong>Status evidence:</strong> ${escHtml(statusEvidenceStrength(p))}. ${escHtml(STATUS_EVIDENCE_NOTE)}</div>` : ''}
       ${evidenceParts.length ? `<div class="np-pin-meta">${evidenceParts.map(escHtml).join(' · ')}</div>` : ''}
       ${disposition !== 'unreviewed' ? `<div class="np-analyst-note">Your decision on this item (analyst disposition): ${escHtml(displayValue(disposition))}</div>` : ''}
@@ -2316,6 +2403,9 @@ function updateNotepad() {
       ${paidCaptureControlsHtml(i)}
     </div>`;
   }).join('');
+  npPins.querySelectorAll('[data-pin-evidence]').forEach(button => {
+    button.addEventListener('click', () => openPinEvidenceAction(pinnedItems[Number(button.dataset.pinIdx)], button.dataset.pinEvidence));
+  });
   npPins.querySelectorAll('[data-dl-pin-image]').forEach(btn => {
     btn.addEventListener('click', () => downloadCaptureImage(btn.dataset.dlPinImage));
   });
@@ -2413,7 +2503,10 @@ function updateNotepad() {
           delete captures[removed.url]; pinStore.deleteCapture(removed.url);
         }
         const pb = resultsGrid.querySelector(`.pin-btn[data-pin-name="${CSS.escape(removed.name)}"]`);
-        if (pb) pb.classList.remove('pinned');
+        if (pb) {
+          pb.classList.remove('pinned');
+          setPinButtonLabel(pb, false);
+        }
       }
       updateNotepad();
     });
@@ -4303,7 +4396,8 @@ function compactCount(n) {
   return String(n);
 }
 
-function profileBlockHtml(profile, enrichment = null, isCurrentCapture = false) {
+function profileBlockHtml(profile, enrichment = null, isCurrentCapture = false, options = null) {
+  options = options || {};
   const facts = [];
   if (profile.verified) facts.push('<span class="profile-verified" title="The platform marks this account as verified">Verified</span>');
   if (profile.location) facts.push(`<span>${escHtml(profile.location)}</span>`);
@@ -4351,15 +4445,30 @@ function profileBlockHtml(profile, enrichment = null, isCurrentCapture = false) 
     try { host = new URL(link).hostname.replace(/^www\./, ''); } catch (_) {}
     facts.push(`<a href="${escHtml(link)}" target="_blank" rel="noopener noreferrer nofollow">${escHtml(host)}</a>`);
   });
+  const visibleFacts = options.compact ? facts.slice(0, 4) : facts;
   return `
     <div class="profile-meta${profile.picture ? ' has-avatar' : ''}" title="Read from the public profile page during this scan. Stored on this device only if pinned, for 90 days. A match is a lead, not proof of identity.">
       <div class="profile-text">
-        ${profile.name ? `<div class="profile-name">${escHtml(profile.name)}</div>` : ''}
-        ${profile.bio ? `<div class="profile-bio">${escHtml(profile.bio)}</div>` : ''}
-        ${facts.length ? `<div class="profile-facts">${facts.join('')}</div>` : ''}
-        ${profileProvenanceHtml(profile, enrichment, isCurrentCapture)}
+        ${options.includeNameBio === false ? '' : `${profile.name ? `<div class="profile-name">${escHtml(profile.name)}</div>` : ''}
+        ${profile.bio ? `<div class="profile-bio">${escHtml(profile.bio)}</div>` : ''}`}
+        ${visibleFacts.length ? `<div class="profile-facts">${visibleFacts.join('')}</div>` : ''}
+        ${options.includeProvenance === false ? '' : profileProvenanceHtml(profile, enrichment, isCurrentCapture)}
       </div>
     </div>`;
+}
+
+function profileAuditHtml(profile, enrichment, isCurrentCapture) {
+  if (!profile) return '';
+  const fields = profileBlockHtml(profile, enrichment, isCurrentCapture, {
+    includeNameBio: false,
+    includeProvenance: false,
+  });
+  const provenance = profileProvenanceHtml(profile, enrichment, isCurrentCapture);
+  const match = provenance.match(/^<details class="profile-provenance"><summary>([\s\S]*?)<\/summary>([\s\S]*)<\/details>$/);
+  const provenanceContent = match
+    ? `<div class="profile-provenance-audit"><strong>${match[1]}</strong>${match[2]}</div>`
+    : '';
+  return `<section class="profile-audit"><h4>Full profile fields and audit</h4>${fields}${provenanceContent}</section>`;
 }
 
 function attachProfileAvatar(card, picture) {
@@ -4383,8 +4492,9 @@ function attachProfileAvatar(card, picture) {
 
 /* ── Card creation ───────────────────────────────────────────────────── */
 function formerHandleCluesHtml(result) {
-  if (result.status !== 'found' || !Array.isArray(result.clues)) return '';
-  return result.clues.flatMap(clue => {
+  const empty = { warnings: '', dateLabels: '', content: '' };
+  if (result.status !== 'found' || !Array.isArray(result.clues)) return empty;
+  const clues = result.clues.flatMap(clue => {
     const p = clue?.payload;
     const provenance = clue?.provenance;
     const firstSeen = p?.firstSeen || provenance?.validFrom;
@@ -4399,9 +4509,18 @@ function formerHandleCluesHtml(result) {
         firstSeen > superseded || typeof safeTraceUrl !== 'function' || !safeTraceUrl(provenance?.sourceUrl)) return [];
     const cids = [p.firstCid, p.supersededCid].filter(cid => typeof cid === 'string' && /^[a-zA-Z0-9]{1,128}$/.test(cid));
     const formerSource = p.did && /^did:plc:[a-z2-7]{24}$/.test(p.did) ? `formerly used by account ${escHtml(p.did)}` : 'former handle lead';
-    const caveat = `May now belong to someone else — lead only, not identity proof. Handle reuse after deletion or rename is possible.${typeof p.caveat === 'string' ? ` ${escHtml(p.caveat)}` : ''}`;
-    return [`<div class="reason-codes"><strong>Historical former-handle clue (old username): ${escHtml(firstSeen)} to ${escHtml(superseded)}</strong><br>Old username (former handle) — where this came from (provenance); a clue, not verdict evidence: ${escHtml(p.formerHandle)} — ${formerSource} between ${escHtml(firstSeen)} and ${escHtml(superseded)}. ${caveat} ${HISTORICAL_LIVE_STATE} <a href="${escHtml(safeTraceUrl(provenance?.sourceUrl))}" target="_blank" rel="noopener noreferrer">Source record</a>${cids.length ? ` (record IDs (operation CIDs): ${escHtml(cids.join(', '))})` : ''}</div>`];
-  }).join('');
+    const caveat = `May now belong to someone else — lead only, not identity proof. Handle reuse after deletion or rename is possible.${typeof p.caveat === 'string' ? ` ${p.caveat}` : ''}`;
+    return [{
+      warning: `<div class="reason-codes historical-warning">${escHtml(caveat)} ${HISTORICAL_LIVE_STATE}</div>`,
+      dateLabel: `<div class="historical-date-label">${escHtml(firstSeen)} to ${escHtml(superseded)} · Historical former-handle clue (old username)</div>`,
+      content: `<div class="reason-codes">Old username (former handle) — where this came from (provenance); a clue, not verdict evidence: ${escHtml(p.formerHandle)} — ${formerSource} between ${escHtml(firstSeen)} and ${escHtml(superseded)}. <a href="${escHtml(safeTraceUrl(provenance?.sourceUrl))}" target="_blank" rel="noopener noreferrer">Source record</a>${cids.length ? ` (record IDs (operation CIDs): ${escHtml(cids.join(', '))})` : ''}</div>`,
+    }];
+  });
+  return {
+    warnings: clues.map(clue => clue.warning).join(''),
+    dateLabels: clues.map(clue => clue.dateLabel).join(''),
+    content: clues.map(clue => clue.content).join(''),
+  };
 }
 
 function stableIdRecheckHtml(result, pins) {
@@ -4418,7 +4537,26 @@ function stableIdRecheckHtml(result, pins) {
     const label = pin ? `${pin.name || 'Source'}${pin.username ? ` @${pin.username}` : ''}` : '';
     return `<li>${label ? `${escHtml(label)} — ` : ''}${labels[outcome]}</li>`;
   }).join('');
-  return `<div class="reason-codes">Checked against your saved case (local recheck) · account IDs are clues, not proof of identity.<ul>${rows}</ul></div>`;
+  const warnings = outcomes.filter(item => item.outcome === 'different-id').map(({ pinIndex }) => {
+    const pin = pinIndex === null ? null : pins[pinIndex];
+    const label = pin ? `${pin.name || 'Source'}${pin.username ? ` @${pin.username}` : ''}` : '';
+    return `<div class="reason-codes interpretation-warning">${label ? `${escHtml(label)} — ` : ''}${labels['different-id']}</div>`;
+  }).join('');
+  return `${warnings}<details class="stable-id-details">
+    <summary>Permanent account ID comparison (stable ID) · clues, not proof of identity</summary>
+    <div class="reason-codes">Checked against your saved case (local recheck).<ul>${rows}</ul></div>
+  </details>`;
+}
+
+function stableIdRecheckParts(result, pins) {
+  const html = stableIdRecheckHtml(result, pins);
+  if (!html) return { warnings: '', content: '' };
+  const warnings = (html.match(/<div class="reason-codes interpretation-warning">[\s\S]*?<\/div>/g) || []).join('');
+  const details = html.match(/<details class="stable-id-details">\s*<summary>([\s\S]*?)<\/summary>([\s\S]*?)<\/details>/);
+  return {
+    warnings,
+    content: details ? `<h4>${details[1]}</h4>${details[2]}` : '',
+  };
 }
 
 function makeCard(r, animDelay = 0) {
@@ -4448,11 +4586,12 @@ function makeCard(r, animDelay = 0) {
   const view = r.status === 'found' ? profileView(r) : null;
   const profile = view?.profile || null;
   const enrichment = view?.enrichment || null;
+  const isCurrentCapture = Object.prototype.hasOwnProperty.call(r, 'enrichment');
   const displayNameHtml = !profile && r.displayName
     ? `<div class="display-name">${escHtml(r.displayName)}</div>`
     : '';
   const profileHtml = profile
-    ? profileBlockHtml(profile, enrichment, Object.prototype.hasOwnProperty.call(r, 'enrichment')) : '';
+    ? profileBlockHtml(profile, enrichment, isCurrentCapture, { compact: true, includeProvenance: false }) : '';
 
   const reasons = humanizeReasons(Array.isArray(r.reasonCodes) ? r.reasonCodes.slice(0, 2) : [], r.status);
   if (r.formatReason) reasons.push(r.formatReason);
@@ -4460,7 +4599,22 @@ function makeCard(r, animDelay = 0) {
     ? `<div class="reason-codes" title="Why PROBE reached this result (classification signals)">${escHtml(reasons.join(' · '))}</div>`
     : '';
   const confidenceHtml = typeof r.confidence === 'number'
-    ? `<div class="reason-codes status-confidence">Status evidence: ${escHtml(statusEvidenceStrength(r))}. ${escHtml(STATUS_EVIDENCE_NOTE)}</div>`
+    ? `<div class="reason-codes status-confidence">Status evidence: ${escHtml(statusEvidenceStrength(r))}</div>`
+    : '';
+  const qualifierHtml = typeof r.confidence === 'number'
+    ? `<div class="reason-codes status-confidence-qualifier">${escHtml(STATUS_EVIDENCE_NOTE)}</div>`
+    : '';
+  const stableId = stableIdRecheckParts(r, pinnedItems);
+  const formerHandles = formerHandleCluesHtml(r);
+  const detailContent = [
+    profileAuditHtml(profile, enrichment, isCurrentCapture),
+    stableId.content,
+    formerHandles.content,
+    reasonHtml,
+    qualifierHtml,
+  ].filter(Boolean).join('');
+  const detailsHtml = detailContent
+    ? `<details class="result-details"><summary>Why this result</summary>${detailContent}</details>`
     : '';
 
   // auth_required: show a direct link so user can check manually
@@ -4472,16 +4626,17 @@ function makeCard(r, animDelay = 0) {
   card.innerHTML = `
     <div class="card-top">
       ${cardHeadingHtml(r)}
-      <div class="card-top-right">${verificationBadge}${browserBadge}${scBadge}${categoryBadgeHtml(r.category)}<button class="pin-btn${isPinned ? ' pinned' : ''}" data-pin-name="${escHtml(r.name)}" title="Save to case notes (pin)">📌</button><button class="report-btn" data-report-site="${escHtml(r.name)}" title="Report incorrect result">⚑</button></div>
+      <div class="card-top-right">${verificationBadge}${browserBadge}${scBadge}${categoryBadgeHtml(r.category)}<button class="pin-btn${isPinned ? ' pinned' : ''}" data-pin-name="${escHtml(r.name)}" title="${isPinned ? 'Unpin' : 'Pin'}" aria-label="${isPinned ? 'Unpin' : 'Pin'}">📌 <span class="pin-label">${isPinned ? 'Unpin' : 'Pin'}</span></button><button class="report-btn" data-report-site="${escHtml(r.name)}" title="Report" aria-label="Report">⚑ <span>Report</span></button></div>
     </div>
     ${displayNameHtml}
     ${profileHtml}
-    ${stableIdRecheckHtml(r, pinnedItems)}
-    ${formerHandleCluesHtml(r)}
-    ${reasonHtml}
     ${confidenceHtml}
     ${badgeHtml}
     ${manualLink}
+    ${stableId.warnings}
+    ${formerHandles.warnings}
+    ${formerHandles.dateLabels}
+    ${detailsHtml}
   `;
 
   if (profile && profile.picture) attachProfileAvatar(card, profile.picture);
@@ -4559,6 +4714,8 @@ function _applyVerdict(card, verdict, label) {
     statusEl.setAttribute('aria-label', statusEl.textContent);
     statusEl.title = statusEl.textContent;
   }
+  const verdictText = card.querySelector('.card-verdict-text');
+  if (verdictText) verdictText.textContent = label || statusText(verdict);
   const idx = results.findIndex(r => r.name === card.dataset.site);
   if (idx !== -1) results[idx].status = verdict;
   applyFilters();
@@ -5615,7 +5772,12 @@ document.addEventListener('DOMContentLoaded', () => {
     if ($('npArchiveHandle')) $('npArchiveHandle').value = pin?.username || '';
   });
   fetch('/api/public-config', { cache: 'no-store' }).then(response => response.ok ? response.json() : null)
-    .then(config => { if (config?.archiveTraceEnabled && $('npArchiveSection')) $('npArchiveSection').hidden = false; })
+    .then(config => {
+      if (config?.archiveTraceEnabled && $('npArchiveSection')) {
+        $('npArchiveSection').hidden = false;
+        updateNotepad();
+      }
+    })
     .catch(() => {});
   renderPivotSources();
   renderDiscourseActivity();
