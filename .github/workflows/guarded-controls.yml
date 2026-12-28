@@ -69,6 +69,7 @@ jobs:
           name: guarded-staging-controls-${{ github.run_id }}
           path: ${{ runner.temp }}/guarded-controls/
           if-no-files-found: warn
+          retention-days: 30
       - name: Record dispatch audit
         if: always()
         env:

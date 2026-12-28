@@ -15,6 +15,7 @@ const { isPrivateHost } = require('./lib/net-guard');
 const {
   hasIntegrityAbstention, makeClassifiedResult, normalizeResult, classify, classifyVerifyResponse,
   redirectRetainsProfileIdentity,
+  CLASSIFIER_VERSION, EVIDENCE_SCHEMA_VERSION,
 } = require('./lib/classifier');
 const {
   withProfile, makeReqOptions, probe, requestedRetryDelayMs, usernamePreflight, planUsernameScan,
@@ -33,17 +34,23 @@ const {
 } = require('./lib/static');
 const { handlePostEndpoint } = require('./lib/routes/contact');
 const { handleLabProbe, handleScan, handleQuickCheck } = require('./lib/routes/scan');
-const { handleEmailCheck, handlePhoneCheck, handleDomainCheck } = require('./lib/routes/intel');
+const { handleEmailCheck, handlePhoneCheck, handleDomainCheck, handleLinkGraph, handleAvatarHash, handleGravatar } = require('./lib/routes/intel');
+const { handleDiscourseActivity } = require('./lib/routes/discourse-activity');
 const {
   handleLinkPreview, handleVerify, handleOgImage, handleFetchPage, handleSnapshot,
 } = require('./lib/routes/page-tools');
 const { handleDorkSearch } = require('./lib/routes/dork-search');
+const { handleTraceArchive } = require('./lib/routes/trace-archive');
 const { handleStaging, handleLabView } = require('./lib/routes/staging');
 const { createBillingHandler } = require('./lib/routes/billing');
+const { recursiveExpansionEnabled, handleRecursiveExpansion } = require('./lib/routes/recursive-expansion');
 const handleBilling = createBillingHandler();
 
 function publicConfig(env = process.env) {
-  return { turnstileSitekey: env.TURNSTILE_SITEKEY || '0x4AAAAAADFTcr011fUWBkXS' };
+  return { turnstileSitekey: env.TURNSTILE_SITEKEY || '0x4AAAAAADFTcr011fUWBkXS',
+    recursiveExpansionEnabled: recursiveExpansionEnabled(env),
+    authoredActivityEnabled: env.PROBE_STAGING === '1',
+    ...(env.PROBE_STAGING === '1' ? { archiveTraceEnabled: true } : {}) };
 }
 
 function dispatchAux(pathname, req, res, urlObj) {
@@ -63,6 +70,10 @@ const server = http.createServer((req, res) => {
   const pathname = urlObj.pathname;
   setSecurityHeaders(res, pathname);
 
+  if (pathname === '/api/recursive-expansion') {
+    void handleRecursiveExpansion(req, res);
+    return;
+  }
   if (pathname.startsWith('/api/paid/')) {
     void handleBilling(pathname, req, res);
     return;
@@ -108,9 +119,66 @@ const server = http.createServer((req, res) => {
     return res.end();
   }
 
+  if (pathname === '/api/gravatar/profile') {
+    if (req.method !== 'POST') {
+      res.writeHead(405, { Allow: 'POST', 'Cache-Control': 'no-store' });
+      return res.end();
+    }
+    handleGravatar(req, res, urlObj).catch(() => {
+      if (!res.writableEnded && !res.destroyed) {
+        res.writeHead(500, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
+        res.end(JSON.stringify({ error: 'Request failed.' }));
+      }
+    });
+    return;
+  }
+
+  if (pathname === '/api/avatar-hash') {
+    if (req.method !== 'POST') {
+      res.writeHead(405, { Allow: 'POST', 'Cache-Control': 'no-store' });
+      return res.end();
+    }
+    handleAvatarHash(req, res).catch(() => {
+      if (!res.writableEnded && !res.destroyed) {
+        res.writeHead(500, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
+        res.end(JSON.stringify({ error: 'Request failed.' }));
+      }
+    });
+    return;
+  }
+
+  if (pathname === '/api/trace-archive') {
+    if (req.method !== 'POST') {
+      res.writeHead(405, { Allow: 'POST', 'Cache-Control': 'no-store' });
+      return res.end();
+    }
+    handleTraceArchive(req, res).catch(() => {
+      if (!res.writableEnded && !res.destroyed) {
+        res.writeHead(500, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
+        res.end(JSON.stringify({ error: 'Request failed.' }));
+      }
+    });
+    return;
+  }
+
   // Route POST requests to dedicated handlers
   if (req.method === 'POST') {
-    if (pathname === '/api/contact' || pathname === '/api/report') {
+    if (pathname === '/api/discourse-activity') {
+      if (process.env.PROBE_STAGING !== '1') {
+        res.writeHead(404, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
+        return res.end(JSON.stringify({ error: 'Not found.' }));
+      }
+      handleDiscourseActivity(req, res).catch(() => {
+        if (!res.writableEnded && !res.destroyed) {
+          res.writeHead(500, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
+          res.end(JSON.stringify({ error: 'Public activity is unavailable.' }));
+        }
+      });
+    } else if (pathname === '/api/link-graph') {
+      handleLinkGraph(req, res).catch(() => {
+        if (!res.writableEnded && !res.destroyed) { res.writeHead(500); res.end('Internal Server Error'); }
+      });
+    } else if (pathname === '/api/contact' || pathname === '/api/report') {
       handlePostEndpoint(pathname, req, res).catch(() => {
         if (!res.writableEnded) { res.writeHead(500); res.end('Internal Server Error'); }
       });
@@ -128,6 +196,7 @@ const server = http.createServer((req, res) => {
   }
 
   if (req.method === 'HEAD') return handleHead(res, pathname);
+  if (pathname === '/api/link-graph') { res.writeHead(405, { Allow: 'POST' }); return res.end(); }
 
   if (Object.hasOwn(PUBLIC_AUX_POLICIES, pathname)) {
     const ip = getClientIp(req);
@@ -209,6 +278,11 @@ const server = http.createServer((req, res) => {
     return res.end(req.method === 'HEAD' ? undefined : JSON.stringify({
       commit: deploymentIdentity().commit,
       catalogSha256: LAB_RUNTIME_FINGERPRINT.catalogSha256,
+      catalogueHash: LAB_RUNTIME_FINGERPRINT.catalogueHash,
+      engineCatalogSha256: LAB_RUNTIME_FINGERPRINT.engineCatalogSha256,
+      metadataHintsSha256: LAB_RUNTIME_FINGERPRINT.metadataHintsSha256,
+      classifierVersion: CLASSIFIER_VERSION,
+      evidenceSchemaVersion: EVIDENCE_SCHEMA_VERSION,
       classifierSha256: LAB_RUNTIME_FINGERPRINT.classifierSha256,
       sourceRequestAdapterSha256: LAB_RUNTIME_FINGERPRINT.sourceRequestAdapterSha256,
       node: process.version,
@@ -267,5 +341,6 @@ if (require.main === module) {
 }
 
 module.exports = { publicConfig, isPrivateHost, classify, classifyVerifyResponse, makeClassifiedResult, normalizeResult, probe, probeWithDeadline, withProfile, usernamePreflight, planUsernameScan, hasIntegrityAbstention, LAB_RUNTIME_FINGERPRINT,
+  CLASSIFIER_VERSION, EVIDENCE_SCHEMA_VERSION,
   reserveScanSlot, refundScanSlot, acquireScanCapacity, releaseScanCapacity, sourceCooldownResult, recordSourceHealth,
   requestedRetryDelayMs, makeReqOptions, redirectRetainsProfileIdentity, RATE_LIMIT_MAX, MAX_ACTIVE_SCANS, MAX_QUEUED_SCANS, SOURCE_COOLDOWN_THRESHOLD };

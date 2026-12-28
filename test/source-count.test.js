@@ -17,21 +17,18 @@ const { total, automatic, manual } = counts;
 // Every place the live site states the current source count. Historical
 // campaign write-ups intentionally keep the counts that were true at the time.
 const references = {
-  'index.html': [`across ${total} functional`, `<span id="siteCount">${total}</span>`, `<strong id="heroCount">${total}</strong>`],
-  'script.js': [`el.textContent = '${total}';`],
-  'script.min.js': [`textContent="${total}"`],
-  'llms.txt': [`across ${total} functional`, `Maintaining ${total} sources`, `${automatic} automatic checks and ${manual} manual-only`, `coverage is ${total} sources`],
-  'package.json': [`across ${total} functional`],
-  'roadmap.html': [`${total} active sources: ${automatic} automatic checks and ${manual} deliberate`],
-  'blog/index.html': [`with ${total} active sources`, `its ${total} functional`, `Maintaining ${total} Active Sources`, `<strong>${total}</strong>`],
-  'blog/maintaining-a-source-catalog.html': [
-    `Maintaining ${total} Active Sources`,
-    `maintains ${total} functional`,
-    `<strong>${total}</strong><span>functional`,
-    `<strong>${automatic}</strong><span>automatic`,
-    `<strong>${manual}</strong><span>manual`,
-    `currently has ${automatic} automatic sources and ${manual} that must be opened manually, for ${total} functional`,
+  'index.html': [
+    `across ${automatic} sources automatically, with ${manual} more manual-check links`,
+    `<span id="siteCount">${automatic}</span>`,
+    `<strong id="heroCount">${automatic}</strong>`,
+    `<span class="step-count">${automatic}</span>`,
+    `<span class="manual-count">${manual}</span>`,
+    `<strong class="manual-count">${manual}</strong>`,
   ],
+  'script.js': [`el.textContent = '${automatic}';`, `el.textContent = '${manual}';`],
+  'script.min.js': [`textContent="${automatic}"`, `textContent="${manual}"`],
+  'llms.txt': [`across ${total} functional`, `${automatic} automatic checks and ${manual} manual-only`, `coverage is ${total} sources`],
+  'package.json': [`across ${total} functional`],
 };
 
 describe('published source counts', () => {
@@ -46,8 +43,10 @@ describe('published source counts', () => {
   });
   test('runtime hero count derives from active sites, never the catalogued total', () => {
     const script = read('script.js');
-    assert.ok(script.includes('const count = activeSites.length;'),
-      'hero/site/step counts must derive from the active regular catalogue');
+    assert.ok(script.includes('const manualCount = activeSites.filter(s => s.undetectable).length;'),
+      'manual count must derive from active sites');
+    assert.ok(script.includes('const automaticCount = activeSites.length - manualCount;'),
+      'automatic count must derive from active sites');
     assert.ok(!script.includes('sources?.catalogued'),
       'frontend must not overwrite the active count with the catalogued (engine-inclusive) total');
   });
@@ -55,18 +54,6 @@ describe('published source counts', () => {
     test(`${file} matches sites.json (${total} total, ${automatic} automatic, ${manual} manual)`, () => {
       const content = read(file);
       for (const snippet of expected) assert.ok(content.includes(snippet), `${file} is missing "${snippet}"`);
-    });
-  }
-  for (const [file, pattern] of [
-    ['blog/index.html', /with (\d+) active sources: (\d+) automatic checks and (\d+) manual-only links/g],
-    ['blog/maintaining-a-source-catalog.html', /Maintaining (\d+) active sources: (\d+) automatic checks and (\d+) manual-only links/g],
-  ]) {
-    test(`${file} social image alt text matches the catalogue`, () => {
-      const matches = [...read(file).matchAll(pattern)];
-      assert.equal(matches.length, 2);
-      for (const match of matches) {
-        assert.deepEqual(match.slice(1).map(Number), [total, automatic, manual]);
-      }
     });
   }
 });

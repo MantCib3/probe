@@ -36,12 +36,15 @@ test('embedded PostgreSQL executes migration, legacy freeze and exact allocation
   const migrations = (await fs.readdir(directory)).filter(file => /^\d+.*\.sql$/.test(file)).sort();
   const usdMigration = migrations.findIndex(file => file.startsWith('006-'));
   assert.notEqual(usdMigration, -1);
-  assert.equal(migrations.length, migrations.includes('011-email-recovery.sql') ? 12 : 11);
+  assert.equal(migrations.length, 15);
   for (const file of migrations.slice(0, usdMigration)) await db.exec(await fs.readFile(path.join(directory, file), 'utf8'));
   const legacy = randomUUID();
   const oldJob = randomUUID();
   const legacyTerminal = randomUUID();
   const legacyCeiling = randomUUID();
+  const fallbackTerminal = randomUUID();
+  const fallbackCeiling = randomUUID();
+  const fallbackEmpty = randomUUID();
   await db.query(`INSERT INTO probe_billing.guests(id,token_hash,csrf_hash,debt_micros)
     VALUES($1,$2,$2,12345)`, [legacy, hash(legacy)]);
   await db.query(`INSERT INTO probe_billing.jobs
@@ -51,8 +54,18 @@ test('embedded PostgreSQL executes migration, legacy freeze and exact allocation
   for (const [id, state, days] of [[legacyTerminal, 'absorbed', 8], [legacyCeiling, 'reconcile', 91]]) {
     await db.query(`INSERT INTO probe_billing.jobs
       (id,guest_id,request_key,source,username,target_url,result,rate,terms_hash,reservation_micros,state,created_at)
-      VALUES($1,$2,$1,'LegacyScrubFixture','suppressed-fixture-1','https://example.test/fixture','{}','{}',$3,1,$4,now()-($5::int * interval '1 day'))`,
+      VALUES($1,$2,$1,'LegacyScrubFixture','suppressed-fixture-1','https://example.test/fixture','{}','{"legacy":true}',$3,1,$4,now()-($5::int * interval '1 day'))`,
     [id, legacy, hash('old terms'), state, days]);
+    await db.query(`INSERT INTO probe_billing.attempts(id,job_id,state,dispatch_evidence)
+      VALUES($1,$2,'uncertain','{"legacy":true}')`, [randomUUID(), id]);
+  }
+  for (const [id, state, content] of [[fallbackTerminal, 'absorbed', 'fixture'],
+    [fallbackCeiling, 'reconcile', 'fixture'], [fallbackEmpty, 'reconcile', null]]) {
+    await db.query(`INSERT INTO probe_billing.jobs
+      (id,guest_id,request_key,source,username,target_url,result,rate,terms_hash,reservation_micros,state,created_at)
+      VALUES($1,$2,$1,'LegacyFallbackFixture',$3,CASE WHEN $3::text IS NULL THEN NULL ELSE 'https://example.test/fixture' END,
+        CASE WHEN $3::text IS NULL THEN NULL ELSE '{}'::jsonb END,'{"legacy":true}',$4,1,$5,now()+interval '1 day')`,
+    [id, legacy, content, hash('old terms'), state]);
   }
   await db.query(`INSERT INTO probe_billing.ledger(guest_id,job_id,kind,micros,supplier_micros)
     VALUES($1,$2,'absorbed',0,0)`, [legacy, legacyTerminal]);
@@ -75,19 +88,23 @@ test('embedded PostgreSQL executes migration, legacy freeze and exact allocation
 
   const owner = await new Store(pool).createGuest(hash(randomUUID()), hash(randomUUID()));
   const terms = hash('usd terms');
+  const scrubIds = Array.from({ length: 4 }, () => randomUUID());
   await t.test('scrub respects finish time, ceiling and frozen legacy financial records', async () => {
-    const ids = Array.from({ length: 4 }, () => randomUUID());
+    const ids = scrubIds;
     for (const [index, finishedDays, createdDays] of [[0, 8, 8], [1, 6, 6], [2, 1, 40], [3, 15, 15]]) {
       await db.query(`INSERT INTO probe_billing.jobs
         (id,guest_id,request_key,source,username,target_url,result,rate,terms_hash,reservation_micros,state,created_at,finished_at)
-        VALUES($1,$2,$1,'ScrubFixture','suppressed-fixture-2','https://example.test/fixture','{}','{}',$3,1,'settled',
+        VALUES($1,$2,$1,'ScrubFixture','suppressed-fixture-2','https://example.test/fixture','{}','{"fixture":true}',$3,1,'settled',
           now()-($4::int * interval '1 day'),now()-($5::int * interval '1 day'))`,
       [ids[index], owner, terms, createdDays, finishedDays]);
     }
     const store = new Store(pool);
+    const usdAttempt = randomUUID();
+    await db.query(`INSERT INTO probe_billing.attempts(id,job_id,state,dispatch_evidence)
+      VALUES($1,$2,'uncertain','{"usd":true}')`, [usdAttempt, ids[0]]);
     const counts = await store.scrubExpiredJobs();
-    assert.deepEqual(counts, { terminal: 3, ceiling: 1, delayed: 1 });
-    const rows = (await db.query('SELECT id,username,target_url,result FROM probe_billing.jobs WHERE id=ANY($1::uuid[])',
+    assert.equal(counts.terminal, 3); assert.equal(counts.ceiling, 1); assert.equal(counts.delayed, 1);
+    const rows = (await db.query('SELECT id,username,target_url,result,source,rate FROM probe_billing.jobs WHERE id=ANY($1::uuid[])',
       [[...ids, legacyTerminal, legacyCeiling]])).rows;
     for (const id of [ids[0], ids[3], legacyTerminal, legacyCeiling]) {
       const row = rows.find(item => item.id === id);
@@ -95,12 +112,70 @@ test('embedded PostgreSQL executes migration, legacy freeze and exact allocation
       assert.equal(row.target_url, null);
       assert.equal(row.result, null);
     }
+    for (const id of [ids[0], ids[3], legacyTerminal, legacyCeiling]) {
+      const row = rows.find(item => item.id === id);
+      assert.equal(row.source, 'scrubbed');
+      assert.deepEqual(row.rate, {});
+    }
     assert.ok(rows.find(item => item.id === ids[1]).username);
     assert.ok(rows.find(item => item.id === ids[2]).username);
+    const usdAttemptRow = (await db.query('SELECT dispatch_evidence FROM probe_billing.attempts WHERE id=$1',
+      [usdAttempt])).rows[0];
+    assert.equal(usdAttemptRow.dispatch_evidence, null);
+    const legacyAttemptRows = (await db.query(`SELECT j.currency,a.dispatch_evidence FROM probe_billing.attempts a
+      JOIN probe_billing.jobs j ON j.id=a.job_id WHERE j.id=ANY($1::uuid[])`,
+    [[legacyTerminal, legacyCeiling]])).rows;
+    assert.equal(legacyAttemptRows.length, 2);
+    assert.ok(legacyAttemptRows.every(row => row.currency === 'aud' && row.dispatch_evidence?.legacy === true));
     assert.equal((await db.query('SELECT count(*)::int AS n FROM probe_billing.ledger WHERE job_id=$1', [legacyTerminal])).rows[0].n, 1);
-    assert.deepEqual(await store.scrubExpiredJobs(), { terminal: 0, ceiling: 0, delayed: 0 });
+    const secondScrub = await store.scrubExpiredJobs();
+    assert.deepEqual([secondScrub.terminal, secondScrub.ceiling, secondScrub.delayed], [0, 0, 0]);
     await assert.rejects(db.query('UPDATE probe_billing.jobs SET reservation_micros=2 WHERE id=$1', [legacyTerminal]), /legacy_currency_frozen/);
     await assert.rejects(db.query("UPDATE probe_billing.jobs SET username='changed' WHERE id=$1", [legacyTerminal]), /legacy_currency_frozen/);
+  });
+  await t.test('legacy scrub falls back under 012 and propagates other errors', async () => {
+    const currentFunction = (await db.query("SELECT pg_get_functiondef('probe_billing.freeze_legacy_job()'::regprocedure) AS definition")).rows[0].definition;
+    const migration012 = await fs.readFile(path.join(directory, migrations.find(file => file.startsWith('012-'))), 'utf8');
+    const oldFunction = migration012.match(/CREATE FUNCTION probe_billing\.freeze_legacy_job\(\)[\s\S]*?END \$\$;/)[0]
+      .replace('CREATE FUNCTION', 'CREATE OR REPLACE FUNCTION');
+    const store = new Store(pool);
+    const now = new Date(Date.now() + 93 * 86400000);
+    try {
+      for (const [code, message] of [['P0001', 'another_error'], ['P0002', 'legacy_currency_frozen']]) {
+        await db.exec(oldFunction.replaceAll("RAISE EXCEPTION 'legacy_currency_frozen';",
+          `RAISE EXCEPTION '${message}' USING ERRCODE = '${code}';`));
+        await assert.rejects(store.scrubExpiredJobs({ now }), error => error.code === code && error.message === message);
+        const row = (await db.query('SELECT username,source FROM probe_billing.jobs WHERE id=$1', [fallbackTerminal])).rows[0];
+        assert.deepEqual(row, { username: 'fixture', source: 'LegacyFallbackFixture' });
+        const usd = (await db.query('SELECT username,source FROM probe_billing.jobs WHERE id=$1', [scrubIds[1]])).rows[0];
+        assert.deepEqual(usd, { username: 'suppressed-fixture-2', source: 'ScrubFixture' });
+      }
+      await db.exec(oldFunction);
+      const counts = await store.scrubExpiredJobs({ now });
+      assert.deepEqual([counts.terminal, counts.ceiling], [3, 1]);
+      const rows = (await db.query(`SELECT id,username,target_url,result,source,rate FROM probe_billing.jobs
+        WHERE id=ANY($1::uuid[])`, [[fallbackTerminal, fallbackCeiling, fallbackEmpty]])).rows;
+      assert.equal(rows.length, 3);
+      for (const row of rows) {
+        assert.equal(row.username, null);
+        assert.equal(row.target_url, null);
+        assert.equal(row.result, null);
+        assert.equal(row.source, 'LegacyFallbackFixture');
+        assert.deepEqual(row.rate, { legacy: true });
+      }
+      const secondScrub = await store.scrubExpiredJobs({ now });
+      assert.deepEqual([secondScrub.terminal, secondScrub.ceiling, secondScrub.delayed], [0, 0, 0]);
+    } finally {
+      await db.exec(currentFunction);
+    }
+    const upgraded = await store.scrubExpiredJobs({ now });
+    assert.deepEqual([upgraded.terminal, upgraded.ceiling], [1, 3]);
+    const rows = (await db.query('SELECT source,rate FROM probe_billing.jobs WHERE id=ANY($1::uuid[])',
+      [[fallbackTerminal, fallbackCeiling, fallbackEmpty, oldJob]])).rows;
+    assert.equal(rows.length, 4);
+    assert.ok(rows.every(row => row.source === 'scrubbed' && Object.keys(row.rate).length === 0));
+    const secondUpgradedScrub = await store.scrubExpiredJobs({ now });
+    assert.deepEqual([secondUpgradedScrub.terminal, secondUpgradedScrub.ceiling, secondUpgradedScrub.delayed], [0, 0, 0]);
   });
   await t.test('cancellation and absorption transitions stamp finish time', async () => {
     const store = new Store(pool);
@@ -151,7 +226,7 @@ test('embedded PostgreSQL executes migration, legacy freeze and exact allocation
     consent_at=now(),customer_id='cus_sql_fixture',payment_method_id='pm_sql_fixture',reserved_micros=6
     WHERE id=$1`, [owner, CONSENT_VERSION, terms]);
   await t.test('dispatch without durable hop evidence cannot be authorized twice', async () => {
-    const dispatchStore = new Store(pool);
+    const dispatchStore = new Store(pool, { suppression: { suppressionConfigured: () => true, isSuppressed: () => false } });
     const dispatchGuest = await dispatchStore.createGuest(hash(randomUUID()), hash(randomUUID()));
     const dispatchTerms = hash('dispatch guard terms');
     await db.query(`UPDATE probe_billing.guests SET state='active',consent_version=$2,terms_hash=$3,
@@ -169,7 +244,7 @@ test('embedded PostgreSQL executes migration, legacy freeze and exact allocation
     await assert.rejects(dispatchStore.authorizeAttempt(job, config), /attempt_already_dispatched/);
   });
   await t.test('recovery marks dispatched redirect requests uncertain with completion time', async () => {
-    const recoveryStore = new Store(pool);
+    const recoveryStore = new Store(pool, { suppression: { suppressionConfigured: () => true, isSuppressed: () => false } });
     const recoveryGuest = await recoveryStore.createGuest(hash(randomUUID()), hash(randomUUID()));
     const recoveryTerms = hash('request recovery terms');
     await db.query(`UPDATE probe_billing.guests SET state='active',consent_version=$2,terms_hash=$3,
