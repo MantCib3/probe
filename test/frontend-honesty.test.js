@@ -315,6 +315,28 @@ test('public pages share one stylesheet version and paid markup is prepaid-only'
   }
 });
 
+test('paid terms distinguish disabled controls, test mode and retention', () => {
+  const terms = read('terms.html');
+  const privacy = read('privacy.html');
+  const panel = read('index.html');
+  for (const phrase of ['disabled by default', 'invite-only beta', 'without an invite',
+    'Stripe test mode', 'no automated change-of-mind refund window',
+    'Admission off:', 'Checkout off:', 'Capture off:', 'Hard-source service off:',
+    'not automatically extended or refunded', 'operator reconciliation',
+    'Not found or Blocked are rejected rather than delivered']) {
+    assert.ok(terms.includes(phrase), phrase);
+  }
+  assert.doesNotMatch(terms, /5–10 business days|within 3 business days|Within 14 days of purchase/);
+  for (const phrase of ['stores the claimed hash and guest binding', 'not the raw invite',
+    'No automatic purge', 'until an operator purges them',
+    'Historical jobs may contain raw usernames', 'if the scrub does not run']) {
+    assert.ok(privacy.includes(phrase), phrase);
+  }
+  assert.match(panel, /disabled unless explicitly enabled by the operator/);
+  assert.match(panel, /does not grant separately application-gated elite access/);
+  assert.doesNotMatch(read('recover.js'), /Your recovery code still works/);
+});
+
 test('not-found and note placeholders meet AA contrast and note fields have visible focus', () => {
   const css = read('styles.css');
   const color = pattern => {

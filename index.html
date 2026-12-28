@@ -150,6 +150,7 @@
       <details id="paid" class="paid-panel" hidden>
         <summary>Optional paid credits</summary>
         <p id="paidStatus" role="status" aria-live="polite">Disabled. No measured paid rates are approved. Free scans are unchanged.</p>
+        <p>Paid actions are disabled unless explicitly enabled by the operator. Any future production availability is an invite-only beta; staging test mode makes no real charge and test credits are not a production entitlement. A pack does not grant separately application-gated elite access or change verdicts. See <a href="/terms">terms</a> for limits, pauses and refunds.</p>
         <label class="toggle-label"><input type="checkbox" id="paidOptIn" disabled> <span>Allow paid checks — I agree to the <a href="/terms" target="_blank" rel="noopener">Terms</a> and <a href="/privacy" target="_blank" rel="noopener">Privacy Policy</a></span></label>
         <details id="paidCheckTermsDetails">
           <summary>Paid check terms (full text)</summary>
@@ -166,7 +167,7 @@
             </details>
             <label><input type="checkbox" id="paidPackConsent"> <span>I agree to the <a href="/terms" target="_blank" rel="noopener">Terms</a> and <a href="/privacy" target="_blank" rel="noopener">Privacy Policy</a></span></label>
             <div id="paidInviteLabel" hidden>
-              <p>New access is invite-only. An invite permits buying credits; it does not change scan verdicts.</p>
+              <p>Where required, an invite is bound to one guest. Other admission and checkout limits still apply.</p>
               <label>Invite code (if required) <input type="text" id="paidInviteCode" autocomplete="off" spellcheck="false"></label>
             </div>
             <button type="button" class="btn" id="paidBuyPack" disabled>Buy credit pack with Stripe</button>

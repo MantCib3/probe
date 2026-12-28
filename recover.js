@@ -106,8 +106,8 @@ document.addEventListener('DOMContentLoaded', () => {
         session_required_for_verification: 'This link verifies a recovery email, so sign in to PROBE first (in this browser), then click confirm again. The link has not been used.',
         existing_session_present: 'This browser already has a billing session, so the link was not used. Open the link in a private window or a different browser profile to restore the other session; the link stays valid until it expires.',
         security_check_failed: 'The security check did not complete. Please try again.',
-        prepaid_disabled: 'Email recovery is not enabled yet. Your recovery code still works.',
-        paid_disabled: 'Email recovery is not enabled yet. Your recovery code still works.',
+        prepaid_disabled: 'Email recovery is not enabled. Session recovery may also be unavailable while paid features are disabled; contact support.',
+        paid_disabled: 'Email recovery is not enabled. Session recovery may also be unavailable while paid features are disabled; contact support.',
       };
       status.textContent = messages[error.message] ||
         'Recovery could not be completed. The link may still be valid; try again or use your recovery code.';
