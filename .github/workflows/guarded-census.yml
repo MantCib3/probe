@@ -50,6 +50,7 @@ jobs:
           name: guarded-staging-census-${{ github.run_id }}
           path: ${{ runner.temp }}/guarded-census/
           if-no-files-found: warn
+          retention-days: 30
       - name: Record dispatch audit
         if: always()
         env:
