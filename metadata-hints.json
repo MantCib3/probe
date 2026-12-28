@@ -6277,6 +6277,32 @@
       },
       "curated": true
     },
+    "Reddit": {
+      "fields": {
+        "joined": [
+          {
+            "schema": "account_json"
+          }
+        ],
+        "accountId": [
+          {
+            "schema": "account_json"
+          }
+        ]
+      },
+      "accountObject": {
+        "path": [
+          "data"
+        ],
+        "identityKey": "name",
+        "fields": {
+          "joined": "created_utc",
+          "accountId": "id"
+        }
+      },
+      "maxBytes": 524288,
+      "curated": true
+    },
     "Roblox": {
       "fields": {},
       "followUp": {
