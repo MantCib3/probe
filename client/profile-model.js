@@ -92,7 +92,12 @@ function normaliseProfileField(field, rawValue) {
   }
   if (meta.kind === 'text') {
     const value = typeof rawValue === 'string' && meta.stripControls ? stripControls(rawValue) : rawValue;
-    return typeof value === 'string' && value.trim() ? value.trim().slice(0, meta.maxLength) : null;
+    if (typeof value !== 'string' || !value.trim()) return null;
+    if (field === 'name' || field === 'bio' || field === 'location') {
+      return (value.length > meta.maxLength
+        ? `${value.slice(0, meta.maxLength - 1).trimEnd()}…` : value).trim();
+    }
+    return value.trim().slice(0, meta.maxLength);
   }
   if (meta.kind === 'date') {
     return typeof rawValue === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(rawValue) ? rawValue : null;
@@ -201,7 +206,8 @@ function capturedPublicProfileLinks(profile) {
   for (const proof of Array.isArray(profile.keybaseProofs) ? profile.keybaseProofs : []) {
     add(proof?.url, 'keybaseProofs');
   }
-  const bioUrls = typeof profile.bio === 'string'
+  const bioUrls = typeof profile.bio === 'string' &&
+    !/[\u0000-\u001f\u007f-\u009f\u200e\u200f\u202a-\u202e\u2066-\u2069]/u.test(profile.bio)
     ? profile.bio.match(/https:\/\/[^\s<>"']+/gi) || [] : [];
   for (const url of bioUrls) add(url.replace(/[).,;]+$/, ''), 'bio');
   const seen = new Set();
@@ -355,8 +361,10 @@ function normaliseEnrichment(raw, profile) {
     if (!host || !observedAt) continue;
 
     const value = normalizedFieldValue(field, entry.value);
-    if (value === null || value === undefined || value === '' ||
-        JSON.stringify(value) !== JSON.stringify(profile[field])) continue;
+    const matchesProfile = field === 'links' && Array.isArray(value) && Array.isArray(profile.links)
+      ? value.length > 0 && value.every(link => profile.links.includes(link))
+      : JSON.stringify(value) === JSON.stringify(profile[field]);
+    if (value === null || value === undefined || value === '' || !matchesProfile) continue;
     const rawFieldUrl = httpsUrl(provenance.fetchedUrl);
     const fieldUrl = rawFieldUrl && new URL(rawFieldUrl).hostname === host && !new URL(rawFieldUrl).port
       ? rawFieldUrl : null;
@@ -402,8 +410,9 @@ function normaliseEnrichment(raw, profile) {
 function profileProvenanceHtml(profile, enrichment, isCurrentCapture = false) {
   const lines = [];
   let missingProvenance = false;
+  let partialLinks = false;
   for (const field of PROFILE_PROVENANCE_ORDER) {
-    const label = PROFILE_FIELDS[field].label;
+    let label = PROFILE_FIELDS[field].label;
     const value = profile[field];
     const displayed = field === 'picture' ? Boolean(value)
       : field === 'links' ? Array.isArray(value) && value.length > 0
@@ -411,9 +420,16 @@ function profileProvenanceHtml(profile, enrichment, isCurrentCapture = false) {
           : value !== null && value !== undefined && value !== '';
     const entry = enrichment?.fields?.[field];
     if (!displayed) continue;
-    if (!entry || JSON.stringify(entry.value) !== JSON.stringify(value)) {
+    const matchingLinks = field === 'links' && Array.isArray(value) && Array.isArray(entry?.value) && entry.value.length > 0 &&
+      entry.value.every(link => value.includes(link));
+    if (!entry || (!matchingLinks && JSON.stringify(entry.value) !== JSON.stringify(value))) {
       missingProvenance = true;
       continue;
+    }
+    if (matchingLinks && entry.value.length < value.length) {
+      label += ` (only: ${entry.value.join(', ')})`;
+      missingProvenance = true;
+      partialLinks = true;
     }
     const { epistemicState, schema, source, observedAt, fetchedAt, fetchedUrl, tier,
       identityVerification, visibilityVerification } = entry.provenance;
@@ -428,17 +444,25 @@ function profileProvenanceHtml(profile, enrichment, isCurrentCapture = false) {
     const link = fetchedUrl ? ` · <a href="${escHtml(fetchedUrl)}" target="_blank" rel="noopener noreferrer">Page this came from (captured URL)</a>` : '';
     lines.push(`<li>${escHtml(label)} — ${parts.filter(Boolean).map(escHtml).join(' · ')}${link}</li>`);
   }
-  if (profile.linkedAccounts.length && enrichment?.fields?.links) {
-    const linksProvenance = enrichment.fields.links.provenance;
+  const linksEntry = enrichment?.fields?.links;
+  const recordedLinks = Array.isArray(linksEntry?.value) && Array.isArray(profile.links) &&
+    linksEntry.value.every(link => profile.links.includes(link)) ? linksEntry.value : [];
+  const linksWithProvenance = new Set(recordedLinks);
+  const attributedAccounts = profile.linkedAccounts.filter(account => linksWithProvenance.has(account.url));
+  if (attributedAccounts.length && linksEntry) {
+    const linksProvenance = linksEntry.provenance;
     const parts = ['worked out from a link (inferred)', 'from a link on the profile',
       provenanceSourceLabel(linksProvenance.source)];
     const observed = formatObservedAt(linksProvenance.observedAt || linksProvenance.fetchedAt);
     if (observed) parts.push(`seen ${observed}`);
-    lines.push(`<li>Linked accounts — ${parts.filter(Boolean).map(escHtml).join(' · ')}</li>`);
+    const label = attributedAccounts.length < profile.linkedAccounts.length
+      ? `Linked accounts (only: ${attributedAccounts.map(account => account.url).join(', ')})`
+      : 'Linked accounts';
+    lines.push(`<li>${escHtml(label)} — ${parts.filter(Boolean).map(escHtml).join(' · ')}</li>`);
   }
-  if (profile.linkedAccounts.length && !enrichment?.fields?.links) missingProvenance = true;
+  if (attributedAccounts.length < profile.linkedAccounts.length) missingProvenance = true;
   if (missingProvenance) {
-    lines.push(isCurrentCapture
+    lines.push(isCurrentCapture || partialLinks
       ? '<li>Where this came from is unavailable (provenance unavailable) — one or more details shown have no matching source record; treat as an unverified clue.</li>'
       : '<li>Where this came from is unavailable (provenance unavailable) — saved before source tracking began; treat as an unverified clue.</li>');
   }

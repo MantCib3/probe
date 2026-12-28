@@ -73,7 +73,10 @@ function pinContext() {
   vm.runInContext(profileFields + '\n' + profileModel, context);
   vm.runInContext(between('function isPrivateProfileHost(', '\nfunction compactCount('), context);
   context.buildLinkMatchers([{ name: 'Example', url: 'https://example.test/{}' }]);
+  vm.runInContext(between('function pinIdentityKey(', '\nfunction samePinIdentity('), context);
+  vm.runInContext(between('function samePinIdentity(', '\nfunction togglePin('), context);
   vm.runInContext(between('function togglePin(', '\n/* Capture metadata on a pin:'), context);
+  vm.runInContext(between('function scanResultFromMessage(', '\nfunction startScan('), context);
   vm.runInContext(functionSlice('compactCount'), context);
   vm.runInContext(functionSlice('profileBlockHtml'), context);
   vm.runInContext(between('function markdownText(', '\nfunction exportMarkdown('), context);
@@ -149,16 +152,23 @@ test('Keybase public claims render and export only as qualified clues with safe 
   assert.doesNotMatch(markdown, /verified identity|confirmed/i);
 });
 
-test('result construction copies sourceId and provenance and defaults missing values to null', () => {
-  const construction = between('      const category = msg.category', '\n      results.push(result);');
-  const context = vm.createContext({ msg: { name: 'Fixture', sourceId: 'example', provenance: result.provenance } });
-  vm.runInContext(`${construction}\nthis.value = result;`, context);
-  assert.equal(context.value.sourceId, 'example');
-  assert.deepEqual(context.value.provenance, result.provenance);
-  context.msg = { name: 'Fixture' };
-  vm.runInContext(`{${construction}\nthis.value = result;}`, context);
+test('SSE result mapping preserves source identity, capture metadata and provenance', () => {
+  const { context } = pinContext();
+  context.msg = { ...result, captureMetadata: { url: result.url, title: 'From scan' },
+    profileProvenance: { name: { kind: 'extracted', schema: 'open_graph' } },
+    clues: [{ kind: 'public_clue' }] };
+  vm.runInContext('this.value = scanResultFromMessage(msg)', context);
+  assert.equal(context.value.sourceId, result.sourceId);
+  assert.deepEqual({ ...context.value.provenance }, result.provenance);
+  assert.equal(context.value.captureMetadata.title, 'From scan');
+  assert.equal(context.value.profileProvenance.name.schema, 'open_graph');
+  assert.equal(context.value.clues[0].kind, 'public_clue');
+  context.msg = { name: 'Fixture', status: 'unknown' };
+  vm.runInContext('this.value = scanResultFromMessage(msg)', context);
   assert.equal(context.value.sourceId, null);
   assert.equal(context.value.provenance, null);
+  assert.equal(context.value.captureMetadata, null);
+  assert.equal(context.value.profileProvenance, null);
 });
 
 test('pinning retains the assertion and unpinning deletes it', () => {
@@ -169,7 +179,8 @@ test('pinning retains the assertion and unpinning deletes it', () => {
   vm.runInContext('togglePin(result, button)', context);
   for (const field of ['profile', 'evidence', 'confidence', 'reasonCodes', 'sourceId', 'username',
     'statusCode', 'detectionMethod', 'displayName', 'resolvedBy', 'verificationLabel']) {
-    assert.deepEqual(saved[0][field], result[field], field);
+    const expected = field === 'profile' ? context.normaliseProfile(result.profile) : result[field];
+    assert.deepEqual(saved[0][field], expected, field);
   }
   assert.equal(saved[0].confidenceKind, 'uncalibrated_evidence_strength_bucket');
   assert.deepEqual({ ...saved[0].provenance }, { ...result.provenance, caseId: saved[0].caseId });
@@ -284,6 +295,32 @@ test('persisted enrichment is rendered with Markdown provenance', async () => {
   assert.ok(text.includes(
     'Provenance bio: extracted via meta from Example \\(source\\.example\\.test\\), observed 2026\\-01\\-03 04&#58;05 UTC; clue only, not identity proof',
   ), text);
+});
+
+test('Markdown link provenance is limited to the captured links subset', async () => {
+  const { context } = pinContext();
+  const observedAt = '2026-01-03T04:05:06.000Z';
+  const capturedLink = 'https://example.test/alice';
+  const addedLink = 'https://example.test/bob';
+  context.pinnedItems.push({
+    name: 'Example', status: 'found', url: 'https://origin.test/alice',
+    profile: { links: [capturedLink, addedLink] },
+    enrichment: {
+      schemaVersion: 1, kind: 'profile_enrichment', verdictContribution: 'none', observedAt,
+      source: { host: 'origin.test' },
+      fields: { links: { value: [capturedLink], provenance: {
+        epistemicState: 'extracted', schema: 'json_ld',
+        source: { host: 'origin.test' }, observedAt,
+      } } },
+    },
+  });
+  let blob;
+  context.URL = class extends URL {};
+  context.URL.createObjectURL = value => { blob = value; return 'blob:fixture'; };
+  vm.runInContext('exportMarkdown()', context);
+  const markdown = await blob.text();
+  assert.match(markdown, /Provenance linked accounts \(captured subset: @alice\)/);
+  assert.doesNotMatch(markdown, /Provenance linked accounts[^\n]*@bob/);
 });
 
 test('JSON and case bundle exports retain only safely normalised enrichment provenance', () => {

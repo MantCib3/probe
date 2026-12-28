@@ -19,7 +19,7 @@ const { randomUUID, createHash } = require('node:crypto');
 const { loadPrepaidConfig, PREPAID_CONSENT_VERSION } = require('../lib/billing/config');
 const { createBillingHandler, COOKIE, csrfFor, hash } = require('../lib/routes/billing');
 const { CaptureBudget, DuplicateGuard, evaluateCapture, validateScreenshot,
-  httpHop } = require('../lib/credit-capture');
+  httpHop, extractMetadata } = require('../lib/credit-capture');
 const { setTestHostAllowlist } = require('../lib/net-guard');
 setTestHostAllowlist(['127.0.0.1']);
 
@@ -31,6 +31,14 @@ const TEST_PREPAID_SWITCHES = {
 const site = { name: 'Fixture', sourceId: 'fixture', url: 'https://example.com/{}',
   checkMethod: 'message', positiveMsg: 'profile-marker', errorMsg: 'user not found' };
 const HTML = '<title>Alice profile</title><meta name="description" content="About Alice">profile-marker';
+test('capture title extraction skips malformed repeated openings', () => {
+  const html = '<title'.repeat(10000) + '<title class="page">Alice</title>';
+  assert.equal(extractMetadata(html, 'https://example.com/alice').title, 'Alice');
+});
+test('capture metadata extraction skips malformed repeated openings', () => {
+  const html = '<meta'.repeat(10000) + '<meta name="description" content="About Alice">';
+  assert.equal(extractMetadata(html, 'https://example.com/alice').description, 'About Alice');
+});
 const JPEG = Buffer.concat([Buffer.from([0xff, 0xd8]), Buffer.alloc(4092, 7),
   Buffer.from([0xff, 0xd9])]).toString('base64');
 const basePrepaid = { enabled: true, consentVersion: PREPAID_CONSENT_VERSION,

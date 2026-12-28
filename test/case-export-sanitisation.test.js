@@ -341,7 +341,8 @@ test('togglePin copies provenance for the local case without mutating the result
     currentCaseId: 'case-current',
   });
   vm.runInContext(functionSlice('ensureCurrentCaseId') + functionSlice('localId') +
-    functionSlice('ensurePinId') + functionSlice('togglePin'), context);
+    functionSlice('ensurePinId') + functionSlice('pinIdentityKey') +
+    functionSlice('samePinIdentity') + functionSlice('togglePin'), context);
   const result = { name: 'Alice', caseId: 'case-original', evidence: { checkedAt: '2026-01-01' },
     provenance: { caseId: 'case-original', evidenceHash: 'a'.repeat(64),
       decision: { status: 'found', confidence: 0.75, reasonCodes: ['match'] } } };

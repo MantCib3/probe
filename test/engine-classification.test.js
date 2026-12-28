@@ -87,3 +87,16 @@ test('engine-backed results emit no unreviewed profile metadata', () => {
     'text/html', 'https://forum.example.test/u/alice');
   assert.deepEqual(unchanged, result);
 });
+
+test('Discourse metadata is extracted only from the classifier-identified account', () => {
+  const site = discourse({ engineId: 'discourse-json', url: 'https://forum.example.test/u/{}' });
+  const body = JSON.stringify({ user: { username: 'Alice', name: 'Alice Smith',
+    bio_raw: 'Artist', avatar_template: 'https://cdn.example.test/alice/{size}.png' },
+  suggested: { username: 'bob', name: 'Bob' } });
+  const result = { status: 'found', reasonCodes: ['engine_json_identity_match'] };
+  const found = withProfile(result, site, 'alice', body, 'application/json', 'https://forum.example.test/u/alice.json');
+  assert.deepEqual(found.profile, { name: 'Alice Smith', bio: 'Artist', picture: 'https://cdn.example.test/alice/120.png' });
+  assert.equal(found.profileProvenance.name.schema, 'discourse_json');
+  assert.deepEqual(withProfile(result, site, 'bob', body, 'application/json', site.url), result);
+  assert.deepEqual(withProfile({ status: 'found' }, site, 'alice', body, 'application/json', site.url), { status: 'found' });
+});

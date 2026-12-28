@@ -98,6 +98,8 @@ test('control Found demotes an absence verdict without mutating it or retaining 
     evidence: { method: 'http', statusCode: 200, bodyHash: 'primary-hash',
       reasons: ['site_expected_status'] },
     profile: { displayName: 'Alice' }, profileMetadata: { displayName: 'Alice' },
+    profileProvenance: { name: { schema: 'html_title' } },
+    captureMetadata: { title: 'Alice' },
     enrichment: { fields: {} }, clues: [{ clue: 'private' }], entityLinks: ['private'],
     displayName: 'Alice',
   };
@@ -107,8 +109,9 @@ test('control Found demotes an absence verdict without mutating it or retaining 
   assert.equal(demoted.confidence, 0.3);
   assert.deepEqual(demoted.reasonCodes, ['site_expected_status', 'control_probe_also_found']);
   assert.deepEqual(demoted.evidence.reasons, demoted.reasonCodes);
+  assert.deepEqual(demoted.evidence, { ...primary.evidence, reasons: demoted.reasonCodes });
   assert.deepEqual(demoted.controlProbe, { eligible: true, outcome: 'control_found', demoted: true });
-  for (const key of ['profile', 'profileMetadata', 'enrichment', 'clues', 'entityLinks', 'displayName']) {
+  for (const key of ['profile', 'profileMetadata', 'profileProvenance', 'captureMetadata', 'enrichment', 'clues', 'entityLinks', 'displayName']) {
     assert.equal(Object.hasOwn(demoted, key), false, key);
   }
   for (const key of ['name', 'category', 'url', 'statusCode', 'bodyHash', 'detectionMethod']) {
@@ -121,6 +124,7 @@ test('not-found control preserves verdict evidence; other statuses are inconclus
   const primary = {
     status: 'found', confidence: 0.68, reasonCodes: ['site_status_code_200'],
     evidence: { evidenceHash: 'unchanged' }, url: 'https://example.test/alice',
+    captureMetadata: { title: 'Alice' }, profileProvenance: { name: { schema: 'html_title' } },
   };
   const corroborated = applyControlOutcome(primary, 'not_found');
   const { controlProbe, ...unchanged } = corroborated;

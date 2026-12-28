@@ -39,7 +39,8 @@ const fixtures = [
     status: 'found', absentFields: ['twitterUsername', 'githubUsername'] },
   { name: 'Gravatar HTML', site: site('Gravatar'), statusCode: 200, body: html, contentType: 'text/html',
     status: 'found', absentFields: ['accountId', 'contactEmail'] },
-  { name: 'Engine Discourse found', site: engine, statusCode: 200, body: discourseBody, status: 'found', noProfile: true },
+  { name: 'Engine Discourse found', site: engine, statusCode: 200, body: discourseBody, status: 'found',
+    expectedEngineProfile: { name: 'Synthetic Profile', bio: 'Synthetic biography' } },
   { name: 'Blocked', site: discourse, statusCode: 403, body: 'Forbidden', status: 'blocked' },
   { name: 'Unknown', site: discourse, statusCode: 500, body: 'Temporary error', status: 'unknown' },
 ];
@@ -69,6 +70,14 @@ for (const fixture of fixtures) {
     for (const field of fixture.absentFields || []) {
       assert.equal(result.profile?.[field], undefined);
       assert.equal(result.enrichment?.fields[field], undefined);
+    }
+    if (fixture.expectedEngineProfile) {
+      assert.deepEqual(result.profile, fixture.expectedEngineProfile);
+      assert.deepEqual(result.profileProvenance, {
+        name: { kind: 'extracted', schema: 'discourse_json' },
+        bio: { kind: 'extracted', schema: 'discourse_json' },
+      });
+      assert.equal(result.enrichment, undefined);
     }
     if (fixture.noProfile || fixture.status !== 'found') {
       assert.equal(result.profile, undefined);
