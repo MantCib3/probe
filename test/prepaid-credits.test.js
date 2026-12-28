@@ -178,7 +178,7 @@ function fakeStore(balance) {
 async function captureServer(t, store, options = {}) {
   const config = { staging: true, enabled: false, origin: prepaid.origin, rates: options.rates || [],
     prepaid };
-  const handler = createBillingHandler({ config, sites: [site], store, stripe: {}, ...options.handler });
+  const handler = createBillingHandler({ config, sites: options.sites || [site], store, stripe: {}, ...options.handler });
   const server = http.createServer((req, res) => { void handler(new URL(req.url, 'http://localhost').pathname, req, res); });
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
   t.after(() => new Promise(resolve => server.close(resolve)));
@@ -264,6 +264,30 @@ test('capture endpoint: rate-card profile pin uses Zyte path', async t => {
   assert.equal(res.body.creditsCharged, 2);
   assert.equal(state.balance, 1);
   assert.equal(state.settled, 1);
+});
+
+test('failed subdomain capture does not log the username or target hostname', async t => {
+  const { store, state, token } = fakeStore(3);
+  const subdomain = { ...site, sourceId: 'subdomain-fixture', url: 'https://{}.example.com/' };
+  const username = 'privatefixture';
+  const target = `https://${username}.example.com/`;
+  const logged = [];
+  const originalError = console.error;
+  console.error = (...args) => logged.push(args.join(' '));
+  t.after(() => { console.error = originalError; });
+  const capture = await captureServer(t, store, {
+    token, sites: [subdomain],
+    rates: [{ sourceId: subdomain.sourceId, hosts: ['example.com'] }],
+    handler: { captureZyteFetch: async () => ({
+      status: 404, headers: { 'content-type': 'text/html' }, body: '', url: target,
+    }) },
+  });
+  const result = await capture({ action: 'metadata', requestKey: randomUUID(),
+    sourceId: subdomain.sourceId, username });
+  assert.equal(result.body.error, 'capture_upstream_status');
+  assert.equal(state.refunded, 1);
+  assert.match(logged.join('\n'), /refunded_but_billed/);
+  assert.doesNotMatch(logged.join('\n'), /privatefixture|privatefixture\.example\.com/);
 });
 
 test('capture endpoint: client disconnect before write refunds', async t => {
