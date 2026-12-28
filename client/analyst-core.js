@@ -2684,7 +2684,9 @@ function sanitiseAuthoredActivity(value, pin = null) {
         payload.authorMarker !== value.handle || !timestamp ||
         cleanUrl(payload.corroborationUrl) !== permalink || !sourceUrl ||
         !isIsoTimestamp(provenance.observedAt) ||
-        !['discourse_user_actions', 'reddit_public_overview'].includes(provenance.extractionMethod) ||
+        !(['discourse_user_actions', 'reddit_public_overview'].includes(provenance.extractionMethod) ||
+          (value.sourceId === 'GitHub' && provenance.extractionMethod === 'github_public_events') ||
+          (value.sourceId === 'Hacker News' && provenance.extractionMethod === 'hacker_news_firebase_submitted_item')) ||
         acquisitionClass !== 'first-party' ||
         typeof item.source !== 'string' || !item.source.trim() ||
         !timestamp || !isIsoTimestamp(item.timestamp) || item.timestamp !== timestamp ||
@@ -2766,6 +2768,8 @@ function sanitiseTraceClues(value, pinUrl) {
       }];
     }
     const resultUrl = safeTraceUrl(p.url);
+    const hasIndexedTier = clue.tier != null || clue.acquisitionClass != null;
+    if (hasIndexedTier && (clue.tier !== 'B' || clue.acquisitionClass !== 'indexed')) return [];
     const indexedSource = ['Instagram', 'X', 'Reddit'].includes(p.source);
     const validTier = clue.kind === 'indexed_authored' ? p.tier === 'explicit_author' : p.tier === 'mention';
     const coverage = typeof p.coverage === 'string' && p.coverage.length <= 180 &&
@@ -2777,6 +2781,7 @@ function sanitiseTraceClues(value, pinUrl) {
     return [{
       schemaVersion: 1, id: clue.id, kind: clue.kind, epistemicState: clue.epistemicState,
       vettingState: 'unvetted', verdictContribution: 'none', target,
+      ...(hasIndexedTier ? { tier: 'B', acquisitionClass: 'indexed' } : {}),
       payload: { url: resultUrl, source: p.source, tier: p.tier,
         label: `index-only, incomplete — ${p.tier === 'explicit_author' ? 'explicit author attribution' : 'mention'}; excerpt, not full text`,
         coverage, ...(p.timestamp ? { timestamp: new Date(p.timestamp).toISOString() } : {}),
