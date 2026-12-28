@@ -83,7 +83,7 @@
     </div>
     <p id="sessionUnavailable">Session controls are unavailable while paid features are disabled or unavailable.</p>
     <fieldset id="sessionControls" hidden disabled>
-      <details id="paidSessionHelp">
+      <details id="paidSessionHelp" open>
         <summary>Save a recovery code or restore this billing session</summary>
         <p>No account or email is required. Keep the code in a password manager: anyone holding it can access this billing session. Lost cookie and lost code require <a href="/#contact">operator assistance</a>; do not send your code or card details in a message.</p>
         <label><input type="checkbox" id="paidCodeReplaceConsent"> Create a private recovery code (your previous code stays valid until you confirm the new one is saved)</label>
@@ -599,30 +599,11 @@
               <div id="npContentCluesList"></div>
             </details>
           </section>
-          <section class="np-analyst-section">
-            <details id="npClusters">
-              <summary>Groups that may share one source (independence clusters)</summary>
-              <p class="np-analyst-note">These groups record which saved items (pins) may come from the same origin, so supporting evidence (corroboration) is not counted twice. A cluster does not assert the same person or account. Mark a saved item as independent by giving it its own group (cluster).</p>
-              <div id="npClusterSummary"></div>
-              <div id="npClusterList"></div>
-              <div id="npClusterSuggestions"></div>
-              <details><summary>Dismissed suggestions</summary><div id="npClusterSuggestionDismissals"></div></details>
-            </details>
-          </section>
         </div>
       </details>
       <details class="np-workspace-group" id="npDecideGroup">
-        <summary>Decide/next check</summary>
+        <summary>Case log</summary>
         <div class="np-workspace-group-content">
-          <section class="np-analyst-section">
-            <details id="npNextProbe">
-              <summary>What to check next (next probe)</summary>
-              <p class="np-analyst-note">Suggested next manual checks, ordered by how much a result could change the picture. PROBE does not fetch or open these sources; opening a source is a visit from your browser and may be visible to that source. The order is a rough guide (heuristic), not a probability that an account exists.</p>
-              <div id="npNextProbeList"></div>
-              <div id="npNextProbeTasks"></div>
-              <details><summary>Dismissed recommendations</summary><div id="npNextProbeDismissals"></div></details>
-            </details>
-          </section>
           <section class="np-analyst-section" id="npAnalystLogSection" aria-labelledby="npAnalystLogHeading">
             <h3 class="np-pins-label" id="npAnalystLogHeading">Your notes log (analyst log) <span id="npActionCount">0</span></h3>
             <div class="np-analyst-log" id="npActionLog"></div>
@@ -634,15 +615,9 @@
       <details class="np-workspace-group" id="npExportGroup">
         <summary>Export</summary>
         <div class="np-workspace-group-content">
-          <div class="np-export-actions">
-            <button class="np-fmt-btn np-export-btn" id="npExportBtn" title="Export notes as markdown" aria-label="Export notes as markdown">↓</button>
-            <button class="np-fmt-btn" id="npExportBundleBtn" title="Export case bundle" aria-label="Export case bundle">⇩</button>
-            <button class="np-fmt-btn" id="npImportBundleBtn" title="Import case bundle" aria-label="Import case bundle">⇧</button>
-            <input type="file" id="npBundleFile" accept=".json,application/json" hidden>
-          </div>
           <section class="np-analyst-section">
-            <details id="npHandling">
-              <summary>Sharing rules (handling)</summary>
+            <div id="npHandling">
+              <h3>Before export: sharing rules</h3>
               <p class="np-analyst-note">These markings are sharing instructions (handling) for exports from this browser. They do not encrypt or protect data. Unmarked does not mean cleared to share.</p>
               <label>Sharing rule for this case (case handling)
                 <select id="npCaseHandling">
@@ -655,8 +630,14 @@
               <label id="npCaseHandlingNoteLabel">Conditions<input id="npCaseHandlingNote" maxlength="500"></label>
               <div id="npHandlingSummary"></div>
               <div id="npExportCheckpoint" class="np-export-checkpoint" aria-live="polite"></div>
-            </details>
+            </div>
           </section>
+          <div class="np-export-actions">
+            <button class="np-fmt-btn np-export-btn" id="npExportBtn" title="Export notes as markdown" aria-label="Export notes as markdown">↓</button>
+            <button class="np-fmt-btn" id="npExportBundleBtn" title="Export case bundle" aria-label="Export case bundle">⇩</button>
+            <button class="np-fmt-btn" id="npImportBundleBtn" title="Import case bundle" aria-label="Import case bundle">⇧</button>
+            <input type="file" id="npBundleFile" accept=".json,application/json" hidden>
+          </div>
         </div>
       </details>
     </div>

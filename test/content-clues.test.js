@@ -238,7 +238,7 @@ test('rendering escapes hostile clues and offers no network or action elements',
 });
 
 test('HTML includes the opt-in comparison and cache-busted script', () => {
-  assert.match(html, /<details id="npContentClues" open>/);
+  assert.match(html, /<details id="npContentClues">/);
   assert.match(html, /Same picture reference ≠ same image content ≠ same person/);
   assert.match(html, /images are fetched only when you click Compare profile pictures \(avatar images\)/);
   assert.match(html, /not face recognition/);
@@ -249,15 +249,16 @@ test('HTML includes the opt-in comparison and cache-busted script', () => {
 test('notepad scrolls and both opt-in controls remain inside the panel and wired', () => {
   const $ = load(html);
   for (const [id, handler] of [['npResolveLinks', 'resolvePivotLinks'], ['npCompareAvatars', 'compareAvatars']]) {
-    assert.equal($(`#caseNotepad #notepadBody details[open] button[type="button"]#${id}`).length, 1);
+    assert.equal($(`#caseNotepad #notepadBody details button[type="button"]#${id}`).length, 1);
     assert.match(script, new RegExp(`\\$\\('${id}'\\)\\?\\.addEventListener\\('click', ${handler}\\)`));
   }
   const rule = css.match(/\.sp-inner\s*\{([^}]*)\}/)[1];
-  assert.match(rule, /max-height:\s*calc\(100dvh\s*-\s*40px\)/);
+  assert.match(rule, /max-height:\s*calc\(100dvh\s*-\s*24px\)/);
   assert.match(rule, /overflow-y:\s*auto/);
   assert.match(rule, /overflow-x:\s*hidden/);
   assert.match(rule, /resize:\s*horizontal/);
-  assert.match(css, /\.side-panel\s*\{[^}]*display:\s*flex[^}]*\}[\s\S]*@media\s*\(max-width:\s*900px\)\s*\{\s*\.side-panel\s*\{\s*display:\s*none/);
+  assert.match(css, /\.side-panel\s*\{[^}]*display:\s*flex/);
+  assert.doesNotMatch(css, /\.side-panel\s*\{\s*display:\s*none/);
 });
 
 test('open notepad is fitted into the viewport at each edge and when detached', () => {
@@ -351,8 +352,9 @@ test('compare is opt-in, deduplicates and caps requests, persists results and re
   assert.equal(saved.length, 13);
   assert.equal(duplicate.avatarHash.hash, '0000000000000000');
   assert.equal(ctx.pinnedItems[3].avatarHash, undefined);
-  assert.match(status.textContent, /Compared 2; matched 2; skipped as default pictures 2; too little detail to compare 2; unsupported format 3; unavailable 3/);
-  assert.match(status.textContent, /Unavailable reasons \(attempted 12\): timeout 3\/12\. Hashed formats: png 1\/2, jpeg 1\/2\. Unsupported formats: webp 1, gif 2\./);
+  assert.match(status.textContent, /profile pictures look alike/);
+  assert.match(status.textContent, /default pictures were excluded; some pictures lacked enough detail; some picture formats are not supported; some pictures could not be retrieved or decoded/);
+  assert.doesNotMatch(status.textContent, /timeout|png|jpeg|webp|gif/);
   assert.equal(button.disabled, false);
 });
 
@@ -370,7 +372,7 @@ test('comparison reports zero eligible inputs and all-unavailable results withou
   ctx.fetch = async () => ({ ok: true });
   ctx.readApiResponse = async () => ({ results: [{ status: 'unavailable', reason: 'http_error' }] });
   await ctx.compareAvatars();
-  assert.match(status.textContent, /http_error 1\/1\. Hashed formats: png 0\/0, jpeg 0\/0\. Unsupported formats: none/);
+  assert.match(status.textContent, /No profile pictures could be compared/);
   assert.doesNotMatch(status.textContent, /NaN|Infinity/);
 });
 

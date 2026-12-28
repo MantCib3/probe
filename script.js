@@ -1676,7 +1676,9 @@ function renderContentClues() {
   list.innerHTML = `${notices}
     ${computed.clues.map(clue => `<article class="np-nextprobe-card">
       <strong>${escHtml(labels[clue.kind])}</strong>
-      <p>${escHtml(clue.detail)}</p>
+      <p>${escHtml(clue.kind === 'image_hash_match'
+        ? 'These profile pictures look alike. Similar pictures do not establish identity.'
+        : clue.detail)}</p>
       <ul>${clue.sources.map(source => {
         const provenance = displayClueProvenance(source.provenance);
         return `<li>${escHtml(source.pinLabel)} · ${escHtml(source.field)} · ${escHtml(provenance)}</li>`;
@@ -2048,9 +2050,13 @@ async function compareAvatars() {
         await pinStore.putPin(pin);
       }
     }
-    const breakdown = Object.entries(reasons).filter(([, count]) => count).map(([reason, count]) => `${reason} ${count}/${inputs.length}`).join(', ') || 'none';
-    const unsupported = Object.entries(unsupportedFormats).filter(([, count]) => count).map(([format, count]) => `${format} ${count}`).join(', ') || 'none';
-    status.textContent = `Compared ${counts.compared}; matched ${counts.matched}; skipped as default pictures ${counts.defaultSuppressed}; too little detail to compare ${counts.lowInformation}; unsupported format ${counts.unsupported}; unavailable ${counts.unavailable}. Unavailable reasons (attempted ${inputs.length}): ${breakdown}. Hashed formats: png ${formats.png}/${counts.compared}, jpeg ${formats.jpeg}/${counts.compared}. Unsupported formats: ${unsupported}.`;
+    const limitations = [
+      counts.defaultSuppressed && 'default pictures were excluded',
+      counts.lowInformation && 'some pictures lacked enough detail',
+      counts.unsupported && 'some picture formats are not supported',
+      counts.unavailable && 'some pictures could not be retrieved or decoded',
+    ].filter(Boolean);
+    status.textContent = `${counts.matched ? 'Some profile pictures look alike; see the matching profiles below.' : counts.compared ? 'No similar profile pictures were found among those compared.' : 'No profile pictures could be compared.'}${limitations.length ? ` Some could not be compared: ${limitations.join('; ')}.` : ''}`;
     renderContentClues();
   } catch (error) {
     status.textContent = error.message || 'Unable to compare profile pictures.';
@@ -2324,8 +2330,6 @@ function updateNotepad() {
     const evidenceParts = [];
     if (Array.isArray(p.reasonCodes) && p.reasonCodes.length) evidenceParts.push(`Reasons: ${p.reasonCodes.join(', ')}`);
     if (p.evidence && p.evidence.checkedAt) evidenceParts.push(`Checked: ${p.evidence.checkedAt}`);
-    const grade = analystControlsEnabled ? sanitiseAnalystGrade(p.analystGrade) : null;
-    const clusterRef = analystControlsEnabled ? sanitiseAnalystClusterRef(p.analystCluster) : null;
     const pinHandling = analystControlsEnabled ? sanitiseAnalystHandling(p.analystHandling) : null;
     const displayValue = value => {
       const text = value.replace(/_/g, ' ');
@@ -2343,12 +2347,6 @@ function updateNotepad() {
         : displayValue(effectiveHandling) : '';
     const disposition = analystControlsEnabled && ANALYST_DISPOSITIONS.includes(p.analystDisposition)
       ? p.analystDisposition : 'unreviewed';
-    const axisLabels = {
-      sourceReliability: 'How reliable the source is (source reliability)', observationCredibility: 'How believable this observation is (observation credibility)',
-      analyticalConfidence: 'Your confidence in this assessment (analyst assessment confidence)',
-    };
-    const summary = grade ? Object.keys(ANALYST_AXES).filter(axis => grade[axis])
-      .map(axis => `${axisLabels[axis]}: ${displayValue(grade[axis])}`) : [];
     return `<div class="np-pin-item${disposition === 'excluded' ? ' np-analyst-excluded' : ''}">
       <div class="np-pin-row">
         <span class="np-pin-status ${escHtml(p.status)}">${escHtml(p.status)}</span>
@@ -2360,27 +2358,8 @@ function updateNotepad() {
       ${typeof p.confidence === 'number' ? `<div class="np-pin-meta"><strong>Status evidence:</strong> ${escHtml(statusEvidenceStrength(p))}. ${escHtml(STATUS_EVIDENCE_NOTE)}</div>` : ''}
       ${evidenceParts.length ? `<div class="np-pin-meta">${evidenceParts.map(escHtml).join(' · ')}</div>` : ''}
       ${disposition !== 'unreviewed' ? `<div class="np-analyst-note">Your decision on this item (analyst disposition): ${escHtml(displayValue(disposition))}</div>` : ''}
-      ${clusterRef ? `<span class="np-cluster-badge">${escHtml(clusterRef.label)}</span>` : ''}
       ${effectiveHandling ? `<span class="np-handling-badge${effectiveHandling === 'local_only' ? ' is-local-only' : ''}">${escHtml(handlingLabel)}</span>` : ''}
-      ${summary.length ? `<div class="np-analyst-note">${summary.map(escHtml).join('<br>')}</div>` : ''}
-      ${analystControlsEnabled ? `<div class="np-analyst-grade">
-        ${Object.entries(ANALYST_AXES).map(([axis, values]) => `<label>${escHtml(axisLabels[axis])}
-          <select data-grade-axis="${escHtml(axis)}" data-pin-idx="${i}">
-            <option value="">Not rated (ungraded)</option>
-            ${values.map(value => `<option value="${escHtml(value)}"${grade && grade[axis] === value ? ' selected' : ''}>${escHtml(displayValue(value))}</option>`).join('')}
-          </select></label>`).join('')}
-      </div>
-      <div class="np-analyst-grade np-analyst-markings">
-        <label>Group that may share one source (independence cluster)
-          <select data-pin-cluster="${i}">
-            <option value="">No group (cluster)</option>
-            ${analystState.clusters.map(cluster => {
-              const duplicateLabel = analystState.clusters.filter(item => item.label === cluster.label).length > 1;
-              const count = pinnedItems.filter(item => item.analystCluster?.id === cluster.id).length;
-              return `<option value="${escHtml(cluster.id)}"${clusterRef?.id === cluster.id ? ' selected' : ''}>${escHtml(cluster.label)} (${count} pins)${duplicateLabel ? ` · ${escHtml(cluster.id.slice(-6))}` : ''}</option>`;
-            }).join('')}
-            <option value="__new__">New group (cluster)…</option>
-          </select></label>
+      ${analystControlsEnabled ? `<div class="np-analyst-grade np-analyst-markings">
         <label>Sharing rule (handling marking)
           <select data-pin-handling="${i}">
             <option value=""${!pinHandling ? ' selected' : ''}>Unmarked</option>
@@ -4400,6 +4379,7 @@ function profileBlockHtml(profile, enrichment = null, isCurrentCapture = false, 
   options = options || {};
   const facts = [];
   if (profile.verified) facts.push('<span class="profile-verified" title="The platform marks this account as verified">Verified</span>');
+  if (profile.accountId) facts.push(`<span>Account ID: ${escHtml(profile.accountId)}</span>`);
   if (profile.location) facts.push(`<span>${escHtml(profile.location)}</span>`);
   if (profile.joined) facts.push(`<span>Joined ${escHtml(profile.joined.slice(0, 7))}</span>`);
   if (profile.lastActive) facts.push(`<span>Active ${escHtml(profile.lastActive)}</span>`);
@@ -4440,7 +4420,7 @@ function profileBlockHtml(profile, enrichment = null, isCurrentCapture = false, 
     if (safe === '#') return;
     facts.push(`<a href="${escHtml(safe)}" target="_blank" rel="noopener noreferrer nofollow" title="Linked from this profile">${escHtml(account.site)} @${escHtml(account.username)}</a>`);
   });
-  links.map(link => safeUrl(link)).filter(link => link !== '#' && !linked.has(link)).slice(0, 2).forEach(link => {
+  links.map(link => safeUrl(link)).filter(link => link !== '#' && !linked.has(link)).forEach(link => {
     let host = link;
     try { host = new URL(link).hostname.replace(/^www\./, ''); } catch (_) {}
     facts.push(`<a href="${escHtml(link)}" target="_blank" rel="noopener noreferrer nofollow">${escHtml(host)}</a>`);
@@ -4455,20 +4435,6 @@ function profileBlockHtml(profile, enrichment = null, isCurrentCapture = false, 
         ${options.includeProvenance === false ? '' : profileProvenanceHtml(profile, enrichment, isCurrentCapture)}
       </div>
     </div>`;
-}
-
-function profileAuditHtml(profile, enrichment, isCurrentCapture) {
-  if (!profile) return '';
-  const fields = profileBlockHtml(profile, enrichment, isCurrentCapture, {
-    includeNameBio: false,
-    includeProvenance: false,
-  });
-  const provenance = profileProvenanceHtml(profile, enrichment, isCurrentCapture);
-  const match = provenance.match(/^<details class="profile-provenance"><summary>([\s\S]*?)<\/summary>([\s\S]*)<\/details>$/);
-  const provenanceContent = match
-    ? `<div class="profile-provenance-audit"><strong>${match[1]}</strong>${match[2]}</div>`
-    : '';
-  return `<section class="profile-audit"><h4>Full profile fields and audit</h4>${fields}${provenanceContent}</section>`;
 }
 
 function attachProfileAvatar(card, picture) {
@@ -4524,13 +4490,11 @@ function formerHandleCluesHtml(result) {
 }
 
 function stableIdRecheckHtml(result, pins) {
-  const outcomes = recheckStableAccountIds(result, pins);
+  const outcomes = recheckStableAccountIds(result, pins).filter(({ outcome }) => outcome === 'same-id' || outcome === 'different-id');
   if (!outcomes.length) return '';
   const labels = {
     'same-id': 'Same permanent account ID reported by the site (stable ID): the same platform account as this saved item (pin), not proof of the same person.',
     'different-id': '<strong>Warning: different permanent account ID reported by the site (stable ID).</strong> This could reflect handle recycling, transfer, or rename; it does not establish who controls either account.',
-    'id-absent': 'Current permanent account ID (stable ID) is absent or unknown, so it cannot be compared with this saved item (pin).',
-    'no-saved-id': 'Saved permanent account ID (stable ID) is absent or unknown; nothing comparable was saved.',
   };
   const rows = outcomes.map(({ outcome, pinIndex }) => {
     const pin = pinIndex === null ? null : pins[pinIndex];
@@ -4569,7 +4533,9 @@ function makeCard(r, animDelay = 0) {
 
   const urlAttr    = safeUrl(r.url || '');
   const urlDisplay = escHtml(r.url || '');
-  const scBadge    = r.statusCode ? `<span class="sc-badge" title="HTTP status code">${r.statusCode}</span>` : '';
+  const duplicateStatus = typeof r.confidence === 'number' &&
+    ['Status-only signal', 'Expected-status signal'].includes(statusEvidenceStrength(r));
+  const scBadge    = r.statusCode && !duplicateStatus ? `<span class="sc-badge" title="HTTP status code">${r.statusCode}</span>` : '';
   const browserBadge = r.resolvedBy === 'browser'
     ? '<span class="sc-badge" title="Resolved by browser rendering" aria-label="Resolved by browser rendering">WEB</span>'
     : '';
@@ -4591,7 +4557,7 @@ function makeCard(r, animDelay = 0) {
     ? `<div class="display-name">${escHtml(r.displayName)}</div>`
     : '';
   const profileHtml = profile
-    ? profileBlockHtml(profile, enrichment, isCurrentCapture, { compact: true, includeProvenance: false }) : '';
+    ? profileBlockHtml(profile, enrichment, isCurrentCapture, { includeProvenance: false }) : '';
 
   const reasons = humanizeReasons(Array.isArray(r.reasonCodes) ? r.reasonCodes.slice(0, 2) : [], r.status);
   if (r.formatReason) reasons.push(r.formatReason);
@@ -4607,7 +4573,7 @@ function makeCard(r, animDelay = 0) {
   const stableId = stableIdRecheckParts(r, pinnedItems);
   const formerHandles = formerHandleCluesHtml(r);
   const detailContent = [
-    profileAuditHtml(profile, enrichment, isCurrentCapture),
+    profile ? profileProvenanceHtml(profile, enrichment, isCurrentCapture) : '',
     stableId.content,
     formerHandles.content,
     reasonHtml,

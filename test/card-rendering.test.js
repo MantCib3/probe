@@ -126,7 +126,8 @@ for (const filename of ['script.js', 'script.min.js']) {
         confidence: 0.9, reasonCodes: ['site_positive_message'],
         url: 'https://example.com/alice',
         profile: { name: 'Alice Profile', bio: 'Profile bio', location: 'Portland',
-          followers: 123, trustLevel: 2 },
+          followers: 123, trustLevel: 2, accountId: '12345',
+          links: ['https://first.example/alice', 'https://second.example/alice', 'https://third.example/alice'] },
         clues: [{
           kind: 'former_username',
           payload: { formerHandle: 'old.alice', firstSeen: '2024-01-01T00:00:00.000Z',
@@ -139,15 +140,17 @@ for (const filename of ['script.js', 'script.min.js']) {
       assert.ok(html.indexOf('Alice Profile') < html.indexOf('Status evidence:'));
       assert.ok(html.indexOf('Status evidence:') < html.indexOf('https://example.com/alice'));
       assert.match(html, /class="result-details"><summary>Why this result<\/summary>/);
-      assert.match(html, /Full profile fields and audit/);
+      assert.doesNotMatch(html, /Full profile fields and audit/);
       assert.match(html, /Trust level 2/);
+      assert.match(html, /Account ID: 12345/);
+      assert.ok(html.indexOf('https://third.example/alice') < html.indexOf('<details class="result-details">'));
       assert.match(html, /Permanent account ID comparison \(stable ID\) · clues, not proof of identity/);
       assert.match(html, /Why PROBE reached this result \(classification signals\)/);
       assert.match(html, /Evidence concerns this source&#39;s status only/);
       assert.ok(html.includes('class="reason-codes interpretation-warning"><strong>Warning: different permanent account ID'));
       assert.match(html, /May now belong to someone else — lead only, not identity proof/);
       assert.match(html, /class="historical-date-label">2024-01-01T00:00:00\.000Z to 2024-01-02T00:00:00\.000Z · Historical former-handle clue \(old username\)/);
-      assert.equal((html.match(/<details\b/g) || []).length, 1);
+      assert.equal((html.match(/<details\b/g) || []).length, 2);
       assert.doesNotMatch(html, /<(?:details)[^>]* open(?:[ =>])/);
       assert.match(html, /class="card-top"[\s\S]*class="pin-btn[^"]*"[^>]*title="Pin"[^>]*>📌 <span class="pin-label">Pin<\/span>[\s\S]*class="report-btn"[^>]*title="Report"[^>]*>⚑ <span>Report<\/span>/);
     });

@@ -48,6 +48,7 @@ body {
   letter-spacing: 0;
   overflow-x: clip;
 }
+body * { font-family: inherit !important; }
 
 @property --scan-radius {
   syntax: "<length>";
