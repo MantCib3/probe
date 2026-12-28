@@ -146,6 +146,7 @@ async function runRecoveryFixtures(pool) {
     const before = (await pool.query('SELECT * FROM probe_billing.guests WHERE id=$1', [ids[0]])).rows[0];
     const codeHash = digest(`recovery-code-${ids[0]}`);
     await store.setRecoveryCode(ids[0], before.token_hash, codeHash);
+    await store.confirmRecoveryCode(ids[0], before.token_hash);
     await pool.query("UPDATE probe_billing.guests SET expires_at=now()-interval '1 day' WHERE id=$1", [ids[0]]);
     const restoredToken = digest(`restored-${ids[0]}`);
     await assert.rejects(store.restoreSession(digest('wrong-code'), restoredToken, digest('csrf')), /invalid_recovery_code/);
@@ -162,6 +163,9 @@ async function runRecoveryFixtures(pool) {
     const newCodeHash = digest(`replacement-code-${ids[0]}`);
     await assert.rejects(store.setRecoveryCode(ids[0], before.token_hash, newCodeHash), /session_required/);
     await store.setRecoveryCode(ids[0], restoredToken, newCodeHash);
+    // Staged replacement: old code valid until the new one is confirmed saved.
+    await store.restoreSession(codeHash, digest('staged-old'), digest('csrf-staged'));
+    await store.confirmRecoveryCode(ids[0], digest('staged-old'));
     await assert.rejects(store.restoreSession(codeHash, digest('stale'), digest('csrf')), /invalid_recovery_code/);
     // Stable code permits response-loss recovery; every successful restore replaces browser credentials.
     await store.restoreSession(newCodeHash, digest('retry-one'), digest('csrf-one'));
@@ -173,6 +177,7 @@ async function runRecoveryFixtures(pool) {
     const revokedGuest = (await pool.query('SELECT * FROM probe_billing.guests WHERE id=$1', [ids[1]])).rows[0];
     const revokedCode = digest(`revoked-code-${ids[1]}`);
     await store.setRecoveryCode(ids[1], revokedGuest.token_hash, revokedCode);
+    await store.confirmRecoveryCode(ids[1], revokedGuest.token_hash);
     await store.restoreSession(revokedCode, digest('revoked-token'), digest('revoked-csrf'));
     assert.equal((await store.status(ids[1])).state, 'revoked');
     await assert.rejects(store.resume(ids[1], config), /spending_suspended/);
