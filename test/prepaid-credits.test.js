@@ -397,17 +397,18 @@ test('screenshot endpoint: Zyte path charges 2, private target refused before Zy
   assert.equal(blank.state.balance, 5);
 });
 
-test('prepaid consent wording reflects tiered pricing, cap and device storage at version v3', () => {
+test('prepaid consent wording reflects pricing, cap and refund handling at version v4', () => {
   const { PREPAID_CONSENT_VERSION, PREPAID_CONSENT_TEXT } = require('../lib/billing/config');
-  assert.equal(PREPAID_CONSENT_VERSION, 'prepaid-credits-v3');
+  assert.equal(PREPAID_CONSENT_VERSION, 'prepaid-credits-v4');
   assert.match(PREPAID_CONSENT_TEXT,
-    /A regular capture costs 1 credit, a hard capture costs 2 credits, and a page screenshot costs 2 credits/);
+    /Regular capture costs 1 credit; hard capture and screenshots cost 2/);
   assert.match(PREPAID_CONSENT_TEXT,
-    /Your held balance is capped at USD 12\. If a purchase would take your balance over the cap, no credits will be added and we will refund the payment in full\./);
+    /held balance including reservations is capped at USD 12/);
   assert.match(PREPAID_CONSENT_TEXT,
-    /losing both loses access to the balance\. If you give us an email for recovery, we store it only to restore access to your balance\./);
+    /Losing the session and both recovery methods may lose access to the balance/);
   assert.match(PREPAID_CONSENT_TEXT,
-    /Refunds are started automatically; your bank may take 5–10 business days to show it\. If the automatic refund fails, we will refund you manually within 3 business days\./);
+    /automatic refund is attempted; a failed refund requires operator attention/);
+  assert.doesNotMatch(PREPAID_CONSENT_TEXT, /business days/);
 });
 
 test('screenshot browserHtml respects editable paid read limit; image unaffected', async () => {
