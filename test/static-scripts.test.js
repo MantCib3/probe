@@ -52,14 +52,15 @@ test('static routes expose only required frontend bundles, not source scripts or
       await response.text();
     }
   }
-  for (const route of ['/', '/roadmap', '/script.min.js?v=17', '/roadmap.min.js?v=4', '/styles.min.css', '/sites.json']) {
+  for (const route of ['/', '/roadmap', '/terms', '/script.min.js?v=17', '/roadmap.min.js?v=4', '/styles.min.css', '/sites.json']) {
     const response = await fetch(`${origin}${route}`);
     assert.equal(response.status, 200, route);
     await response.text();
   }
   const config = await fetch(`${origin}/api/public-config`);
   assert.equal(config.headers.get('cache-control'), 'no-store');
-  assert.deepEqual(await config.json(), { turnstileSitekey: 'fixture-sitekey' });
+  assert.deepEqual(await config.json(), { turnstileSitekey: 'fixture-sitekey',
+    recursiveExpansionEnabled: false, authoredActivityEnabled: false });
   for (const route of ['/api/name-check?q=Jane%20Doe&city=Example&state=CA&ageMin=18&ageMax=99', '/name-sites.json']) {
     const response = await fetch(`${origin}${route}`);
     assert.equal(response.status, 404, route);

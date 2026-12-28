@@ -8,6 +8,8 @@ const vm = require('node:vm');
 
 function loadScript(filename) {
   const pivotList = { innerHTML: '' };
+  const evidencePanel = { textContent: '' };
+  const usernameInput = { value: 'alice' };
   const scanButton = {
     attributes: {},
     classList: { toggle: (name, active) => { scanButton.done = active; } },
@@ -16,11 +18,18 @@ function loadScript(filename) {
   const context = vm.createContext({
     URL,
     document: {
-      getElementById: id => id === 'cancelBtn' ? scanButton : id === 'pivotList' ? pivotList : null,
+      getElementById: id => id === 'cancelBtn' ? scanButton : id === 'pivotList' ? pivotList
+        : id === 'evidencePanel' ? evidencePanel : id === 'usernameInput' ? usernameInput : null,
       addEventListener: () => {},
       createElement: () => ({ dataset: {}, style: {} }),
     },
   });
+  if (filename === 'script.js') {
+    vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'client', 'util.js'), 'utf8'), context);
+    vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'client', 'profile-fields.js'), 'utf8'), context);
+    vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'client', 'profile-model.js'), 'utf8'), context);
+    vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'client', 'analyst-core.js'), 'utf8'), context);
+  }
   vm.runInContext(fs.readFileSync(path.join(__dirname, '..', filename), 'utf8'), context);
   return context;
 }
@@ -72,6 +81,100 @@ for (const filename of ['script.js', 'script.min.js']) {
       assert.match(card.innerHTML, /class="site-name"[^>]*>Example &lt;source&gt;<\/div><\/div>/);
       assert.equal((card.innerHTML.match(/class="site-name"/g) || []).length, 1);
     }
+  });
+
+  test(`${filename}: status evidence is reason-based, qualified and never aggregated`, () => {
+    const fixtures = [
+      { name: 'Marker', category: 'social', status: 'found', confidence: 0.9,
+        reasonCodes: ['site_positive_message'], evidence: { checkedAt: '2026-01-01T00:00:00Z', method: 'http', statusCode: 200 } },
+      { name: 'Expected', category: 'social', status: 'found', confidence: 0.9,
+        reasonCodes: ['site_expected_status'], evidence: { checkedAt: '2026-01-02T00:00:00Z', method: 'http', statusCode: 200 } },
+      { name: 'Redirect', category: 'social', status: 'found', confidence: 0.72,
+        reasonCodes: ['site_auth_redirect_found'], evidence: { checkedAt: '2026-01-03T00:00:00Z', method: 'http', statusCode: 302 } },
+      { name: 'Status', category: 'social', status: 'found', confidence: 0.68,
+        reasonCodes: ['skip_body_check_enabled'], evidence: { checkedAt: '2026-01-03T00:00:00Z', method: 'http', statusCode: 200 } },
+      { name: 'Unknown', category: 'social', status: 'unknown', confidence: 0.3,
+        reasonCodes: ['control_probe_also_found', 'site_expected_status'], evidence: { method: 'http', statusCode: 200 } },
+    ];
+    for (const fixture of fixtures) {
+      fixture.provenance = { decision: { status: fixture.status, confidence: fixture.confidence, reasonCodes: fixture.reasonCodes } };
+    }
+    const labels = ['Positive account signal', 'Expected-status signal', 'Redirect signal', 'Status-only signal', 'Cannot decide'];
+    const verdictSnapshot = JSON.stringify(fixtures.map(({ status, confidence, reasonCodes, evidence }) =>
+      ({ status, confidence, reasonCodes, evidence })));
+    for (const [index, fixture] of fixtures.entries()) {
+      const card = vm.runInContext(`makeCard(${JSON.stringify(fixture)})`, context);
+      assert.ok(card.innerHTML.includes(`Status evidence: ${labels[index]}`));
+      assert.match(card.innerHTML, /Evidence concerns this source&#39;s status only/);
+      assert.match(card.innerHTML, /does not show that accounts belong to the same person/);
+      assert.doesNotMatch(card.innerHTML.replace(/does not show that accounts belong to the same person/gi, ''),
+        /same person|identity confidence|verified match|confirmed identity|\bcertain\b/i);
+      vm.runInContext(`results = ${JSON.stringify(fixtures)}; renderEvidenceForResult(${index})`, context);
+      const evidence = vm.runInContext('evidencePanel.textContent', context);
+      assert.ok(evidence.includes(`Status evidence: ${labels[index]}`));
+      assert.match(evidence, /Evidence concerns this source's status only/);
+      assert.match(evidence, /does not show that accounts belong to the same person/);
+      assert.doesNotMatch(card.innerHTML + evidence, /Status confidence:\s*\d+%/);
+    }
+    assert.match(vm.runInContext(`humanizeReasons(['site_positive_message'], 'not_found')[0]`, context), /not found/);
+    assert.match(vm.runInContext(`humanizeReasons(['site_expected_status'], 'found')[0]`, context), /Expected status matched/);
+
+    const csv = vm.runInContext(`buildCsvRows(${JSON.stringify(fixtures)})`, context);
+    const [note, header, ...rows] = csv.split('\r\n');
+    assert.match(note, /^# This export records what a page showed at the time of the check;/);
+    assert.match(header, /Uncalibrated evidence-strength bucket \(not a probability\)/);
+    assert.match(note, /uncalibrated evidence-strength buckets, not probabilities/);
+    assert.doesNotMatch(csv, /Status confidence:\s*\d+%/);
+    assert.equal(rows.length, fixtures.length);
+    assert.doesNotMatch(header, /overall|average|aggregate|identity.?score|match.?score/i);
+    assert.equal((JSON.stringify(fixtures.map(({ status, confidence }) => ({ status, confidence })))
+      .match(/confidence/g) || []).length, fixtures.length);
+
+    let download;
+    vm.runInContext(`results = ${JSON.stringify(fixtures)};
+      currentMode = 'username';
+      ensureCurrentCaseId = () => 'case-fixture';
+      downloadText = text => { globalThis.__download = text; };
+      exportJson()`, context);
+    download = JSON.parse(vm.runInContext('globalThis.__download', context));
+    assert.match(download.statusConfidenceNote, /Evidence concerns this source's status only/);
+    assert.match(download.statusConfidenceNote, /uncalibrated evidence-strength buckets, not probabilities/);
+    assert.deepEqual(download.results.map(({ status, confidence, confidenceKind, reasonCodes, evidence }) =>
+      ({ status, confidence, confidenceKind, reasonCodes, evidence })), fixtures.map(({ status, confidence, reasonCodes, evidence }) =>
+      ({ status, confidence, confidenceKind: 'uncalibrated_evidence_strength_bucket', reasonCodes, evidence })));
+    function assertNumericConfidenceIsLabeled(value, path = '$') {
+      if (Array.isArray(value)) value.forEach((item, index) => assertNumericConfidenceIsLabeled(item, `${path}[${index}]`));
+      else if (value && typeof value === 'object') {
+        if (typeof value.confidence === 'number') {
+          assert.equal(value.confidenceKind, 'uncalibrated_evidence_strength_bucket', `${path}.confidenceKind`);
+        }
+        for (const [key, item] of Object.entries(value)) assertNumericConfidenceIsLabeled(item, `${path}.${key}`);
+      }
+    }
+    assertNumericConfidenceIsLabeled(download.results);
+    assert.equal(vm.runInContext(`JSON.stringify(results.map(({ status, confidence, reasonCodes, evidence }) =>
+      ({ status, confidence, reasonCodes, evidence })))`, context), verdictSnapshot);
+    assert.equal(Object.keys(download).some(key => /overall|average|score|ranking/i.test(key)), false);
+  });
+
+  test(`${filename}: former-handle clues render across sources with dates and reuse caveats`, () => {
+    const did = `did:plc:${'a'.repeat(24)}`;
+    const clue = { kind: 'former_username',
+      payload: { did, formerHandle: 'former.example', firstSeen: '2024-01-01T00:00:00.000Z',
+        superseded: '2024-01-02T00:00:00.000Z', firstCid: 'cid1', supersededCid: 'cid2' },
+      provenance: { extractionMethod: 'plc_audit_log', sourceUrl: `https://plc.directory/${did}/log/audit` } };
+    const render = value => vm.runInContext(`makeCard(${JSON.stringify(value)}).innerHTML`, context);
+    const result = { name: 'Bluesky', category: 'social', status: 'found', clues: [clue] };
+    const html = render(result);
+    assert.match(html, /former\.example/);
+    assert.match(html, /2024-01-01T00:00:00\.000Z/);
+    assert.match(html, /cid1, cid2/);
+    assert.match(html, /May now belong to someone else — lead only, not identity proof/);
+    assert.ok(html.includes(`https://plc.directory/${did}/log/audit`));
+    assert.doesNotMatch(render({ ...result, status: 'unknown' }), /Old username \(former handle\) — where this came from \(provenance\)/);
+    assert.match(render({ ...result, name: 'Other' }), /Old username \(former handle\) — where this came from \(provenance\)/);
+    assert.doesNotMatch(render({ ...result, clues: [{ ...clue, provenance: { ...clue.provenance, sourceUrl: 'https://127.0.0.1/' } }] }), /Old username \(former handle\) — where this came from \(provenance\)/);
+    assert.doesNotMatch(render({ ...result, clues: [{ ...clue, payload: { ...clue.payload, formerHandle: '<script>' } }] }), /<script>/i);
   });
 
   test(`${filename}: categories use short labels without losing full accessible names`, () => {
@@ -170,3 +273,22 @@ for (const filename of ['script.js', 'script.min.js']) {
     assert.equal(vm.runInContext('scanResult.profileProvenance', context), null);
   });
 }
+
+test('confidence-context copy and docs do not make identity or certainty claims', () => {
+  const collectFiles = directory => fs.readdirSync(path.join(__dirname, '..', directory), { withFileTypes: true })
+    .flatMap(entry => {
+      const relative = path.join(directory, entry.name);
+      if (entry.isDirectory()) return collectFiles(relative);
+      return entry.isFile() && (directory.startsWith('docs') ? entry.name.endsWith('.md') : entry.name.endsWith('.js'))
+        ? [relative] : [];
+    });
+  const files = ['index.html', ...collectFiles('client'), 'script.js', ...collectFiles('docs')];
+  const forbidden = /(?:\bcertain\b|confirmed identity|verified match|same person|identity confidence)/i;
+  for (const file of files) {
+    const text = fs.readFileSync(path.join(__dirname, '..', file), 'utf8')
+      .replace(/does not show that\s+accounts belong to the same person/gi, '');
+    for (const line of text.split(/\r?\n/).filter(value => /confidence/i.test(value))) {
+      assert.doesNotMatch(line, forbidden, `${file}: ${line.trim()}`);
+    }
+  }
+});

@@ -1,0 +1,209 @@
+{
+  "schemaVersion": 2,
+  "candidates": [
+    {
+      "id": "vinted",
+      "proposedAt": "2026-12-03T05:09:39.924Z",
+      "proposedBy": "Copilot (acceptance candidate, source intake brief v2)",
+      "notes": "Vinted profiles are /member/<numericId>-<login>; /member/<login> 404s and /api/v2/users needs auth. Attempt 1: member search page with usernameInBody. Positive controls are auto-generated vinted<digits> logins listed on the public member search.",
+      "fields": {
+        "category": "shopping",
+        "checkMethod": "status_code",
+        "name": "Vinted",
+        "notFoundStatus": 404,
+        "url": "https://www.vinted.co.uk/member/{}",
+        "urlMain": "https://www.vinted.co.uk"
+      },
+      "hash": "b187708447d1d1bf3a73c196481d4099d47812d6c7387f371934ac63b32a4c43",
+      "duplicateCheck": {
+        "key": "vinted.co.uk/member/general/search",
+        "checkedAt": "2026-12-03T05:09:39.924Z",
+        "hits": []
+      },
+      "signalAttempts": [
+        {
+          "id": "vinted@ba678e6cac0b",
+          "hash": "ba678e6cac0bc4078d3deec00c760e3fff362dda29f90930b683e2b0e5704e2c",
+          "result": "failed",
+          "runs": [
+            {
+              "number": 1,
+              "startedAt": "2026-12-03T05:09:52.802Z",
+              "productionReachabilityVerified": false,
+              "pass": false,
+              "checkCount": 4,
+              "outcomes": {
+                "positive:found:pass": 2,
+                "negative:found:fail": 2
+              }
+            }
+          ]
+        },
+        {
+          "id": "vinted@aa38e6121e20",
+          "hash": "aa38e6121e208607ba36fd6ffb4d9dc5cef67cd44c9b1c82f7934012c9cefda3",
+          "result": "failed",
+          "runs": [
+            {
+              "number": 1,
+              "startedAt": "2026-12-03T05:10:36.445Z",
+              "productionReachabilityVerified": false,
+              "pass": false,
+              "checkCount": 4,
+              "outcomes": {
+                "positive:found:pass": 2,
+                "negative:found:fail": 2
+              }
+            }
+          ]
+        },
+        {
+          "id": "vinted@b187708447d1",
+          "hash": "b187708447d1d1bf3a73c196481d4099d47812d6c7387f371934ac63b32a4c43",
+          "result": "failed",
+          "runs": [
+            {
+              "number": 1,
+              "startedAt": "2026-12-03T05:11:02.269Z",
+              "productionReachabilityVerified": false,
+              "pass": false,
+              "checkCount": 4,
+              "outcomes": {
+                "positive:not_found:fail": 2,
+                "negative:not_found:pass": 2
+              }
+            }
+          ]
+        }
+      ],
+      "manualOnly": null,
+      "decision": null,
+      "added": null,
+      "history": [
+        {
+          "at": "2026-12-03T05:09:39.924Z",
+          "event": "proposed",
+          "hash": "ba678e6cac0bc4078d3deec00c760e3fff362dda29f90930b683e2b0e5704e2c"
+        },
+        {
+          "at": "2026-12-03T05:10:04.606Z",
+          "event": "run_1_fail",
+          "hash": "ba678e6cac0bc4078d3deec00c760e3fff362dda29f90930b683e2b0e5704e2c"
+        },
+        {
+          "at": "2026-12-03T05:10:35.849Z",
+          "event": "edited",
+          "from": "ba678e6cac0bc4078d3deec00c760e3fff362dda29f90930b683e2b0e5704e2c",
+          "to": "aa38e6121e208607ba36fd6ffb4d9dc5cef67cd44c9b1c82f7934012c9cefda3",
+          "voidedDecision": null
+        },
+        {
+          "at": "2026-12-03T05:10:48.276Z",
+          "event": "run_1_fail",
+          "hash": "aa38e6121e208607ba36fd6ffb4d9dc5cef67cd44c9b1c82f7934012c9cefda3"
+        },
+        {
+          "at": "2026-12-03T05:11:01.783Z",
+          "event": "edited",
+          "from": "aa38e6121e208607ba36fd6ffb4d9dc5cef67cd44c9b1c82f7934012c9cefda3",
+          "to": "b187708447d1d1bf3a73c196481d4099d47812d6c7387f371934ac63b32a4c43",
+          "voidedDecision": null
+        },
+        {
+          "at": "2026-12-03T05:11:14.431Z",
+          "event": "run_1_fail",
+          "hash": "b187708447d1d1bf3a73c196481d4099d47812d6c7387f371934ac63b32a4c43"
+        }
+      ],
+      "controlHistory": [
+        {
+          "at": "2026-12-14T02:36:06.183Z",
+          "event": "moved_to_private_after_public_exposure",
+          "positiveCount": 2,
+          "negativeCount": 2,
+          "attemptCount": 3,
+          "runCount": 3,
+          "checkCount": 12
+        }
+      ],
+      "controlSummary": {
+        "positiveCount": 2,
+        "negativeCount": 2,
+        "exposure": "previously_public",
+        "storage": "gitignored-local"
+      }
+    },
+    {
+      "id": "mercari",
+      "proposedAt": "2026-12-03T05:09:40.575Z",
+      "proposedBy": "Copilot (acceptance candidate, source intake brief v2)",
+      "notes": "Mercari US profiles are /u/<numericSellerId>/, not usernames. POSITIVE CONTROLS ARE UNVERIFIED GUESSES: every mercari.com page (profile, search, sitemap) returns a Cloudflare 'Just a moment...' 403 to the honest UA and to a second egress, so no seller ID could be confirmed. The signal verdict rests on the negative controls.",
+      "fields": {
+        "category": "shopping",
+        "checkMethod": "status_code",
+        "name": "Mercari",
+        "notFoundStatus": 404,
+        "url": "https://www.mercari.com/u/{}/",
+        "urlMain": "https://www.mercari.com"
+      },
+      "hash": "d94dc0cafb03e70a3f78def315c7735019bf58e13dd1b9cd5f3051f7882278a1",
+      "duplicateCheck": {
+        "key": "mercari.com/u/{}",
+        "checkedAt": "2026-12-03T05:09:40.575Z",
+        "hits": []
+      },
+      "signalAttempts": [
+        {
+          "id": "mercari@d94dc0cafb03",
+          "hash": "d94dc0cafb03e70a3f78def315c7735019bf58e13dd1b9cd5f3051f7882278a1",
+          "result": "failed",
+          "runs": [
+            {
+              "number": 1,
+              "startedAt": "2026-12-03T05:10:05.291Z",
+              "productionReachabilityVerified": false,
+              "pass": false,
+              "checkCount": 4,
+              "outcomes": {
+                "positive:blocked:fail": 2,
+                "negative:blocked:fail": 2
+              }
+            }
+          ]
+        }
+      ],
+      "manualOnly": null,
+      "decision": null,
+      "added": null,
+      "history": [
+        {
+          "at": "2026-12-03T05:09:40.575Z",
+          "event": "proposed",
+          "hash": "d94dc0cafb03e70a3f78def315c7735019bf58e13dd1b9cd5f3051f7882278a1"
+        },
+        {
+          "at": "2026-12-03T05:10:15.485Z",
+          "event": "run_1_fail",
+          "hash": "d94dc0cafb03e70a3f78def315c7735019bf58e13dd1b9cd5f3051f7882278a1"
+        }
+      ],
+      "controlHistory": [
+        {
+          "at": "2026-12-14T02:36:06.183Z",
+          "event": "moved_to_private_after_public_exposure",
+          "positiveCount": 2,
+          "negativeCount": 2,
+          "attemptCount": 1,
+          "runCount": 1,
+          "checkCount": 4
+        }
+      ],
+      "controlSummary": {
+        "positiveCount": 2,
+        "negativeCount": 2,
+        "exposure": "previously_public",
+        "storage": "gitignored-local"
+      }
+    }
+  ]
+}
