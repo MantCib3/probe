@@ -21,6 +21,10 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run check
+      - name: Asset source/minified drift
+        run: |
+          npm run build:assets
+          git diff --exit-code -- script.min.js roadmap.min.js styles.min.css editorial.min.css
       - name: Offline regression and embedded SQL
         run: node --test --test-concurrency=1 test/*.test.js
 

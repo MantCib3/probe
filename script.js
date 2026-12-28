@@ -1,5 +1,24 @@
 'use strict';
 
+let paidCaptureEnabled = false;
+let paidRecoveryCodeConfigured = false;
+const paidRecoveryPrompt = 'Create and save a recovery code first.';
+
+function setPaidRecoveryCodeConfigured(configured) {
+  const changed = paidRecoveryCodeConfigured !== Boolean(configured);
+  paidRecoveryCodeConfigured = Boolean(configured);
+  if (changed) {
+    if (paidCaptureEnabled) updateNotepad();
+    document.dispatchEvent(new Event('paid-recovery-code-change'));
+  }
+}
+
+function revealPaidPanelIfEnabled(panel, config) {
+  if (!config.enabled && !config.prepaid?.enabled) return false;
+  panel.hidden = false;
+  return true;
+}
+
 function paidUsd(micros) {
   const value = BigInt(micros || 0);
   return `USD ${value / 1000000n}.${(value % 1000000n).toString().padStart(6, '0')}`;
@@ -11,16 +30,163 @@ function paidCapMicros(value) {
   const [whole, decimal = ''] = text.split('.');
   return Number(BigInt(whole) * 1000000n + BigInt(decimal.padEnd(2, '0')) * 10000n);
 }
+document.addEventListener('DOMContentLoaded', () => {
+  const form = document.getElementById('gravatarForm');
+  const input = document.getElementById('gravatarEmail');
+  const submit = document.getElementById('gravatarSubmit');
+  const clear = document.getElementById('gravatarClear');
+  const output = document.getElementById('gravatarResult');
+  if (!form || !input || !submit || !clear || !output) return;
+  let generation = 0;
+  let pending = null;
+  const available = Boolean(window.isSecureContext && window.crypto && window.crypto.subtle);
+  if (!available) {
+    input.disabled = true;
+    submit.disabled = true;
+    output.textContent = 'Gravatar is unavailable: browser WebCrypto requires a secure context.';
+  }
+  function line(text) {
+    const element = document.createElement('p');
+    element.textContent = text;
+    output.appendChild(element);
+  }
+  function link(label, value) {
+    try {
+      const url = new URL(value);
+      if (url.protocol !== 'https:' || url.username || url.password) return;
+      const element = document.createElement('a');
+      element.href = url.href;
+      element.target = '_blank';
+      element.rel = 'noopener noreferrer';
+      element.textContent = label;
+      output.appendChild(element);
+    } catch (_) {}
+  }
+  clear.addEventListener('click', () => {
+    generation++;
+    if (pending) pending.abort();
+    pending = null;
+    input.value = '';
+    output.replaceChildren();
+    if (available) submit.disabled = false;
+    else output.textContent = 'Gravatar is unavailable: browser WebCrypto requires a secure context.';
+  });
+  form.addEventListener('submit', async event => {
+    event.preventDefault();
+    if (!available) return;
+    let email = input.value.trim().toLowerCase();
+    if (email.length > 254 || !/^[^\s@\u0000-\u001f\u007f-\u009f]+@[^\s@\u0000-\u001f\u007f-\u009f]+$/.test(email)) {
+      output.textContent = 'Enter a valid email address.';
+      return;
+    }
+    const current = ++generation;
+    if (pending) pending.abort();
+    pending = new AbortController();
+    const controller = pending;
+    submit.disabled = true;
+    output.textContent = 'Looking up Gravatar…';
+    const bytes = new TextEncoder().encode(email);
+    email = '';
+    input.value = '';
+    let hash = '';
+    try {
+      const digest = await window.crypto.subtle.digest('SHA-256', bytes);
+      bytes.fill(0);
+      if (current !== generation) return;
+      hash = Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, '0')).join('');
+      const response = await fetch('/api/gravatar/profile', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ hash }), cache: 'no-store', signal: controller.signal,
+      });
+      hash = '';
+      if (!response.ok) throw new Error('Unavailable');
+      const result = await response.json();
+      if (current !== generation) return;
+      output.replaceChildren();
+      const messages = {
+        profile_found: 'A public Gravatar profile resolved for this hash.',
+        avatar_only: 'A public Gravatar avatar exists for this hash, but no public profile resolved. Profile lookup only resolves for an account’s primary email, so this can happen for a secondary address.',
+        no_public_result: 'No public Gravatar profile or avatar was found for this hash. That does not show the email address is invalid or unused.',
+        unavailable: 'Gravatar is unavailable or the lookup was inconclusive. Try again later.',
+      };
+      line(messages[result.state] || messages.unavailable);
+      if (result.avatarState === 'unavailable') line('Avatar unavailable.');
+      if (result.retryHint) line(result.retryHint);
+      if (typeof result.avatar === 'string' && /^data:image\/(?:png|jpeg|gif|webp);base64,/.test(result.avatar)) {
+        const image = document.createElement('img');
+        image.src = result.avatar;
+        image.alt = result.profile?.avatar_alt_text || 'Public Gravatar avatar';
+        image.width = 128;
+        image.height = 128;
+        output.appendChild(image);
+      }
+      const profile = result.profile || {};
+      for (const key of ['display_name', 'location', 'description', 'job_title', 'company', 'pronunciation', 'pronouns']) {
+        if (typeof profile[key] === 'string') line(`${key.replace(/_/g, ' ')}: ${profile[key]}`);
+      }
+      if (profile.profile_url) link('Open Gravatar profile', profile.profile_url);
+      if (Array.isArray(profile.verified_accounts)) {
+        for (const account of profile.verified_accounts) link(account.service_label || account.service_type || 'Verified account', account.url);
+      }
+      const provenance = result.provenance || {};
+      line(`Source: ${provenance.source || 'gravatar'}; method: ${provenance.method || 'investigator_supplied_email_hash'}; observed: ${provenance.observedAt || 'unknown'}; profile HTTP: ${provenance.profileStatus ?? 'unavailable'}; avatar HTTP: ${provenance.avatarStatus ?? 'unavailable'}.`);
+      line(provenance.qualifier || 'A clue only; this does not show that an account belongs to any person.');
+    } catch (_) {
+      if (current === generation) output.textContent = 'Gravatar is unavailable or the lookup was inconclusive. Try again later.';
+    } finally {
+      bytes.fill(0);
+      hash = '';
+      if (current === generation) { pending = null; submit.disabled = false; }
+    }
+  });
+});
+
 document.addEventListener('DOMContentLoaded', async () => {
   const panel = document.getElementById('paid');
   if (!panel) return;
   const element = id => document.getElementById(id);
   const notice = element('paidStatus');
   const optIn = element('paidOptIn');
+  const sheet = element('sessionSheet');
+  const pill = element('sessionPill');
+  let sheetOpener;
+  function openSessionSheet() {
+    if (sheet.open) return;
+    sheetOpener = document.activeElement;
+    sheet.showModal();
+    element('sessionClose').focus();
+  }
+  pill.addEventListener('click', openSessionSheet);
+  element('sessionClose').addEventListener('click', () => sheet.close());
+  sheet.addEventListener('close', () => sheetOpener?.focus());
+  sheet.addEventListener('click', event => {
+    const rect = sheet.getBoundingClientRect();
+    if (event.target === sheet && (event.clientX < rect.left || event.clientX > rect.right ||
+      event.clientY < rect.top || event.clientY > rect.bottom)) sheet.close();
+  });
+  sheet.addEventListener('keydown', event => {
+    if (event.key !== 'Tab') return;
+    const focusable = [...sheet.querySelectorAll('button, input, select, a[href], summary, iframe, [tabindex]:not([tabindex="-1"])')]
+      .filter(node => !node.matches(':disabled') && node.getClientRects().length);
+    if (!focusable.length) return;
+    const first = focusable[0];
+    const last = focusable[focusable.length - 1];
+    if (event.shiftKey && document.activeElement === first) {
+      event.preventDefault();
+      last.focus();
+    } else if (!event.shiftKey && document.activeElement === last) {
+      event.preventDefault();
+      first.focus();
+    }
+  });
+  const paidTurnstile = () => sheet.open
+    ? acquireTurnstileToken('paidSession', 'sessionTurnstile')
+    : acquireTurnstileToken('paid', 'turnstileContainerPaid');
   const legacyMessage = 'This is a preserved, frozen AUD session. No amounts have been converted. Use a separate browser profile for a new USD session; contact the operator about the old record.';
   let config;
   let csrf;
   let state = 'new';
+  let sessionEnabled = false;
   let busy = false;
   let collectibleDebt = false;
   let debtBelowMinimum = false;
@@ -32,10 +198,23 @@ document.addEventListener('DOMContentLoaded', async () => {
     const match = window.location.hash.match(/^#token=([A-Za-z0-9_-]{43})$/);
     if (match) recoveryEmailToken = match[1];
     window.history.replaceState(null, '', '/recover');
-    panel.open = true;
-    element('paidSessionHelp').open = true;
+    openSessionSheet();
   }
   const sync = () => {
+    const sessionStates = {
+      new: ['Session setup', 'warning'],
+      consent_required: ['Consent required', 'warning'],
+      action_required: ['Action required', 'warning'],
+      revoked: ['Session revoked', 'error'],
+      legacy_frozen: ['Session frozen', 'error'],
+      session_missing: ['Session missing', 'warning'],
+    };
+    const presentation = !sessionEnabled ? ['No session', 'none'] :
+      state === 'active' ? (csrf ? ['Session active', 'active'] : ['No session', 'none']) :
+        state === 'new' && !csrf ? ['No session', 'none'] :
+          sessionStates[state] || ['Session unavailable', 'warning'];
+    element('sessionLabel').textContent = presentation[0];
+    element('sessionDot').dataset.state = presentation[1];
     element('paidRun').disabled = busy || !optIn.checked || state !== 'active';
     element('paidSetup').disabled = busy || !optIn.checked || !['new', 'consent_required'].includes(state);
     element('paidRevoke').disabled = busy || !csrf || state === 'revoked';
@@ -56,7 +235,14 @@ document.addEventListener('DOMContentLoaded', async () => {
     element('paidRequestRecoveryEmailBtn').disabled = busy || Boolean(csrf) || !emailAvailable;
     element('paidRedeemRecoveryEmail').hidden = !recoveryEmailToken;
     element('paidRedeemRecoveryEmail').disabled = busy || !emailAvailable;
+    element('paidConfirmCode').disabled = busy || !csrf ||
+      element('paidCodeOutput').hidden || !element('paidCodeSaved').checked;
+    element('paidBuyPack').disabled = busy || !config?.prepaid?.enabled ||
+      !element('paidPackConsent').checked || (!paidRecoveryCodeConfigured &&
+        (element('paidCodeOutput').hidden || !element('paidCodeSaved').checked));
+    element('paidPackStatus').textContent = paidRecoveryCodeConfigured ? '' : paidRecoveryPrompt;
   };
+  document.addEventListener('paid-recovery-code-change', sync);
   async function api(path, body) {
     const response = await fetch(`/api/paid/${path}`, {
       method: body === undefined ? 'GET' : 'POST', credentials: 'same-origin',
@@ -77,6 +263,7 @@ document.addEventListener('DOMContentLoaded', async () => {
     catch (error) {
       if (error.httpStatus === 401) {
         csrf = undefined;
+        setPaidRecoveryCodeConfigured(false);
         state = 'session_missing';
         optIn.checked = false;
         element('paidSessionHelp').open = true;
@@ -85,6 +272,7 @@ document.addEventListener('DOMContentLoaded', async () => {
       }
       if (error.message === 'legacy_currency_frozen') {
         csrf = undefined;
+        setPaidRecoveryCodeConfigured(false);
         state = 'legacy_frozen';
         optIn.checked = false;
         sync();
@@ -92,6 +280,7 @@ document.addEventListener('DOMContentLoaded', async () => {
       throw error;
     }
     csrf = status.csrf;
+    setPaidRecoveryCodeConfigured(status.recoveryCodeConfigured);
     state = status.state === 'active' && status.termsHash !== config.termsHash ? 'consent_required' : status.state;
     collectibleDebt = BigInt(status.debtMicros) >= 10000n;
     debtBelowMinimum = collectibleDebt && BigInt(status.debtMicros) < 500000n;
@@ -109,9 +298,18 @@ document.addEventListener('DOMContentLoaded', async () => {
         ? 'A private recovery code is configured. Keep your saved copy; PROBE cannot display it again. Restoring replaces browser access but never clears debt or reverses revocation.'
         : 'No recovery code is configured. Create and save one before losing access to this browser session.';
     }
+    // Generic pending only: status never shows a pending address,
+    // so it cannot reveal whether an attach succeeded or conflicted.
     element('paidRecoveryEmailStatus').textContent = status.recoveryEmail
-      ? `Recovery email ${status.recoveryEmail.maskedEmail} is ${status.recoveryEmail.verified ? 'verified' : 'not verified yet — open the confirmation link while signed in'}.`
-      : 'No recovery email is configured.';
+      ? `Recovery email ${status.recoveryEmail.maskedEmail} is verified.${status.recoveryEmailPending ? ' A replacement is pending verification; the verified address stays valid until the replacement is verified.' : ''}`
+      : status.recoveryEmailPending
+        ? 'A recovery email is pending verification. If that address can be used, open the confirmation link while signed in; until verified it cannot restore your balance.'
+        : 'No recovery email is configured.';
+    if (status.credits) {
+      element('paidPackBalance').textContent =
+        `Prepaid balance: ${status.credits.balanceCredits} credits` +
+        `${status.credits.reservedCredits ? ` (${status.credits.reservedCredits} reserved)` : ''}.`;
+    }
     notice.textContent = `Sandbox: ${state}. A return from Stripe never authorizes spending by itself.`;
     element('paidMeter').textContent = `Confirmed debt ${paidUsd(status.debtMicros)}; reserved pending usage ${paidUsd(status.reservedMicros)}; collected ${paidUsd(status.paidMicros)}. Lifetime cap: ${status.capMicros === null ? 'none (credit limit still applies)' : paidUsd(status.capMicros)}. Sub-cent balances carry forward.${status.remainder && status.remainder.numerator !== '0' ? ` Additional exact fractional usage carried: ${status.remainder.numerator}/${status.remainder.denominator} of one USD millionth.` : ''}`;
     element('paidJobs').replaceChildren();
@@ -124,7 +322,7 @@ document.addEventListener('DOMContentLoaded', async () => {
   }
   async function session() {
     if (csrf) return;
-    const cfToken = await acquireTurnstileToken('paid', 'turnstileContainerPaid');
+    const cfToken = await paidTurnstile();
     if (!cfToken) throw new Error('Security check failed; try again.');
     const created = await api('session', { cfToken });
     csrf = created.csrf;
@@ -139,6 +337,7 @@ document.addEventListener('DOMContentLoaded', async () => {
     element('paidCodeReplaceConsent').checked = false;
     element('paidSessionHelp').open = true;
     element('paidSessionStatus').textContent = 'Save this code privately now. It is shown only in this response, not stored in the browser. Keep it out of messages, URLs and screenshots.';
+    openSessionSheet();
   }
   function action(id, callback) {
     element(id).addEventListener('click', async () => {
@@ -155,9 +354,10 @@ document.addEventListener('DOMContentLoaded', async () => {
           payment_already_settled_refresh: 'Stripe already settled this payment. Refresh the meter; no second payment was created.',
           spending_suspended: 'Spending cannot resume for this session. Revocation cannot be reversed.',
           invalid_recovery_code: 'Recovery code not recognized. Check your saved copy. If both code and cookie are lost, contact the operator; never send card details or the code.',
-          existing_session_present: 'This browser already has a billing session. Use a separate browser profile to restore another session without losing the current one.',
+          existing_session_present: 'This browser already has a billing session, so the link was not used. Open it in a private window or a different browser profile to restore the other session; the link stays valid until it expires.',
           session_invalid: 'The browser session is invalid or expired. Restore it with your saved recovery code.',
           session_required: 'Restore your billing session with its saved recovery code.',
+          recovery_code_required: paidRecoveryPrompt,
           invalid_email: 'Enter a valid email address.',
           email_recovery_unavailable: 'Email recovery is not available yet; your recovery code still works.',
           invalid_email_token: 'That recovery link is invalid, expired or already used. Request a new one or use your recovery code.',
@@ -165,7 +365,9 @@ document.addEventListener('DOMContentLoaded', async () => {
           explicit_recovery_email_consent_required: 'Confirm storing the email only to restore access to your balance.',
           legacy_currency_frozen: legacyMessage,
         };
+        if (error.message === 'recovery_code_required') setPaidRecoveryCodeConfigured(false);
         notice.textContent = `Sandbox: ${messages[error.message] || error.message}. No automatic paid retry.`;
+        if (sheet.open) element('paidSessionStatus').textContent = notice.textContent;
       }
       finally { busy = false; sync(); }
     });
@@ -190,10 +392,23 @@ document.addEventListener('DOMContentLoaded', async () => {
     await navigator.clipboard.writeText(element('paidNewCode').value);
     element('paidSessionStatus').textContent = 'Code copied. Save it in your password manager and clear your clipboard when finished.';
   });
+  element('paidCodeSaved').addEventListener('change', sync);
+  action('paidConfirmCode', async () => {
+    if (!element('paidCodeSaved').checked) {
+      throw new Error('Save the new code privately and confirm it is saved first; your old code stays valid until then.');
+    }
+    await api('recovery-code/confirm', { confirmRecoveryCode: true });
+    setPaidRecoveryCodeConfigured(true);
+    element('paidNewCode').value = '';
+    element('paidCodeOutput').hidden = true;
+    element('paidCodeSaved').checked = false;
+    await refresh();
+    element('paidSessionStatus').textContent = 'New recovery code confirmed; the previous code no longer works.';
+  });
   action('paidRestoreSession', async () => {
     const recoveryCode = element('paidRestoreCode').value.trim();
     if (!/^[A-Za-z0-9_-]{43}$/.test(recoveryCode)) throw new Error('Enter the complete 43-character recovery code.');
-    const cfToken = await acquireTurnstileToken('paid', 'turnstileContainerPaid');
+    const cfToken = await paidTurnstile();
     if (!cfToken) throw new Error('Security check failed; try again.');
     const restored = await api('restore-session', { restore: true, recoveryCode, cfToken });
     csrf = restored.csrf;
@@ -221,7 +436,7 @@ document.addEventListener('DOMContentLoaded', async () => {
     await refresh();
   });
   action('paidRequestRecoveryEmailBtn', async () => {
-    const cfToken = await acquireTurnstileToken('paid', 'turnstileContainerPaid');
+    const cfToken = await paidTurnstile();
     if (!cfToken) throw new Error('Security check failed; try again.');
     await api('recovery-email/request',
       { email: element('paidRequestRecoveryEmail').value.trim(), cfToken });
@@ -230,7 +445,7 @@ document.addEventListener('DOMContentLoaded', async () => {
   });
   async function redeemRecoveryEmailLink() {
     if (!recoveryEmailToken) return;
-    const cfToken = await acquireTurnstileToken('paid', 'turnstileContainerPaid');
+    const cfToken = await paidTurnstile();
     if (!cfToken) throw new Error('Security check failed; try again.');
     const result = await api('recovery-email/redeem', { token: recoveryEmailToken, cfToken });
     recoveryEmailToken = null;
@@ -253,11 +468,42 @@ document.addEventListener('DOMContentLoaded', async () => {
     }
     window.location.assign(url.href);
   }
+  element('paidPackConsent').addEventListener('change', sync);
+  action('paidBuyPack', async () => {
+    if (!config?.prepaid?.enabled) throw new Error('Prepaid credit packs are not enabled yet.');
+    if (!element('paidPackConsent').checked) {
+      throw new Error('Agree to the Terms and Privacy Policy before buying a pack.');
+    }
+    await session();
+    if (!element('paidCodeOutput').hidden && !element('paidCodeSaved').checked) {
+      throw new Error('Save your private recovery code and confirm it is saved, then click buy again.');
+    }
+    if (!element('paidCodeOutput').hidden) {
+      await api('recovery-code/confirm', { confirmRecoveryCode: true });
+      setPaidRecoveryCodeConfigured(true);
+      element('paidNewCode').value = '';
+      element('paidCodeOutput').hidden = true;
+      element('paidCodeSaved').checked = false;
+    }
+    const cfToken = await paidTurnstile();
+    if (!cfToken) throw new Error('Security check failed; try again.');
+    const pack = await api('pack', { consent: true,
+      consentVersion: config.prepaid.consentVersion, cfToken });
+    element('paidPackConsent').checked = false;
+    goToStripe(pack.url);
+  });
   action('paidSetup', async () => {
     if (!optIn.checked) throw new Error('Explicit consent required.');
     await session();
     if (!element('paidCodeOutput').hidden && !element('paidCodeSaved').checked) {
       throw new Error('Save your private recovery code and confirm it is saved, then click payment setup again.');
+    }
+    if (!element('paidCodeOutput').hidden) {
+      await api('recovery-code/confirm', { confirmRecoveryCode: true });
+      setPaidRecoveryCodeConfigured(true);
+      element('paidNewCode').value = '';
+      element('paidCodeOutput').hidden = true;
+      element('paidCodeSaved').checked = false;
     }
     const setup = await api('setup', consent());
     goToStripe(setup.url);
@@ -296,24 +542,50 @@ document.addEventListener('DOMContentLoaded', async () => {
   });
   try {
     config = await api('config');
-    panel.hidden = false;
     notice.textContent = config.reason;
-    element('paidTerms').textContent = config.consentText;
-    if (!config.enabled && !config.prepaid?.enabled) return;
+    const prepaidOnly = Boolean(config.prepaid?.enabled) && !config.enabled;
+    // Postpaid terms are never shown in prepaid mode (Brief G): set
+    // the visible terms before unhiding the panel.
+    element('paidTerms').textContent = prepaidOnly
+      ? config.prepaid.consentText : config.consentText;
+    element('paidTerms').hidden = prepaidOnly;
+    element('paidCheckTermsDetails').hidden = prepaidOnly;
+    optIn.closest('label').hidden = prepaidOnly;
+    if (config.prepaid?.enabled) {
+      element('paidPack').hidden = false;
+      element('paidPackTerms').textContent = config.prepaid.consentText;
+      element('paidPackSummary').textContent =
+        `USD ${(config.prepaid.packPriceCents / 100).toFixed(2)} = ${config.prepaid.creditsPerPack} credits · capture 1–2 credits · failed capture or screenshot refunded · USD ${(config.prepaid.capCents / 100).toFixed(2)} balance cap · losing the session and recovery methods loses access to the balance.`;
+      element('paidBuyPack').textContent =
+        `Buy ${config.prepaid.creditsPerPack} credits for USD ${(config.prepaid.packPriceCents / 100).toFixed(2)} with Stripe`;
+    }
+    paidCaptureEnabled = Boolean(config.prepaid?.enabled);
+    if (!revealPaidPanelIfEnabled(panel, config)) return;
+    sessionEnabled = true;
+    element('sessionUnavailable').hidden = true;
+    element('sessionControls').hidden = false;
+    element('sessionControls').disabled = false;
     optIn.disabled = !config.enabled;
     element('paidControls').hidden = false;
+    if (paidCaptureEnabled) updateNotepad();
+    if (prepaidOnly) {
+      for (const id of ['paidSetup', 'paidCap', 'paidSaveCap', 'paidSource',
+        'paidRun', 'paidRevoke', 'paidRecovery']) {
+        element(id).hidden = true;
+        const label = element(id).closest('label');
+        if (label) label.hidden = true;
+      }
+    }
     if (!config.enabled) {
       element('paidRates').textContent = 'Prepaid credit packs only; postpaid paid checks are disabled.';
       sync();
       try { await refresh(); }
       catch (error) { if (error.httpStatus !== 401) throw error; }
+      // No auto-redeem: a recovery link is used only via the
+      // explicit confirm button (or the dedicated /recover page).
       if (recoveryEmailToken) {
-        try { await redeemRecoveryEmailLink(); }
-        catch (error) {
-          element('paidSessionStatus').textContent = error.message === 'session_required_for_verification'
-            ? 'Sign in or restore your session first, then use the confirm button to finish verifying your recovery email.'
-            : 'That recovery link is invalid, expired or already used. Request a new one or use your recovery code.';
-        }
+        element('paidSessionStatus').textContent =
+          'Recovery link received. Use the confirm button to finish; nothing has been redeemed yet.';
         sync();
       }
       return;
@@ -329,12 +601,8 @@ document.addEventListener('DOMContentLoaded', async () => {
     try { await refresh(); }
     catch (error) { if (error.httpStatus !== 401) throw error; }
     if (recoveryEmailToken && config.prepaid?.enabled) {
-      try { await redeemRecoveryEmailLink(); }
-      catch (error) {
-        element('paidSessionStatus').textContent = error.message === 'session_required_for_verification'
-          ? 'Sign in or restore your session first, then use the confirm button to finish verifying your recovery email.'
-          : 'That recovery link is invalid, expired or already used. Request a new one or use your recovery code.';
-      }
+      element('paidSessionStatus').textContent =
+        'Recovery link received. Use the confirm button to finish; nothing has been redeemed yet.';
       sync();
     }
   } catch (error) {
@@ -342,6 +610,14 @@ document.addEventListener('DOMContentLoaded', async () => {
       error.httpStatus === 404 ? 'Paid infrastructure is staging-only. Free scans are unchanged.' : 'Paid infrastructure unavailable. Free scans are unchanged.';
     optIn.disabled = true;
     element('paidControls').hidden = true;
+    if (state !== 'legacy_frozen') {
+      sessionEnabled = false;
+      csrf = undefined;
+      element('sessionUnavailable').hidden = false;
+      element('sessionControls').hidden = true;
+      element('sessionControls').disabled = true;
+    }
+    sync();
   }
 });
 
@@ -350,7 +626,7 @@ const STATUS_LABEL = {
   found       : 'FOUND',
   not_found   : 'NOT FOUND',
   skipped     : 'SKIPPED',
-  deleted     : 'DELETED',
+  deleted     : 'SOURCE REPORTED DELETED/SUSPENDED',
   error       : 'ERROR',
   timeout     : 'TIMEOUT',
   unknown     : 'UNKNOWN',
@@ -366,17 +642,17 @@ const CATEGORY_SHORT = {
 
 const REASON_LABEL = {
   requires_authentication: 'Requires login — manual check needed',
-  datacenter_ip_blocked: 'IP blocked by platform — check via CF Worker',
-  blocked_http_403: 'HTTP 403 — access denied from server IP',
-  blocked_http_429: 'Rate-limited from server IP',
-  source_cooldown: 'Recently blocked from server IP — skipped briefly to avoid repeated requests',
-  title_blocked_pattern: 'CF/bot protection page detected',
-  body_blocked_pattern: 'CF/bot protection content detected',
+  datacenter_ip_blocked: "Blocked from PROBE's server — check this one by hand",
+  blocked_http_403: "The site refused PROBE's server (HTTP 403 — access denied)",
+  blocked_http_429: 'The site asked PROBE to slow down (HTTP 429 — rate-limited)',
+  source_cooldown: "Recently blocked from PROBE's server — skipped briefly to avoid repeated requests",
+  title_blocked_pattern: 'Bot-check page detected (Cloudflare or similar)',
+  body_blocked_pattern: 'Bot-check content detected (Cloudflare or similar)',
   client_side_check_pending: 'Server skipped — browser will verify directly',
   username_format_incompatible: 'Username format not valid for this platform',
   probe_timeout: 'Site did not respond within 15 seconds',
   body_guard_username_match: 'Username matched on page',
-  body_guard_no_username_match: 'Profile loaded but username was not confirmed',
+  body_guard_no_username_match: 'Username was not detected in the response',
   site_positive_message: 'Site-specific positive signal matched',
   site_positive_message_missing: 'Required profile signal absent - cannot confirm account',
   site_positive_message_missing_incomplete_body: 'Response ended before the profile signal could be confirmed',
@@ -392,18 +668,22 @@ const REASON_LABEL = {
   redirect_bot_challenge: 'Redirected to a bot-check page',
   body_authentication_required: 'Page requires authentication - account existence is unclear',
   body_rate_limited: 'Page reports rate limiting',
-  site_auth_redirect_found: 'Source-specific login redirect confirms the account',
-  site_auth_redirect_not_found: 'Source-specific login redirect confirms the account is missing',
-  adapter_json_positive: 'Source-specific JSON account-present evidence matched',
-  adapter_json_negative: 'Source-specific JSON account-missing evidence matched',
-  adapter_predicate_conflict: 'Conflicting JSON account evidence',
-  adapter_json_inconclusive: 'JSON response did not establish whether the account exists',
-  adapter_json_invalid: 'Source returned incomplete or invalid JSON',
-  adapter_head_without_body_evidence: 'Header-only response did not provide account evidence',
-  adapter_head_expected_status: 'Header-only response matched the verified source status',
-  adapter_head_status_unexpected: 'Header-only response did not match the verified source status',
+  site_auth_redirect_found: 'Source-specific login redirect treated as an account-present signal',
+  site_auth_redirect_not_found: 'Source-specific login redirect treated as an account-missing signal',
+  control_probe_also_found: 'A made-up username also appeared present on this source, so this result could not be confirmed — manual check needed',
+  adapter_json_positive: "The site's data feed showed the account exists (JSON evidence matched)",
+  adapter_json_negative: "The site's data feed showed the account does not exist (JSON evidence matched)",
+  adapter_predicate_conflict: "Conflicting evidence in the site's data feed (JSON)",
+  adapter_json_inconclusive: "The site's data feed did not show whether the account exists (JSON inconclusive)",
+  adapter_json_invalid: 'The site returned incomplete or invalid data (JSON)',
+  adapter_head_without_body_evidence: 'Header-only reply gave no evidence about the account',
+  adapter_head_expected_status: 'Header-only reply matched the verified status for this site',
+  adapter_head_status_unexpected: 'Header-only reply did not match the verified status for this site',
   invalid_source_request: 'Source request configuration could not be used',
-  skip_body_check_enabled: 'Direct profile response accepted',
+  site_expected_status: 'Expected status matched; no missing or blocked pattern was reported',
+  site_status_code_200: 'HTTP 200 matched; no missing or blocked pattern was reported',
+  site_redirect_found: 'Source-specific redirect treated as an account-present signal',
+  skip_body_check_enabled: 'HTTP 200 matched; username body check was skipped',
   username_present_in_body: 'Username explicitly present in page content',
   username_missing_in_body: 'Username missing from expected page content',
   title_not_found_pattern: 'Page title indicates account not found',
@@ -411,12 +691,12 @@ const REASON_LABEL = {
   body_deleted_pattern: 'Page content indicates a deleted or suspended account',
   redirect_auth_login: 'Redirected to login or auth flow',
   redirect_reachable: 'Profile URL remained reachable after redirect',
-  title_blocked_pattern: 'Challenge or bot-check page detected',
-  body_blocked_pattern: 'Bot-protection content detected',
+  title_blocked_pattern: 'Bot-check page detected (Cloudflare or similar)',
+  body_blocked_pattern: 'Bot-check content detected (Cloudflare or similar)',
   browser_fallback: 'Resolved after browser rendering',
   site_specific_not_found_status: 'Site returned a known not-found status',
-  http_404: 'Profile returned HTTP 404',
-  http_410: 'Profile returned HTTP 410',
+  http_404: 'Profile page not found (HTTP 404)',
+  http_410: 'Profile page gone (HTTP 410)',
   site_error_message: 'Site-specific missing-account message matched',
   request_timeout: 'Request timed out',
   request_error: 'Request failed',
@@ -427,8 +707,8 @@ const REASON_LABEL = {
   domain_mx_present: 'Mail exchange records were found for this domain',
   domain_mx_missing: 'No mail exchange records were detected for this domain',
   manual_breach_lookup: 'Open a breach search for this email',
-  manual_search_pivot: 'Open a web-search pivot for this email',
-  manual_intel_pivot: 'Open deeper investigation pivot',
+  manual_search_pivot: 'Open a web search for this email (search pivot)',
+  manual_intel_pivot: 'Open a deeper investigation link (intel pivot)',
   hibp_page_pwned: 'Breach page indicates exposure',
   hibp_page_no_pwnage: 'Breach page indicates no known pwnage',
   hibp_page_inconclusive: 'Breach page could not be classified automatically',
@@ -466,6 +746,7 @@ let evtSource     = null; // kept for cancelScan compat — not used in static m
 let activeFilter  = 'all';
 let foundOnly     = true;
 let scanActive    = false;
+let scanTotal     = 0;
 let foundInsertIdx = 0;   // grid insertion cursor for found/deleted cards
 let manualOpen    = false;
 let currentMode   = 'username'; // 'username' | 'email' | 'phone' | 'domain'
@@ -474,6 +755,48 @@ let quickCheckAbort = null;
 let caseEvents = [];
 let pinnedItems = [];       // cards pinned to case notepad
 let captures    = {};       // { [url]: { metadata, screenshot, mimeType } }
+let currentCaseId = null;
+let caseStorageWarning = '';
+let analystState = { analystVersion: 3, requirement: null, actions: [], ach: emptyAchState(),
+  caseHandling: null, caseHandlingNote: '', clusters: [], nextProbeTasks: [],
+  nextProbeDismissals: [], clusterSuggestionDismissals: [], pivotLeadReviews: [] };
+let analystBaselineRequirement = null;
+let analystBaselineAch = null;
+let analystBaselineState = null;
+let analystCorruptRaw = null;
+
+function localId(prefix = 'local') {
+  try {
+    if (globalThis.crypto && typeof globalThis.crypto.randomUUID === 'function') {
+      return `${prefix}-${globalThis.crypto.randomUUID()}`;
+    }
+  } catch (_) {}
+  return `${prefix}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
+}
+
+function ensureCurrentCaseId() {
+  if (!currentCaseId) {
+    try { currentCaseId = localStorage.getItem('probe_case_id') || localId('case'); }
+    catch (_) { currentCaseId = localId('case'); }
+  }
+  try { localStorage.setItem('probe_case_id', currentCaseId); } catch (_) {}
+  return currentCaseId;
+}
+
+function ensurePinId(pin) {
+  if (!pin.localId) pin.localId = localId('pin');
+  return pin.localId;
+}
+
+function showCaseWarning(message) {
+  caseStorageWarning = String(message || '');
+  const warning = typeof $ === 'function' ? $('npCaseWarning') : null;
+  if (warning) {
+    warning.textContent = caseStorageWarning === 'Not saved in this browser — export your case bundle.'
+      ? 'Not saved in this browser — export your case file (case bundle).' : caseStorageWarning;
+    warning.style.display = caseStorageWarning ? '' : 'none';
+  }
+}
 
 /* Pin + capture persistence (IndexedDB, client-side only). */
 const PIN_RETENTION_DAYS = 90;
@@ -518,19 +841,65 @@ const pinStore = (() => {
       t.onabort = () => reject(t.error);
     });
   }
-  const pinKey = pin => pin.url || pin.id || (pin.id = `pin-${Date.now()}-${Math.random().toString(36).slice(2)}`);
+  const pinKey = pin => {
+    if (typeof ensurePinId === 'function') ensurePinId(pin);
+    else if (!pin.localId) pin.localId = `pin-${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
+    pin.key = pin.localId;
+    return pin.key;
+  };
   return {
     async putPin(pin) {
-      try { await tx('pins', 'readwrite', st => st.put({ ...pin, key: pinKey(pin), pinnedAt: pin.pinnedAt || Date.now() })); } catch (_) {}
+      if (typeof ensurePinId === 'function') ensurePinId(pin);
+      else if (!pin.localId) pin.localId = `pin-${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
+      try {
+        await tx('pins', 'readwrite', st => st.put({ ...pin, key: pinKey(pin), pinnedAt: pin.pinnedAt || Date.now() }));
+        return { ok: true };
+      } catch (error) {
+        caseStorageWarning = 'Not saved in this browser — export your case file (case bundle).';
+        showCaseWarning(caseStorageWarning);
+        return { ok: false, error };
+      }
     },
     async deletePin(pin) {
-      try { await tx('pins', 'readwrite', st => st.delete(pin.url || pin.id)); } catch (_) {}
+      try {
+        await tx('pins', 'readwrite', st => st.delete(pin.key || pin.localId || pin.id));
+        return { ok: true };
+      } catch (error) {
+        caseStorageWarning = 'Not saved in this browser — export your case file (case bundle).';
+        showCaseWarning(caseStorageWarning);
+        return { ok: false, error };
+      }
+    },
+    async migrateLegacyPin(pin) {
+      ensurePinId(pin);
+      pin.key = pin.localId;
+      try {
+        await tx('pins', 'readwrite', st => {
+          if (pin.legacyKey && pin.legacyKey !== pin.localId) st.delete(pin.legacyKey);
+          st.put({ ...pin, key: pin.localId, pinnedAt: pin.pinnedAt || Date.now() });
+        });
+        return { ok: true };
+      } catch (error) {
+        showCaseWarning('Not saved in this browser — export your case file (case bundle).');
+        return { ok: false, error };
+      }
     },
     async putCapture(url, capture, onTooLarge) {
+      ensureCurrentCaseId();
+      if (!capture.captureId) capture.captureId = localId('capture');
       try {
         const record = { url, metadata: capture.metadata || {}, mimeType: capture.mimeType || '',
+          captureId: capture.captureId,
           capturedAt: Date.parse(capture.metadata?.capturedAt) || Date.now(),
           screenshot: capture.screenshot || '', screenshotEvicted: !!capture.screenshotEvicted };
+          const recordMime = safeImageMime(record.mimeType);
+          if (!recordMime) record.mimeType = '';
+          if (record.screenshot && (!recordMime || !validBase64(record.screenshot))) {
+            record.screenshot = '';
+            record.screenshotEvicted = true;
+            capture.screenshot = '';
+            capture.screenshotEvicted = true;
+          }
         if (record.screenshot.length > CAPTURE_PER_ITEM_CAP_BYTES) {
           record.screenshot = ''; record.screenshotEvicted = true;
           if (onTooLarge) onTooLarge();
@@ -550,9 +919,18 @@ const pinStore = (() => {
             record.screenshot = ''; record.screenshotEvicted = true; record.bytes = captureBytes(record);
             await tx('captures', 'readwrite', st => st.put(record));
             if (onTooLarge) onTooLarge();
-          } else throw e;
+            capture.screenshot = '';
+            capture.screenshotEvicted = true;
+              caseStorageWarning = 'Not saved in this browser — export your case file (case bundle).';
+              showCaseWarning(caseStorageWarning);
+              return { ok: true, screenshotEvicted: true };
+            } else throw e;
         }
+        return { ok: true, screenshotEvicted: record.screenshotEvicted };
       } catch (_) { /* persistence failure never fails a capture */ }
+        caseStorageWarning = 'Not saved in this browser — export your case file (case bundle).';
+        showCaseWarning(caseStorageWarning);
+        return { ok: false, screenshotEvicted: !!capture.screenshotEvicted };
     },
     async deleteCapture(url) {
       try { await tx('captures', 'readwrite', st => st.delete(url)); } catch (_) {}
@@ -575,11 +953,43 @@ const pinStore = (() => {
 async function restorePins() {
   try {
     const { pins, captures: caps } = await pinStore.loadAll();
-    if (pins.length && !pinnedItems.length) pinnedItems = pins;
-    for (const c of caps) captures[c.url] = { metadata: c.metadata, screenshot: c.screenshot,
-      mimeType: c.mimeType, screenshotEvicted: c.screenshotEvicted };
+    for (const pin of pins) {
+      const legacyKey = pin.key && pin.key !== pin.localId ? pin.key : null;
+      pin.legacyKey = legacyKey;
+      if (typeof pin.confidence === 'number') {
+        pin.confidenceKind = 'uncalibrated_evidence_strength_bucket';
+      }
+      if (typeof pin.provenance?.decision?.confidence === 'number') {
+        pin.provenance.decision.confidenceKind = 'uncalibrated_evidence_strength_bucket';
+      }
+      if (typeof ensurePinId === 'function') ensurePinId(pin);
+      else if (!pin.localId) pin.localId = `pin-${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
+      pin.key = pin.localId;
+      if (typeof sanitiseAnalystClusterRef === 'function') {
+        pin.analystCluster = sanitiseAnalystClusterRef(pin.analystCluster);
+      }
+      if (typeof sanitiseAnalystHandling === 'function') {
+        pin.analystHandling = sanitiseAnalystHandling(pin.analystHandling);
+        pin.analystHandlingNote = pin.analystHandling === 'share_with_conditions'
+          && typeof pin.analystHandlingNote === 'string'
+          ? stripControls(pin.analystHandlingNote, 500).trim().slice(0, 500) : '';
+      }
+      if (!pinnedItems.some(existing => existing.localId === pin.localId)) pinnedItems.push(pin);
+      await pinStore.migrateLegacyPin(pin);
+    }
+    for (const c of caps) {
+      const captureId = c.captureId || localId('capture');
+      captures[c.url] = {
+      metadata: c.metadata || {}, screenshot: c.screenshot || '', mimeType: c.mimeType || '',
+      captureId, screenshotEvicted: !!c.screenshotEvicted,
+      capturedAt: c.capturedAt || null,
+      };
+      if (!c.captureId) pinStore.putCapture(c.url, captures[c.url]);
+    }
     updateNotepad();
-  } catch (_) { /* in-memory fallback */ }
+  } catch (_) {
+    showCaseWarning('Saved items and page copies (pins and captures) could not be restored. Browser storage may be unavailable.');
+  }
 }
 document.addEventListener('DOMContentLoaded', restorePins);
 
@@ -587,13 +997,14 @@ let lastScannedTarget = ''; // current dork panel target
 let activeDorkEngine  = 'google'; // active tab in dork panel
 let activePivotMode = 'email';
 let dorkResults = [];
+let dorkProvider = '';
 const dorkResultsCache = new Map();
 let dorkSearchGeneration = 0;
 let activeStatusFilter = null; // null = no filter, else a status string
 
 /* ── Turnstile state ─────────────────────────────────────────────────── */
 const TURNSTILE_SITEKEY = '0x4AAAAAADFTcr011fUWBkXS';
-const TURNSTILE_ACTIONS = { scan: 'scan', contact: 'contact', report: 'report', aux: 'aux' };
+const TURNSTILE_ACTIONS = { scan: 'scan', contact: 'contact', report: 'report', paid: 'paid', paidSession: 'paid', aux: 'aux' };
 let turnstileSitekeyPromise;
 
 function loadTurnstileSitekey() {
@@ -617,13 +1028,14 @@ function loadTurnstileSitekey() {
 }
 
 // Per-surface widget state: token from the callback, widget handle (for
-// reset()), and whether it's been mounted yet.
+// reset()), mount/error status, and the shared in-flight token wait.
 const _ts = {
-  scan   : { token: null, widgetId: null, rendered: false },
-  contact: { token: null, widgetId: null, rendered: false },
-  report : { token: null, widgetId: null, rendered: false },
-  paid   : { token: null, widgetId: null, rendered: false },
-  aux    : { token: null, widgetId: null, rendered: false },
+  scan   : { token: null, widgetId: null, rendered: false, error: false, inFlight: null },
+  contact: { token: null, widgetId: null, rendered: false, error: false, inFlight: null },
+  report : { token: null, widgetId: null, rendered: false, error: false, inFlight: null },
+  paid   : { token: null, widgetId: null, rendered: false, error: false, inFlight: null },
+  paidSession: { token: null, widgetId: null, rendered: false, error: false, inFlight: null },
+  aux    : { token: null, widgetId: null, rendered: false, error: false, inFlight: null },
 };
 
 // Mounts the widget for `surface` ('scan' | 'contact' | 'report') into
@@ -642,43 +1054,74 @@ function mountTurnstile(surface, containerId, sitekey) {
   if (state.rendered) return;
   const container = document.getElementById(containerId);
   if (!container || !window.turnstile) return;
-  state.rendered = true;
   state.widgetId = window.turnstile.render(container, {
     sitekey             : sitekey,
     action              : TURNSTILE_ACTIONS[surface] || surface,
     callback            : (token) => { state.token = token; },
     'expired-callback'  : ()      => { state.token = null; },
-    'error-callback'    : (code)  => { console.error(`[turnstile] widget error on "${surface}":`, code); state.token = null; },
+    'error-callback'    : (code)  => { console.error(`[turnstile] widget error on "${surface}":`, code); state.token = null; state.error = true; },
     appearance          : 'interaction-only',
     theme               : 'light',
     size                : surface === 'scan' ? 'normal' : 'flexible',
   });
+  if (state.widgetId == null) throw new Error('Turnstile did not return a widget ID');
+  state.rendered = true;
 }
 
 // Ensures window.turnstile is loaded, mounts (if needed) the widget for
-// `surface`, waits briefly for a token — giving the user time to complete
+// `surface`, waits up to 60 seconds for a token — giving the user time to complete
 // an interactive challenge if Cloudflare decides to show one — then
-// returns it, resetting the widget so a fresh token is ready next time.
-async function acquireTurnstileToken(surface, containerId) {
-  for (let i = 0; i < 20 && !window.turnstile; i++) {
-    await new Promise(r => setTimeout(r, 100));
-  }
+// returns it. Overlapping waits share the challenge; the next attempt resets it.
+function acquireTurnstileToken(surface, containerId) {
   const state = _ts[surface];
+  if (state.inFlight) return state.inFlight;
+  state.error = false;
   const container = document.getElementById(containerId);
-  container?.classList.add('turnstile-active');
-  if (state.rendered && window.turnstile && state.widgetId !== null) {
+  state.inFlight = (async () => {
+    let polls = 0;
+    const deadline = Date.now() + 60000;
+    const loadDeadline = Date.now() + 10000;
+    container?.classList.add('turnstile-active');
+    container?.scrollIntoView?.({ behavior: 'smooth', block: 'center' });
+    const sitekeyPromise = loadTurnstileSitekey();
+    while (polls < 100 && Date.now() < loadDeadline && !window.turnstile) {
+      await new Promise(r => setTimeout(r, 100));
+      polls++;
+    }
+    if (!window.turnstile || !container) return '';
+    if (state.rendered && window.turnstile && state.widgetId !== null) {
+      state.token = null;
+      window.turnstile.reset(state.widgetId);
+    } else {
+      const sitekey = await sitekeyPromise;
+      if (Date.now() >= deadline) return '';
+      mountTurnstile(surface, containerId, sitekey);
+    }
+    if (!state.rendered) return '';
+    while (polls < 600 && Date.now() < deadline && !state.token && !state.error) {
+      await new Promise(r => setTimeout(r, 100));
+      polls++;
+    }
+    return state.error ? '' : state.token || '';
+  })().catch(error => {
+    console.error(`[turnstile] unable to mount or reset widget on "${surface}":`, error);
+    return '';
+  }).then(token => {
+    if (!token && state.rendered && state.widgetId !== null) {
+      try { window.turnstile?.reset(state.widgetId); } catch (_) {
+        try { window.turnstile?.remove(state.widgetId); } catch (_) {}
+        state.widgetId = null;
+        state.rendered = false;
+      }
+    }
+    return token;
+  }).finally(() => {
     state.token = null;
-    try { window.turnstile.reset(state.widgetId); } catch (_) {}
-  } else {
-    mountTurnstile(surface, containerId, await loadTurnstileSitekey());
-  }
-  for (let i = 0; i < 150 && !state.token; i++) {
-    await new Promise(r => setTimeout(r, 100));
-  }
-  const token = state.token || '';
-  state.token = null;
-  container?.classList.remove('turnstile-active');
-  return token;
+    state.error = false;
+    container?.classList.remove('turnstile-active');
+    state.inFlight = null;
+  });
+  return state.inFlight;
 }
 /* ── DOM refs ────────────────────────────────────────────────────────── */
 const $  = (id) => document.getElementById(id);
@@ -700,6 +1143,9 @@ const statBlocked       = $('statBlocked');
 const statNotFound      = $('statNotFound');
 const statSkipped       = $('statSkipped');
 const statError         = $('statError');
+const statUnknown       = $('statUnknown');
+const statAuthRequired  = $('statAuthRequired');
+const statOther         = $('statOther');
 const resultsGrid       = $('resultsGrid');
 const foundOnlyToggle   = $('foundOnlyToggle');
 const platformsGrid     = $('platformsGrid');
@@ -725,7 +1171,8 @@ function setResearchOpen(open) {
 
 function statusBadgeHtml(status) {
   const label = STATUS_LABEL[status] || String(status || 'unknown').toUpperCase();
-  return `<span class="status-badge ${escHtml(status || 'unknown')}" role="img" aria-label="${escHtml(label)}" title="${escHtml(label)}">${escHtml(label)}</span>`;
+  const help = status === 'deleted' ? 'The source page reported deleted or suspended at check time; this is not proof of deletion.' : label;
+  return `<span class="status-badge ${escHtml(status || 'unknown')}" role="img" aria-label="${escHtml(help)}" title="${escHtml(help)}">${escHtml(label)}</span>`;
 }
 
 function categoryBadgeHtml(category = 'misc') {
@@ -748,81 +1195,45 @@ function setScanAction(done) {
 const dorkTabs          = $('dorkTabs');
 const dorkResultsList   = $('dorkResultsList');
 const dorkStatus        = $('dorkStatus');
+const dorkSearchBtn     = $('dorkSearchBtn');
 const searchHint        = $('searchHint');
 
-/* ── Security helpers ────────────────────────────────────────────────── */
-function escHtml(str) {
-  return String(str)
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;')
-    .replace(/'/g, '&#39;');
-}
-
-function safeUrl(url) {
-  try {
-    const u = new URL(url);
-    return (u.protocol === 'https:' || u.protocol === 'http:') ? url : '#';
-  } catch (_) { return '#'; }
-}
-
-function sanitizeRichHtml(html) {
-  const template = document.createElement('template');
-  template.innerHTML = String(html || '');
-  const allowed = new Set(['B', 'STRONG', 'U', 'UL', 'OL', 'LI', 'BR', 'DIV', 'P']);
-  [...template.content.querySelectorAll('*')].forEach(element => {
-    if (!allowed.has(element.tagName)) {
-      element.replaceWith(...element.childNodes);
-      return;
-    }
-    [...element.attributes].forEach(attribute => element.removeAttribute(attribute.name));
-  });
-  return template.innerHTML;
-}
-
-/* ── Validation ──────────────────────────────────────────────────────── */
-function validateUsername(val) {
-  if (!val)                   return 'Please enter a username.';
-  if (val.length > 50)        return 'Username must be 50 characters or fewer.';
-  if (!/^[a-zA-Z0-9._\-]+$/.test(val)) return 'Username may only contain letters, numbers, dots, hyphens, and underscores.';
-  return null;
-}
-function validateName(val) {
-  if (!val || val.trim().length < 2) return 'Please enter a full name.';
-  if (val.trim().length > 80)        return 'Name must be 80 characters or fewer.';
-  if (!/^[a-zA-Z][a-zA-Z '\-.]+$/.test(val.trim())) return 'Name may only contain letters, spaces, hyphens, apostrophes, and dots.';
-  return null;
-}
-
-function validateEmail(val) {
-  if (!val) return 'Please enter an email address.';
-  if (val.length > 254) return 'Email must be 254 characters or fewer.';
-  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(val.trim())) return 'Please enter a valid email address.';
-  return null;
-}
-
-function validatePhone(val) {
-  if (!val) return 'Please enter a phone number.';
-  const normalized = String(val).replace(/[\s().-]/g, '');
-  if (!/^\+?[0-9]{7,15}$/.test(normalized)) {
-    return 'Use a valid phone format (7-15 digits, optional leading +).';
+function saveCaseNotes(html) {
+  const saved = sanitizeRichHtml(html);
+  if (saved === null) {
+    showCaseWarning('Notes exceed 100 KiB after formatting and were not saved in this browser. Export your case file (case bundle) or shorten the notes.');
+    return false;
   }
-  return null;
-}
-
-function validateDomain(val) {
-  if (!val) return 'Please enter a domain.';
-  const cleaned = String(val).trim().toLowerCase().replace(/^https?:\/\//, '').split('/')[0];
-  if (cleaned.length > 253) return 'Domain must be 253 characters or fewer.';
-  if (!/^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/.test(cleaned)) {
-    return 'Use a valid domain like example.com.';
+  const previous = localStorage.getItem('probe_case_content');
+  if (previous && sanitizeRichHtml(previous) === null &&
+      !window.confirm('Previously saved notes exceed 100 KiB and could not be loaded. Replace those saved notes with the current editor contents? The previous notes will be lost. Cancel to keep them.')) {
+    showCaseWarning('Previously saved oversized notes are preserved. Current notes were not saved. Export the current case file (case bundle) before leaving.');
+    return false;
   }
-  return null;
+  localStorage.setItem('probe_case_content', saved);
+  return true;
 }
 
-function humanizeReasons(reasonCodes = []) {
-  return reasonCodes.map(code => REASON_LABEL[code] || code.replace(/_/g, ' '));
+function humanizeReasons(reasonCodes = [], status) {
+  return reasonCodes.map(code => code === 'site_positive_message' && status !== 'found'
+    ? 'Required account-present marker was not found'
+    : REASON_LABEL[code] || code.replace(/_/g, ' '));
+}
+
+const STATUS_EVIDENCE_NOTE = "Evidence concerns this source's status only. It does not show that accounts belong to the same person.";
+const STATUS_BUCKET_NOTE = 'Numeric confidence values are uncalibrated evidence-strength buckets, not probabilities.';
+
+function statusEvidenceStrength(result) {
+  const reasons = Array.isArray(result.reasonCodes) ? result.reasonCodes : [];
+  if (result.status === 'unknown' || result.status === 'skipped' || result.status === 'error') return 'Cannot decide';
+  if (reasons.some(code => ['site_auth_redirect_found', 'site_auth_redirect_not_found', 'site_redirect_found'].includes(code))) return 'Redirect signal';
+  if (result.status === 'found') {
+    if (reasons.includes('site_expected_status')) return 'Expected-status signal';
+    if (reasons.some(code => ['site_status_code_200', 'skip_body_check_enabled', 'adapter_head_expected_status'].includes(code))) return 'Status-only signal';
+    if (reasons.some(code => ['site_positive_message', 'adapter_json_positive', 'username_present_in_body',
+      'body_guard_username_match', 'engine_json_identity_match', 'engine_exact_member_link'].includes(code))) return 'Positive account signal';
+  }
+  return 'See reasons';
 }
 
 function pushCaseEvent(message, kind = 'info') {
@@ -842,21 +1253,25 @@ function renderEvidenceForResult(index) {
   if (!evidencePanel) return;
   const r = results[index];
   if (!r) {
-    evidencePanel.textContent = 'Select a result card to inspect evidence.';
+    evidencePanel.textContent = 'Select a result card to see the evidence behind it.';
     return;
   }
 
-  const reasons = humanizeReasons(Array.isArray(r.reasonCodes) ? r.reasonCodes : []);
+  const reasons = humanizeReasons(Array.isArray(r.reasonCodes) ? r.reasonCodes : [], r.status);
   if (r.formatReason) reasons.push(r.formatReason);
   const lines = [
     `Source: ${r.name}`,
-    `Status: ${r.status}`,
+    `Result (status): ${r.status}`,
+    ...(typeof r.confidence === 'number' ? [
+      `Status evidence: ${statusEvidenceStrength(r)}`,
+      STATUS_EVIDENCE_NOTE,
+    ] : []),
     `URL: ${r.url || ''}`,
-    `Reason(s): ${reasons.join(' | ') || 'n/a'}`,
+    `Why (reasons): ${reasons.join(' | ') || 'n/a'}`,
     `Checked: ${r.evidence && r.evidence.checkedAt ? r.evidence.checkedAt : 'n/a'}`,
-    `Method: ${r.evidence && r.evidence.method ? r.evidence.method : 'n/a'}`,
-    `HTTP: ${r.evidence && typeof r.evidence.statusCode !== 'undefined' ? r.evidence.statusCode : 'n/a'}`,
-    `Body Hash: ${r.evidence && r.evidence.bodyHash ? r.evidence.bodyHash : 'n/a'}`,
+    `How it was checked (method): ${r.evidence && r.evidence.method ? r.evidence.method : 'n/a'}`,
+    `Site response code (HTTP): ${r.evidence && typeof r.evidence.statusCode !== 'undefined' ? r.evidence.statusCode : 'n/a'}`,
+    `Page fingerprint (body hash): ${r.evidence && r.evidence.bodyHash ? r.evidence.bodyHash : 'n/a'}`,
   ];
   evidencePanel.textContent = lines.join('\n');
 }
@@ -896,10 +1311,12 @@ function queueQuickCheck(_username) {
 /* fetchPinMeta — call /api/link-preview to resolve og:image for pinned URLs */
 function fetchPinMeta(idx) {
   const p = pinnedItems[idx];
-  if (!p || !p.url || captures[p.url]) return;
+  if (!p || !p.url || captures[p.url] || p.imported || p.captureId) return;
+  p.metaFetchPending = true;
   fetch(`/api/link-preview?url=${encodeURIComponent(p.url)}`)
     .then(r => r.ok ? r.json() : null)
     .then(data => {
+      if (!pinnedItems.includes(p) || captures[p.url]?.captureId || p.captureId || p.imported) return;
       // Store result (image may be null) — either way clears the loading state
       captures[p.url] = {
         metadata: data && data.image ? { ogImage: data.image } : {},
@@ -909,6 +1326,7 @@ function fetchPinMeta(idx) {
       updateNotepad();
     })
     .catch(() => {
+      if (captures[p.url]?.captureId || p.captureId || p.imported) return;
       captures[p.url] = { metadata: {}, screenshot: '', mimeType: '' };
       updateNotepad();
     });
@@ -931,8 +1349,8 @@ function makeDraggable(panel, handle) {
   });
   document.addEventListener('mousemove', (e) => {
     if (!dragging) return;
-    panel.style.left = Math.max(0, e.clientX - ox) + 'px';
-    panel.style.top  = Math.max(0, e.clientY - oy) + 'px';
+    panel.style.left = Math.max(0, Math.min(window.innerWidth - panel.offsetWidth, e.clientX - ox)) + 'px';
+    panel.style.top  = Math.max(0, Math.min(window.innerHeight - panel.offsetHeight, e.clientY - oy)) + 'px';
   });
   document.addEventListener('mouseup', () => { dragging = false; });
 }
@@ -940,14 +1358,16 @@ function makeDraggable(panel, handle) {
 function updateDorkPanel(target) {
   lastScannedTarget = target || '';
   const tabs = $('dorkTabs');
+  if (dorkSearchBtn) dorkSearchBtn.disabled = !lastScannedTarget;
   if (target) {
     if (tabs) tabs.querySelectorAll('.dork-tab').forEach(b => b.disabled = false);
-    dorkStatus.textContent = `Ready to search ${target}`;
+    dorkStatus.textContent = `Ready to search ${target}. Click Search web to continue.`;
   } else {
     if (tabs) tabs.querySelectorAll('.dork-tab').forEach(b => b.disabled = true);
-    dorkStatus.textContent = 'Awaiting scan…';
+    dorkStatus.textContent = 'Run a scan to choose a username.';
   }
   renderPivotSources();
+  if (typeof renderNextProbe === 'function') renderNextProbe();
 }
 
 function togglePin(r, btn) {
@@ -960,10 +1380,33 @@ function togglePin(r, btn) {
     }
     btn.classList.remove('pinned');
   } else {
-    pinnedItems.push({ name: r.name, url: r.url || '', status: r.status, category: r.category || '',
+    const pinCaseId = (typeof ensureCurrentCaseId === 'function')
+      ? ensureCurrentCaseId()
+      : (typeof currentCaseId === 'string' && currentCaseId
+        ? currentCaseId
+        : `case-${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`);
+    const pinProvenance = r.provenance && typeof r.provenance === 'object'
+      ? { ...r.provenance, caseId: pinCaseId,
+        ...(r.provenance.decision && typeof r.provenance.decision === 'object'
+          ? { decision: { ...r.provenance.decision } } : {}) }
+      : null;
+    if (typeof pinProvenance?.decision?.confidence === 'number') {
+      pinProvenance.decision.confidenceKind = 'uncalibrated_evidence_strength_bucket';
+    }
+    const pin = { name: r.name, url: r.url || '', status: r.status, category: r.category || '',
       sourceId: r.sourceId || null,
-      username: r.username || lastScannedTarget || (usernameInput ? usernameInput.value.trim() : '') });
-    pinStore.putPin(pinnedItems[pinnedItems.length - 1]);
+      profile: r.profile || null, evidence: r.evidence || null, provenance: pinProvenance,
+      caseId: pinCaseId, captureId: r.captureId || null, confidence: r.confidence,
+      confidenceKind: typeof r.confidence === 'number' ? 'uncalibrated_evidence_strength_bucket' : undefined,
+      enrichment: r.enrichment || null,
+      reasonCodes: r.reasonCodes, statusCode: r.statusCode, detectionMethod: r.detectionMethod,
+      displayName: r.displayName, resolvedBy: r.resolvedBy, verificationLabel: r.verificationLabel,
+      username: lastScannedTarget || (usernameInput ? usernameInput.value.trim() : ''),
+      analystCluster: null, analystHandling: null, analystHandlingNote: '' };
+    if (typeof ensurePinId === 'function') ensurePinId(pin);
+    else if (!pin.localId) pin.localId = `pin-${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
+    pinnedItems.push(pin);
+    pinStore.putPin(pin);
     btn.classList.add('pinned');
     // Auto-fetch metadata for newly pinned item
     if (r.url) fetchPinMeta(pinnedItems.length - 1);
@@ -971,58 +1414,914 @@ function togglePin(r, btn) {
   updateNotepad();
 }
 
+function paidCaptureControlsHtml(idx) {
+  if (!paidCaptureEnabled) return '';
+  return `
+    ${paidRecoveryCodeConfigured ? '' : `<span>${paidRecoveryPrompt}</span>`}
+    <button class="np-capture-meta" data-capture-idx="${idx}" ${paidRecoveryCodeConfigured ? '' : 'disabled'}>Capture metadata paid (1–2 credits)</button>
+    <button class="np-capture-shot" data-capture-idx="${idx}" ${paidRecoveryCodeConfigured ? '' : 'disabled'}>Screenshot page (2 credits)</button>
+    <label class="np-read-limit">Paid read limit
+      <select class="np-read-limit-select" data-capture-idx="${idx}">
+        <option value="until-decision" selected>Read until found (up to 10 MiB)</option>
+        <option value="512k">512 KiB</option>
+        <option value="1m">1 MiB</option>
+        <option value="5m">5 MiB</option>
+      </select>
+    </label>`;
+}
+
+function renderNextProbe() {
+    const list = $('npNextProbeList');
+    const tasksEl = $('npNextProbeTasks');
+    const dismissalsEl = $('npNextProbeDismissals');
+    if (!list || typeof analystState === 'undefined') return;
+    const username = (typeof lastScannedTarget !== 'undefined' && lastScannedTarget)
+      || ($('usernameInput') || {}).value || '';
+    const computed = computeNextProbeRecommendations({
+      results: typeof results !== 'undefined' ? results : [],
+      manualResults: typeof manualResults !== 'undefined' ? manualResults : [],
+      pins: pinnedItems, analystState, username,
+    });
+    const hasScan = Boolean((typeof lastScannedTarget !== 'undefined' && lastScannedTarget)
+      || (typeof results !== 'undefined' && results.length)
+      || (typeof manualResults !== 'undefined' && manualResults.length));
+    if (!hasScan) list.innerHTML = '<p class="np-empty">Run a scan to see suggested next checks.</p>';
+    else if (!computed.totalCandidates) list.innerHTML = '<p class="np-empty">No unchecked, manual-check, or undecided sources remain from the current scan.</p>';
+    else {
+      list.innerHTML = `${computed.totalCandidates > 10
+        ? `<p class="np-analyst-note">Showing 10 of ${computed.totalCandidates} candidates.</p>` : ''}
+        ${computed.recommendations.map((item, index) => {
+          const href = item.url ? safeUrl(item.url) : '#';
+          const link = href !== '#' ? `<a href="${escHtml(href)}" target="_blank" rel="noopener noreferrer">Open source</a>` : '';
+          const candidateLabel = `${item.name}${username ? ` @${normaliseProbeUsername(username)}` : ''}`;
+          return `<article class="np-nextprobe-card">
+            <strong>${index + 1}. ${escHtml(item.name)}</strong>
+            <span>${escHtml(item.category)} · ${escHtml(item.status.charAt(0).toUpperCase() + item.status.slice(1))}</span>
+            <ul>${item.reasons.map(reason => `<li>${escHtml(reason)}</li>`).join('')}</ul>
+            <div class="np-analyst-actions">
+              <button type="button" data-next-task="${escHtml(item.sourceKey)}">Add manual-check task</button>
+              <button type="button" data-next-dismiss="${escHtml(item.sourceKey)}">Dismiss</button>
+              <button type="button" data-next-annotate="${escHtml(item.sourceKey)}">Add note</button>
+              ${link}
+            </div>
+            <span class="np-visually-hidden" data-next-label="${escHtml(candidateLabel)}"></span>
+          </article>`;
+        }).join('')}`;
+      const findCandidate = key => computed.recommendations.find(item => item.sourceKey === key);
+      list.querySelectorAll('[data-next-task]').forEach(button => button.addEventListener('click', () => {
+        const item = findCandidate(button.dataset.nextTask);
+        if (!item) return;
+        const reason = window.prompt('Reason for this manual-check task (optional):') || '';
+        taskNextProbe(item, reason);
+        updateNotepad();
+      }));
+      list.querySelectorAll('[data-next-dismiss]').forEach(button => button.addEventListener('click', () => {
+        const item = findCandidate(button.dataset.nextDismiss);
+        if (!item) return;
+        const reason = window.prompt('Reason for dismissing this recommendation:');
+        if (reason === null || !reason.trim()) return;
+        dismissNextProbe(item, reason);
+        updateNotepad();
+      }));
+      list.querySelectorAll('[data-next-annotate]').forEach(button => button.addEventListener('click', () => {
+        const item = findCandidate(button.dataset.nextAnnotate);
+        if (!item) return;
+        const note = window.prompt('Your note (analyst note):');
+        if (!note || !note.trim()) return;
+        recordAnalystAction({ type: 'annotate', targetLabel: `${item.name} @${normaliseProbeUsername(username)}`,
+          reason: stripControls(note, 1000).trim() });
+        updateNotepad();
+      }));
+    }
+    if (tasksEl) {
+      const tasks = analystState.nextProbeTasks.slice().sort((a, b) =>
+        Number(Boolean(a.doneAt)) - Number(Boolean(b.doneAt)) || compareCodeUnits(a.username, b.username));
+      const openTasks = tasks.filter(task => !task.doneAt);
+      const doneTasks = tasks.filter(task => task.doneAt);
+      const taskGroups = items => {
+        const groups = new Map();
+        for (const task of items) {
+          if (!groups.has(task.username)) groups.set(task.username, []);
+          groups.get(task.username).push(task);
+        }
+        return [...groups].map(([taskUsername, groupedTasks]) =>
+          `<div><h5>${escHtml(taskUsername)}</h5><ul>${groupedTasks.map(taskHtml).join('')}</ul></div>`).join('');
+      };
+      const taskHtml = task => {
+        const href = task.url ? safeUrl(task.url) : '#';
+        return `<li><strong>${escHtml(task.label)}</strong>
+          <span>${escHtml(task.category)} · ${escHtml(task.status)}</span>
+          <time datetime="${escHtml(task.createdAt)}">Created: ${escHtml(task.createdAt)}</time>
+          <span>${escHtml(task.reason)}</span>
+          <div class="np-analyst-actions">
+            <button type="button" data-task-done="${escHtml(task.id)}">${task.doneAt ? 'Reopen' : 'Mark done'}</button>
+            ${href !== '#' ? `<a href="${escHtml(href)}" target="_blank" rel="noopener noreferrer">Open source</a>` : ''}
+          </div></li>`;
+      };
+      tasksEl.innerHTML = `<h4>Manual-check tasks</h4>
+        ${openTasks.length ? taskGroups(openTasks) : '<p class="np-empty">No open tasks.</p>'}
+        <details><summary>Completed tasks (${doneTasks.length})</summary>${taskGroups(doneTasks)}</details>`;
+      tasksEl.querySelectorAll('[data-task-done]').forEach(button => button.addEventListener('click', () => {
+        const task = tasks.find(item => item.id === button.dataset.taskDone);
+        if (task) setNextProbeTaskDone(task.id, !task.doneAt);
+        updateNotepad();
+      }));
+    }
+    if (dismissalsEl) {
+      const dismissed = analystState.nextProbeDismissals.filter(item => item.restoredAt === null);
+      dismissalsEl.innerHTML = dismissed.length ? `<ul>${dismissed.map(item =>
+        `<li>${escHtml(item.username)} · ${escHtml(item.label)} — ${escHtml(item.reason)}
+          <button type="button" data-next-restore="${escHtml(item.key)}">Restore</button></li>`).join('')}</ul>`
+        : '<p class="np-empty">No dismissed recommendations.</p>';
+      dismissalsEl.querySelectorAll('[data-next-restore]').forEach(button => button.addEventListener('click', () => {
+        restoreNextProbeDismissal(button.dataset.nextRestore);
+        updateNotepad();
+      }));
+    }
+}
+
+let resolvedPivotLinks = [];
+let discourseActivityPending = false;
+
+function plainEpistemicState(state) {
+  switch (state) {
+    case 'observed': return 'seen on the page';
+    case 'extracted': return 'taken from page data';
+    case 'inferred': return 'worked out from a link';
+    default: return `(${state})`;
+  }
+}
+
+function displayClueProvenance(provenance) {
+  return provenance
+    ? `where this came from (provenance): ${plainEpistemicState(provenance.epistemicState)} · ${provenance.schema} · ${provenance.host} · seen ${formatObservedAt(provenance.observedAt)}`
+    : 'where this came from is unavailable (provenance unavailable) — unverified clue';
+}
+
+function displayCoverage(coverage) {
+  return String(coverage || '').replace(/public\/indexed only, never all/i, 'public pages found by search engines only, never all (public/indexed only)')
+    .replace(/denominator unknown/i, 'total unknown (denominator unknown)');
+}
+
+function renderPivotLeads() {
+  const list = $('npPivotLeadsList');
+  if (!list) return;
+  const computed = computePivotLeads(pinnedItems, { currentUsername: lastScannedTarget,
+    reviews: typeof analystState !== 'undefined' ? analystState.pivotLeadReviews : [],
+    resolved: typeof resolvedPivotLinks !== 'undefined' ? resolvedPivotLinks : [] });
+  if (!pinnedItems.length) {
+    list.innerHTML = '<p class="np-empty">Save (pin) a Found result to see other accounts to check (pivot leads) from its saved profile.</p>';
+    return;
+  }
+  if (!computed.totalLeads && !computed.totalRejected) {
+    list.innerHTML = '<p class="np-empty">No other accounts to check (pivot leads) in saved profiles yet. Leads come only from saved profile links and bios.</p>';
+    return;
+  }
+  const labels = { linked_handle: 'Linked handle', external_domain: 'External domain', bio_mention: 'Mentioned in bio' };
+  list.innerHTML = `<p class="np-analyst-note">“Worth checking” (vetted) means you judged a lead worth scanning — it does not verify identity, existence, or that accounts belong to the same person. Rarity is a rough guide from the spelling pattern (heuristic), not measured frequency.</p>
+    ${computed.totalLeads > 20 ? `<p class="np-analyst-note">Showing 20 of ${computed.totalLeads} leads.</p>` : ''}
+    ${computed.leads.map(lead => {
+      const href = lead.url ? safeUrl(lead.url) : '#';
+      const link = href !== '#' ? `<a href="${escHtml(href)}" target="_blank" rel="noopener noreferrer">Open ${lead.kind === 'external_domain' ? 'domain' : 'profile'}</a>` : '';
+      return `<article class="np-nextprobe-card">
+        <strong>${escHtml(labels[lead.kind])}: ${escHtml(lead.handle ? `@${lead.handle}` : lead.domain)}</strong>
+        ${lead.kind !== 'bio_mention' ? `<p>${lead.reciprocal ? 'both profiles link to each other (reciprocal rel=me link, verified)' : lead.sameAsBacklink ? 'the linked page names this profile back (sameAs backlink; unverified, could be anyone)' : lead.resolved ? 'linked from profile (unverified, could be anyone)' : 'link not checked yet (not resolved) — unverified'}</p>` : ''}
+        <p>${lead.vettingState === 'vetted' ? 'Marked by you as worth checking (vetted)' : 'Not reviewed yet'}</p>
+        ${lead.rarity ? `<p>${escHtml(({ distinctive: 'Distinctive', ordinary: 'Ordinary', common_looking: 'Common-looking' })[lead.rarity.category])} spelling — ${escHtml(lead.rarity.reasons.join(', '))}. Spelling guide only (heuristic), not measured frequency.</p>` : ''}
+        ${lead.reviewReason ? `<p>Review reason: ${escHtml(lead.reviewReason)}</p>` : ''}
+        <ul>${lead.sources.map(source => {
+          const provenance = displayClueProvenance(source.provenance);
+          return `<li>from ${escHtml(source.pinLabel)} · ${escHtml(source.field)} · ${escHtml(provenance)}</li>`;
+        }).join('')}</ul>
+        ${lead.sourcesTruncated ? '<span>Additional sources omitted.</span>' : ''}
+        <div class="np-analyst-actions">
+          <button type="button" data-pivot-review="${escHtml(lead.key)}" data-pivot-state="vetted">Mark as worth checking (vetted)</button>
+          <button type="button" data-pivot-review="${escHtml(lead.key)}" data-pivot-state="rejected">Reject</button>
+          ${lead.vettingState !== 'unreviewed' ? `<button type="button" data-pivot-review="${escHtml(lead.key)}" data-pivot-state="clear">Clear review</button>` : ''}
+          ${lead.handle ? `<button type="button" data-pivot-probe="${escHtml(lead.handle)}">Scan @${escHtml(lead.handle)}</button>` : ''}
+          ${link}
+        </div>
+      </article>`;
+    }).join('')}
+    ${computed.totalRejected ? `<details><summary>Rejected leads (${computed.totalRejected})</summary>
+      ${computed.rejectedLeads.map(lead => `<article class="np-nextprobe-card">
+        <strong>${escHtml(labels[lead.kind])}: ${escHtml(lead.handle ? `@${lead.handle}` : lead.domain)}</strong>
+        <p>Rejected${lead.reviewReason ? `: ${escHtml(lead.reviewReason)}` : ''}</p>
+        ${lead.rarity ? `<p>${escHtml(({ distinctive: 'Distinctive', ordinary: 'Ordinary', common_looking: 'Common-looking' })[lead.rarity.category])} spelling — ${escHtml(lead.rarity.reasons.join(', '))}. Spelling guide only (heuristic), not measured frequency.</p>` : ''}
+        <ul>${lead.sources.map(source => `<li>from ${escHtml(source.pinLabel)} · ${escHtml(source.field)}</li>`).join('')}</ul>
+        <button type="button" data-pivot-review="${escHtml(lead.key)}" data-pivot-state="clear">Restore</button>
+      </article>`).join('')}</details>` : ''}`;
+  list.querySelectorAll('[data-pivot-probe]').forEach(button => button.addEventListener('click', () => {
+    probePivotHandle(button.dataset.pivotProbe);
+  }));
+  list.querySelectorAll('[data-pivot-review]').forEach(button => button.addEventListener('click', () => {
+    const lead = [...computed.leads, ...computed.rejectedLeads].find(item => item.key === button.dataset.pivotReview);
+    if (!lead) return;
+    const state = button.dataset.pivotState === 'clear' ? null : button.dataset.pivotState;
+    const reason = state === 'rejected' ? window.prompt('Reason for rejecting this lead (required):') : '';
+    if (reason === null) return;
+    if (setPivotLeadReview(lead, state, reason)) renderPivotLeads();
+  }));
+}
+
+function renderContentClues() {
+  const list = $('npContentCluesList');
+  if (!list) return;
+  const computed = computeContentClues(pinnedItems);
+  if (!pinnedItems.length) {
+    list.innerHTML = '<p class="np-empty">Save (pin) Found results to compare their saved profile content.</p>';
+    return;
+  }
+  if (computed.pinsConsidered < 2) {
+    list.innerHTML = '<p class="np-empty">Save (pin) at least two Found profiles to compare.</p>';
+    return;
+  }
+  const notices = `${computed.totalClues > 50 ? '<p class="np-analyst-note">Showing 50 of ' + computed.totalClues + ' clues.</p>' : ''}
+    ${computed.pinsTruncated ? '<p class="np-analyst-note">Comparison limited to the first 100 eligible saved profiles (pins).</p>' : ''}`;
+  if (!computed.totalClues) {
+    list.innerHTML = `${notices}<p class="np-empty">No matching words or pictures (shared content clues) across saved profiles yet.</p>`;
+    return;
+  }
+  const labels = {
+    image_hash_match: 'Same or near-same avatar image',
+    same_picture_reference: 'Same profile-picture link (picture reference)',
+    shared_bio_phrase: 'Shared bio phrase',
+    shared_display_name: 'Shared display name',
+    shared_location: 'Shared location',
+    shared_hashtags: 'Shared hashtag',
+    shared_bio_terms: 'Shared bio terms',
+    default_picture_reference: 'Default-looking profile-picture link (picture reference)',
+  };
+  list.innerHTML = `${notices}
+    ${computed.clues.map(clue => `<article class="np-nextprobe-card">
+      <strong>${escHtml(labels[clue.kind])}</strong>
+      <p>${escHtml(clue.detail)}</p>
+      <ul>${clue.sources.map(source => {
+        const provenance = displayClueProvenance(source.provenance);
+        return `<li>${escHtml(source.pinLabel)} · ${escHtml(source.field)} · ${escHtml(provenance)}</li>`;
+      }).join('')}</ul>
+      ${clue.sourcesTruncated ? '<span>Additional sources omitted.</span>' : ''}
+    </article>`).join('')}`;
+}
+
+function probePivotHandle(handle) {
+  if (scanActive || typeof handle !== 'string' || !/^[A-Za-z0-9._-]{1,50}$/.test(handle)) return;
+  usernameInput.value = handle;
+  scanBtn.click();
+}
+
+const HISTORICAL_LIVE_STATE = 'Live state not rechecked for this historical clue.';
+const HISTORICAL_HOLDER_WARNING = 'The handle may now belong to someone else.';
+
+function historicalOriginNotice(origins) {
+  if (!Array.isArray(origins)) return '';
+  const validOrigins = origins.flatMap(value => {
+    if (typeof value !== 'string') return [];
+    try { return [new URL(value).origin]; } catch (_) { return []; }
+  });
+  const distinct = new Set(validOrigins);
+  return validOrigins.length > 1 && distinct.size === 1
+    ? 'Single origin: returned items are not independent corroboration and do not establish one person.' : '';
+}
+
+function historicalPinState(pin) {
+  return pin.status ? `Pinned profile status at check: ${pin.status}; checked at ${pin.evidence?.checkedAt || pin.provenance?.observedAt || 'unknown'}.` : '';
+}
+
+function historicalProvenance(value) {
+  const text = field => typeof value?.[field] === 'string' && value[field].trim() ? value[field] : null;
+  const url = field => {
+    const raw = text(field);
+    return raw && safeCaseUrl(raw) !== '#' ? raw : null;
+  };
+  const observedAt = text('observedAt');
+  return { source: text('source'), observedAt: observedAt && !Number.isNaN(Date.parse(observedAt)) ? observedAt : null,
+    epistemicState: text('epistemicState'), sourceUrl: url('sourceUrl'), url: url('url') };
+}
+
+function renderArchiveClues() {
+  const select = $('npArchivePin');
+  const list = $('npArchiveList');
+  if (!select || !list) return;
+  const selected = select.value;
+  select.innerHTML = pinnedItems.filter(pin => pin.url && safeCaseUrl(pin.url) !== '#')
+    .map(pin => `<option value="${escHtml(ensurePinId(pin))}">${escHtml(pin.name || pin.url)}</option>`).join('');
+  if (selected && [...select.options].some(option => option.value === selected)) select.value = selected;
+  const archives = pinnedItems.flatMap(pin => sanitiseArchiveClues(pin.archiveClues, pin.url).map(clue => ({ pin, clue })));
+  const archiveNotice = historicalOriginNotice(archives.map(({ clue }) => clue.provenance?.sourceUrl));
+  list.innerHTML = `${archiveNotice ? `<p class="np-analyst-note">${escHtml(archiveNotice)}</p>` : ''}${archives.map(({ pin, clue }) => {
+    const p = clue.payload;
+    const provenance = historicalProvenance(clue.provenance);
+    const sourceUrl = provenance.sourceUrl;
+    return `<article class="np-nextprobe-card"><strong>Capture date: ${escHtml(p.timestamp || 'unknown')} · ${escHtml(p.source || 'source unknown')}</strong>
+      <p>${escHtml(pin.name || 'Saved profile')} · ${escHtml(p.label)}</p><p>${escHtml(p.tier === 'archive_capture' ? 'old saved copy (archive capture)' : p.tier)} · ${escHtml(plainEpistemicState(clue.epistemicState))} · ${escHtml(displayCoverage(p.coverage))}</p>
+      <p>Original: ${escHtml(p.originalUrl)} · ${p.captureStatus ? `saved-copy status (capture HTTP ${escHtml(p.captureStatus)}) · ` : ''}lookup observed: ${escHtml(provenance.observedAt || 'unknown')} · origin ${sourceUrl ? `<a href="${escHtml(sourceUrl)}" target="_blank" rel="noopener noreferrer">${escHtml(sourceUrl)}</a>` : 'unavailable'}</p>
+      <p>${escHtml(historicalPinState(pin))} ${HISTORICAL_LIVE_STATE} ${HISTORICAL_HOLDER_WARNING}</p>
+      <a href="${escHtml(p.archivedUrl)}" target="_blank" rel="noopener noreferrer">Old saved copy (archived URL)</a></article>`;
+  }).join('')}`;
+  const indexedList = $('npIndexedList');
+  const indexed = pinnedItems.flatMap(pin => sanitiseTraceClues(pin.traceClues).map(clue => ({ pin, clue })));
+  const indexedNotice = historicalOriginNotice(indexed.map(({ clue }) => clue.provenance?.sourceUrl));
+  if (indexedList) indexedList.innerHTML = `${indexedNotice ? `<p class="np-analyst-note">${escHtml(indexedNotice)}</p>` : ''}${indexed.map(({ pin, clue }) => {
+      const p = clue.payload;
+      const provenance = historicalProvenance(clue.provenance);
+      const sourceUrl = provenance.sourceUrl;
+      return `<article class="np-nextprobe-card"><strong>Index date: ${escHtml(p.timestamp || 'unknown')} · ${escHtml(p.source || 'source unknown')}</strong>
+        <p>${escHtml(pin.name || 'Saved item')} · ${escHtml(p.label)}</p><p>${escHtml(displayCoverage(p.coverage))} · ${escHtml(plainEpistemicState(clue.epistemicState))} · lookup observed: ${escHtml(provenance.observedAt || 'unknown')}</p>
+        <p>Index origin: ${escHtml(sourceUrl || 'unavailable')}</p><p>${escHtml(historicalPinState(pin))} ${HISTORICAL_LIVE_STATE}</p>
+        ${p.excerpt ? `<blockquote>${escHtml(p.excerpt)}</blockquote>` : ''}
+        <a href="${escHtml(p.url)}" target="_blank" rel="noopener noreferrer">Public page found by search engine (indexed result)</a>
+        ${sourceUrl ? ` · <a href="${escHtml(sourceUrl)}" target="_blank" rel="noopener noreferrer">Search that found this (index query provenance)</a>` : ''}</article>`;
+    }).join('')}`;
+}
+
+async function lookupArchiveClues() {
+  const button = $('npArchiveLookup');
+  const status = $('npArchiveStatus');
+  const pin = pinnedItems.find(item => item.localId === $('npArchivePin')?.value);
+  const handle = ($('npArchiveHandle')?.value || '').trim();
+  if (!button || !status || button.disabled) return;
+  if (!pin || !/^[A-Za-z0-9._-]{1,50}$/.test(handle)) {
+    status.textContent = 'Select a saved profile (pin) and enter an exact username (handle).';
+    return;
+  }
+  const profileUrl = pin.url;
+  const overrideHost = $('npArchiveOverride')?.checked ? new URL(profileUrl).hostname.toLowerCase() : null;
+  button.disabled = true;
+  status.textContent = 'Complete the security check for one archive index request.';
+  try {
+    const cfToken = await acquireTurnstileToken('aux', 'turnstileContainerAux');
+    if (!cfToken) throw new Error('Security check failed or timed out.');
+    const response = await fetch('/api/trace-archive', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ profileUrl, handle, sourceId: pin.sourceId || 'manual', ...(overrideHost ? { overrideHost } : {}), cfToken }) });
+    const data = await readApiResponse(response);
+    if (!response.ok || !Array.isArray(data.clues)) throw new Error(data.error || 'Archive lookup unavailable.');
+    if (!pinnedItems.includes(pin) || pin.url !== profileUrl) return;
+    pin.archiveClues = sanitiseArchiveClues(data.clues, profileUrl);
+    await pinStore.putPin(pin);
+    status.textContent = `${pin.archiveClues.length} returned items (old saved copies); total unknown (denominator unknown).`;
+    renderArchiveClues();
+  } catch (error) {
+    status.textContent = error.message || 'Archive lookup unavailable.';
+  } finally { button.disabled = false; }
+}
+
+async function lookupIndexedTraces() {
+  const button = $('npIndexedLookup');
+  const status = $('npIndexedStatus');
+  const pin = pinnedItems.find(item => item.localId === $('npArchivePin')?.value);
+  const handle = ($('npArchiveHandle')?.value || '').trim();
+  if (!button || !status || button.disabled) return;
+  if (!pin || !/^[A-Za-z0-9._-]{1,50}$/.test(handle)) {
+    status.textContent = 'Select a saved profile (pin) and enter an exact username (handle).';
+    return;
+  }
+  const platforms = ['instagram.com', 'x.com', 'reddit.com', 'tiktok.com',
+    'threads.net', 'bsky.app', 'tumblr.com', 'medium.com'];
+  const engine = activeDorkEngine;
+  button.disabled = true;
+  status.textContent = `This batch makes up to ${platforms.length} requests to ${engine}; one selected engine per platform.`;
+  const clues = [];
+  let requests = 0;
+  try {
+    for (const site of platforms) {
+      if (!pinnedItems.includes(pin)) throw new Error('Selected pin was removed.');
+      const query = new URLSearchParams({ target: handle, engine, site, sourceId: pin.sourceId || 'manual' });
+      const response = await fetch(`/api/dork-search?${query}`, { signal: AbortSignal.timeout(15000) });
+      requests++;
+      const data = await response.json();
+      if (!response.ok || !data.ok) throw new Error(data.error || `${site} lookup failed.`);
+      if (data.requestedEngine !== engine || data.engine !== engine || data.site !== site) {
+        throw new Error(`${site} result was unavailable from the selected engine.`);
+      }
+      if (Array.isArray(data.clues)) clues.push(...data.clues);
+    }
+    if (!pinnedItems.includes(pin)) return;
+    pin.traceClues = typeof sanitiseTraceClues === 'function'
+      ? sanitiseTraceClues((pin.traceClues || []).concat(clues)) : [];
+    pin.indexedHandle = handle;
+    await pinStore.putPin(pin);
+    status.textContent = `${requests} of ${platforms.length} requests completed; ${clues.length} returned items before deduplication, public pages found by search engines only, never all (public/indexed only); total unknown (denominator unknown) unless stated.`;
+    renderArchiveClues();
+  } catch (error) {
+    status.textContent = `${error.message || 'Index lookup unavailable.'} Completed ${requests} of ${platforms.length}; no result is treated as an empty index if unavailable.`;
+  } finally { button.disabled = false; }
+}
+
+async function resolvePivotLinks() {
+  const button = $('npResolveLinks');
+  const status = $('npResolveLinksStatus');
+  if (!button || !status || button.disabled) return;
+  const inputs = [];
+  for (const pin of pinnedItems) {
+    if (pin.status !== 'found' || ['excluded', 'rejected'].includes(pin.analystDisposition)) continue;
+    const sourceUrl = httpsUrl(pin.url);
+    const profile = profileView(pin)?.profile;
+    if (!sourceUrl || !profile) continue;
+    const bioUrls = (profile.bio || '').match(/https:\/\/[^\s<>"']+/gi) || [];
+    for (const raw of [...profile.links, ...bioUrls.map(url => url.replace(/[).,;]+$/, ''))]) {
+      const url = httpsUrl(raw);
+      if (url && !inputs.some(item => item.url === url && item.sourceUrl === sourceUrl)) {
+        inputs.push({ url, sourceUrl, handle: pin.username, sourceId: pin.sourceId, pinId: pin.localId });
+      }
+      if (inputs.length >= 12) break;
+    }
+    if (inputs.length >= 12) break;
+  }
+  if (!inputs.length) { status.textContent = 'No eligible public links to resolve.'; return; }
+  button.disabled = true;
+  status.textContent = 'Complete the security check to resolve links.';
+  try {
+    const cfToken = await acquireTurnstileToken('aux', 'turnstileContainerAux');
+    if (!cfToken) throw new Error('Security check failed or timed out.');
+    status.textContent = 'Resolving public links…';
+    const response = await fetch('/api/link-graph', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ links: inputs, cfToken }) });
+    const data = await readApiResponse(response);
+    if (!response.ok || !Array.isArray(data.results)) throw new Error(data.error || 'Unable to resolve links.');
+    resolvedPivotLinks = data.results.map((result, index) => ({ ...result, pinId: inputs[index]?.pinId }));
+    status.textContent = `Resolved ${data.results.filter(result => result.finalUrl).length} of ${inputs.length} links.`;
+    renderPivotLeads();
+  } catch (error) {
+    status.textContent = `${error.message || 'Unable to resolve links.'} Please retry.`;
+  } finally { button.disabled = false; }
+}
+
+function isPinnedDiscourseProfile(pin) {
+  if (!pin || pin.status !== 'found' || typeof pin.username !== 'string') return false;
+  const url = httpsUrl(pin.url);
+  if (!url) return false;
+  try {
+    const parsed = new URL(url);
+    if (parsed.search || parsed.hash) return false;
+    if (/discourse/i.test(pin.name || '')) {
+      return typeof (pin.sourceId || pin.name) === 'string' &&
+        parsed.pathname === `/u/${encodeURIComponent(pin.username)}`;
+    }
+    return (pin.sourceId || pin.name) === 'Reddit' && parsed.origin === 'https://www.reddit.com' &&
+      parsed.pathname === `/user/${encodeURIComponent(pin.username)}`;
+  } catch (_) { return false; }
+}
+
+function renderDiscourseActivity() {
+  const select = $('npDiscoursePinSelect');
+  const button = $('npFetchDiscourseActivity');
+  const list = $('npDiscourseActivityList');
+  if (!select || !button || !list) return;
+  const eligible = pinnedItems.filter(isPinnedDiscourseProfile);
+  const previous = select.value;
+  select.innerHTML = eligible.map(pin =>
+    `<option value="${escHtml(pin.localId)}">${escHtml(pin.name)} — ${escHtml(pin.username)}</option>`).join('');
+  if (eligible.some(pin => pin.localId === previous)) select.value = previous;
+  button.disabled = !eligible.length || discourseActivityPending;
+  const pin = eligible.find(item => item.localId === select.value) || eligible[0];
+  if (!pin) {
+    list.innerHTML = '<p class="np-empty">Save (pin) a Found Discourse or Reddit profile before fetching its public posts (authored activity).</p>';
+    return;
+  }
+  const activity = typeof sanitiseAuthoredActivity === 'function'
+    ? sanitiseAuthoredActivity(pin.authoredActivity, pin) : null;
+  if (!activity) {
+    list.innerHTML = '<p class="np-empty">No public-post clues saved for this profile yet.</p>';
+    return;
+  }
+  const denominator = activity.coverage.total === null
+    ? `${activity.coverage.returned} returned items; total unknown (denominator unknown)`
+    : `${activity.coverage.returned} returned items; site-reported total (endpoint total) ${activity.coverage.total}`;
+  const originNotice = historicalOriginNotice(activity.items.map(item => item.clue?.provenance?.sourceUrl));
+  list.innerHTML = `<p class="np-analyst-note">${escHtml(displayCoverage(activity.coverage.label))} · ${escHtml(denominator)} · lookup observed ${escHtml(activity.observedAt)}</p>
+    ${originNotice ? `<p class="np-analyst-note">${escHtml(originNotice)}</p>` : ''}
+    ${activity.items.length ? activity.items.map(item => {
+      const href = safeUrl(item.permalink);
+      const provenance = historicalProvenance(item.provenance);
+      const clueProvenance = historicalProvenance(item.clue?.provenance);
+      return `<article class="np-nextprobe-card">
+        <strong>Post date: ${escHtml(item.timestamp || 'unknown')} · ${escHtml(provenance.source || 'source unknown')}</strong>
+        <p>Public post by this account (authored activity) · ${escHtml(({ 'first-party': 'from the site itself (first-party)', indexed: 'found via search index (indexed)', 'public-archive': 'from a public archive (public-archive)' })[item.acquisitionClass] || item.acquisitionClass)} · supporting clue only (Tier B) · does not affect any verdict</p>
+        <p>Lookup observed: ${escHtml(provenance.observedAt || 'unknown')} · origin: ${escHtml(clueProvenance.sourceUrl || 'unavailable')} · ${escHtml(plainEpistemicState(provenance.epistemicState || 'unknown'))}</p>
+        <p>${escHtml(historicalPinState(pin))} ${HISTORICAL_LIVE_STATE}</p>
+        ${item.context ? `<p>${escHtml(item.context)}</p>` : ''}
+        ${item.excerpt ? `<p>${escHtml(item.excerpt)}</p>` : '<p>No excerpt was returned.</p>'}
+        <p>${escHtml(provenance.source || 'source unknown')} · ${escHtml(plainEpistemicState(provenance.epistemicState || 'unknown'))} · ${escHtml(provenance.url || 'unavailable')}</p>
+        ${href !== '#' ? `<a href="${escHtml(href)}" target="_blank" rel="noopener noreferrer">Open public post</a>` : ''}
+      </article>`;
+    }).join('') : '<p class="np-empty">No public posts clearly attributed to this account were returned.</p>'}`;
+}
+
+async function loadDiscourseActivityConfig() {
+  const section = $('npAuthoredActivity');
+  if (!section) return;
+  try {
+    const response = await fetch('/api/public-config', {
+      cache: 'no-store', signal: AbortSignal.timeout(2500),
+    });
+    const config = response.ok ? await response.json() : null;
+    section.hidden = config?.authoredActivityEnabled !== true;
+  } catch (_) {
+    section.hidden = true;
+  }
+}
+
+async function fetchPinnedDiscourseActivity() {
+  const select = $('npDiscoursePinSelect');
+  const button = $('npFetchDiscourseActivity');
+  const status = $('npDiscourseActivityStatus');
+  const pin = pinnedItems.find(item => item.localId === select?.value && isPinnedDiscourseProfile(item));
+  if (!pin || !button || !status || discourseActivityPending) return;
+  discourseActivityPending = true;
+  button.disabled = true;
+  status.textContent = 'Complete the extra security check to request public posts.';
+  try {
+    const cfToken = await acquireTurnstileToken('aux', 'turnstileContainerAux');
+    if (!cfToken) throw new Error('Security check failed.');
+    status.textContent = 'Requesting one limited page of public posts…';
+    const response = await fetch('/api/discourse-activity', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ sourceId: pin.sourceId || pin.name, username: pin.username, profileUrl: pin.url, cfToken }),
+    });
+    const data = await readApiResponse(response);
+    const activity = response.ok && typeof sanitiseAuthoredActivity === 'function'
+      ? sanitiseAuthoredActivity(data, pin) : null;
+    if (!activity) throw new Error(data?.error || 'Public activity could not be verified for this pin.');
+    pin.authoredActivity = activity;
+    await pinStore.putPin(pin);
+    status.textContent = `Saved ${activity.items.length} returned items (public-post clues) in this browser. They are not scored and do not affect any verdict.`;
+    renderDiscourseActivity();
+  } catch (error) {
+    status.textContent = error.message || 'Public activity is unavailable.';
+  } finally {
+    discourseActivityPending = false;
+    button.disabled = false;
+    renderDiscourseActivity();
+  }
+}
+
+async function compareAvatars() {
+  const button = $('npCompareAvatars');
+  const status = $('npCompareAvatarsStatus');
+  if (!button || !status || button.disabled) return;
+  const inputs = [];
+  const groups = [];
+  for (const pin of pinnedItems) {
+    if (pin.status !== 'found' || ['excluded', 'rejected'].includes(pin.analystDisposition)) continue;
+    const pictureUrl = httpsUrl(profileView(pin)?.profile?.picture);
+    const sourceUrl = httpsUrl(pin.url);
+    if (!pictureUrl || !sourceUrl) continue;
+    const key = JSON.stringify([pictureUrl, sourceUrl]);
+    let index = groups.findIndex(group => group.key === key);
+    if (index < 0) {
+      if (inputs.length >= 12) continue;
+      index = inputs.length;
+      inputs.push({ pictureUrl, sourceUrl, handle: pin.username, sourceId: pin.sourceId });
+      groups.push({ key, pins: [] });
+    }
+    groups[index].pins.push(pin);
+  }
+  if (!inputs.length) { status.textContent = 'No eligible public profile pictures (avatars) to compare.'; return; }
+  button.disabled = true;
+  status.textContent = 'Complete the security check to compare profile pictures (avatar images).';
+  try {
+    const cfToken = await acquireTurnstileToken('aux', 'turnstileContainerAux');
+    if (!cfToken) throw new Error('Security check failed.');
+    status.textContent = 'Comparing profile pictures…';
+    const response = await fetch('/api/avatar-hash', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ items: inputs, cfToken }) });
+    const data = await readApiResponse(response);
+    if (!response.ok || !Array.isArray(data.results) || data.results.length !== inputs.length) {
+      throw new Error(data.error || 'Unable to compare profile pictures.');
+    }
+    const counts = { compared: 0, matched: 0, defaultSuppressed: 0, lowInformation: 0, unsupported: 0, unavailable: 0 };
+    const reasons = { invalid_url: 0, redirect_loop: 0, redirect_limit: 0, unsafe_redirect: 0,
+      http_error: 0, too_large: 0, timeout: 0, content_mismatch: 0, decode_error: 0,
+      network_error: 0, ineligible: 0, other: 0 };
+    const formats = { png: 0, jpeg: 0 };
+    const unsupportedFormats = { png: 0, jpeg: 0, webp: 0, gif: 0, svg: 0, avif: 0, other: 0 };
+    const hashes = data.results.map(result => result && result.status === 'ok'
+      && /^[0-9a-f]{16}$/.test(result.hash) && isIsoTimestamp(result.observedAt) ? result.hash : null);
+    for (let index = 0; index < inputs.length; index++) {
+      const result = data.results[index] || {};
+      if (hashes[index]) {
+        counts.compared++;
+        if (Object.hasOwn(formats, result.format)) formats[result.format]++;
+        if (hashes.some((hash, other) => other !== index && hash && avatarHashDistance(hashes[index], hash) <= 10)) counts.matched++;
+      } else if (result.status === 'default_suppressed') counts.defaultSuppressed++;
+      else if (result.status === 'low_information') counts.lowInformation++;
+      else if (result.status === 'unsupported_format') {
+        counts.unsupported++;
+        unsupportedFormats[Object.hasOwn(unsupportedFormats, result.format) ? result.format : 'other']++;
+      } else {
+        counts.unavailable++;
+        reasons[Object.hasOwn(reasons, result.reason) ? result.reason : 'other']++;
+      }
+      const reference = contentPictureReference(inputs[index].pictureUrl);
+      for (const pin of groups[index].pins) {
+        if (!pinnedItems.includes(pin) || httpsUrl(pin.url) !== inputs[index].sourceUrl
+            || pin.status !== 'found' || ['excluded', 'rejected'].includes(pin.analystDisposition)
+            || pin.username !== inputs[index].handle || pin.sourceId !== inputs[index].sourceId
+            || httpsUrl(profileView(pin)?.profile?.picture) !== inputs[index].pictureUrl) continue;
+        if (hashes[index]) {
+          pin.avatarHash = { hash: hashes[index], pictureReference: reference, observedAt: result.observedAt,
+            width: result.width, height: result.height, format: result.format };
+        } else delete pin.avatarHash;
+        await pinStore.putPin(pin);
+      }
+    }
+    const breakdown = Object.entries(reasons).filter(([, count]) => count).map(([reason, count]) => `${reason} ${count}/${inputs.length}`).join(', ') || 'none';
+    const unsupported = Object.entries(unsupportedFormats).filter(([, count]) => count).map(([format, count]) => `${format} ${count}`).join(', ') || 'none';
+    status.textContent = `Compared ${counts.compared}; matched ${counts.matched}; skipped as default pictures ${counts.defaultSuppressed}; too little detail to compare ${counts.lowInformation}; unsupported format ${counts.unsupported}; unavailable ${counts.unavailable}. Unavailable reasons (attempted ${inputs.length}): ${breakdown}. Hashed formats: png ${formats.png}/${counts.compared}, jpeg ${formats.jpeg}/${counts.compared}. Unsupported formats: ${unsupported}.`;
+    renderContentClues();
+  } catch (error) {
+    status.textContent = error.message || 'Unable to compare profile pictures.';
+  } finally { button.disabled = false; }
+}
+
+function renderClusters() {
+    const summaryEl = $('npClusterSummary');
+    const listEl = $('npClusterList');
+    const suggestionsEl = $('npClusterSuggestions');
+    const dismissedEl = $('npClusterSuggestionDismissals');
+    if (!summaryEl || typeof analystState === 'undefined') return;
+    const summary = computeClusterSummary(pinnedItems, analystState.clusters);
+    summaryEl.innerHTML = `<p>${summary.clusteredPinCount} saved items (pins) in ${summary.distinctClusterCount} groups that may share one source (independence clusters); ${summary.unclusteredPinCount} not grouped (unclustered).</p>
+      ${summary.singleClusterCorroboration ? '<p class="np-analyst-warning">All confirmed saved items sit in one group (independence cluster). The supporting evidence (corroboration) may rest on one origin; treat it as one source until independence is established.</p>' : ''}
+      ${summary.unclusteredConfirmed ? `<p class="np-analyst-note">${pinnedItems.filter(pin => pin.analystDisposition === 'confirmed' && !pin.analystCluster?.id).length} confirmed saved item(s) are not in a group yet. Supporting-evidence counts (corroboration) are incomplete until they are grouped or marked independent.</p>` : ''}`;
+    if (listEl) {
+      listEl.innerHTML = analystState.clusters.map(cluster => {
+        const members = pinnedItems.filter(pin => pin.analystCluster?.id === cluster.id);
+        return `<article class="np-cluster-card"><strong>${escHtml(cluster.label)}</strong>
+          <span>${members.length} pin(s)</span>
+          <ul>${members.map(pin => `<li>${escHtml(`${pin.name || 'Source'}${pin.username ? ` @${pin.username}` : ''}`)}</li>`).join('')}</ul>
+          <button type="button" data-cluster-rename="${escHtml(cluster.id)}">Rename</button></article>`;
+      }).join('') || '<p class="np-empty">No groups (clusters) yet.</p>';
+      listEl.querySelectorAll('[data-cluster-rename]').forEach(button => button.addEventListener('click', () => {
+        const cluster = analystState.clusters.find(item => item.id === button.dataset.clusterRename);
+        if (!cluster) return;
+        const label = window.prompt('Group label (cluster):', cluster.label);
+        if (label === null || !label.trim()) return;
+        const reason = window.prompt('Reason for renaming (optional):') || '';
+        renameCluster(cluster.id, label, reason);
+        updateNotepad();
+      }));
+    }
+    if (suggestionsEl) {
+      const suggestions = computeClusterSuggestions(pinnedItems, analystState);
+      suggestionsEl.innerHTML = `<h4>Suggested groupings</h4>${suggestions.length ? suggestions.map(item =>
+        `<article class="np-cluster-card"><strong>${escHtml(item.basis.replace(/_/g, ' '))}</strong>
+          <p>${escHtml(item.detail)}</p><ul>${item.pinLabels.map(label => `<li>${escHtml(label)}</li>`).join('')}</ul>
+          ${item.mergesClusters ? '<p class="np-analyst-warning">Confirming this suggestion moves saved items (pins) between existing groups (clusters).</p>' : ''}
+          <p class="np-analyst-note">Suggestion only — signals of a shared origin do not prove the same person or account. Confirm only if you judge these pins share an origin.</p>
+          <label>Assign to group <select data-suggestion-cluster="${escHtml(item.key)}">
+            <option value="">Choose group (cluster)</option>${analystState.clusters.map(cluster => `<option value="${escHtml(cluster.id)}">${escHtml(cluster.label)}</option>`).join('')}
+            <option value="__new__">New group (cluster)…</option></select></label>
+          <button type="button" data-suggestion-confirm="${escHtml(item.key)}">Confirm grouping</button>
+          <button type="button" data-suggestion-dismiss="${escHtml(item.key)}">Dismiss</button>
+          <button type="button" data-suggestion-annotate="${escHtml(item.key)}">Annotate</button></article>`).join('')
+        : '<p class="np-empty">No current suggestions.</p>'}`;
+      const byKey = key => suggestions.find(item => item.key === key);
+      suggestionsEl.querySelectorAll('[data-suggestion-confirm]').forEach(button => button.addEventListener('click', () => {
+        const item = byKey(button.dataset.suggestionConfirm);
+        const select = suggestionsEl.querySelector(`[data-suggestion-cluster="${CSS.escape(button.dataset.suggestionConfirm)}"]`);
+        if (!item || !select?.value) return;
+        let destination = select.value;
+        if (destination === '__new__') {
+          destination = window.prompt('New group label (cluster):') || '';
+          if (!destination.trim()) return;
+        }
+        confirmClusterSuggestion(item, destination);
+        updateNotepad();
+      }));
+      suggestionsEl.querySelectorAll('[data-suggestion-dismiss]').forEach(button => button.addEventListener('click', () => {
+        const item = byKey(button.dataset.suggestionDismiss);
+        const reason = window.prompt('Reason for dismissing this suggestion:');
+        if (item && reason && reason.trim()) dismissClusterSuggestion(item, reason);
+        updateNotepad();
+      }));
+      suggestionsEl.querySelectorAll('[data-suggestion-annotate]').forEach(button => button.addEventListener('click', () => {
+        const item = byKey(button.dataset.suggestionAnnotate);
+        const reason = window.prompt('Your note (analyst note):');
+        if (item && reason && reason.trim()) recordAnalystAction({ type: 'annotate',
+          targetLabel: item.pinLabels.join(', '), reason: stripControls(reason, 1000).trim() });
+        updateNotepad();
+      }));
+    }
+    if (dismissedEl) {
+      const dismissed = analystState.clusterSuggestionDismissals.filter(item => item.restoredAt === null);
+      dismissedEl.innerHTML = dismissed.length ? `<ul>${dismissed.map(item =>
+        `<li>${escHtml(item.basis.replace(/_/g, ' '))} suggestion
+          <button type="button" data-cluster-suggestion-restore="${escHtml(item.key)}">Restore</button></li>`).join('')}</ul>`
+        : '<p class="np-empty">No dismissed suggestions.</p>';
+      dismissedEl.querySelectorAll('[data-cluster-suggestion-restore]').forEach(button => button.addEventListener('click', () => {
+        restoreClusterSuggestionDismissal(button.dataset.clusterSuggestionRestore);
+        updateNotepad();
+      }));
+    }
+}
+
+function renderHandling() {
+    if (typeof analystState === 'undefined') return;
+    const state = analystState;
+    const select = $('npCaseHandling');
+    const note = $('npCaseHandlingNote');
+    const summaryEl = $('npHandlingSummary');
+    const checkpoint = $('npExportCheckpoint');
+    if (select && document.activeElement !== select) select.value = state.caseHandling || '';
+    if (note && document.activeElement !== note) note.value = state.caseHandlingNote || '';
+    const plan = planHandlingExport(pinnedItems, state);
+    if (summaryEl) summaryEl.innerHTML = `<p>Sharing rules (handling): ${plan.localOnlyPins.length} keep on this device only (local-only) · ${plan.conditionsPins.length} share with conditions · ${plan.shareableCount} shareable · ${plan.unmarkedCount} not marked (unmarked).</p>
+      <p class="np-analyst-note">Unmarked does not mean cleared to share. CSV and scan JSON exports are not handling-checked.</p>`;
+    if (checkpoint && checkpoint.dataset.exportKind && plan.requiresCheckpoint) {
+      checkpoint.innerHTML = `<div role="group" aria-label="Before you export: sharing rules (handling checkpoint)">
+        <p>${plan.localOnlyPins.length
+          ? 'This export includes items marked local only. A full export contains them, marked.'
+          : 'No local-only pins are currently marked; review any conditions and the unmarked count before export.'}
+          A redacted export leaves out keep-on-this-device items (local-only pins), their saved page copies, and log entries about them. Free-text notes, “what you need to decide” text (requirement), and possible-explanation text (hypothesis) are not scrubbed and may mention excluded items — review them before sharing. Markings are handling instructions, not encryption.</p>
+        <ul>${state.caseHandling ? `<li>Sharing rule for this case (case handling): ${escHtml(state.caseHandling)}</li>` : ''}
+          ${plan.localOnlyPins.map(pin => `<li>Keep on this device only (local only): ${escHtml(pin.label)}</li>`).join('')}
+          ${plan.conditionsPins.map(pin => `<li>${escHtml(pin.label)} — conditions: ${escHtml(pin.note)}</li>`).join('')}
+          <li>${plan.unmarkedCount} pin(s) are unmarked; unmarked is not clearance to share.</li></ul>
+        <div class="np-analyst-actions">
+          <button type="button" data-checkpoint-cancel>Cancel</button>
+          ${plan.redactionAvailable ? '<button type="button" data-checkpoint-mode="redacted">Export redacted copy</button>' : ''}
+          <button type="button" data-checkpoint-mode="full">Export full copy anyway</button>
+        </div></div>`;
+    } else if (checkpoint) {
+      if (!plan.requiresCheckpoint) delete checkpoint.dataset.exportKind;
+      checkpoint.innerHTML = '';
+    }
+    if (checkpoint) {
+      checkpoint.querySelector('[data-checkpoint-cancel]')?.addEventListener('click', () => {
+        delete checkpoint.dataset.exportKind;
+        checkpoint.innerHTML = '';
+      });
+      checkpoint.querySelectorAll('[data-checkpoint-mode]').forEach(button => button.addEventListener('click', () => {
+        const mode = button.dataset.checkpointMode;
+        const kind = checkpoint.dataset.exportKind;
+        delete checkpoint.dataset.exportKind;
+        checkpoint.innerHTML = '';
+        if (kind === 'markdown') exportMarkdown(mode); else exportCaseBundle(mode);
+      }));
+    }
+    if (select && !select.dataset.bound) {
+      select.dataset.bound = '1';
+      select.addEventListener('change', () => {
+        let code = select.value || null;
+        let conditions = note?.value || '';
+        const currentHandling = analystState.caseHandling;
+        if (code === 'share_with_conditions') {
+          conditions = window.prompt('Conditions for sharing (required):', conditions) || '';
+          if (!conditions.trim()) { select.value = currentHandling || ''; return; }
+        }
+        const reason = window.prompt('Reason for changing the sharing rule for this case (case handling) (required for restrictive markings or downgrades):') || '';
+        if ((code === 'local_only' || code === 'share_with_conditions'
+            || (currentHandling && (!code || handlingRank(code) < handlingRank(currentHandling)))) && !reason.trim()) {
+          select.value = currentHandling || '';
+          return;
+        }
+        setCaseHandling(code, conditions, reason);
+        updateNotepad();
+      });
+    }
+}
+
+function hasAnalystStateEntries() {
+    if (typeof analystState === 'undefined') return false;
+    const ach = analystState.ach || emptyAchState();
+    return Boolean(analystState.requirement || analystState.actions?.length || analystState.caseHandling
+      || analystState.clusters?.length || analystState.nextProbeTasks?.length
+      || analystState.nextProbeDismissals?.length || analystState.clusterSuggestionDismissals?.length
+      || analystState.pivotLeadReviews?.length
+      || Object.keys(ach.ratings || {}).length || Object.keys(ach.diagnosticity || {}).length
+      || Object.keys(ach.hypothesisNotes || {}).length || ach.assumptions?.length || ach.sensitivity?.length);
+}
+
 function updateNotepad() {
   const npPins     = $('npPins');
   const npPinCount = $('npPinCount');
   if (!npPins) return;
+  if (typeof renderRequirement === 'function') renderRequirement();
+  if (typeof renderAchWorksheet === 'function') renderAchWorksheet();
+  if (typeof renderAnalystLog === 'function') renderAnalystLog();
+  if (typeof renderPivotLeads === 'function') renderPivotLeads();
+  if (typeof renderContentClues === 'function') renderContentClues();
+  if (typeof renderDiscourseActivity === 'function') renderDiscourseActivity();
+  if (typeof renderArchiveClues === 'function') renderArchiveClues();
+  if (typeof renderNextProbe === 'function') renderNextProbe();
+  if (typeof renderClusters === 'function') renderClusters();
+  if (typeof renderHandling === 'function') renderHandling();
+  const analystControlsEnabled = typeof ANALYST_AXES !== 'undefined'
+    && typeof ANALYST_DISPOSITIONS !== 'undefined'
+    && typeof sanitiseAnalystGrade === 'function';
   npPinCount.textContent = pinnedItems.length;
   if (!pinnedItems.length) {
-    npPins.innerHTML = '<span class="np-empty">No pins yet — click 📌 on a result card</span>';
+    npPins.innerHTML = '<span class="np-empty">No saved items yet — click 📌 on a result card to save (pin) it</span>';
     const clearBtn = $('npClearSaved');
-    if (clearBtn) clearBtn.style.display = Object.keys(captures).length ? '' : 'none';
+    const hasAnalystState = hasAnalystStateEntries();
+    if (clearBtn) clearBtn.style.display = (Object.keys(captures).length || hasAnalystState) ? '' : 'none';
     renderCaptures();
     return;
   }
   npPins.innerHTML = pinnedItems.map((p, i) => {
+    const view = p.status === 'found' && p.profile ? profileView(p) : null;
+    const profile = view?.profile || null;
+    const enrichment = view?.enrichment || null;
     const href = p.url ? escHtml(safeUrl(p.url)) : '#';
     const linkHtml = (href !== '#' && p.url)
       ? `<a href="${href}" target="_blank" rel="noopener noreferrer">${escHtml(p.name)}</a>`
       : `<span>${escHtml(p.name)}</span>`;
-    const cap = p.url && captures[p.url];
+    const cap = p.url ? captures[p.url] : (captures[p.captureId] || captures[p.localId]);
     const m   = cap ? (cap.metadata || {}) : null;
     const metaHtml = m ? (() => {
       const title = (m.title || m.ogTitle || '').slice(0, 80);
       const desc  = (m.description || '').slice(0, 120);
       return `<div class="np-pin-meta">${title ? `<div class="np-pin-meta-title">${escHtml(title)}</div>` : ''}${desc ? `<div class="np-pin-meta-desc">${escHtml(desc)}</div>` : ''}</div>`;
     })() : (p.url && !cap ? '<div class="np-pin-meta np-pin-meta-loading">◌ fetching…</div>' : '');
-    return `<div class="np-pin-item">
+    const evidenceParts = [];
+    if (Array.isArray(p.reasonCodes) && p.reasonCodes.length) evidenceParts.push(`Reasons: ${p.reasonCodes.join(', ')}`);
+    if (p.evidence && p.evidence.checkedAt) evidenceParts.push(`Checked: ${p.evidence.checkedAt}`);
+    const grade = analystControlsEnabled ? sanitiseAnalystGrade(p.analystGrade) : null;
+    const clusterRef = analystControlsEnabled ? sanitiseAnalystClusterRef(p.analystCluster) : null;
+    const pinHandling = analystControlsEnabled ? sanitiseAnalystHandling(p.analystHandling) : null;
+    const displayValue = value => {
+      const text = value.replace(/_/g, ' ');
+      return text.charAt(0).toUpperCase() + text.slice(1);
+    };
+    const caseHandling = typeof analystState !== 'undefined' ? analystState.caseHandling || null : null;
+    const pinHandlingRank = ({ local_only: 3, share_with_conditions: 2, shareable: 1 })[pinHandling] || 0;
+    const caseHandlingRank = ({ local_only: 3, share_with_conditions: 2, shareable: 1 })[caseHandling] || 0;
+    const effectiveHandling = caseHandling === 'local_only' ? 'local_only'
+      : pinHandlingRank > caseHandlingRank ? pinHandling : caseHandling;
+    const handlingDiffers = caseHandling !== pinHandling;
+    const handlingLabel = effectiveHandling
+      ? handlingDiffers
+        ? `${displayValue(effectiveHandling)} (${effectiveHandling === caseHandling ? 'case-level' : 'pin-level'}); ${effectiveHandling === caseHandling ? 'pin' : 'case'} ${effectiveHandling === caseHandling ? (pinHandling ? displayValue(pinHandling) : 'unmarked') : (caseHandling ? displayValue(caseHandling) : 'unmarked')}`
+        : displayValue(effectiveHandling) : '';
+    const disposition = analystControlsEnabled && ANALYST_DISPOSITIONS.includes(p.analystDisposition)
+      ? p.analystDisposition : 'unreviewed';
+    const axisLabels = {
+      sourceReliability: 'How reliable the source is (source reliability)', observationCredibility: 'How believable this observation is (observation credibility)',
+      analyticalConfidence: 'Your confidence in this assessment (analyst assessment confidence)',
+    };
+    const summary = grade ? Object.keys(ANALYST_AXES).filter(axis => grade[axis])
+      .map(axis => `${axisLabels[axis]}: ${displayValue(grade[axis])}`) : [];
+    return `<div class="np-pin-item${disposition === 'excluded' ? ' np-analyst-excluded' : ''}">
       <div class="np-pin-row">
         <span class="np-pin-status ${escHtml(p.status)}">${escHtml(p.status)}</span>
         ${linkHtml}
         <button class="np-unpin" data-unpin-idx="${i}" title="Remove">✕</button>
       </div>
+      ${profile ? profileBlockHtml(profile, enrichment, Object.prototype.hasOwnProperty.call(p, 'enrichment')) : ''}
+      ${typeof p.confidence === 'number' ? `<div class="np-pin-meta"><strong>Status evidence:</strong> ${escHtml(statusEvidenceStrength(p))}. ${escHtml(STATUS_EVIDENCE_NOTE)}</div>` : ''}
+      ${evidenceParts.length ? `<div class="np-pin-meta">${evidenceParts.map(escHtml).join(' · ')}</div>` : ''}
+      ${disposition !== 'unreviewed' ? `<div class="np-analyst-note">Your decision on this item (analyst disposition): ${escHtml(displayValue(disposition))}</div>` : ''}
+      ${clusterRef ? `<span class="np-cluster-badge">${escHtml(clusterRef.label)}</span>` : ''}
+      ${effectiveHandling ? `<span class="np-handling-badge${effectiveHandling === 'local_only' ? ' is-local-only' : ''}">${escHtml(handlingLabel)}</span>` : ''}
+      ${summary.length ? `<div class="np-analyst-note">${summary.map(escHtml).join('<br>')}</div>` : ''}
+      ${analystControlsEnabled ? `<div class="np-analyst-grade">
+        ${Object.entries(ANALYST_AXES).map(([axis, values]) => `<label>${escHtml(axisLabels[axis])}
+          <select data-grade-axis="${escHtml(axis)}" data-pin-idx="${i}">
+            <option value="">Not rated (ungraded)</option>
+            ${values.map(value => `<option value="${escHtml(value)}"${grade && grade[axis] === value ? ' selected' : ''}>${escHtml(displayValue(value))}</option>`).join('')}
+          </select></label>`).join('')}
+      </div>
+      <div class="np-analyst-grade np-analyst-markings">
+        <label>Group that may share one source (independence cluster)
+          <select data-pin-cluster="${i}">
+            <option value="">No group (cluster)</option>
+            ${analystState.clusters.map(cluster => {
+              const duplicateLabel = analystState.clusters.filter(item => item.label === cluster.label).length > 1;
+              const count = pinnedItems.filter(item => item.analystCluster?.id === cluster.id).length;
+              return `<option value="${escHtml(cluster.id)}"${clusterRef?.id === cluster.id ? ' selected' : ''}>${escHtml(cluster.label)} (${count} pins)${duplicateLabel ? ` · ${escHtml(cluster.id.slice(-6))}` : ''}</option>`;
+            }).join('')}
+            <option value="__new__">New group (cluster)…</option>
+          </select></label>
+        <label>Sharing rule (handling marking)
+          <select data-pin-handling="${i}">
+            <option value=""${!pinHandling ? ' selected' : ''}>Unmarked</option>
+            ${ANALYST_HANDLING.map(code => `<option value="${code}"${pinHandling === code ? ' selected' : ''}>${escHtml(displayValue(code))}</option>`).join('')}
+          </select></label>
+      </div>
+      <div class="np-analyst-actions">
+        ${[['confirmed', 'Confirm'], ['rejected', 'Reject'], ['excluded', 'Exclude']]
+          .map(([value, label]) => `<button type="button" data-disposition="${value}" data-pin-idx="${i}"${disposition === value ? ' disabled' : ''}>${label}</button>`).join('')}
+        ${disposition !== 'unreviewed' ? `<button type="button" data-disposition="unreviewed" data-pin-idx="${i}">Include</button>` : ''}
+        <button type="button" data-annotate-pin="${i}">Annotate</button>
+      </div>` : ''}
       ${metaHtml}
-      ${cap && cap.screenshot ? `<img class="np-pin-shot" alt="Page screenshot" src="data:${escHtml(cap.mimeType || 'image/jpeg')};base64,${cap.screenshot}"><button class="np-capture-dl" data-dl-pin-image="${escHtml(p.url)}">↓ image</button>` : ''}
+      ${cap && cap.screenshot && safeImageMime(cap.mimeType) && validBase64(cap.screenshot)
+        ? `<img class="np-pin-shot" alt="Page screenshot" src="data:${escHtml(cap.mimeType)};base64,${cap.screenshot}">${p.url ? `<button class="np-capture-dl" data-dl-pin-image="${escHtml(p.url)}">↓ image</button>` : ''}`
+        : ''}
       ${cap && cap.screenshotEvicted ? '<div class="np-pin-meta">screenshot cleared to save space — download to keep</div>' : ''}
       ${p.captureError ? `<div class="np-pin-meta np-pin-capture-error">${escHtml(p.captureError)}</div>` : ''}
       <button class="np-capture-free" data-capture-idx="${i}">Capture metadata free (512 KiB)</button>
-      <button class="np-capture-meta" data-capture-idx="${i}">Capture metadata paid (1–2 credits)</button>
-      <button class="np-capture-shot" data-capture-idx="${i}">Screenshot page (2 credits)</button>
-      <label class="np-read-limit">Paid read limit
-        <select class="np-read-limit-select" data-capture-idx="${i}">
-          <option value="until-decision" selected>Read until found</option>
-          <option value="512k">512 KiB</option>
-          <option value="1m">1 MiB</option>
-          <option value="5m">5 MiB</option>
-        </select>
-      </label>
+      ${paidCaptureControlsHtml(i)}
     </div>`;
   }).join('');
   npPins.querySelectorAll('[data-dl-pin-image]').forEach(btn => {
     btn.addEventListener('click', () => downloadCaptureImage(btn.dataset.dlPinImage));
   });
   const clearBtn = $('npClearSaved');
-  if (clearBtn) clearBtn.style.display = (pinnedItems.length || Object.keys(captures).length) ? '' : 'none';
+  const hasAnalystState = hasAnalystStateEntries();
+  if (clearBtn) clearBtn.style.display = (pinnedItems.length || Object.keys(captures).length || hasAnalystState) ? '' : 'none';
   renderCaptures();
   npPins.querySelectorAll('.np-capture-meta').forEach(btn => {
     btn.addEventListener('click', () => captureMetadataPin(Number(btn.dataset.captureIdx), btn, 'metadata'));
@@ -1032,6 +2331,78 @@ function updateNotepad() {
   });
   npPins.querySelectorAll('.np-capture-free').forEach(btn => {
     btn.addEventListener('click', () => captureFreePin(Number(btn.dataset.captureIdx), btn));
+  });
+  npPins.querySelectorAll('[data-grade-axis]').forEach(select => {
+    select.addEventListener('change', () => {
+      const pin = pinnedItems[Number(select.dataset.pinIdx)];
+      if (pin) setPinGradeAxis(pin, select.dataset.gradeAxis, select.value || null);
+      updateNotepad();
+    });
+  });
+  npPins.querySelectorAll('[data-pin-cluster]').forEach(select => {
+    select.addEventListener('change', () => {
+      const pin = pinnedItems[Number(select.dataset.pinCluster)];
+      if (!pin) return;
+      let clusterId = select.value || null;
+      if (clusterId === '__new__') {
+        if (analystState.actions.length + 2 > ANALYST_MAX_ACTIONS) {
+          showCaseWarning('Analyst action limit reached in this browser — export your case file (case bundle) before adding more.');
+          updateNotepad();
+          return;
+        }
+        const label = window.prompt('New group label (independence cluster):');
+        if (label === null || !label.trim()) { updateNotepad(); return; }
+        const cluster = createCluster(label);
+        if (!cluster) { updateNotepad(); return; }
+        clusterId = cluster.id;
+      }
+      assignPinCluster(pin, clusterId);
+      updateNotepad();
+    });
+  });
+  npPins.querySelectorAll('[data-pin-handling]').forEach(select => {
+    select.addEventListener('change', () => {
+      const pin = pinnedItems[Number(select.dataset.pinHandling)];
+      if (!pin) return;
+      const code = select.value || null;
+      let note = pin.analystHandlingNote || '';
+      if (code === 'share_with_conditions') {
+        note = window.prompt('Conditions for sharing (required):', note) || '';
+        if (!note.trim()) { updateNotepad(); return; }
+      }
+      const reason = window.prompt('Reason for changing the sharing rule for this saved item (pin handling) (required for restrictive markings or downgrades):') || '';
+      const previous = pin.analystHandling || null;
+      if ((code === 'local_only' || code === 'share_with_conditions'
+          || (previous && (!code || handlingRank(code) < handlingRank(previous)))) && !reason.trim()) {
+        updateNotepad();
+        return;
+      }
+      setPinHandling(pin, code, note, reason);
+      updateNotepad();
+    });
+  });
+  npPins.querySelectorAll('[data-disposition]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const pin = pinnedItems[Number(btn.dataset.pinIdx)];
+      if (!pin) return;
+      let reason = '';
+      if (btn.dataset.disposition !== 'unreviewed') {
+        reason = window.prompt('Reason for this decision (analyst disposition):');
+        if (reason === null || !reason.trim()) return;
+      }
+      setPinDisposition(pin, btn.dataset.disposition, reason);
+      updateNotepad();
+    });
+  });
+  npPins.querySelectorAll('[data-annotate-pin]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const pin = pinnedItems[Number(btn.dataset.annotatePin)];
+      if (!pin) return;
+      const text = window.prompt('Your note (analyst note):');
+      if (text === null || !text.trim()) return;
+      annotatePin(pin, text);
+      updateNotepad();
+    });
   });
   npPins.querySelectorAll('.np-unpin').forEach(btn => {
     btn.addEventListener('click', () => {
@@ -1044,6 +2415,215 @@ function updateNotepad() {
         const pb = resultsGrid.querySelector(`.pin-btn[data-pin-name="${CSS.escape(removed.name)}"]`);
         if (pb) pb.classList.remove('pinned');
       }
+      updateNotepad();
+    });
+  });
+}
+
+function renderAchWorksheet() {
+  const container = $('npAchWorksheet');
+  if (!container) return;
+  const ach = sanitiseAchState(analystState.ach);
+  const pinRows = pinnedItems.map((pin, index) => {
+    const id = ensurePinId(pin);
+    const label = `${pin.name || 'Source'}${pin.username ? ` @${pin.username}` : ''}`;
+    const verdict = ` [${STATUS_LABEL[pin.status] || String(pin.status || 'unknown').toUpperCase()}]`;
+    const ratingOptions = value => `<option value="">Not rated</option>${ACH_RATINGS.map(rating =>
+      `<option value="${escHtml(rating)}"${value === rating ? ' selected' : ''}>${escHtml(rating.replace(/_/g, ' ').replace(/\b\w/g, c => c.toUpperCase()))}</option>`).join('')}`;
+    const diagnosticity = ach.diagnosticity[id] || '';
+    return `<tr><td>${escHtml(label)}${escHtml(verdict)}${ACH_HYPOTHESES.map(hypothesis =>
+      `<label>${escHtml(hypothesis.label)}<select data-ach-rating="${escHtml(id)}" data-ach-hypothesis="${escHtml(hypothesis.id)}" aria-label="${escHtml(label)} — ${escHtml(hypothesis.label)}">${ratingOptions(ach.ratings[id]?.[hypothesis.id])}</select></label>`).join('')}
+      <label>How much this separates the explanations (diagnosticity)<select data-ach-diagnosticity="${escHtml(id)}" aria-label="${escHtml(label)} — How much this separates the explanations (diagnosticity)"><option value="">Not rated</option>${ACH_DIAGNOSTICITY.map(v =>
+        `<option value="${v}"${diagnosticity === v ? ' selected' : ''}>${escHtml(v.charAt(0).toUpperCase() + v.slice(1))}</option>`).join('')}</select></label></td></tr>`;
+  }).join('');
+  let html = '';
+  if (!pinnedItems.length) html += '<p class="np-empty">Save (pin) evidence first, then rate it against each possible explanation (hypothesis) here.</p>';
+  else html += `<p class="np-analyst-note">High means this evidence sits very differently with different possible explanations (hypotheses). Low means it fits most of them about equally.</p>
+    <details><summary>What each explanation means (hypothesis meanings)</summary><ul>${ACH_HYPOTHESIS_GLOSSES.map(item => `<li><strong>${escHtml(item.label)}:</strong> ${escHtml(item.gloss)}</li>`).join('')}</ul></details>
+    <div class="np-analyst-log"><table><tbody>${pinRows}</tbody></table></div>
+    <h4>Ratings summary</h4><p class="np-analyst-note">Counts of your ratings over pinned evidence. This is not a score and does not rank the possible explanations (hypotheses).</p>
+    ${achSummaryHtml(ach)}`;
+  html += `<details><summary>Notes on each possible explanation (hypothesis)</summary>`;
+  for (const hypothesis of ACH_HYPOTHESES) {
+    html += `<label>${escHtml(hypothesis.label)}<textarea maxlength="2000" data-ach-note="${escHtml(hypothesis.id)}">${escHtml(ach.hypothesisNotes[hypothesis.id] || '')}</textarea></label>
+      <button type="button" data-ach-note-save="${escHtml(hypothesis.id)}">Save ${escHtml(hypothesis.label)} note</button>`;
+  }
+  html += `</details><details><summary>Key assumptions</summary>
+    <p class="np-analyst-note">Things your assessment depends on that the evidence itself does not show.</p>`;
+  for (const item of ach.assumptions) {
+    html += `<div class="np-analyst-log-entry" data-assumption-entry="${escHtml(item.id)}">
+      <label>Assumption<textarea maxlength="1000" data-assumption-text="${escHtml(item.id)}">${escHtml(item.text)}</textarea></label>
+      <label>Note<input maxlength="1000" data-assumption-note="${escHtml(item.id)}" value="${escHtml(item.note)}"></label>
+      <label>Status<select data-assumption-status="${escHtml(item.id)}">${ACH_ASSUMPTION_STATUSES.map(v =>
+        `<option value="${v}"${item.status === v ? ' selected' : ''}>${escHtml(v.charAt(0).toUpperCase() + v.slice(1))}</option>`).join('')}</select></label>
+      <details><summary>Saved items this rests on (basis pins)</summary>${pinnedItems.map(pin => `<label><input type="checkbox" data-assumption-basis="${escHtml(item.id)}" value="${escHtml(ensurePinId(pin))}"${item.basisPinIds.includes(ensurePinId(pin)) ? ' checked' : ''}>${escHtml(pin.name || 'Source')}</label>`).join('')}</details>
+      <button type="button" data-assumption-save="${escHtml(item.id)}">Save assumption</button>
+      <button type="button" data-assumption-remove="${escHtml(item.id)}">Remove</button></div>`;
+  }
+  html += `<form class="np-analyst-form" id="npAchAssumptionForm"><label>Assumption<input name="text" maxlength="1000" required></label>
+    <label>Note<input name="note" maxlength="1000"></label><label>Status<select name="status">${ACH_ASSUMPTION_STATUSES.map(v =>
+      `<option value="${v}">${escHtml(v.charAt(0).toUpperCase() + v.slice(1))}</option>`).join('')}</select></label>
+    <details><summary>Saved items this rests on (basis pins)</summary>${pinnedItems.map(pin => `<label><input type="checkbox" name="basis" value="${escHtml(ensurePinId(pin))}">${escHtml(pin.name || 'Source')}</label>`).join('')}</details>
+    <button type="submit">Add assumption</button></form></details>`;
+  html += `<details><summary>What if key evidence is wrong? (sensitivity)</summary><p class="np-analyst-note">What would change if key evidence turned out to be wrong or was removed?</p>`;
+  for (const item of ach.sensitivity) {
+    html += `<div class="np-analyst-log-entry" data-sensitivity-entry="${escHtml(item.id)}">
+      <label>What if<textarea maxlength="1000" data-sensitivity-text="${escHtml(item.id)}">${escHtml(item.text)}</textarea></label>
+      <label>Outcome<select data-sensitivity-outcome="${escHtml(item.id)}">${ACH_SENSITIVITY_OUTCOMES.map(v =>
+        `<option value="${v}"${item.outcome === v ? ' selected' : ''}>${escHtml(v.replace(/_/g, ' '))}</option>`).join('')}</select></label>
+      <label>Saved item it targets (target pin)<select data-sensitivity-target="${escHtml(item.id)}"><option value="">None</option>${pinnedItems.map(pin =>
+        `<option value="${escHtml(ensurePinId(pin))}"${item.targetPinId === ensurePinId(pin) ? ' selected' : ''}>${escHtml(pin.name || 'Source')}</option>`).join('')}</select></label>
+      <label>Assumption<select data-sensitivity-assumption="${escHtml(item.id)}"><option value="">None</option>${ach.assumptions.map(a =>
+        `<option value="${escHtml(a.id)}"${item.assumptionId === a.id ? ' selected' : ''}>${escHtml(a.text)}</option>`).join('')}</select></label>
+      ${ACH_HYPOTHESES.map(h => `<label><input type="checkbox" data-sensitivity-affected="${escHtml(item.id)}" value="${h.id}"${item.affectedHypothesisIds.includes(h.id) ? ' checked' : ''}>${escHtml(h.label)}</label>`).join('')}
+      <label>Note<input maxlength="1000" data-sensitivity-note="${escHtml(item.id)}" value="${escHtml(item.note)}"></label>
+      <button type="button" data-sensitivity-save="${escHtml(item.id)}">Save what-if check</button>
+      <button type="button" data-sensitivity-remove="${escHtml(item.id)}">Remove</button></div>`;
+  }
+  html += `<form class="np-analyst-form" id="npAchSensitivityForm"><label>What if<input name="text" maxlength="1000" required></label>
+    <label>Outcome<select name="outcome">${ACH_SENSITIVITY_OUTCOMES.map(v => `<option value="${v}">${escHtml(v.replace(/_/g, ' '))}</option>`).join('')}</select></label>
+    <label>Saved item it targets (target pin)<select name="target"><option value="">None</option>${pinnedItems.map(pin => `<option value="${escHtml(ensurePinId(pin))}">${escHtml(pin.name || 'Source')}</option>`).join('')}</select></label>
+    <label>Assumption<select name="assumption"><option value="">None</option>${ach.assumptions.map(a => `<option value="${escHtml(a.id)}">${escHtml(a.text)}</option>`).join('')}</select></label>
+    ${ACH_HYPOTHESES.map(h => `<label><input type="checkbox" name="affected" value="${h.id}">${escHtml(h.label)}</label>`).join('')}
+    <label>Note<input name="note" maxlength="1000"></label><button type="submit">Add what-if check (sensitivity)</button></form></details>`;
+  container.innerHTML = html;
+  bindAchWorksheetEvents(container);
+}
+
+function achSummaryHtml(ach) {
+  const summary = achRatingsSummary(ach, pinnedItems.map(pin => ensurePinId(pin)));
+  return `<table><thead><tr><th>Hypothesis</th><th>Consistent</th><th>Inconsistent</th><th>Strongly inconsistent</th><th>Neutral / not applicable</th><th>Unrated</th></tr></thead><tbody>${summary.map(row =>
+    `<tr><td>${escHtml(row.label)}</td><td>${row.counts.consistent}</td><td>${row.counts.inconsistent}</td><td>${row.counts.stronglyInconsistent}</td><td>${row.counts.neutralOrNotApplicable}</td><td>${row.counts.unrated}</td></tr>`).join('')}</tbody></table>`;
+}
+
+function bindAchWorksheetEvents(container) {
+  container.querySelectorAll('[data-ach-rating]').forEach(select => select.addEventListener('change', () => {
+    setAchRating(select.dataset.achRating, select.dataset.achHypothesis, select.value || null);
+    updateNotepad();
+  }));
+  container.querySelectorAll('[data-ach-diagnosticity]').forEach(select => select.addEventListener('change', () => {
+    setAchDiagnosticity(select.dataset.achDiagnosticity, select.value || null);
+    updateNotepad();
+  }));
+  container.querySelectorAll('[data-ach-note-save]').forEach(button => button.addEventListener('click', () => {
+    const textarea = container.querySelector(`[data-ach-note="${CSS.escape(button.dataset.achNoteSave)}"]`);
+    if (textarea) setAchHypothesisNote(button.dataset.achNoteSave, textarea.value);
+    updateNotepad();
+  }));
+  container.querySelectorAll('[data-assumption-status]').forEach(select => select.addEventListener('change', () => {
+    updateAchAssumption(select.dataset.assumptionStatus, { status: select.value });
+    updateNotepad();
+  }));
+  container.querySelectorAll('[data-assumption-remove]').forEach(button => button.addEventListener('click', () => {
+    removeAchAssumption(button.dataset.assumptionRemove);
+    updateNotepad();
+  }));
+  container.querySelectorAll('[data-assumption-save]').forEach(button => button.addEventListener('click', () => {
+    const id = button.dataset.assumptionSave;
+    const text = container.querySelector(`[data-assumption-text="${CSS.escape(id)}"]`);
+    const note = container.querySelector(`[data-assumption-note="${CSS.escape(id)}"]`);
+    const status = container.querySelector(`[data-assumption-status="${CSS.escape(id)}"]`);
+    const basis = Array.from(container.querySelectorAll(`[data-assumption-basis="${CSS.escape(id)}"]:checked`)).map(input => input.value);
+    updateAchAssumption(id, { text: text?.value || '', note: note?.value || '', status: status?.value || 'untested', basisPinIds: basis });
+    updateNotepad();
+  }));
+  container.querySelectorAll('[data-sensitivity-remove]').forEach(button => button.addEventListener('click', () => {
+    removeAchSensitivity(button.dataset.sensitivityRemove);
+    updateNotepad();
+  }));
+  container.querySelectorAll('[data-sensitivity-save]').forEach(button => button.addEventListener('click', () => {
+    const id = button.dataset.sensitivitySave;
+    const text = container.querySelector(`[data-sensitivity-text="${CSS.escape(id)}"]`);
+    const outcome = container.querySelector(`[data-sensitivity-outcome="${CSS.escape(id)}"]`);
+    const target = container.querySelector(`[data-sensitivity-target="${CSS.escape(id)}"]`);
+    const assumption = container.querySelector(`[data-sensitivity-assumption="${CSS.escape(id)}"]`);
+    const note = container.querySelector(`[data-sensitivity-note="${CSS.escape(id)}"]`);
+    const affected = Array.from(container.querySelectorAll(`[data-sensitivity-affected="${CSS.escape(id)}"]:checked`)).map(input => input.value);
+    updateAchSensitivity(id, {
+      text: text?.value || '', outcome: outcome?.value || 'unsure',
+      targetPinId: target?.value || null, assumptionId: assumption?.value || null,
+      affectedHypothesisIds: affected, note: note?.value || '',
+    });
+    updateNotepad();
+  }));
+  const assumptionForm = container.querySelector('#npAchAssumptionForm');
+  if (assumptionForm) assumptionForm.addEventListener('submit', event => {
+    event.preventDefault();
+    addAchAssumption({
+      text: assumptionForm.elements.text.value,
+      note: assumptionForm.elements.note.value,
+      status: assumptionForm.elements.status.value,
+      basisPinIds: Array.from(assumptionForm.querySelectorAll('[name=basis]:checked')).map(input => input.value),
+    });
+    updateNotepad();
+  });
+  const sensitivityForm = container.querySelector('#npAchSensitivityForm');
+  if (sensitivityForm) sensitivityForm.addEventListener('submit', event => {
+    event.preventDefault();
+    addAchSensitivity({
+      text: sensitivityForm.elements.text.value,
+      outcome: sensitivityForm.elements.outcome.value,
+      targetPinId: sensitivityForm.elements.target.value || null,
+      assumptionId: sensitivityForm.elements.assumption.value || null,
+      affectedHypothesisIds: Array.from(sensitivityForm.querySelectorAll('[name=affected]:checked')).map(input => input.value),
+      note: sensitivityForm.elements.note.value,
+    });
+    updateNotepad();
+  });
+}
+
+function renderRequirement() {
+  const form = $('npRequirement');
+  if (!form) return;
+  const requirement = sanitiseAnalystState(analystState).requirement;
+  const snapshot = JSON.stringify(requirement);
+  if (form.dataset.requirementSnapshot === snapshot) return;
+  $('npReqDecision').value = requirement?.decision || '';
+  $('npReqDeadline').value = requirement?.deadline || '';
+  $('npReqStop').value = requirement?.stopCriteria || '';
+  form.dataset.requirementSnapshot = snapshot;
+}
+
+function renderAnalystLog() {
+  const container = $('npActionLog');
+  const count = $('npActionCount');
+  if (!container || !count) return;
+  const actions = sanitiseAnalystState(analystState).actions;
+  count.textContent = String(actions.length);
+  const clearBtn = $('npClearSaved');
+  if (clearBtn) clearBtn.style.display = (pinnedItems.length || Object.keys(captures).length || hasAnalystStateEntries()) ? '' : 'none';
+  if (!actions.length) {
+    container.innerHTML = '<span class="np-empty">No analyst actions yet.</span>';
+    return;
+  }
+  container.innerHTML = actions.slice(-50).reverse().map(action => {
+    const eligible = canRevertAnalystAction(action.id);
+    let description = '';
+    if (action.type === 'ach_rating_set') {
+      const hypothesis = ACH_HYPOTHESES.find(h => h.id === action.hypothesisId);
+      description = `Rated pinned evidence as ${escHtml(action.after ? action.after.replace(/_/g, ' ') : 'not rated')} against ${escHtml(hypothesis?.label || 'hypothesis')}`;
+    } else if (action.type === 'ach_diagnosticity_set') description = `Set diagnosticity to ${escHtml(action.after || 'not rated')}`;
+    else if (action.type === 'ach_hypothesis_note_set') description = 'Changed a hypothesis note';
+    else if (action.type === 'ach_assumption_added') description = 'Added a key assumption';
+    else if (action.type === 'ach_assumption_updated') description = 'Updated a key assumption';
+    else if (action.type === 'ach_assumption_removed') description = 'Removed a key assumption';
+    else if (action.type === 'ach_sensitivity_added') description = 'Added a sensitivity entry';
+    else if (action.type === 'ach_sensitivity_updated') description = 'Updated a sensitivity entry';
+    else if (action.type === 'ach_sensitivity_removed') description = 'Removed a sensitivity entry';
+    else if (action.type === 'ach_cleared') description = 'Cleared the ACH worksheet';
+    return `<div class="np-analyst-log-entry">
+      <time datetime="${escHtml(action.at)}">${escHtml(action.at)}</time>
+      <strong>${escHtml(action.type)}</strong>${action.targetLabel ? ` · ${escHtml(action.targetLabel)}` : ''}
+      ${description ? `<p>${description}</p>` : ''}
+      ${action.reason ? `<p>${escHtml(action.reason)}</p>` : ''}
+      ${eligible ? `<button type="button" data-revert-action="${escHtml(action.id)}">Revert</button>` : ''}
+    </div>`;
+  }).join('');
+  container.querySelectorAll('[data-revert-action]').forEach(button => {
+    button.addEventListener('click', () => {
+      const reason = window.prompt('Reason for reverting (optional):', '');
+      if (reason === null) return;
+      revertAnalystAction(button.dataset.revertAction, reason);
       updateNotepad();
     });
   });
@@ -1067,7 +2647,19 @@ async function captureFreePin(idx, btn) {
     if (!res.ok) throw new Error(data.error === 'free_capture_automatic_sources_only'
       ? 'Free capture covers automatic catalogue sources only; use paid capture for this pin.'
       : (data.error || 'Free capture failed.'));
-    if (p.url) { captures[p.url] = { ...(captures[p.url] || {}), metadata: data.metadata }; pinStore.putCapture(p.url, captures[p.url]); }
+    if (p.url) {
+      captures[p.url] = { ...(captures[p.url] || {}), metadata: data.metadata };
+      if (!captures[p.url].captureId) captures[p.url].captureId = localId('capture');
+      const saved = await pinStore.putCapture(p.url, captures[p.url]);
+      if (!saved || saved.ok === false) p.captureError = 'Capture was free, but it was not saved in this browser. Download important captures.';
+    } else {
+      ensurePinId(p);
+      captures[p.localId] = { ...(captures[p.localId] || {}), metadata: data.metadata,
+        captureId: p.captureId || localId('capture'), url: null };
+      p.captureId = captures[p.localId].captureId;
+      const saved = await pinStore.putCapture(p.localId, captures[p.localId]);
+      if (!saved || saved.ok === false) p.captureError = 'Capture was free, but it was not saved in this browser.';
+    }
     p.captureError = data.truncated ? 'Free capture truncated at 512 KiB.' : '';
     p.capturedMetadata = data.metadata;
   } catch (error) {
@@ -1089,6 +2681,8 @@ async function captureMetadataPin(idx, btn, action = 'metadata') {
     const statusRes = await fetch('/api/paid/status', { credentials: 'same-origin' });
     const status = await statusRes.json();
     if (!statusRes.ok) throw new Error('Buy a credit pack first (paid panel), then capture.');
+    setPaidRecoveryCodeConfigured(status.recoveryCodeConfigured);
+    if (!paidRecoveryCodeConfigured) throw new Error(paidRecoveryPrompt);
     const balance = status.credits?.balanceCredits ?? 0;
     const prompt = action === 'screenshot'
       ? `Screenshot ${p.name} for 2 credits? Your balance is ${balance} credits.`
@@ -1104,16 +2698,49 @@ async function captureMetadataPin(idx, btn, action = 'metadata') {
       body: JSON.stringify(body),
     });
     const data = await res.json();
-    if (!res.ok) throw new Error(data.error || 'Capture failed; no credit was charged.');
+    if (!res.ok) {
+      if (data.error === 'recovery_code_required') {
+        setPaidRecoveryCodeConfigured(false);
+        throw new Error(paidRecoveryPrompt);
+      }
+      throw new Error(data.error || 'Capture failed; no credit was charged.');
+    }
+    let screenshotTooLarge = false;
     if (p.url) {
       captures[p.url] = { ...(captures[p.url] || {}), metadata: data.metadata,
         screenshot: data.screenshot || captures[p.url]?.screenshot || '',
         mimeType: data.mimeType || captures[p.url]?.mimeType || '' };
-      pinStore.putCapture(p.url, captures[p.url], () => {
-        p.captureError = 'Screenshot too large to save in browser — download it to keep it.';
+      if (!captures[p.url].captureId) captures[p.url].captureId = localId('capture');
+      const saved = await pinStore.putCapture(p.url, captures[p.url], () => {
+        screenshotTooLarge = true;
       });
+      if (!saved || saved.ok === false) {
+        p.captureError = 'Capture was charged but not saved in this browser — download it now.';
+      } else if (!p.captureError) {
+        p.captureError = screenshotTooLarge
+          ? 'Screenshot too large to save in browser — download it to keep it.' : '';
+      }
+    } else {
+      ensurePinId(p);
+      p.captureId = p.captureId || localId('capture');
+      captures[p.localId] = {
+        ...(captures[p.localId] || {}),
+        metadata: data.metadata,
+        screenshot: data.screenshot || captures[p.localId]?.screenshot || '',
+        mimeType: data.mimeType || captures[p.localId]?.mimeType || '',
+        captureId: p.captureId,
+        url: null,
+      };
+      const saved = await pinStore.putCapture(p.localId, captures[p.localId], () => {
+        screenshotTooLarge = true;
+      });
+      if (!saved || saved.ok === false) {
+        p.captureError = 'Capture was charged but not saved in this browser — download it now.';
+      } else if (!p.captureError) {
+        p.captureError = screenshotTooLarge
+          ? 'Screenshot too large to save in browser — download it to keep it.' : '';
+      }
     }
-    p.captureError = '';
     p.capturedMetadata = data.metadata;
   } catch (error) {
     p.captureError = error.message;
@@ -1218,7 +2845,7 @@ function renderCaptures() {
         ${extras ? `<div class="np-cap-extras">${extras}</div>` : ''}
         <div class="np-capture-dl-row">
           <button class="np-capture-dl" data-dl-meta="${escHtml(url)}" title="Download metadata JSON">↓ meta</button>
-          ${c.screenshot && !c.screenshotEvicted ? `<button class="np-capture-dl" data-dl-image="${escHtml(url)}" title="Download screenshot">↓ image</button>` : ''}
+          ${c.screenshot && !c.screenshotEvicted && safeImageMime(c.mimeType) && validBase64(c.screenshot) ? `<button class="np-capture-dl" data-dl-image="${escHtml(url)}" title="Download screenshot">↓ image</button>` : ''}
           ${c.screenshotEvicted ? '<span class="np-cap-field">screenshot cleared to save space — download to keep</span>' : ''}
           <button class="np-capture-dl np-preview-btn" data-preview-url="${escHtml(url)}" title="Preview metadata">👁 preview</button>
         </div>
@@ -1239,12 +2866,12 @@ function renderCaptures() {
 function downloadCaptureMeta(url) {
   const c = captures[url];
   if (!c) return;
-  const domain = (() => { try { return new URL(url).hostname.replace(/\./g, '-'); } catch { return 'meta'; } })();
-  const payload = JSON.stringify({ url, ...c.metadata }, null, 2);
+  const safeUrlValue = typeof url === 'string' && safeCaseUrl(url) !== '#' ? safeCaseUrl(url) : null;
+  const payload = JSON.stringify(exportCapture(c, safeUrlValue), null, 2);
   const blob = new Blob([payload], { type: 'application/json' });
   const a = document.createElement('a');
   a.href = URL.createObjectURL(blob);
-  a.download = `meta-${domain}.json`;
+  a.download = `meta-${safeFilenameSlug(safeUrlValue ? (() => { try { return new URL(safeUrlValue).hostname; } catch (_) { return ''; } })() : 'capture', 'capture')}.json`;
   a.click();
   setTimeout(() => URL.revokeObjectURL(a.href), 5000);
 }
@@ -1252,12 +2879,14 @@ function downloadCaptureMeta(url) {
 function downloadCaptureImage(url) {
   const c = captures[url];
   if (!c || !c.screenshot) return;
-  const domain = (() => { try { return new URL(url).hostname.replace(/\./g, '-'); } catch { return 'capture'; } })();
+  const mime = safeImageMime(c.mimeType);
+  if (!mime || !validBase64(c.screenshot)) return;
+  const domain = (() => { try { return safeFilenameSlug(new URL(url).hostname, 'capture'); } catch { return 'capture'; } })();
   const bytes = Uint8Array.from(atob(c.screenshot), ch => ch.charCodeAt(0));
-  const blob = new Blob([bytes], { type: c.mimeType || 'image/jpeg' });
+  const blob = new Blob([bytes], { type: mime });
   const a = document.createElement('a');
   a.href = URL.createObjectURL(blob);
-  a.download = `capture-${domain}.jpg`;
+  a.download = `capture-${domain}.${mime === 'image/png' ? 'png' : 'jpg'}`;
   a.click();
   setTimeout(() => URL.revokeObjectURL(a.href), 5000);
 }
@@ -1291,8 +2920,9 @@ function previewMeta(url) {
   const isLink = k => k === 'URL' || k === 'Canonical' || k === 'OG Image';
   body.innerHTML = fields.map(([k, v]) => {
     const safeV = escHtml(v);
+    const linkSafe = isLink(k) ? safeCaseUrl(v) : '#';
     const val = isLink(k)
-      ? `<a href="${safeV}" target="_blank" rel="noopener noreferrer">${safeV}</a>`
+      ? (linkSafe !== '#' ? `<a href="${escHtml(linkSafe)}" target="_blank" rel="noopener noreferrer">${escHtml(linkSafe)}</a>` : '<span>[url withheld]</span>')
       : safeV;
     return `<div class="meta-preview-row">
       <span class="meta-preview-key">${escHtml(k)}</span>
@@ -1301,10 +2931,11 @@ function previewMeta(url) {
   }).join('');
 
   // Add screenshot preview at top if available
-  if (c.screenshot) {
+  const previewMime = safeImageMime(c.mimeType);
+  if (c.screenshot && previewMime && validBase64(c.screenshot)) {
     body.insertAdjacentHTML('afterbegin',
       `<div class="meta-preview-screenshot">
-        <img src="data:${c.mimeType};base64,${c.screenshot}" alt="Page screenshot" style="width:100%;border-radius:6px;margin-bottom:10px;">
+        <img src="data:${previewMime};base64,${c.screenshot}" alt="Page screenshot" style="width:100%;border-radius:6px;margin-bottom:10px;">
        </div>`);
   }
 
@@ -1323,49 +2954,751 @@ document.addEventListener('DOMContentLoaded', () => {
   }
 });
 
-function exportMarkdown() {
+function exportCaseBundle(mode = null) {
+  try {
+    const plan = typeof analystState !== 'undefined' && typeof planHandlingExport === 'function'
+      ? planHandlingExport(pinnedItems, analystState)
+      : { requiresCheckpoint: false, redactionAvailable: false, localOnlyPins: [] };
+    if (!mode && plan.requiresCheckpoint) {
+      const checkpoint = $('npExportCheckpoint');
+      if (checkpoint) checkpoint.dataset.exportKind = 'bundle';
+      renderHandling();
+      if (checkpoint) checkpoint.scrollIntoView?.({ block: 'nearest' });
+      return null;
+    }
+    mode = mode || 'full';
+    if (mode === 'redacted' && !plan.redactionAvailable) return null;
+    const bundle = buildCaseBundle(mode);
+    const text = JSON.stringify(bundle, null, 2);
+    if (new Blob([text]).size > CASE_BUNDLE_MAX_BYTES) {
+      showCaseWarning('Case bundle exceeds 10 MiB and was not downloaded. Reduce notes or captures and try again.');
+      return null;
+    }
+    downloadText(text, `${caseExportFilename(bundle.title)}-case-bundle.json`, 'application/json');
+    if (typeof recordAnalystAction === 'function') {
+      const localOnlyCount = plan.localOnlyPins.length;
+      const detail = mode === 'redacted'
+        ? `bundle export (redacted, ${localOnlyCount} local-only items excluded)`
+        : `bundle export (full, ${localOnlyCount} local-only items included)`;
+      try {
+        if (!recordAnalystAction({ type: 'export', reason: detail })) {
+          showCaseWarning('Export succeeded, but the analyst action could not be saved.');
+        }
+      }
+      catch (_) { showCaseWarning('Export succeeded, but the analyst action could not be saved.'); }
+    }
+    const checkpoint = $('npExportCheckpoint');
+    if (checkpoint) checkpoint.innerHTML = '';
+    return bundle;
+  } catch (error) {
+    showCaseWarning(error.message || 'Case bundle could not be exported.');
+    return null;
+  }
+}
+
+async function importCaseBundle(file) {
+  if (!file) return false;
+  if (typeof file.size === 'number' && file.size > CASE_BUNDLE_MAX_BYTES) {
+    showCaseWarning('Case bundle exceeds 10 MiB.');
+    return false;
+  }
+  let text;
+  try {
+    text = typeof file.text === 'function' ? await file.text()
+      : await new Promise((resolve, reject) => {
+          const reader = new FileReader();
+          reader.onload = () => resolve(String(reader.result || ''));
+          reader.onerror = () => reject(reader.error || new Error('Could not read file.'));
+          reader.readAsText(file);
+        });
+  } catch (error) {
+    showCaseWarning(`Could not read case bundle: ${error.message || 'file read failed'}`);
+    return false;
+  }
+  let bundle;
+  try { bundle = parseCaseBundle(text); }
+  catch (error) {
+    showCaseWarning(error.message || 'Invalid case bundle.');
+    return false;
+  }
+  let newActions = [];
+  if (typeof analystState !== 'undefined' && bundle.analyst) {
+    const existingIds = new Set(analystState.actions.map(action => action.id));
+    newActions = bundle.analyst.actions.filter(action => !existingIds.has(action.id));
+    if (analystState.actions.length + newActions.length > ANALYST_MAX_ACTIONS) {
+      showCaseWarning('Import would exceed the analyst log limit — export your current case bundle first.');
+      return false;
+    }
+  }
+  const redactionNotice = bundle.redaction
+    ? ` This bundle was redacted and excludes ${bundle.redaction.excludedLocalOnlyCount} local-only item(s).` : '';
+  if (!window.confirm(`Merge this case bundle into the current case? Existing pins and captures are kept. Screenshots are not included. Analyst grades, clusters, markings, tasks, dismissals and action log merge into the current case. Case handling can only become more restrictive.${redactionNotice}`)) return false;
+  const importedPins = bundle.pins.map(pin => {
+    if (typeof ensurePinId === 'function') ensurePinId(pin);
+    else if (!pin.localId) pin.localId = `pin-${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
+    pin.key = pin.localId;
+    pin.imported = true;
+    return pin;
+  });
+  let slice3Import = null;
+  if (typeof analystState !== 'undefined' && bundle.analyst) {
+    try { slice3Import = prepareSlice3Import(analystState, bundle.analyst); }
+    catch (error) { showCaseWarning(error.message); return false; }
+    for (const pin of importedPins) {
+      if (pin.analystCluster?.id && slice3Import.clusterIdMap.has(pin.analystCluster.id)) {
+        pin.analystCluster.id = slice3Import.clusterIdMap.get(pin.analystCluster.id);
+      }
+    }
+  }
+  const pinIdMap = new Map();
+  const pinMerges = [];
+  for (const pin of importedPins) {
+    const existing = pinnedItems.find(item =>
+      (pin.url && item.url === pin.url && pin.name === item.name
+        && (!pin.username || !item.username || pin.username === item.username)) ||
+      (!pin.url && pin.name === item.name && pin.username === item.username));
+    if (existing) {
+      pinIdMap.set(pin.localId, existing.localId);
+      const handling = mergeHandlingPairs(
+        existing.analystHandling ? { code: existing.analystHandling, note: existing.analystHandlingNote } : null,
+        pin.analystHandling ? { code: pin.analystHandling, note: pin.analystHandlingNote } : null);
+      const cluster = sanitiseAnalystClusterRef(existing.analystCluster)
+        || sanitiseAnalystClusterRef(pin.analystCluster);
+      pinMerges.push({ existing, handling, cluster, imported: pin });
+    } else pinIdMap.set(pin.localId, pin.localId);
+  }
+  let mergedAnalyst = null;
+  let achConflictCounts = { ratings: 0, diagnosticity: 0, hypothesisNotes: 0 };
+  if (typeof analystState !== 'undefined' && bundle.analyst) {
+    const remappedImportedAch = remapAchReferences(bundle.analyst.ach, pinIdMap);
+    for (const review of slice3Import.pivotLeadReviews) {
+      const incoming = (bundle.analyst.pivotLeadReviews || []).find(item => item.key === review.key);
+      const existing = (analystState.pivotLeadReviews || []).find(item => item.key === review.key);
+      if (incoming && (!existing || Date.parse(incoming.reviewedAt) > Date.parse(existing.reviewedAt))) {
+        review.sourcePinIds = incoming.sourcePinIds.map(id => pinIdMap.get(id)).filter(Boolean);
+      }
+    }
+    for (const action of bundle.analyst.actions) {
+      if (action.targetPinId) action.targetPinId = pinIdMap.get(action.targetPinId) || null;
+      for (const review of [action.beforeReview, action.afterReview]) {
+        if (review) review.sourcePinIds = review.sourcePinIds.map(id => pinIdMap.get(id)).filter(Boolean);
+      }
+      if (slice3Import && action.field === 'cluster') {
+        for (const value of [action.prev, action.next]) {
+          if (value?.id && slice3Import.clusterIdMap.has(value.id)) {
+            value.id = slice3Import.clusterIdMap.get(value.id);
+          }
+        }
+      }
+      if (action.after && action.after.basisPinIds) action.after.basisPinIds =
+        action.after.basisPinIds.map(id => pinIdMap.get(id)).filter(Boolean);
+      if (action.before && action.before.basisPinIds) action.before.basisPinIds =
+        action.before.basisPinIds.map(id => pinIdMap.get(id)).filter(Boolean);
+      if (action.after && Object.prototype.hasOwnProperty.call(action.after, 'targetPinId')) {
+        action.after.targetPinId = action.after.targetPinId ? (pinIdMap.get(action.after.targetPinId) || null) : null;
+      }
+      if (action.before && Object.prototype.hasOwnProperty.call(action.before, 'targetPinId')) {
+        action.before.targetPinId = action.before.targetPinId ? (pinIdMap.get(action.before.targetPinId) || null) : null;
+      }
+      if (action.type === 'ach_cleared' && action.before && typeof action.before === 'object') {
+        const before = action.before;
+        const ratings = {};
+        for (const [pinId, cells] of Object.entries(before.ratings || {})) {
+          const mapped = pinIdMap.get(pinId);
+          if (mapped) ratings[mapped] = cells;
+        }
+        before.ratings = ratings;
+        const diagnosticity = {};
+        for (const [pinId, value] of Object.entries(before.diagnosticity || {})) {
+          const mapped = pinIdMap.get(pinId);
+          if (mapped) diagnosticity[mapped] = value;
+        }
+        before.diagnosticity = diagnosticity;
+        before.assumptions = (before.assumptions || []).map(item => ({
+          ...item,
+          basisPinIds: (item.basisPinIds || []).map(id => pinIdMap.get(id) || null).filter(Boolean),
+        }));
+        before.sensitivity = (before.sensitivity || []).map(item => ({
+          ...item,
+          targetPinId: item.targetPinId ? (pinIdMap.get(item.targetPinId) || null) : null,
+        }));
+      }
+    }
+    const mergedActions = analystState.actions.concat(newActions).sort((a, b) => Date.parse(a.at) - Date.parse(b.at));
+    if (mergedActions.length > ANALYST_MAX_ACTIONS) {
+      showCaseWarning('Import would exceed the analyst log limit — export your current case bundle first.');
+      return false;
+    }
+    const achMerge = mergeAchStates(analystState.ach, remappedImportedAch);
+    achConflictCounts = achMerge.conflicts;
+    if (!achWithinStructuralCaps(achMerge.ach)) {
+      showCaseWarning('Import would exceed the ACH worksheet limits.');
+      return false;
+    }
+    for (const action of bundle.analyst.actions) {
+      if (action.assumptionId) action.assumptionId = achMerge.assumptionIdMap.get(action.assumptionId) || action.assumptionId;
+      if (action.sensitivityId) action.sensitivityId = achMerge.sensitivityIdMap.get(action.sensitivityId) || action.sensitivityId;
+      if (action.before && action.before.id) {
+        if (action.type.startsWith('ach_assumption_')) action.before.id =
+          achMerge.assumptionIdMap.get(action.before.id) || action.before.id;
+        if (action.type.startsWith('ach_sensitivity_')) action.before.id =
+          achMerge.sensitivityIdMap.get(action.before.id) || action.before.id;
+      }
+      if (action.after && action.after.id) {
+        if (action.type.startsWith('ach_assumption_')) action.after.id =
+          achMerge.assumptionIdMap.get(action.after.id) || action.after.id;
+        if (action.type.startsWith('ach_sensitivity_')) action.after.id =
+          achMerge.sensitivityIdMap.get(action.after.id) || action.after.id;
+      }
+      if (action.before && action.before.assumptionId) {
+        action.before.assumptionId = achMerge.assumptionIdMap.get(action.before.assumptionId)
+          || action.before.assumptionId;
+      }
+      if (action.after && action.after.assumptionId) {
+        action.after.assumptionId = achMerge.assumptionIdMap.get(action.after.assumptionId)
+          || action.after.assumptionId;
+      }
+      if (Array.isArray(action.unlinkedSensitivityIds)) {
+        action.unlinkedSensitivityIds = action.unlinkedSensitivityIds
+          .map(id => achMerge.sensitivityIdMap.get(id) || id);
+      }
+      if (action.type === 'ach_cleared' && action.before && typeof action.before === 'object') {
+        const before = action.before;
+        const ratings = {};
+        for (const [pinId, cells] of Object.entries(before.ratings || {})) {
+          const mapped = pinIdMap.get(pinId);
+          if (mapped) ratings[mapped] = cells;
+        }
+        before.ratings = ratings;
+        const diagnosticity = {};
+        for (const [pinId, value] of Object.entries(before.diagnosticity || {})) {
+          const mapped = pinIdMap.get(pinId);
+          if (mapped) diagnosticity[mapped] = value;
+        }
+        before.diagnosticity = diagnosticity;
+        before.assumptions = (before.assumptions || []).map(item => {
+          const id = achMerge.assumptionIdMap.get(item.id) || item.id;
+          return {
+            ...item,
+            id,
+            basisPinIds: (item.basisPinIds || []).map(id => pinIdMap.get(id) || null).filter(Boolean),
+          };
+        });
+        before.sensitivity = (before.sensitivity || []).map(item => {
+          const id = achMerge.sensitivityIdMap.get(item.id) || item.id;
+          return {
+            ...item,
+            id,
+            targetPinId: item.targetPinId ? (pinIdMap.get(item.targetPinId) || null) : null,
+            assumptionId: item.assumptionId ? (achMerge.assumptionIdMap.get(item.assumptionId) || item.assumptionId) : null,
+          };
+        });
+      }
+    }
+    mergedAnalyst = {
+      analystVersion: 3,
+      requirement: analystState.requirement || bundle.analyst.requirement,
+      actions: mergedActions,
+      ach: achMerge.ach,
+      caseHandling: slice3Import.caseHandling,
+      caseHandlingNote: slice3Import.caseHandlingNote,
+      clusters: slice3Import.clusters,
+      nextProbeTasks: slice3Import.nextProbeTasks,
+      nextProbeDismissals: slice3Import.nextProbeDismissals,
+      clusterSuggestionDismissals: slice3Import.clusterSuggestionDismissals,
+      pivotLeadReviews: slice3Import.pivotLeadReviews,
+    };
+    const mergedText = JSON.stringify(mergedAnalyst);
+    if (new Blob([mergedText]).size > ANALYST_MAX_STORAGE_BYTES) {
+      showCaseWarning('Import would exceed the analyst workspace browser-storage limit.');
+      return false;
+    }
+  }
+  let analystStorageFailed = false;
+  if (typeof analystState !== 'undefined' && mergedAnalyst) {
+    const previousAnalyst = analystState;
+    analystState = mergedAnalyst;
+    analystStorageFailed = !saveAnalystState();
+    if (analystStorageFailed) {
+      analystState = previousAnalyst;
+      return false;
+    }
+    analystBaselineRequirement = analystState.requirement;
+    analystBaselineAch = sanitiseAchState(analystState.ach);
+    analystBaselineState = analystStateBaseline(analystState);
+  }
+  for (const merge of pinMerges) {
+    merge.existing.analystHandling = merge.handling.code;
+    merge.existing.analystHandlingNote = merge.handling.note;
+    merge.existing.analystCluster = merge.cluster;
+    if (typeof sanitiseArchiveClues === 'function') {
+      const combined = sanitiseArchiveClues(merge.existing.archiveClues, merge.existing.url)
+        .concat(sanitiseArchiveClues(merge.imported.archiveClues, merge.existing.url));
+      merge.existing.archiveClues = [...new Map(combined.map(clue => [clue.id, clue])).values()].slice(0, 20);
+    }
+    if (typeof sanitiseTraceClues === 'function') {
+      const combined = sanitiseTraceClues(merge.existing.traceClues)
+        .concat(sanitiseTraceClues(merge.imported.traceClues));
+      merge.existing.traceClues = [...new Map(combined.map(clue => [clue.id, clue])).values()].slice(0, 20);
+    }
+    pinStore.putPin(merge.existing);
+  }
+  for (const pin of importedPins) {
+    const aliasId = pinIdMap.get(pin.localId);
+    if (!aliasId) continue;
+    if (!pinnedItems.some(existing => existing.localId === aliasId)) {
+      pin.localId = aliasId;
+      pinnedItems.push(pin);
+    }
+  }
+  for (const capture of bundle.captures) {
+    const key = capture.url || (capture.captureId ? capture.captureId : null);
+    if (!key) continue;
+    if (Object.prototype.hasOwnProperty.call(captures, key)) continue;
+    captures[key] = {
+      metadata: capture.metadata || {},
+      mimeType: capture.mimeType || '',
+      captureId: capture.captureId,
+      capturedAt: capture.capturedAt,
+      screenshot: '',
+      screenshotEvicted: true,
+      screenshotOmitted: true,
+    };
+  }
+  const title = $('npTitle');
+  const editor = $('npEditor');
+  if (title && !title.value) title.value = bundle.title;
+  if (editor) {
+    const existingNotes = stripControls(editor.textContent || editor.innerText || '', 100000);
+    if (bundle.notesText && existingNotes !== bundle.notesText) {
+      if (existingNotes) {
+        editor.append(document.createElement('br'), document.createElement('br'));
+      }
+      editor.append(document.createTextNode(bundle.notesText));
+    }
+  }
+  const mergedTitle = title ? title.value : '';
+  let localStorageFailed = false;
+  let notesNotSaved = false;
+  try {
+    localStorage.setItem('probe_case_title', mergedTitle);
+    notesNotSaved = !saveCaseNotes(editor ? editor.innerHTML || '' : '');
+  } catch (_) {
+    localStorageFailed = true;
+    showCaseWarning('Not saved in this browser — export your case file (case bundle).');
+  }
+  let storageFailed = false;
+  for (const pin of pinnedItems) {
+    const saved = await pinStore.putPin(pin);
+    if (!saved || saved.ok === false) storageFailed = true;
+  }
+  for (const [url, capture] of Object.entries(captures)) {
+    const saved = await pinStore.putCapture(url, capture);
+    if (!saved || saved.ok === false) storageFailed = true;
+  }
+  if (!notesNotSaved) {
+    if (storageFailed || localStorageFailed) {
+      showCaseWarning('Not saved in this browser — export your case file (case bundle).');
+    } else if (!analystStorageFailed) {
+      showCaseWarning('');
+    }
+  }
+  updateNotepad();
+  const conflictTotal = achConflictCounts.ratings + achConflictCounts.diagnosticity + achConflictCounts.hypothesisNotes;
+  if (conflictTotal) {
+    showCaseWarning(`Imported. ${conflictTotal} worksheet ratings, diagnosticity entries or hypothesis notes differed from yours and were not overwritten.`);
+  }
+  if (typeof recordAnalystAction === 'function') {
+    const mergeNotes = [];
+    if (slice3Import?.handlingRaised) mergeNotes.push(`Case handling raised to ${slice3Import.caseHandling} by imported bundle.`);
+    if (slice3Import?.handlingNoteTruncated) mergeNotes.push('Merged conditions note was truncated to 500 characters.');
+    if (pinMerges.length) mergeNotes.push(`${pinMerges.length} aliased pin(s) kept the most restrictive handling and existing cluster when set.`);
+    if (bundle.redaction) mergeNotes.push(`Imported redacted bundle; ${bundle.redaction.excludedLocalOnlyCount} local-only item(s) were excluded.`);
+    try {
+      if (!recordAnalystAction({ type: 'import',
+        reason: `${importedPins.length} pins, ${newActions.length} actions merged${mergeNotes.length ? `; ${mergeNotes.join(' ')}` : ''}` })) {
+        showCaseWarning('Import succeeded, but the analyst action could not be saved.');
+      }
+    }
+    catch (_) { showCaseWarning('Import succeeded, but the analyst action could not be saved.'); }
+  }
+  return true;
+}
+
+function markdownText(value) {
+  return String(value ?? '')
+    .slice(0, 10000)
+    .replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029]+/g, ' ')
+    .replace(/[\u200e\u200f\u202a-\u202e\u2066-\u2069]/g, '')
+    .replace(/\\/g, '\\\\')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/([`*_{}\[\]()#+.!|])/g, '\\$1')
+    .replace(/-/g, '\\-')
+    .replace(/:/g, '&#58;');
+}
+
+function exportMarkdown(mode = null) {
+  const hasAnalystState = typeof analystState !== 'undefined'
+    && typeof sanitiseAnalystState === 'function';
+  const plan = hasAnalystState && typeof planHandlingExport === 'function'
+    ? planHandlingExport(pinnedItems, analystState)
+    : { requiresCheckpoint: false, redactionAvailable: false, localOnlyPins: [],
+      conditionsPins: [], unmarkedCount: (pinnedItems || []).length };
+  const checkpoint = $('npExportCheckpoint');
+  if (!mode && plan.requiresCheckpoint) {
+    if (checkpoint) checkpoint.dataset.exportKind = 'markdown';
+    renderHandling();
+    return null;
+  }
+  mode = mode || 'full';
+  if (mode === 'redacted' && !plan.redactionAvailable) return null;
+  const redacted = mode === 'redacted' && hasAnalystState && typeof buildRedactedExport === 'function'
+    ? buildRedactedExport(pinnedItems, captures, analystState) : null;
+  const exportPins = redacted ? redacted.pins : pinnedItems;
+  const exportCaptures = redacted ? redacted.captures : captures;
+  const exportAnalyst = redacted ? redacted.analyst
+    : hasAnalystState ? sanitiseAnalystState(analystState) : null;
   const title   = ($('npTitle') || {}).value || '';
   const content = ($('npEditor') || {}).innerText || '';
   const lines   = [];
-  if (title)   lines.push(`# ${title}`, '');
-  if (content) lines.push(content, '');
-  if (pinnedItems.length) {
+  lines.push('This export records what a page showed at the time of the check; it does not establish who controlled the account.', '');
+  if (title)   lines.push(`# ${markdownText(stripControls(title, 200))}`, '');
+  if (content) {
+    lines.push(...stripControls(content, 100000).split('\n').map(line => markdownText(line)));
+    lines.push('');
+  }
+  const indexed = typeof sanitiseTraceClues === 'function'
+    ? exportPins.flatMap(pin => sanitiseTraceClues(pin.traceClues).map(clue => ({ pin, clue }))) : [];
+  if (indexed.length) {
+    lines.push('## Indexed public activity — clues only', '',
+      'Public/indexed only, never all. Search snippets are excerpts and are not full text. These clues do not change verdicts.',
+      `${indexed.length} returned items. ${historicalOriginNotice(indexed.map(({ clue }) => clue.provenance?.sourceUrl))}`, '');
+    for (const { pin, clue } of indexed) {
+      const p = clue.payload;
+      lines.push(`- Index date: ${markdownText(p.timestamp || 'unknown')}; source ${markdownText(p.source || 'unknown')}; ${markdownText(pin.name || 'Pinned item')}: ${markdownText(p.label)}; coverage ${markdownText(p.coverage)}; epistemic state ${markdownText(clue.epistemicState)}; lookup observed ${markdownText(historicalProvenance(clue.provenance).observedAt || 'unknown')}; result ${mdUrl(p.url)}; origin ${mdUrl(historicalProvenance(clue.provenance).sourceUrl)}; ${markdownText(historicalPinState(pin))} ${HISTORICAL_LIVE_STATE}${p.excerpt ? `; excerpt: ${markdownText(p.excerpt)}` : ''}`);
+    }
+    lines.push('');
+  }
+  const authored = typeof sanitiseAuthoredActivity === 'function' ? exportPins.flatMap(pin => {
+    const activity = sanitiseAuthoredActivity(pin.authoredActivity, pin);
+    return activity ? activity.items.map(item => ({ activity, item, pin })) : [];
+  }) : [];
+  if (authored.length) {
+    lines.push('## Authored public activity — historical clues only', '',
+      `${authored.length} returned items. ${historicalOriginNotice(authored.map(({ item }) => item.clue?.provenance?.sourceUrl))}`, '');
+    for (const { activity, item, pin } of authored) {
+      const denominator = activity.coverage.total === null ? 'unknown' : String(activity.coverage.total);
+      lines.push(`- Post date: ${markdownText(item.timestamp || 'unknown')}; source ${markdownText(item.source || 'unknown')}; lookup observed ${markdownText(historicalProvenance(item.provenance).observedAt || 'unknown')}; origin ${mdUrl(historicalProvenance(item.clue?.provenance).sourceUrl)}; post ${mdUrl(item.permalink)}; coverage ${activity.coverage.returned} returned items, denominator ${denominator}; epistemic state ${markdownText(historicalProvenance(item.provenance).epistemicState || 'unknown')}; ${markdownText(historicalPinState(pin))} ${HISTORICAL_LIVE_STATE}; excerpt ${markdownText(item.excerpt || 'unavailable')}`);
+    }
+    lines.push('');
+  }
+  if (exportPins.some(pin => typeof pin.confidence === 'number')) {
+    lines.push(STATUS_EVIDENCE_NOTE, '');
+  }
+  const analyst = exportAnalyst || { requirement: null, ach: null, actions: [], clusters: [],
+    nextProbeTasks: [], nextProbeDismissals: [], caseHandling: null, caseHandlingNote: '' };
+  const handlingCounts = { local_only: 0, share_with_conditions: 0, shareable: 0, unmarked: 0 };
+  for (const pin of exportPins) {
+    const handling = typeof effectiveHandlingCode === 'function'
+      ? effectiveHandlingCode(pin, analyst) : pin.analystHandling || null;
+    handlingCounts[handling || 'unmarked']++;
+  }
+  lines.push('## Handling', '',
+    `Case handling: ${markdownText(analyst.caseHandling || 'unmarked')}. Pin markings: ${handlingCounts.local_only} local only, ${handlingCounts.share_with_conditions} with conditions, ${handlingCounts.shareable} shareable, ${handlingCounts.unmarked} unmarked; unmarked is not clearance to share.`,
+    'Markings are handling instructions, not encryption.',
+    `Export: ${mode === 'redacted' ? `redacted; ${redacted.excludedCount} local-only pin(s) excluded` : 'full copy'}.`, '');
+  if (analyst.caseHandlingNote) lines.push(`Case conditions: ${markdownText(analyst.caseHandlingNote)}`, '');
+  if (analyst?.requirement) {
+    const requirement = analyst.requirement;
+    lines.push('## Requirement', '');
+    if (requirement.decision) lines.push(`- Decision: ${markdownText(requirement.decision)}`);
+    if (requirement.deadline) lines.push(`- Deadline: ${markdownText(requirement.deadline)}`);
+    if (requirement.stopCriteria) lines.push(`- Stop criteria: ${markdownText(requirement.stopCriteria)}`);
+    lines.push('');
+  }
+  if (analyst?.ach) {
+    const ach = sanitiseAchState(analyst.ach);
+    const hasAch = Object.keys(ach.ratings).length || Object.keys(ach.diagnosticity).length
+      || Object.keys(ach.hypothesisNotes).length || ach.assumptions.length || ach.sensitivity.length;
+    if (hasAch) {
+      lines.push('## Analysis of competing hypotheses', '');
+      lines.push('This worksheet contains analyst-entered working notes, not a verdict. It has no score and does not rank hypotheses.', '');
+      if (exportPins.length) {
+        const header = ['Pinned evidence', ...ACH_HYPOTHESES.map(h => h.label), 'Diagnosticity'];
+        lines.push(`| ${header.join(' | ').replace(/\|/g, '\\|')} |`);
+        lines.push(`| ${header.map(() => '---').join(' | ') } |`);
+        for (const pin of exportPins) {
+          const id = ensurePinId(pin);
+          const label = `${pin.name || 'Source'}${pin.username ? ` @${pin.username}` : ''}`;
+          const row = [label, ...ACH_HYPOTHESES.map(h =>
+            ach.ratings[id]?.[h.id] ? ach.ratings[id][h.id].replace(/_/g, ' ').replace(/\b\w/g, c => c.toUpperCase()) : '—'),
+            ach.diagnosticity[id] ? ach.diagnosticity[id] : '—'];
+          lines.push(`| ${row.map(value => markdownText(String(value).replace(/\n/g, ' '))).join(' | ')} |`);
+        }
+        lines.push('', '### Ratings summary', '');
+        lines.push('Counts of your ratings over pinned evidence. This is not a score and does not rank the hypotheses.', '');
+        lines.push('| Hypothesis | Consistent | Inconsistent | Strongly inconsistent | Neutral / not applicable | Unrated |');
+        lines.push('| --- | ---: | ---: | ---: | ---: | ---: |');
+        const pinIds = exportPins.map(pin => ensurePinId(pin));
+        for (const row of achRatingsSummary(ach, pinIds)) {
+          lines.push(`| ${markdownText(row.label)} | ${row.counts.consistent} | ${row.counts.inconsistent} | ${row.counts.stronglyInconsistent} | ${row.counts.neutralOrNotApplicable} | ${row.counts.unrated} |`);
+        }
+        lines.push('');
+      }
+      const noteEntries = ACH_HYPOTHESES.filter(h => ach.hypothesisNotes[h.id]);
+      if (noteEntries.length) {
+        lines.push('### Hypothesis notes', '');
+        for (const h of noteEntries) lines.push(`- ${markdownText(h.label)}: ${markdownText(ach.hypothesisNotes[h.id])}`);
+        lines.push('');
+      }
+      if (ach.assumptions.length) {
+        lines.push('### Key assumptions', '');
+        for (const item of ach.assumptions) {
+          const basisLabels = item.basisPinIds.map(id => {
+            const pin = exportPins.find(p => ensurePinId(p) === id);
+            return pin ? `${pin.name || 'Source'}${pin.username ? ` @${pin.username}` : ''}` : 'unpinned evidence';
+          });
+          lines.push(`- ${markdownText(item.text)} — ${markdownText(item.status)}${basisLabels.length ? ` — Basis pins: ${basisLabels.map(markdownText).join(', ')}` : ' — Basis pins: none'}${item.note ? ` — ${markdownText(item.note)}` : ''}`);
+        }
+        lines.push('');
+      }
+      if (ach.sensitivity.length) {
+        lines.push('### Sensitivity', '');
+        for (const item of ach.sensitivity) {
+          const targetPin = item.targetPinId ? exportPins.find(p => ensurePinId(p) === item.targetPinId) : null;
+          const targetLabel = targetPin ? `${targetPin.name || 'Source'}${targetPin.username ? ` @${targetPin.username}` : ''}` : (item.targetPinId ? 'unpinned evidence' : 'none');
+          const assumption = item.assumptionId ? ach.assumptions.find(a => a.id === item.assumptionId) : null;
+          const affectedLabels = item.affectedHypothesisIds.map(id =>
+            ACH_HYPOTHESES.find(h => h.id === id)?.label || id);
+          lines.push(`- ${markdownText(item.text)} — Outcome: ${markdownText(item.outcome.replace(/_/g, ' '))} — Target pin: ${markdownText(targetLabel)} — Assumption: ${markdownText(assumption?.text || 'none')} — Affected hypotheses: ${affectedLabels.map(markdownText).join(', ') || 'none'}${item.note ? ` — ${markdownText(item.note)}` : ''}`);
+        }
+        lines.push('');
+      }
+    } else {
+      lines.push('## Analysis of competing hypotheses', '', 'No ACH worksheet entries.', '');
+    }
+  }
+  if (exportPins.length) {
     lines.push('## Pinned Sources', '');
-    pinnedItems.forEach(p => {
-      const capKey = p.url && captures[p.url] ? p.url : null;
-      lines.push(`- **[${p.status.toUpperCase()}]** ${p.name}: ${p.url || '(no url)'}`);
+    exportPins.forEach(p => {
+      const capKey = p.url && exportCaptures[p.url] ? p.url
+        : (p.captureId && exportCaptures[p.captureId] ? p.captureId : null);
+      const capture = capKey ? exportCaptures[capKey] : null;
+      const screenshotMime = capture ? safeImageMime(capture.mimeType) : null;
+      const hasScreenshot = Boolean(capture?.screenshot && screenshotMime && validBase64(capture.screenshot));
+      lines.push(`- **[${markdownText(String(p.status || 'unknown').toUpperCase())}]** ${markdownText(p.name)}: ${mdUrl(p.url)}`);
+      if (typeof ANALYST_DISPOSITIONS !== 'undefined' && ANALYST_DISPOSITIONS.includes(p.analystDisposition)
+        && p.analystDisposition !== 'unreviewed') {
+        lines.push(`  - Disposition: ${markdownText(p.analystDisposition)}`);
+      }
+      const grade = typeof sanitiseAnalystGrade === 'function' ? sanitiseAnalystGrade(p.analystGrade) : null;
+      if (grade) {
+        for (const [axis, label] of [
+          ['sourceReliability', 'Source reliability'], ['observationCredibility', 'Observation credibility'],
+          ['analyticalConfidence', 'Analyst assessment confidence'],
+        ]) {
+          if (grade[axis]) lines.push(`  - ${label}: ${markdownText(grade[axis])}`);
+        }
+      }
+      const view = p.status === 'found' && p.profile ? profileView(p) : null;
+      const profile = view?.profile || null;
+      const enrichment = view?.enrichment || null;
+      if (profile) {
+        for (const [key, label] of [
+          ['name', 'Name'], ['bio', 'Bio'], ['location', 'Location'], ['joined', 'Joined'],
+          ['followers', 'Followers'], ['following', 'Following'], ['posts', 'Posts'],
+          ['lastActive', 'Last active'], ['lastPosted', 'Last posted'],
+          ['trustLevel', 'Trust level'], ['badgeCount', 'Badge count'], ['groups', 'Groups'],
+          ['pronouns', 'Pronouns'], ['timezone', 'Timezone'], ['title', 'Title'],
+          ['profileViews', 'Profile views'], ['timeRead', 'Time read'], ['contactEmail', 'Contact email'],
+          ['twitterUsername', 'Twitter username'], ['githubUsername', 'GitHub username'],
+        ]) {
+          const value = Array.isArray(profile[key]) ? profile[key].join(', ') : profile[key];
+          if (value !== null && value !== undefined && value !== '') {
+            lines.push(`  - ${label}: ${markdownText(value)}`);
+          }
+        }
+        if (profile.verified) lines.push('  - Verified: yes');
+        if (profile.isAdmin !== null) lines.push(`  - Admin: ${profile.isAdmin ? 'yes' : 'no'}`);
+        if (profile.isModerator !== null) lines.push(`  - Moderator: ${profile.isModerator ? 'yes' : 'no'}`);
+        for (const link of profile.links || []) lines.push(`  - Link: ${mdUrl(link)}`);
+        for (const item of profile.mastodonFields || []) {
+          lines.push(`  - Mastodon field ${markdownText(item.name)}: ${markdownText(item.value)}${item.urls.length ? `; field URLs: ${item.urls.map(mdUrl).join(', ')}` : ''}${item.verifiedAt ? `; source-reported field verification at ${markdownText(item.verifiedAt)} (not identity verification)` : ''}`);
+        }
+        if (profile.keybaseProofs?.length) {
+          lines.push('  - Keybase proofs (public claims): clues only; a clue does not show that accounts belong to the same person.');
+          for (const proof of profile.keybaseProofs) {
+            lines.push(`  - Keybase lists a public proof for ${markdownText(proof.service)}: ${markdownText(proof.nametag)} — ${mdUrl(proof.url)}`);
+          }
+        }
+        for (const account of profile.linkedAccounts || []) {
+          lines.push(`  - Linked account: ${markdownText(account.site)} @${markdownText(account.username)} (${mdUrl(account.url)})`);
+        }
+        if (enrichment) {
+          for (const [field, entry] of Object.entries(enrichment.fields)) {
+            const provenance = entry.provenance;
+            const label = markdownText(field);
+            const state = markdownText(enrichmentStateLabel(provenance.epistemicState));
+            const schema = markdownText(provenance.schema);
+            const source = markdownText(provenanceSourceLabel(provenance.source));
+            const observed = formatObservedAt(provenance.observedAt || provenance.fetchedAt);
+            const observedText = observed ? `, observed ${markdownText(observed)}` : '';
+            const tierText = provenance.tier === 'follow_up' ? ', follow-up' : '';
+            const identityText = provenance.identityVerification ? `, ${markdownText(provenance.identityVerification)}` : '';
+            const visibilityText = provenance.visibilityVerification ? `, ${markdownText(provenance.visibilityVerification)}` : '';
+            const urlText = provenance.fetchedUrl ? `, captured URL ${mdUrl(provenance.fetchedUrl)}` : '';
+            lines.push(`  - Provenance ${label}: ${state} via ${schema} from ${source}${observedText}${tierText}${identityText}${visibilityText}${urlText}; clue only, not identity proof`);
+          }
+          if (profile.linkedAccounts.length && enrichment.fields.links) {
+            const linksProvenance = enrichment.fields.links.provenance;
+            const source = markdownText(provenanceSourceLabel(linksProvenance.source));
+            const observed = formatObservedAt(linksProvenance.observedAt || linksProvenance.fetchedAt);
+            const observedText = observed ? `, observed ${markdownText(observed)}` : '';
+            lines.push(`  - Provenance linked accounts: inferred · derived from profile link from ${source}${observedText}; clue only, not identity proof`);
+          }
+        }
+      }
+      if (typeof p.confidence === 'number') lines.push(`  - Status evidence: ${markdownText(statusEvidenceStrength(p))}`);
+      if (Array.isArray(p.reasonCodes) && p.reasonCodes.length) lines.push(`  - Reasons: ${markdownText(p.reasonCodes.join(', '))}`);
+      if (p.evidence) {
+        if (p.evidence.checkedAt) lines.push(`  - Checked: ${markdownText(p.evidence.checkedAt)}`);
+        if (p.evidence.method) lines.push(`  - Method: ${markdownText(p.evidence.method)}`);
+        if (p.evidence.statusCode !== null && p.evidence.statusCode !== undefined) lines.push(`  - HTTP status: ${markdownText(p.evidence.statusCode)}`);
+      }
       if (capKey) {
-        const m = captures[capKey].metadata || {};
-        const domain = (() => { try { return new URL(capKey).hostname.replace(/\./g, '-'); } catch { return 'capture'; } })();
-        const ext = captures[capKey].mimeType === 'image/jpeg' ? 'jpg' : 'png';
-        if (m.title)       lines.push(`  - Title: ${m.title}`);
-        if (m.description) lines.push(`  - Description: ${m.description}`);
-        if (m.author)      lines.push(`  - Author: ${m.author}`);
-        if (m.keywords)    lines.push(`  - Keywords: ${m.keywords}`);
-        if (m.publishedTime) lines.push(`  - Published: ${m.publishedTime}`);
-        if (m.capturedAt)  lines.push(`  - Captured: ${m.capturedAt}`);
-        lines.push(`  - Screenshot: ![${domain}](capture-${domain}.${ext})`);
+        const m = exportCaptures[capKey].metadata || {};
+        const domain = (() => { try { return safeFilenameSlug(new URL(capKey).hostname, 'capture'); } catch { return 'capture'; } })();
+        const ext = screenshotMime === 'image/jpeg' ? 'jpg' : 'png';
+        if (m.title)       lines.push(`  - Title: ${markdownText(m.title)}`);
+        if (m.description) lines.push(`  - Description: ${markdownText(m.description)}`);
+        if (m.author)      lines.push(`  - Author: ${markdownText(m.author)}`);
+        if (m.keywords)    lines.push(`  - Keywords: ${markdownText(m.keywords)}`);
+        if (m.publishedTime) lines.push(`  - Published: ${markdownText(m.publishedTime)}`);
+        if (m.capturedAt)  lines.push(`  - Captured: ${markdownText(m.capturedAt)}`);
+        if (hasScreenshot) lines.push(`  - Screenshot file: ${markdownText(`capture-${domain}.${ext}`)}`);
       }
     });
+    lines.push('');
+  }
+  for (const pin of exportPins) {
+    const handling = typeof effectiveHandlingCode === 'function'
+      ? effectiveHandlingCode(pin, analyst) : pin.analystHandling || null;
+    if (handling) {
+      const note = pin.analystHandling === handling ? pin.analystHandlingNote : analyst.caseHandlingNote;
+      lines.push(`- ${markdownText(pin.name)} handling: ${markdownText(handling)}${note ? ` — ${markdownText(note)}` : ''}`);
+    }
+  }
+  if (typeof computeClusterSummary === 'function') {
+    const clusterSummary = computeClusterSummary(exportPins, analyst.clusters);
+    lines.push('## Independence clusters', '',
+      `${clusterSummary.clusteredPinCount} pins in ${clusterSummary.distinctClusterCount} independence clusters (${clusterSummary.unclusteredPinCount} unclustered).`,
+      'Clusters are possible shared-origin groupings and do not assert the same person or account.', '');
+    for (const cluster of clusterSummary.clusters) {
+      if (cluster.pinCount) lines.push(`- ${markdownText(cluster.label)}: ${cluster.pinCount} pin(s)`);
+    }
+    if (clusterSummary.singleClusterCorroboration) {
+      lines.push('All confirmed pins sit in a single independence cluster; apparent corroboration may rest on one origin.');
+    }
+    if (clusterSummary.unclusteredConfirmed) lines.push('Some confirmed pins are unclustered; corroboration counts are incomplete.');
+    lines.push('');
+  }
+  const recommendations = typeof computeNextProbeRecommendations === 'function'
+    ? computeNextProbeRecommendations({
+    results: typeof results !== 'undefined' ? results : [],
+    manualResults: typeof manualResults !== 'undefined' ? manualResults : [],
+    pins: exportPins, analystState: analyst,
+    username: (typeof lastScannedTarget !== 'undefined' && lastScannedTarget) || '',
+    }).recommendations : [];
+  const excludedSourceKeys = new Set((redacted
+    ? pinnedItems.filter(pin => pin.analystHandling === 'local_only').map(analystSourceKey) : []));
+  const safeRecommendations = recommendations.filter(item => !excludedSourceKeys.has(item.sourceKey));
+  if (typeof computePivotLeads === 'function') {
+    const pivots = computePivotLeads(exportPins, {
+      currentUsername: typeof lastScannedTarget !== 'undefined' ? lastScannedTarget : '',
+      reviews: analyst.pivotLeadReviews,
+    });
+    lines.push('## Pivot leads', '',
+      'Vetted means worth probing, not verified identity, existence, or same-person status. Rarity is a spelling-pattern heuristic, not measured frequency.', '');
+    for (const lead of pivots.leads) {
+      const rarity = lead.rarity ? `; ${lead.rarity.category}: ${lead.rarity.reasons.join(', ')}` : '';
+      lines.push(`- ${markdownText(lead.kind)} ${markdownText(lead.handle ? `@${lead.handle}` : lead.domain)}; ${markdownText(lead.vettingState)}${markdownText(rarity)}; sources: ${lead.sources.map(source => markdownText(source.pinLabel)).join(', ')}`);
+    }
+    if (!pivots.leads.length) lines.push('No current pivot leads.');
+    lines.push('');
+  }
+  if (typeof computeContentClues === 'function') {
+    const clues = computeContentClues(exportPins);
+    lines.push('## Content & image clues', '',
+      'Derived from captured profile text and picture references. Same picture reference ≠ same image content ≠ same person. Avatar images are fetched only when you click Compare avatar images; visual similarity is not face recognition. Clues do not assert the same account or change any verdict.', '');
+    for (const clue of clues.clues) {
+      lines.push(`- ${markdownText(clue.kind)} ${markdownText(clue.detail)}; sources: ${clue.pinLabels.map(markdownText).join(', ')}`);
+    }
+    if (!clues.totalClues) lines.push('No shared content clues.');
+    lines.push('');
+  }
+  const archived = typeof sanitiseArchiveClues === 'function'
+    ? exportPins.flatMap(pin => sanitiseArchiveClues(pin.archiveClues, pin.url).map(clue => ({ pin, clue }))) : [];
+  if (archived.length) {
+    lines.push('## Archived public captures — clues only', '',
+      `${archived.length} returned items. ${historicalOriginNotice(archived.map(({ clue }) => clue.provenance?.sourceUrl))}`, '');
+    for (const { pin, clue } of archived) {
+      const p = clue.payload;
+      lines.push(`- Capture date: ${markdownText(p.timestamp || 'unknown')}; source ${markdownText(p.source || 'unknown')}; ${markdownText(pin.name || 'Pinned profile')}: ${markdownText(p.label)}; ${markdownText(p.tier)}; epistemic state ${markdownText(clue.epistemicState)}; coverage ${markdownText(p.coverage)}; lookup observed ${markdownText(historicalProvenance(clue.provenance).observedAt || 'unknown')}; original ${markdownText(p.originalUrl)}; archived ${markdownText(p.archivedUrl)}; archive origin ${mdUrl(historicalProvenance(clue.provenance).sourceUrl)}; ${markdownText(historicalPinState(pin))} ${HISTORICAL_LIVE_STATE} ${HISTORICAL_HOLDER_WARNING}${p.captureStatus ? `; capture HTTP ${p.captureStatus}` : ''}`);
+    }
+    lines.push('');
+  }
+  lines.push('## Suggested next manual checks', '',
+    'Ordering is a heuristic, not a probability. PROBE does not fetch or open recommended sources.', '');
+  for (const item of safeRecommendations) {
+    lines.push(`- ${markdownText(item.name)} (${markdownText(item.status)}): ${item.reasons.map(markdownText).join('; ')}`);
+  }
+  if (!safeRecommendations.length) lines.push('No current recommendations.', '');
+  const openTasks = analyst.nextProbeTasks.filter(task => !task.doneAt);
+  if (hasAnalystState) {
+    lines.push('## Manual-check tasks', '');
+    for (const task of openTasks) {
+      lines.push(`- ${markdownText(task.username)} · ${markdownText(task.label)} (${markdownText(task.status)}): ${markdownText(task.reason)}`);
+    }
+    if (!openTasks.length) lines.push('No open tasks.', '');
+    lines.push(`Dismissed recommendations: ${analyst.nextProbeDismissals.filter(item => item.restoredAt === null).length}.`, '');
+  }
+  if (analyst?.actions.length) {
+    lines.push('## Analyst log', '');
+    for (const action of analyst.actions) {
+      lines.push(`- ${markdownText(action.at)} ${markdownText(action.type)} ${markdownText(action.targetLabel)}: ${markdownText(action.reason)}`);
+    }
     lines.push('');
   }
   const md = lines.join('\n');
   const blob = new Blob([md], { type: 'text/plain; charset=utf-8' });
   const a = document.createElement('a');
   a.href = URL.createObjectURL(blob);
-  a.download = `${title.replace(/[^a-z0-9]+/gi, '-').toLowerCase() || 'case-notes'}.txt`;
+  a.download = `${safeFilenameSlug(title, 'case-notes')}.txt`;
   a.click();
   setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+  if (typeof recordAnalystAction === 'function') {
+    const count = plan.localOnlyPins.length;
+    const reason = mode === 'redacted'
+      ? `markdown export (redacted, ${count} local-only items excluded)`
+      : `markdown export (full, ${count} local-only items included)`;
+    if (!recordAnalystAction({ type: 'export', reason })) {
+      showCaseWarning('Export succeeded, but the analyst action could not be saved.');
+    }
+  }
 }
 
 function exportAllImages() {
-  Object.keys(captures).forEach(url => downloadCaptureImage(url));
+  Object.keys(captures).forEach(url => {
+    if (safeCaseUrl(url) !== '#') downloadCaptureImage(url);
+  });
 }
 
 function exportAllMeta() {
-  const all = {};
-  Object.keys(captures).forEach(url => { all[url] = captures[url].metadata; });
-  const blob = new Blob([JSON.stringify(all, null, 2)], { type: 'application/json' });
+  const all = Object.keys(captures).map(url => exportCapture(captures[url],
+    safeCaseUrl(url) === '#' ? null : safeCaseUrl(url))).filter(Boolean);
+  const blob = new Blob([JSON.stringify({ captures: all }, null, 2)], { type: 'application/json' });
   const a = document.createElement('a');
   a.href = URL.createObjectURL(blob);
   a.download = 'captures-metadata.json';
@@ -1434,14 +3767,19 @@ function renderPivotSources() {
 function renderDorkResults(searched, loadPreviews = true) {
   if (!dorkResultsList || !dorkStatus) return;
   if (!dorkResults.length) {
-    dorkStatus.textContent = searched ? 'No indexed references found for this engine.' : 'Awaiting scan…';
+    dorkStatus.textContent = searched
+      ? 'No indexed references to show.'
+      : lastScannedTarget ? `Ready to search ${lastScannedTarget}. Click Search web to continue.` : 'Run a scan to choose a username.';
     dorkResultsList.innerHTML = searched
-      ? '<div class="wmn-empty">No results found for this engine.</div>'
-      : '<div class="wmn-empty">Run a scan to populate dork results.</div>';
+      ? '<div class="wmn-empty">No results to show.</div>'
+      : '<div class="wmn-empty">Press Search web to look for indexed references.</div>';
     return;
   }
-  const engineLabel = activeDorkEngine.charAt(0).toUpperCase() + activeDorkEngine.slice(1);
-  dorkStatus.textContent = `${dorkResults.length} ${engineLabel} results for ${lastScannedTarget || 'current target'}`;
+  const providerLabels = { 'lite-ddg': 'DuckDuckGo Lite', 'bing-html': 'Bing',
+    'proxy-ddg': 'DuckDuckGo via proxy', 'proxy-bing': 'Bing via proxy',
+    'proxy-google': 'Google via proxy', 'proxy-yandex': 'Yandex via proxy' };
+  const providerLabel = providerLabels[dorkProvider] || 'Search provider';
+  dorkStatus.textContent = `${dorkResults.length} results from ${providerLabel} for ${lastScannedTarget || 'current target'}`;
   dorkResultsList.innerHTML = dorkResults.map((item, idx) => {
     const cleanUrl = String(item.url || '').replace(/\s+/g, '');
     const safeHref = escHtml(safeUrl(cleanUrl));
@@ -1503,30 +3841,41 @@ async function runDorkSearch() {
   const target = lastScannedTarget;
   const engine = activeDorkEngine;
   const generation = ++dorkSearchGeneration;
-  dorkStatus.textContent = `Searching ${engine}…`;
+  if (dorkSearchBtn) dorkSearchBtn.disabled = true;
+  if (dorkTabs) dorkTabs.querySelectorAll('.dork-tab').forEach(button => button.disabled = true);
+  dorkStatus.textContent = `Searching for ${target}. This sends the username to an external search provider…`;
   try {
     const response = await fetch(`/api/dork-search?target=${encodeURIComponent(target)}&engine=${encodeURIComponent(engine)}`, {
       signal: AbortSignal.timeout(15000),
     });
     const payload = await response.json();
-    if (!response.ok || !payload.ok) throw new Error(payload.error || 'Dork lookup failed');
+    if (!response.ok || !payload.ok) throw new Error(payload.error || 'Search-engine lookup failed');
     if (lastScannedTarget !== target || dorkSearchGeneration !== generation) return;
     const results = (Array.isArray(payload.results) ? payload.results : []).slice(0, 8).map((item, idx) => ({
       title: item.title || `Result ${idx + 1}`,
       url: item.url,
       snippet: item.snippet || '',
-      engine: item.engine || engine,
+      provider: item.provider || payload.provider || '',
     }));
-    dorkResultsCache.set(`${target}\n${engine}`, results);
+    const provider = results.length ? payload.provider || results[0].provider : '';
+    dorkResultsCache.set(`${target}\n${engine}`, { results, provider });
     if (activeDorkEngine === engine) {
       dorkResults = results;
+      dorkProvider = provider;
       renderDorkResults(true);
     }
   } catch (err) {
-    if (lastScannedTarget !== target || dorkSearchGeneration !== generation || activeDorkEngine !== engine) return;
-    dorkResults = [];
-    dorkStatus.textContent = (err && err.name === 'TimeoutError') ? 'Dork lookup timed out.' : 'Dork lookup failed.';
-    renderDorkResults(true);
+    if (lastScannedTarget === target && dorkSearchGeneration === generation && activeDorkEngine === engine) {
+      dorkResults = [];
+      dorkProvider = '';
+      dorkStatus.textContent = (err && err.name === 'TimeoutError') ? 'Search-engine lookup timed out.' : 'Search-engine lookup failed.';
+      dorkResultsList.innerHTML = '<div class="wmn-empty">Search failed. Try again when ready.</div>';
+    }
+  } finally {
+    if (dorkSearchGeneration === generation) {
+      if (dorkSearchBtn) dorkSearchBtn.disabled = !lastScannedTarget;
+      if (dorkTabs) dorkTabs.querySelectorAll('.dork-tab').forEach(button => button.disabled = !lastScannedTarget);
+    }
   }
 }
 
@@ -1538,6 +3887,31 @@ function initSidePanel() {
   const detachBar = $('spDetachBar');
   const formatBar = panel && panel.querySelector('.np-format-bar');
   if (!panel || !tabBtn) return;
+  loadAnalystState();
+
+  const requirementForm = $('npRequirement');
+  if (requirementForm) requirementForm.addEventListener('submit', event => {
+    event.preventDefault();
+    saveRequirement({
+      decision: $('npReqDecision').value,
+      deadline: $('npReqDeadline').value,
+      stopCriteria: $('npReqStop').value,
+    });
+    updateNotepad();
+  });
+  const annotateCase = $('npAnnotateCase');
+  if (annotateCase) annotateCase.addEventListener('click', () => {
+    const text = window.prompt('Analyst case note:');
+    if (text === null || !text.trim()) return;
+    annotatePin(null, text);
+    updateNotepad();
+  });
+  const achClear = $('npAchClear');
+  if (achClear) achClear.addEventListener('click', () => {
+    if (!window.confirm('Clear the ACH worksheet?')) return;
+    clearAchWorksheet();
+    updateNotepad();
+  });
 
   // ── Restore edge/position from localStorage ─────────────────────────
   const savedEdge = localStorage.getItem('np_edge') || 'right';
@@ -1552,6 +3926,7 @@ function initSidePanel() {
     panelOpen = true;
     panel.classList.add('sp-open');
     tabBtn.setAttribute('aria-expanded', 'true');
+    fitNotepadInViewport();
   }
   function closePanel() {
     panelOpen = false;
@@ -1576,6 +3951,7 @@ function initSidePanel() {
       panel.style.right  = 'auto';
       panel.style.bottom = 'auto';
       panel.style.transform = '';
+      fitNotepadInViewport();
       // Make drag bar the move handle; save position on mouseup
       if (detachBar) {
         makeDraggable(panel, detachBar);
@@ -1591,6 +3967,7 @@ function initSidePanel() {
       // Return to edge
       applyEdgePos(panel, currentEdge, currentPos);
       if (!panelOpen) closePanel();
+      else fitNotepadInViewport();
       if (detachBtn) { detachBtn.textContent = '\u229e'; detachBtn.title = 'Detach from edge'; }
     }
   }
@@ -1631,6 +4008,7 @@ function initSidePanel() {
       : (e.clientX / W) * 100;
 
     applyEdgePos(panel, currentEdge, currentPos);
+    fitNotepadInViewport();
   });
 
   tabBtn.addEventListener('pointerup', () => {
@@ -1646,6 +4024,22 @@ function initSidePanel() {
 
   if (closeBtn) closeBtn.addEventListener('click', closePanel);
 
+  function fitNotepadInViewport() {
+    if (!panel.classList.contains('sp-open')) return;
+    const detached = panel.classList.contains('detached');
+    const rect = panel.getBoundingClientRect();
+    if (detached || panel.dataset.edge === 'left' || panel.dataset.edge === 'right') {
+      const shift = rect.top < 0 ? -rect.top : rect.bottom > window.innerHeight ? window.innerHeight - rect.bottom : 0;
+      if (shift) panel.style.top = `${(detached ? rect.top : rect.top + rect.height / 2) + shift}px`;
+    }
+    if (detached || panel.dataset.edge === 'top' || panel.dataset.edge === 'bottom') {
+      const shift = rect.left < 0 ? -rect.left : rect.right > window.innerWidth ? window.innerWidth - rect.right : 0;
+      if (shift) panel.style.left = `${(detached ? rect.left : rect.left + rect.width / 2) + shift}px`;
+    }
+  }
+  window.addEventListener('resize', fitNotepadInViewport);
+  if (typeof ResizeObserver !== 'undefined') new ResizeObserver(fitNotepadInViewport).observe(panel);
+
   // ── Pin a URL from dork results ─────────────────────────────────────
   function addPinFromUrl(url, source) {
     const t = (url || '').trim();
@@ -1653,8 +4047,12 @@ function initSidePanel() {
     try { new URL(t); } catch (_) { return false; }
     if (pinnedItems.some(p => p.url === t)) return false;
     const label = t.replace(/^https?:\/\//, '').replace(/\/$/, '').substring(0, 55);
-    pinnedItems.push({ name: label, url: t, status: 'found', category: source || 'manual' });
-    pinStore.putPin(pinnedItems[pinnedItems.length - 1]);
+    const pin = { name: label, url: t, status: 'found', category: source || 'manual',
+      sourceId: null, profile: null, evidence: null, provenance: null };
+    if (typeof ensurePinId === 'function') ensurePinId(pin);
+    else if (!pin.localId) pin.localId = `pin-${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
+    pinnedItems.push(pin);
+    pinStore.putPin(pin);
     updateNotepad();
     fetchPinMeta(pinnedItems.length - 1);
     return true;
@@ -1670,8 +4068,14 @@ function initSidePanel() {
   }
   if (npEditor) {
     const sv = localStorage.getItem('probe_case_content');
-    if (sv) npEditor.innerHTML = sanitizeRichHtml(sv);
-    npEditor.addEventListener('input', () => localStorage.setItem('probe_case_content', sanitizeRichHtml(npEditor.innerHTML)));
+    if (sv) {
+      const restored = sanitizeRichHtml(sv);
+      if (restored !== null) npEditor.innerHTML = restored;
+      else showCaseWarning('Saved notes exceed 100 KiB after formatting and were not loaded. They are preserved until you explicitly agree to replace them.');
+    }
+    npEditor.addEventListener('input', () => {
+      saveCaseNotes(npEditor.innerHTML || '');
+    });
   }
 
   // ── Format bar ──────────────────────────────────────────────────────
@@ -1685,6 +4089,18 @@ function initSidePanel() {
   // ── Export (markdown only) ───────────────────────────────────────────
   const npExportBtn = $('npExportBtn');
   if (npExportBtn) npExportBtn.addEventListener('click', exportMarkdown);
+  const npExportBundleBtn = $('npExportBundleBtn');
+  if (npExportBundleBtn) npExportBundleBtn.addEventListener('click', exportCaseBundle);
+  const npImportBundleBtn = $('npImportBundleBtn');
+  const npBundleFile = $('npBundleFile');
+  if (npImportBundleBtn && npBundleFile) {
+    npImportBundleBtn.addEventListener('click', () => npBundleFile.click());
+    npBundleFile.addEventListener('change', async () => {
+      const file = npBundleFile.files && npBundleFile.files[0];
+      if (file) await importCaseBundle(file);
+      npBundleFile.value = '';
+    });
+  }
 
   // ── URL pin input ────────────────────────────────────────────────────
   const npAddUrl   = $('npAddUrl');
@@ -1693,9 +4109,21 @@ function initSidePanel() {
   if (npUrlInput) npUrlInput.addEventListener('keydown', (e) => { if (e.key === 'Enter' && addPinFromUrl(npUrlInput.value, 'manual')) npUrlInput.value = ''; });
   const npClearSaved = $('npClearSaved');
   if (npClearSaved) npClearSaved.addEventListener('click', async () => {
-    if (!window.confirm('Delete all saved pins and captures from this browser? This cannot be undone. Case title and notes are not deleted.')) return;
+    if (!window.confirm('Delete all saved pins, captures and analyst grades, log, clusters, markings and tasks from this browser? This cannot be undone. Case title and notes are not deleted.')) return;
     pinnedItems = []; captures = {};
     await pinStore.clearAll();
+    try {
+      localStorage.removeItem(ANALYST_STORAGE_KEY);
+      localStorage.removeItem(`${ANALYST_STORAGE_KEY}_backup`);
+      analystState = sanitiseAnalystState(null);
+      analystBaselineRequirement = null;
+      analystCorruptRaw = null;
+      analystBaselineAch = emptyAchState();
+      analystBaselineState = analystStateBaseline(analystState);
+      if (requirementForm) delete requirementForm.dataset.requirementSnapshot;
+    } catch (_) {
+      showCaseWarning('Analyst work could not be cleared from browser storage.');
+    }
     updateNotepad();
   });
 
@@ -1776,76 +4204,97 @@ function initPlatformsGrid(sites) {
   featured.forEach(site => frag.appendChild(makeChip(site, true)));
   track.appendChild(frag);
 
-  // Update count placeholders. The published count is the active regular
-  // catalogue derived from sites.json — never the catalogued total from
-  // /version.json, which includes gated engine hosts the hero does not check.
-  const count = activeSites.length;
+  // Split active catalogue entries into automatic checks and manual-only links.
+  const manualCount = activeSites.filter(s => s.undetectable).length;
+  const automaticCount = activeSites.length - manualCount;
   document.querySelectorAll('#heroCount, #siteCount, .step-count').forEach(el => {
-    el.textContent = count;
+    el.textContent = automaticCount;
+  });
+  document.querySelectorAll('.manual-count').forEach(el => {
+    el.textContent = manualCount;
   });
 
   // Update search hint
   const hint = $('searchHint');
-  if (hint) hint.innerHTML = `${count} platforms &nbsp;·&nbsp; social · developer · gaming · content · and more`;
+  if (hint) hint.innerHTML = `${automaticCount} automatic · ${manualCount} manual`;
 }
 
 /* ── Profile details (public page fields read during the scan) ───────── */
 function httpsUrl(value) {
   try {
     const u = new URL(String(value));
-    return u.protocol === 'https:' ? u.href : null;
+    return u.protocol === 'https:' && u.href.length <= 2048 &&
+      !u.username && !u.password && !isPrivateProfileHost(u.hostname)
+      ? u.href : null;
   } catch (_) { return null; }
 }
 
-function normaliseProfile(raw) {
-  if (!raw || typeof raw !== 'object') return null;
-  const text = (v, max) => (typeof v === 'string' && v.trim() ? v.trim().slice(0, max) : null);
-  const count = v => (Number.isFinite(v) && v >= 0 ? Math.round(v) : null);
-  const day = v => (typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v) ? v : null);
-  const profile = {
-    picture  : httpsUrl(raw.picture),
-    name     : text(raw.name, 80),
-    bio      : text(raw.bio, 280),
-    location : text(raw.location, 80),
-    links    : Array.isArray(raw.links) ? raw.links.map(httpsUrl).filter(Boolean).slice(0, 5) : [],
-    joined   : day(raw.joined),
-    followers: count(raw.followers),
-    following: count(raw.following),
-    posts    : count(raw.posts),
-    verified : raw.verified === true,
-    accountId: typeof raw.accountId === 'string' && /^[A-Za-z0-9_:.-]{1,64}$/.test(raw.accountId) ? raw.accountId : null,
-    lastActive: day(raw.lastActive),
-    contactEmail: typeof raw.contactEmail === 'string' && /^[^\s@<>"]{1,64}@[^\s@<>"]{1,190}$/.test(raw.contactEmail) ? raw.contactEmail : null,
-  };
-  profile.linkedAccounts = linkedAccountsFor(profile.links);
-  const hasAny = profile.picture || profile.name || profile.bio || profile.location || profile.links.length || profile.joined ||
-    profile.followers !== null || profile.following !== null || profile.posts !== null || profile.verified || profile.accountId ||
-    profile.lastActive || profile.contactEmail;
-  return hasAny ? profile : null;
+function isPrivateProfileHost(value) {
+  const host = String(value || '').toLowerCase().replace(/^\[|\]$/g, '').replace(/\.$/, '');
+  if (!host || host === 'localhost' || host.endsWith('.localhost') || host.endsWith('.local') ||
+      host.endsWith('.internal') || host.endsWith('.home.arpa')) return true;
+  if (/^\d{1,3}(?:\.\d{1,3}){3}$/.test(host)) {
+    return isPrivateProfileIpv4(host);
+  }
+  if (host.includes(':')) {
+    return isPrivateProfileIpv6(host);
+  }
+  return false;
 }
 
-// Profile links that point at another catalog source become pivots: the
-// linked username on that platform, derived from the source's URL template.
-let linkMatchers = [];
-function buildLinkMatchers(sites) {
-  linkMatchers = (Array.isArray(sites) ? sites : []).filter(site => site && !site.defunct && typeof site.url === 'string' && site.url.includes('{}'))
-    .map(site => {
-      try {
-        const template = site.url.replace(/^https?:\/\/(www\.)?/i, '').replace(/\/+$/, '');
-        if (template.indexOf('{}') < 3 && !/^\{\}\./.test(template)) return null;
-        const pattern = template.split('{}').map(part => part.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('([A-Za-z0-9._-]{1,50})');
-        return { name: site.name, regex: new RegExp(`^${pattern}/?$`, 'i') };
-      } catch (_) { return null; }
-    }).filter(Boolean);
+function isPrivateProfileIpv4(value) {
+  const octets = String(value).split('.').map(Number);
+  if (octets.length !== 4 || octets.some(part => !Number.isInteger(part) || part < 0 || part > 255)) return true;
+  const [a, b] = octets;
+  return a === 0 || a === 10 || a === 127 || a >= 224 ||
+    (a === 100 && b >= 64 && b <= 127) || (a === 169 && b === 254) ||
+    (a === 172 && b >= 16 && b <= 31) || (a === 192 && (b === 0 || b === 168)) ||
+    (a === 198 && (b === 18 || b === 19));
 }
-function linkedAccountsFor(links) {
-  const found = [];
-  for (const link of links || []) {
-    const bare = link.replace(/^https?:\/\/(www\.)?/i, '').replace(/[?#].*$/, '').replace(/\/+$/, '');
-    const hit = linkMatchers.find(matcher => matcher.regex.test(bare));
-    if (hit) found.push({ site: hit.name, username: bare.match(hit.regex)[1], url: link });
+
+function ipv6Words(value) {
+  let address = String(value).toLowerCase();
+  if (address.includes('%')) return null;
+  if (address.includes('.')) {
+    const lastColon = address.lastIndexOf(':');
+    const ipv4 = address.slice(lastColon + 1);
+    if (isPrivateProfileIpv4(ipv4) && !/^\d{1,3}(?:\.\d{1,3}){3}$/.test(ipv4)) return null;
+    const octets = ipv4.split('.').map(Number);
+    if (octets.length !== 4 || octets.some(part => !Number.isInteger(part) || part < 0 || part > 255)) return null;
+    address = `${address.slice(0, lastColon)}:${((octets[0] << 8) | octets[1]).toString(16)}:${((octets[2] << 8) | octets[3]).toString(16)}`;
   }
-  return found.slice(0, 5);
+  const halves = address.split('::');
+  if (halves.length > 2) return null;
+  const left = halves[0] ? halves[0].split(':') : [];
+  const right = halves.length === 2 && halves[1] ? halves[1].split(':') : [];
+  if (halves.length === 1 && left.length !== 8) return null;
+  const zeroCount = halves.length === 2 ? 8 - left.length - right.length : 0;
+  if (zeroCount < (halves.length === 2 ? 1 : 0)) return null;
+  const words = [...left, ...Array(zeroCount).fill('0'), ...right].map(part => /^[0-9a-f]{1,4}$/.test(part) ? parseInt(part, 16) : NaN);
+  return words.length === 8 && words.every(Number.isFinite) ? words : null;
+}
+
+function isPrivateProfileIpv6(address) {
+  const words = ipv6Words(address);
+  if (!words) return true;
+  const [a, b, c, d, e, f, g, h] = words;
+  const allZeroPrefix = words.slice(0, 6).every(word => word === 0);
+  if (allZeroPrefix && (g !== 0 || h !== 0)) {
+    const ipv4 = `${g >> 8}.${g & 255}.${h >> 8}.${h & 255}`;
+    if (isPrivateProfileIpv4(ipv4)) return true;
+  }
+  if (words.every(word => word === 0) || (allZeroPrefix && g === 0 && h === 1) ||
+      (a & 0xfe00) === 0xfc00 || (a & 0xffc0) === 0xfe80 ||
+      (a & 0xffc0) === 0xfec0 || (a & 0xff00) === 0xff00) return true;
+
+  // Avoid translated/private destinations and transition mechanisms whose
+  // embedded IPv4 address can otherwise bypass the hostname checks.
+  if (a === 0x0064 && b === 0xff9b) return true; // Well-known/local-use NAT64
+  if (a === 0x2001 && b === 0x0000) return true; // Teredo
+  if (a === 0x2002) return true; // 6to4 transition prefix
+  if (a === 0x2001 && b === 0x0db8) return true; // Documentation prefix
+  if (a === 0 && b === 0 && c === 0 && d === 0 && e === 0 && f === 0xffff) return true; // IPv4-mapped
+  return false;
 }
 
 function compactCount(n) {
@@ -1854,7 +4303,7 @@ function compactCount(n) {
   return String(n);
 }
 
-function profileBlockHtml(profile) {
+function profileBlockHtml(profile, enrichment = null, isCurrentCapture = false) {
   const facts = [];
   if (profile.verified) facts.push('<span class="profile-verified" title="The platform marks this account as verified">Verified</span>');
   if (profile.location) facts.push(`<span>${escHtml(profile.location)}</span>`);
@@ -1863,22 +4312,52 @@ function profileBlockHtml(profile) {
   if (profile.followers !== null) facts.push(`<span>${escHtml(compactCount(profile.followers))} followers</span>`);
   if (profile.following !== null) facts.push(`<span>${escHtml(compactCount(profile.following))} following</span>`);
   if (profile.posts !== null) facts.push(`<span>${escHtml(compactCount(profile.posts))} posts</span>`);
+  if (profile.lastPosted) facts.push(`<span>Last posted ${escHtml(profile.lastPosted)}</span>`);
+  if (profile.trustLevel != null) facts.push(`<span>Trust level ${escHtml(profile.trustLevel)}</span>`);
+  if (profile.badgeCount != null) facts.push(`<span>${escHtml(compactCount(profile.badgeCount))} badges</span>`);
+  if (profile.groups?.length) facts.push(`<span>Groups: ${escHtml(profile.groups.join(', '))}</span>`);
+  if (profile.pronouns) facts.push(`<span>Pronouns: ${escHtml(profile.pronouns)}</span>`);
+  if (profile.timezone) facts.push(`<span>Time zone: ${escHtml(profile.timezone)}</span>`);
+  if (profile.title) facts.push(`<span>Title: ${escHtml(profile.title)}</span>`);
+  if (profile.profileViews != null) facts.push(`<span>${escHtml(compactCount(profile.profileViews))} profile views</span>`);
+  if (profile.timeRead != null) facts.push(`<span>${escHtml(compactCount(profile.timeRead))} seconds read</span>`);
+  if (profile.isAdmin != null) facts.push(`<span>Administrator: ${profile.isAdmin ? 'yes' : 'no'}</span>`);
+  if (profile.isModerator != null) facts.push(`<span>Moderator: ${profile.isModerator ? 'yes' : 'no'}</span>`);
   if (profile.contactEmail) facts.push(`<span title="Shown publicly on the profile">${escHtml(profile.contactEmail)}</span>`);
-  const linked = new Set(profile.linkedAccounts.map(account => account.url));
-  profile.linkedAccounts.forEach(account => {
-    facts.push(`<a href="${escHtml(account.url)}" target="_blank" rel="noopener noreferrer nofollow" title="Linked from this profile">${escHtml(account.site)} @${escHtml(account.username)}</a>`);
+  if (profile.twitterUsername) facts.push(`<span>Twitter username: @${escHtml(profile.twitterUsername)}</span>`);
+  if (profile.githubUsername) facts.push(`<span>GitHub username: @${escHtml(profile.githubUsername)}</span>`);
+  if (profile.keybaseProofs?.length) {
+    facts.push('<span>Keybase proofs (public claims) — clues only; a clue does not show that accounts belong to the same person.</span>');
+    for (const proof of profile.keybaseProofs) {
+      const url = httpsUrl(proof.url);
+      if (url) facts.push(`<span>Keybase lists a public proof for ${escHtml(proof.service)}: ${escHtml(proof.nametag)} <a href="${escHtml(url)}" target="_blank" rel="noopener noreferrer nofollow">Public proof</a></span>`);
+    }
+  }
+  for (const item of profile.mastodonFields || []) {
+    const urls = item.urls.map(url => safeUrl(url)).filter(url => url !== '#')
+      .map(url => `<a href="${escHtml(url)}" target="_blank" rel="noopener noreferrer nofollow">${escHtml(url)}</a>`).join(', ');
+    facts.push(`<span>${escHtml(item.name)}: ${escHtml(item.value)}${urls ? ` (field URLs: ${urls})` : ''}${item.verifiedAt ? ` (source-reported field verification at ${escHtml(item.verifiedAt)}; not identity verification)` : ''}</span>`);
+  }
+  const linkedAccounts = Array.isArray(profile.linkedAccounts) ? profile.linkedAccounts : [];
+  const links = Array.isArray(profile.links) ? profile.links : [];
+  const linked = new Set(linkedAccounts.map(account => safeUrl(account.url)).filter(url => url !== '#'));
+  linkedAccounts.forEach(account => {
+    const safe = safeUrl(account.url);
+    if (safe === '#') return;
+    facts.push(`<a href="${escHtml(safe)}" target="_blank" rel="noopener noreferrer nofollow" title="Linked from this profile">${escHtml(account.site)} @${escHtml(account.username)}</a>`);
   });
-  profile.links.filter(link => !linked.has(link)).slice(0, 2).forEach(link => {
+  links.map(link => safeUrl(link)).filter(link => link !== '#' && !linked.has(link)).slice(0, 2).forEach(link => {
     let host = link;
     try { host = new URL(link).hostname.replace(/^www\./, ''); } catch (_) {}
     facts.push(`<a href="${escHtml(link)}" target="_blank" rel="noopener noreferrer nofollow">${escHtml(host)}</a>`);
   });
   return `
-    <div class="profile-meta${profile.picture ? ' has-avatar' : ''}" title="Read from the public profile page during this scan. Not stored. A match is a lead, not proof of identity.">
+    <div class="profile-meta${profile.picture ? ' has-avatar' : ''}" title="Read from the public profile page during this scan. Stored on this device only if pinned, for 90 days. A match is a lead, not proof of identity.">
       <div class="profile-text">
         ${profile.name ? `<div class="profile-name">${escHtml(profile.name)}</div>` : ''}
         ${profile.bio ? `<div class="profile-bio">${escHtml(profile.bio)}</div>` : ''}
         ${facts.length ? `<div class="profile-facts">${facts.join('')}</div>` : ''}
+        ${profileProvenanceHtml(profile, enrichment, isCurrentCapture)}
       </div>
     </div>`;
 }
@@ -1903,6 +4382,45 @@ function attachProfileAvatar(card, picture) {
 }
 
 /* ── Card creation ───────────────────────────────────────────────────── */
+function formerHandleCluesHtml(result) {
+  if (result.status !== 'found' || !Array.isArray(result.clues)) return '';
+  return result.clues.flatMap(clue => {
+    const p = clue?.payload;
+    const provenance = clue?.provenance;
+    const firstSeen = p?.firstSeen || provenance?.validFrom;
+    const superseded = p?.superseded || provenance?.validTo;
+    if (clue?.kind !== 'former_username' || !p ||
+        typeof p.formerHandle !== 'string' || p.formerHandle.length > 253 ||
+        !(/^[A-Za-z0-9._-]{1,50}$/.test(p.formerHandle) ||
+          /^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z](?:[a-z0-9-]{0,61}[a-z0-9])?$/i.test(p.formerHandle)) ||
+        typeof firstSeen !== 'string' || typeof superseded !== 'string' ||
+        !/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$/.test(firstSeen) ||
+        !/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$/.test(superseded) ||
+        firstSeen > superseded || typeof safeTraceUrl !== 'function' || !safeTraceUrl(provenance?.sourceUrl)) return [];
+    const cids = [p.firstCid, p.supersededCid].filter(cid => typeof cid === 'string' && /^[a-zA-Z0-9]{1,128}$/.test(cid));
+    const formerSource = p.did && /^did:plc:[a-z2-7]{24}$/.test(p.did) ? `formerly used by account ${escHtml(p.did)}` : 'former handle lead';
+    const caveat = `May now belong to someone else — lead only, not identity proof. Handle reuse after deletion or rename is possible.${typeof p.caveat === 'string' ? ` ${escHtml(p.caveat)}` : ''}`;
+    return [`<div class="reason-codes"><strong>Historical former-handle clue (old username): ${escHtml(firstSeen)} to ${escHtml(superseded)}</strong><br>Old username (former handle) — where this came from (provenance); a clue, not verdict evidence: ${escHtml(p.formerHandle)} — ${formerSource} between ${escHtml(firstSeen)} and ${escHtml(superseded)}. ${caveat} ${HISTORICAL_LIVE_STATE} <a href="${escHtml(safeTraceUrl(provenance?.sourceUrl))}" target="_blank" rel="noopener noreferrer">Source record</a>${cids.length ? ` (record IDs (operation CIDs): ${escHtml(cids.join(', '))})` : ''}</div>`];
+  }).join('');
+}
+
+function stableIdRecheckHtml(result, pins) {
+  const outcomes = recheckStableAccountIds(result, pins);
+  if (!outcomes.length) return '';
+  const labels = {
+    'same-id': 'Same permanent account ID reported by the site (stable ID): the same platform account as this saved item (pin), not proof of the same person.',
+    'different-id': '<strong>Warning: different permanent account ID reported by the site (stable ID).</strong> This could reflect handle recycling, transfer, or rename; it does not establish who controls either account.',
+    'id-absent': 'Current permanent account ID (stable ID) is absent or unknown, so it cannot be compared with this saved item (pin).',
+    'no-saved-id': 'Saved permanent account ID (stable ID) is absent or unknown; nothing comparable was saved.',
+  };
+  const rows = outcomes.map(({ outcome, pinIndex }) => {
+    const pin = pinIndex === null ? null : pins[pinIndex];
+    const label = pin ? `${pin.name || 'Source'}${pin.username ? ` @${pin.username}` : ''}` : '';
+    return `<li>${label ? `${escHtml(label)} — ` : ''}${labels[outcome]}</li>`;
+  }).join('');
+  return `<div class="reason-codes">Checked against your saved case (local recheck) · account IDs are clues, not proof of identity.<ul>${rows}</ul></div>`;
+}
+
 function makeCard(r, animDelay = 0) {
   const card = document.createElement('div');
   card.className = `result-card ${r.status}`;
@@ -1927,16 +4445,22 @@ function makeCard(r, animDelay = 0) {
     ? `<span class="site-url auth-req-note">🔒 open manually to check</span>`
     : `<span class="site-url">${urlDisplay}</span>`;
 
-  const profile = r.status === 'found' ? normaliseProfile(r.profile) : null;
+  const view = r.status === 'found' ? profileView(r) : null;
+  const profile = view?.profile || null;
+  const enrichment = view?.enrichment || null;
   const displayNameHtml = !profile && r.displayName
     ? `<div class="display-name">${escHtml(r.displayName)}</div>`
     : '';
-  const profileHtml = profile ? profileBlockHtml(profile) : '';
+  const profileHtml = profile
+    ? profileBlockHtml(profile, enrichment, Object.prototype.hasOwnProperty.call(r, 'enrichment')) : '';
 
-  const reasons = humanizeReasons(Array.isArray(r.reasonCodes) ? r.reasonCodes.slice(0, 2) : []);
+  const reasons = humanizeReasons(Array.isArray(r.reasonCodes) ? r.reasonCodes.slice(0, 2) : [], r.status);
   if (r.formatReason) reasons.push(r.formatReason);
   const reasonHtml = reasons.length
-    ? `<div class="reason-codes" title="Classification signals">${escHtml(reasons.join(' · '))}</div>`
+    ? `<div class="reason-codes" title="Why PROBE reached this result (classification signals)">${escHtml(reasons.join(' · '))}</div>`
+    : '';
+  const confidenceHtml = typeof r.confidence === 'number'
+    ? `<div class="reason-codes status-confidence">Status evidence: ${escHtml(statusEvidenceStrength(r))}. ${escHtml(STATUS_EVIDENCE_NOTE)}</div>`
     : '';
 
   // auth_required: show a direct link so user can check manually
@@ -1948,11 +4472,14 @@ function makeCard(r, animDelay = 0) {
   card.innerHTML = `
     <div class="card-top">
       ${cardHeadingHtml(r)}
-      <div class="card-top-right">${verificationBadge}${browserBadge}${scBadge}${categoryBadgeHtml(r.category)}<button class="pin-btn${isPinned ? ' pinned' : ''}" data-pin-name="${escHtml(r.name)}" title="Pin to case notepad">📌</button><button class="report-btn" data-report-site="${escHtml(r.name)}" title="Report incorrect result">⚑</button></div>
+      <div class="card-top-right">${verificationBadge}${browserBadge}${scBadge}${categoryBadgeHtml(r.category)}<button class="pin-btn${isPinned ? ' pinned' : ''}" data-pin-name="${escHtml(r.name)}" title="Save to case notes (pin)">📌</button><button class="report-btn" data-report-site="${escHtml(r.name)}" title="Report incorrect result">⚑</button></div>
     </div>
     ${displayNameHtml}
     ${profileHtml}
+    ${stableIdRecheckHtml(r, pinnedItems)}
+    ${formerHandleCluesHtml(r)}
     ${reasonHtml}
+    ${confidenceHtml}
     ${badgeHtml}
     ${manualLink}
   `;
@@ -1986,7 +4513,7 @@ function makeIntelCard(r, animDelay = 0) {
   const summaryHtml = r.summary ? `<div class="display-name">${escHtml(r.summary)}</div>` : '';
   const detailHtml = r.detail ? `<div class="reason-codes">${escHtml(r.detail)}</div>` : '';
   const linkLabel = r.status === 'link'
-    ? 'Open pivot ↗'
+    ? 'Open link to check by hand (pivot) ↗'
     : (r.status === 'found' ? 'Open source ↗' : escHtml(r.url || ''));
   const linkHtml = urlAttr !== '#'
     ? `<a href="${escHtml(urlAttr)}" target="_blank" rel="noopener noreferrer" class="site-url">${linkLabel}</a>`
@@ -2127,10 +4654,15 @@ function makeManualItem(r) {
 }
 
 /* ── Filter application ──────────────────────────────────────────────── */
+function statusBucket(status) {
+  if (status === 'timeout') return 'error';
+  return ['found', 'blocked', 'not_found', 'error', 'skipped', 'unknown', 'auth_required'].includes(status)
+    ? status : 'other';
+}
+
 function statusFilterMatch(cardStatus) {
   if (activeStatusFilter) {
-    if (activeStatusFilter === 'error') return cardStatus === 'error' || cardStatus === 'timeout';
-    return cardStatus === activeStatusFilter;
+    return statusBucket(cardStatus) === activeStatusFilter;
   }
   return !foundOnly || cardStatus === 'found';
 }
@@ -2147,18 +4679,20 @@ function applyFilters() {
 
 /* ── Stats ───────────────────────────────────────────────────────────── */
 function updateStats(done, total) {
-  const found    = results.filter(r => r.status === 'found').length;
-  const blocked  = results.filter(r => r.status === 'blocked').length;
-  const notFound = results.filter(r => r.status === 'not_found').length;
-  const error    = results.filter(r => r.status === 'error' || r.status === 'timeout').length;
+  // Deleted, link, manual and future statuses remain distinct from unknown in "other statuses".
+  const counts = { found: 0, blocked: 0, not_found: 0, error: 0, skipped: 0, unknown: 0, auth_required: 0, other: 0 };
+  for (const result of results) counts[statusBucket(result.status)]++;
 
   if (done  !== undefined) statChecked.textContent = done;
   if (total !== undefined) statTotal.textContent   = total;
-  statFound.textContent    = found;
-  statBlocked.textContent  = blocked;
-  statNotFound.textContent = notFound;
-  statSkipped.textContent = results.filter(r => r.status === 'skipped').length;
-  statError.textContent    = error;
+  statFound.textContent    = counts.found;
+  statBlocked.textContent  = counts.blocked;
+  statNotFound.textContent = counts.not_found;
+  statSkipped.textContent  = counts.skipped;
+  statError.textContent    = counts.error;
+  statUnknown.textContent  = counts.unknown;
+  statAuthRequired.textContent = counts.auth_required;
+  statOther.textContent    = counts.other;
   if (done !== undefined && total !== undefined) {
     progressBarFill.style.width = total ? `${(done / total) * 100}%` : '0%';
   }
@@ -2168,6 +4702,7 @@ function updateStats(done, total) {
 function resetScanState() {
   results = [];
   manualResults = [];
+  scanTotal = 0;
   caseEvents = [];
   foundInsertIdx = 0;
   manualOpen = false;
@@ -2197,6 +4732,7 @@ function resetScanState() {
  * kicking off async verification). */
 function startScan(username, cfToken) {
   if (scanActive) return;
+  if (typeof notifyRecursiveScanStarted === 'function') notifyRecursiveScanStarted();
   scanActive = true;
   document.body.classList.add('scan-running');
   setResearchOpen(true);
@@ -2206,13 +4742,12 @@ function startScan(username, cfToken) {
   dorkSearchGeneration++;
   dorkResultsCache.clear();
   dorkResults = [];
+  dorkProvider = '';
   renderDorkResults();
 
   currentUsername.textContent = username;
   updateDorkPanel(username);
   renderPivotSources();
-  // Kick off dork search at scan start so results appear early
-  runDorkSearch();
   pushCaseEvent(`Username investigation started for ${username}`, 'start');
   scanProgressSec.style.display = 'block';
   resultsSec.style.display = 'block';
@@ -2233,6 +4768,7 @@ function startScan(username, cfToken) {
   evtSource.onmessage = (ev) => {
     let msg;
     try { msg = JSON.parse(ev.data); } catch (_) { return; }
+    if (Number.isFinite(Number(msg.total)) && Number(msg.total) > 0) scanTotal = Number(msg.total);
 
     // Rate-limit or Turnstile failure from server
     if (msg.type === 'error') {
@@ -2270,10 +4806,13 @@ function startScan(username, cfToken) {
 
     if (msg.type === 'result') {
       const category = msg.category || 'misc';
+      const view = msg.status === 'found' ? profileView(msg) : null;
+      const profile = view?.profile || null;
       const result = {
         name        : msg.name,
         category,
         url         : msg.url || '',
+        sourceId    : msg.sourceId || null,
         auth        : !!msg.auth,
         status      : msg.status || 'unknown',
         statusCode  : msg.statusCode || null,
@@ -2281,9 +4820,13 @@ function startScan(username, cfToken) {
         formatReason: msg.formatReason || null,
         detectionMethod: msg.detectionMethod || null,
         confidence  : typeof msg.confidence === 'number' ? msg.confidence : null,
+        ...(typeof msg.confidence === 'number' ? { confidenceKind: 'uncalibrated_evidence_strength_bucket' } : {}),
         evidence    : msg.evidence || null,
+        provenance  : msg.provenance || null,
         displayName : msg.displayName || null,
-        profile     : msg.status === 'found' ? normaliseProfile(msg.profile) : null,
+        profile,
+        enrichment  : view?.enrichment || null,
+        clues       : Array.isArray(msg.clues) ? msg.clues : [],
         resolvedBy  : msg.resolvedBy || null,
         engineMode  : msg.engineMode || null,
         verificationLabel: msg.verificationLabel || null,
@@ -2305,7 +4848,7 @@ function startScan(username, cfToken) {
   evtSource.onerror = () => {
     if (!scanActive) return; // already finished/cancelled — ignore trailing error after close()
     if (evtSource) { evtSource.close(); evtSource = null; }
-    finishScan(username, results.length, results.length);
+    finishScan(username, results.length, scanTotal || results.length, { partial: true });
   };
 }
 
@@ -2320,7 +4863,7 @@ async function startEmailScan(email) {
   await runPivotQuery('email', email);
   if (pivotEmailBtn) {
     pivotEmailBtn.disabled = false;
-    pivotEmailBtn.textContent = 'Run email pivot';
+    pivotEmailBtn.textContent = 'Run email check by hand (pivot)';
   }
 }
 async function startPhoneScan(phone) {
@@ -2332,7 +4875,7 @@ async function startPhoneScan(phone) {
   await runPivotQuery('phone', phone);
   if (pivotPhoneBtn) {
     pivotPhoneBtn.disabled = false;
-    pivotPhoneBtn.textContent = 'Run phone pivot';
+    pivotPhoneBtn.textContent = 'Run phone check by hand (pivot)';
   }
 }
 function startDomainScan(_domain) {
@@ -2340,17 +4883,26 @@ function startDomainScan(_domain) {
   if (domainScanBtn) { domainScanBtn.disabled = false; domainScanBtn.textContent = 'SCAN'; }
 }
 
-function finishScan(username, done, total) {
+function finishScan(username, done, total, { partial = false } = {}) {
+  const recursiveGeneration = typeof recursiveBaseScanGeneration === 'number'
+    ? recursiveBaseScanGeneration : null;
   if (evtSource) { evtSource.close(); evtSource = null; }
   progressBarFill.parentElement.classList.remove('scanning');
-  progressBarFill.style.width = '100%';
+  progressBarFill.style.width = partial
+    ? `${total ? Math.min(99, Math.max(0, done / total * 100)) : 0}%`
+    : '100%';
 
   const found = results.filter(r => r.status === 'found').length;
-  progressStatus.innerHTML = `Scan complete — <strong>${escHtml(username)}</strong>`;
-  pushCaseEvent(`Username investigation complete: ${found} found across ${total} sources`, 'done');
+  if (partial) {
+    const received = total ? `${done} of ${total} sources` : `${done} sources`;
+    progressStatus.textContent = `Scan interrupted — partial results for ${username} (${received} received).`;
+    pushCaseEvent(`Username investigation interrupted: ${found} found; ${received} received`, 'partial');
+  } else {
+    progressStatus.innerHTML = `Scan complete — <strong>${escHtml(username)}</strong>`;
+    pushCaseEvent(`Username investigation complete: ${found} found across ${total} sources`, 'done');
+  }
   setScanAction(true);
   renderPivotSources();
-  runDorkSearch();
   resetScanControls();
 
   /* The only client-side verification tier left is 'auth' (auth-gated
@@ -2367,6 +4919,9 @@ function finishScan(username, done, total) {
     if (cvEl) cvEl.remove();
     populateManualPanel();
     updateStats();
+    if (!partial && recursiveGeneration !== null && typeof notifyRecursiveScanComplete === 'function') {
+      notifyRecursiveScanComplete(username, recursiveGeneration);
+    }
   });
 }
 
@@ -2468,42 +5023,79 @@ function resetDomainScanControls() {
 /* ── Export helpers ──────────────────────────────────────────────────── */
 function csvCell(value) {
   let text = String(value ?? '');
+  text = stripControls(text, 1000).replace(/^[\s\uFEFF]+/, '');
   // Profile fields come from third-party pages; neutralise spreadsheet formulas.
-  if (/^[=+\-@\t\r]/.test(text)) text = `'${text}`;
+  if (/^[=+\-@]/.test(text) || /^[|%]/.test(text)) text = `'${text}`;
   return `"${text.replace(/"/g, '""')}"`;
 }
 
 function buildCsvRows(subset) {
-  const header = 'Name,Category,Status,Confidence,Reasons,URL,Profile name,Bio,Picture,Location,Joined,Followers,Links,Format rule,Method,Following,Posts,Verified,Account ID,Last active,Public email,Linked accounts';
+  const header = 'Name,Category,Status,Status evidence,Uncalibrated evidence-strength bucket (not a probability),Reasons,URL,Profile name,Bio,Picture,Location,Joined,Followers,Links,Format rule,Method,Following,Posts,Verified,Last active,Public email,Linked accounts,Evidence hash,Classifier version,Catalogue hash,Checked at,Enrichment fetched,Field provenance,Last posted,Trust level,Badge count,Groups,Pronouns,Timezone,Title,Profile views,Time read,Admin,Moderator,Twitter username,GitHub username,Mastodon profile fields';
   const rows = subset.map(r => {
-    const p = r.profile || {};
+    const view = r.status === 'found' ? profileView(r) : null;
+    const profile = view?.profile || null;
+    const p = profile || {};
+    const e = r.evidence || {};
+    const provenance = r.provenance || {};
+    const enrichment = view?.enrichment || null;
+    const fetchedAt = enrichment && validEnrichmentDate(enrichment.observedAt || enrichment.fetchedAt);
+    const fieldProvenance = enrichment
+      ? Object.entries(enrichment.fields).map(([field, entry]) =>
+        `${field}:${enrichmentStateLabel(entry.provenance.epistemicState)}:${entry.provenance.schema}@${entry.provenance.source.host}:${entry.provenance.observedAt || entry.provenance.fetchedAt || ''}` +
+          (entry.provenance.tier === 'follow_up' ? ':tier=follow_up' : '') +
+          (entry.provenance.identityVerification ? ':identity=' + entry.provenance.identityVerification : '') +
+          (entry.provenance.visibilityVerification ? ':visibility=' + entry.provenance.visibilityVerification : '') +
+          (entry.provenance.fetchedUrl ? ':url=' + entry.provenance.fetchedUrl : '')).join('|')
+      : '';
     return [r.name, r.category, r.status,
-     typeof r.confidence === 'number' ? Math.round(r.confidence * 100) : '',
-     Array.isArray(r.reasonCodes) ? r.reasonCodes.join('|') : '', r.url,
-     p.name || '', p.bio || '', p.picture || '', p.location || '', p.joined || '',
-     p.followers ?? '', Array.isArray(p.links) ? p.links.join(' ') : '',
+     typeof r.confidence === 'number' ? statusEvidenceStrength(r) : '',
+     typeof r.confidence === 'number' ? r.confidence : '',
+     Array.isArray(r.reasonCodes) ? r.reasonCodes.join('|') : '',
+     (safeCaseUrl(r.url) === '#' ? '' : safeCaseUrl(r.url)),
+     p.name || '', p.bio || '', (safeCaseUrl(p.picture) === '#' ? '' : safeCaseUrl(p.picture)), p.location || '', p.joined || '',
+     p.followers ?? '', Array.isArray(p.links) ? p.links.map(v => safeCaseUrl(v)).filter(v => v !== '#').join(' ') : '',
      r.formatReason || '', r.detectionMethod || '',
-     p.following ?? '', p.posts ?? '', p.verified ? 'yes' : '', p.accountId || '', p.lastActive || '', p.contactEmail || '',
-     Array.isArray(p.linkedAccounts) ? p.linkedAccounts.map(a => `${a.site}:${a.username}`).join(' ') : '']
+     p.following ?? '', p.posts ?? '', p.verified ? 'yes' : '', p.lastActive || '', p.contactEmail || '',
+     Array.isArray(p.linkedAccounts) ? p.linkedAccounts.map(a => `${a.site}:${a.username}:${safeCaseUrl(a.url) === '#' ? '' : safeCaseUrl(a.url)}`).join(' ') : '',
+     provenance.evidenceHash || e.evidenceHash || '', provenance.classifierVersion || e.classifierVersion || '',
+     provenance.catalogueHash || e.catalogueHash || '', e.checkedAt || provenance.observedAt || '',
+     fetchedAt || '', fieldProvenance, p.lastPosted || '', p.trustLevel ?? '', p.badgeCount ?? '',
+     Array.isArray(p.groups) ? p.groups.join('|') : '', p.pronouns || '', p.timezone || '', p.title || '',
+     p.profileViews ?? '', p.timeRead ?? '', p.isAdmin === true ? 'yes' : p.isAdmin === false ? 'no' : '',
+     p.isModerator === true ? 'yes' : p.isModerator === false ? 'no' : '', p.twitterUsername || '', p.githubUsername || '',
+     p.mastodonFields ? JSON.stringify(p.mastodonFields) : '']
       .map(csvCell)
       .join(',');
   });
-  return [header, ...rows].join('\r\n');
+  return [`# This export records what a page showed at the time of the check; it does not establish who controlled the account. ${STATUS_EVIDENCE_NOTE} ${STATUS_BUCKET_NOTE}`,
+    header, ...rows].join('\r\n');
 }
 
 function exportCsv() {
   const csv = buildCsvRows(results);
-  downloadText(csv, `probe_${usernameInput.value}_all_${Date.now()}.csv`, 'text/csv');
+  downloadText(csv, `probe_${safeFilenameSlug(usernameInput ? usernameInput.value : '', 'scan')}_all_${Date.now()}.csv`, 'text/csv');
 }
 
 function exportCsvFound() {
   const subset = results.filter(r => r.status === 'found' || r.status === 'deleted');
   const csv = buildCsvRows(subset);
-  downloadText(csv, `probe_${usernameInput.value}_found_${Date.now()}.csv`, 'text/csv');
+  downloadText(csv, `probe_${safeFilenameSlug(usernameInput ? usernameInput.value : '', 'scan')}_found_${Date.now()}.csv`, 'text/csv');
+}
+
+function exportScanResult(result) {
+  const exported = exportResult(result);
+  if (exported?.profile) delete exported.profile.accountId;
+  if (exported?.enrichment?.fields) delete exported.enrichment.fields.accountId;
+  return exported;
 }
 
 function exportJson() {
   const payload = {
+    schemaVersion: 1,
+    evidenceSchemaVersion: 2,
+    observationNote: 'This export records what a page showed at the time of the check; it does not establish who controlled the account.',
+    statusConfidenceNote: `${STATUS_EVIDENCE_NOTE} ${STATUS_BUCKET_NOTE}`,
+    caseId: ensureCurrentCaseId(),
     query: currentMode === 'email'
       ? (emailInput ? emailInput.value.trim() : '')
       : currentMode === 'phone'
@@ -2521,9 +5113,9 @@ function exportJson() {
       skipped: results.filter(r => r.status === 'skipped').length,
       unknown: results.filter(r => r.status === 'unknown').length,
     },
-    results,
+    results: results.map(exportScanResult).filter(Boolean),
   };
-  downloadText(JSON.stringify(payload, null, 2), `probe_${payload.query || 'scan'}_all_${Date.now()}.json`, 'application/json');
+  downloadText(JSON.stringify(payload, null, 2), `probe_${safeFilenameSlug(payload.query, 'scan')}_all_${Date.now()}.json`, 'application/json');
 }
 
 function exportJsonFound() {
@@ -2536,13 +5128,18 @@ function exportJsonFound() {
         ? (domainInput ? domainInput.value.trim() : '')
         : usernameInput.value.trim();
   const payload = {
+    schemaVersion: 1,
+    evidenceSchemaVersion: 2,
+    observationNote: 'This export records what a page showed at the time of the check; it does not establish who controlled the account.',
+    statusConfidenceNote: `${STATUS_EVIDENCE_NOTE} ${STATUS_BUCKET_NOTE}`,
+    caseId: ensureCurrentCaseId(),
     query,
     mode: currentMode,
     generatedAt: new Date().toISOString(),
     totals: { found: found.filter(r => r.status === 'found').length, deleted: found.filter(r => r.status === 'deleted').length },
-    results: found,
+    results: found.map(exportScanResult).filter(Boolean),
   };
-  downloadText(JSON.stringify(payload, null, 2), `probe_${payload.query || 'scan'}_found_${Date.now()}.json`, 'application/json');
+  downloadText(JSON.stringify(payload, null, 2), `probe_${safeFilenameSlug(payload.query, 'scan')}_found_${Date.now()}.json`, 'application/json');
 }
 
 function openFoundLinks() {
@@ -2635,6 +5232,7 @@ function initEvents() {
   });
   usernameInput.addEventListener('input', (e) => {
     queueQuickCheck(e.target.value.trim());
+    if (typeof renderNextProbe === 'function') renderNextProbe();
   });
 
   if (dorkTabs) {
@@ -2643,13 +5241,16 @@ function initEvents() {
       if (!tab || tab.disabled) return;
       activeDorkEngine = tab.dataset.engine || 'google';
       dorkTabs.querySelectorAll('.dork-tab').forEach(btn => btn.classList.toggle('active', btn === tab));
+      updateDorkPanel(lastScannedTarget);
       const cacheKey = `${lastScannedTarget}\n${activeDorkEngine}`;
-      if (dorkResultsCache.has(cacheKey)) {
-        dorkResults = dorkResultsCache.get(cacheKey);
-        renderDorkResults(true, false);
-      } else if (lastScannedTarget) runDorkSearch();
+      const searched = dorkResultsCache.has(cacheKey);
+      const cached = dorkResultsCache.get(cacheKey);
+      dorkResults = cached?.results || [];
+      dorkProvider = cached?.provider || '';
+      renderDorkResults(searched, false);
     });
   }
+  if (dorkSearchBtn) dorkSearchBtn.addEventListener('click', () => { void runDorkSearch(); });
 
   // Cancel / Done button — same element, dual behaviour
   cancelBtn.addEventListener('click', () => {
@@ -2990,16 +5591,35 @@ document.addEventListener('DOMContentLoaded', () => {
   fetch('./sites.json').then(r => r.ok ? r.json() : Promise.reject(new Error('Sites request failed')))
     .then(sites => { buildLinkMatchers(sites); initPlatformsGrid(sites); })
     .catch(() => {
-      // Fallback count — update if site list size changes
+      // Fallback counts — update if the automatic/manual site totals change.
       document.querySelectorAll('#heroCount, #siteCount, .step-count').forEach(el => {
-        el.textContent = '424';
+        el.textContent = '372';
+      });
+      document.querySelectorAll('.manual-count').forEach(el => {
+        el.textContent = '52';
       });
     });
 
   initEvents();
   initFadeIn();
   initContactForm();
+  $('npResolveLinks')?.addEventListener('click', resolvePivotLinks);
+  $('npCompareAvatars')?.addEventListener('click', compareAvatars);
+  $('npFetchDiscourseActivity')?.addEventListener('click', fetchPinnedDiscourseActivity);
+  $('npDiscoursePinSelect')?.addEventListener('change', renderDiscourseActivity);
+  initRecursiveExpansionUI();
+  $('npArchiveLookup')?.addEventListener('click', lookupArchiveClues);
+  $('npIndexedLookup')?.addEventListener('click', lookupIndexedTraces);
+  $('npArchivePin')?.addEventListener('change', () => {
+    const pin = pinnedItems.find(item => item.localId === $('npArchivePin').value);
+    if ($('npArchiveHandle')) $('npArchiveHandle').value = pin?.username || '';
+  });
+  fetch('/api/public-config', { cache: 'no-store' }).then(response => response.ok ? response.json() : null)
+    .then(config => { if (config?.archiveTraceEnabled && $('npArchiveSection')) $('npArchiveSection').hidden = false; })
+    .catch(() => {});
   renderPivotSources();
+  renderDiscourseActivity();
+  void loadDiscourseActivityConfig();
 
   // Fetch the sitekey ahead of time so it's ready the moment the widget
   // needs to be rendered (on Scan click) — the widget itself is mounted

@@ -74,12 +74,25 @@ test('disabled and non-staging endpoints never initialize dependencies or spend'
   for (const endpoint of ['replacement','recovery','resume','recovery-code','restore-session']) {
     assert.equal((await request(endpoint, { method: 'POST', body: {} })).status, 503);
   }
+  // Unsigned webhooks remain closed while paid surfaces are disabled.
   assert.equal((await request('webhook', { method: 'POST' })).status, 503);
   assert.equal(calls, 0);
   const other = await fixtureServer(t, createBillingHandler({ env: {}, store, stripe: {} }));
   assert.equal((await other('config')).status, 404);
   assert.equal(loadConfig({ PROBE_STAGING: '1', PAID_INFRA_ENABLED: '1' }, [site]).enabled, false);
   assert.throws(() => createStripe({ STRIPE_SECRET_KEY: 'sk_live_fixture' }), /sandbox_key/);
+});
+test('billing handler logs safe database diagnostics and returns a generic error', async t => {
+  const logs = [];
+  t.mock.method(console, 'error', message => logs.push(message));
+  const store = { async authenticate() {
+    throw Object.assign(new Error('******private-host/db SELECT secret'), { code: '28P01' });
+  } };
+  const request = await fixtureServer(t, createBillingHandler({ config, store, stripe: {} }));
+  const response = await request('status', { headers: { cookie: `${COOKIE}=${'f'.repeat(43)}` } });
+  assert.equal(response.status, 503);
+  assert.deepEqual(response.body, { error: 'billing_unavailable' });
+  assert.deepEqual(logs, ['[billing] handler failed: Database authentication failed (28P01). Check the database password and exact session-pooler username from Supabase Connect.']);
 });
 test('paid jobs require a catalog source ID on the rate card before enqueue or reservation', async t => {
   const token = 'f'.repeat(43);
@@ -89,7 +102,7 @@ test('paid jobs require a catalog source ID on the rate card before enqueue or r
     async authenticate(value) { return value === hash(token) ? owner : null; },
     async enqueue(...args) { enqueued.push(args); return 'fixture-job'; },
   };
-  const request = await fixtureServer(t, createBillingHandler({ config, sites: [site], store, stripe: {} }));
+  const request = await fixtureServer(t, createBillingHandler({ config, sites: [site], store, stripe: {}, suppression: { suppressionConfigured: () => true, isSuppressed: () => false } }));
   const headers = { origin: config.origin, cookie: `${COOKIE}=${token}`, 'content-type': 'application/json',
     'x-probe-csrf': csrfFor(token) };
   const base = { username: 'alice', requestKey: randomUUID() };

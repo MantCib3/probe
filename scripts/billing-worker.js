@@ -6,29 +6,45 @@ const { Store } = require('../lib/billing/store');
 const { createStripe, collect } = require('../lib/billing/stripe');
 const { execute } = require('../lib/billing/zyte');
 const { SITES } = require('../lib/config');
+const { paidSuppressionBlock, currentSuppression } = require('../lib/suppression');
 
 async function tick(store, stripe, config, executeJob) {
-  if (!config.enabled) throw new Error('Paid execution disabled.');
+  if (!config.enabled && !config.prepaid?.enabled) throw new Error('Paid execution disabled.');
+  // Stale capture reservations are released on every tick, including
+  // prepaid-only operation; aged or parked rows alert in the store.
+  if (typeof store.releaseStaleReservations === 'function') {
+    await store.releaseStaleReservations(15, 60);
+  }
+  if (!config.enabled) return;
   await store.recover();
   for (const collection of await store.openCollections()) await collect(store, stripe, collection);
   const collection = await store.claimCollection(config);
   if (collection) await collect(store, stripe, collection);
   const job = await store.claimJob(config);
   if (job) {
-    const outcome = await executeJob(job);
+    // Recheck at execution time (Brief G): suppression added after
+    // claim, or a list that became unavailable/unconfigured, must
+    // not execute. Absorbed as a PROBE-side error, never charged.
+    const block = paidSuppressionBlock(job.username, job.rate?.sourceId || null,
+      store.suppression || currentSuppression());
+    const outcome = block
+      ? { state: 'probe_error', result: { status: 'skipped', reasonCodes: ['suppressed_by_request'] } }
+      : await executeJob(job);
     await store.finishJob(job, outcome);
   }
 }
 async function main(env = process.env) {
   const config = loadConfig(env, SITES);
-  if (!config.enabled || env.PAID_WORKER_ENABLED !== '1') throw new Error('Disabled worker.');
+  if ((!config.enabled && !config.prepaid?.enabled) || env.PAID_WORKER_ENABLED !== '1') {
+    throw new Error('Disabled worker.');
+  }
   const pool = createPool(env);
   let stopped = false;
   process.once('SIGTERM', () => { stopped = true; });
   process.once('SIGINT', () => { stopped = true; });
   try {
     const store = new Store(pool);
-    const stripe = createStripe(env);
+    const stripe = config.enabled ? createStripe(env) : null;
     do {
       try {
         await tick(store, stripe, config, job =>

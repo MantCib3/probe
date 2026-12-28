@@ -321,9 +321,14 @@ describe('classify', () => {
       expected: ['not_found', 'site_error_message', 0.92],
     },
     {
-      name: 'preserves found by absence for a Codecademy-shaped source',
+      name: 'preserves found by absence for a synthetic Codecademy-shaped source',
       input: { source: site({ checkMethod: 'message', errorMsg: '"type":"UserNotFound"', expectedStatus: 200 }), body: '<p>Welcome</p>', expectedStatus: 200 },
       expected: ['found', 'site_expected_status', 0.9],
+    },
+    {
+      name: 'abstains on an incomplete body for a Codecademy-shaped source',
+      input: { source: site({ checkMethod: 'message', errorMsg: '"type":"UserNotFound"', expectedStatus: 200 }), body: '<p>Welcome</p>', bodyIncomplete: true, expectedStatus: 200 },
+      expected: ['unknown', 'site_absence_unconfirmed_incomplete_body', 0.3],
     },
     {
       name: 'preserves a matched positive marker over a generic not-found body with an expected 200',
@@ -506,6 +511,8 @@ describe('classification result helpers', () => {
 
     assert.equal(result.displayName, 'Alice');
     assert.deepEqual(result.evidence, {
+      schemaVersion: 2,
+      classifierVersion: '1.0.0',
       checkedAt: result.evidence.checkedAt,
       method: 'browser',
       statusCode: 200,
@@ -526,6 +533,13 @@ describe('classification result helpers', () => {
 
   test('normalizeResult preserves a complete classified result', () => {
     const original = classifyCase({ body: '<p>alice</p>' });
-    assert.equal(normalizeResult(original), original);
+    const normalized = normalizeResult(original);
+    assert.notEqual(normalized, original);
+    for (const [key, value] of Object.entries(original)) {
+      if (key !== 'evidence') assert.deepEqual(normalized[key], value);
+    }
+    for (const [key, value] of Object.entries(original.evidence)) {
+      assert.deepEqual(normalized.evidence[key], value);
+    }
   });
 });
