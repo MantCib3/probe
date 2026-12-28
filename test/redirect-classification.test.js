@@ -91,6 +91,7 @@ test('redirects without reliable direct evidence abstain instead of becoming fou
   const auth = await check('/login');
   assert.equal(auth.status, 'unknown');
   assert.deepEqual(auth.reasonCodes, ['redirect_auth_login']);
+  assert.equal(auth.captureMetadata, undefined);
 
   const configuredNotFound = await check('/configured-not-found', { notFoundStatus: 302 });
   assert.equal(configuredNotFound.status, 'not_found');
@@ -111,6 +112,7 @@ test('redirects without reliable direct evidence abstain instead of becoming fou
     assert.equal(unrelated.status, 'unknown');
     assert.deepEqual(unrelated.reasonCodes, ['redirect_profile_identity_lost']);
     assert.equal(unrelated.profile, undefined);
+    assert.equal(unrelated.captureMetadata, undefined);
     assert.equal(unrelated.evidence.statusCode, 200);
     assert.equal(unrelated.evidence.method, 'http');
     assert.equal(typeof unrelated.evidence.bodyHash, 'string');

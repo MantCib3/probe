@@ -155,7 +155,7 @@ test('bio and reviewed link extraction remain bounded at the expanded limits', t
   assert.equal(profile.links.length, 12);
 });
 
-test('scan HTML capture is reusable only for the actual found profile URL', t => {
+test('scan HTML capture is tagged only with the requested found URL, not verified as an identity', t => {
   withHints(t, { Example: { fields: { bio: [{ schema: 'meta' }] } } });
   const { withProfile } = require('../lib/probe-engine');
   const url = 'https://example.com/u/alice';
@@ -167,9 +167,12 @@ test('scan HTML capture is reusable only for the actual found profile URL', t =>
   assert.equal(found.captureMetadata.description.length, 1000);
   assert.equal(found.captureMetadata.url, url);
   assert.equal(withProfile(result, SITE, 'alice', html, 'text/html', 'https://example.com/api/alice').captureMetadata, undefined);
+  assert.equal(withProfile(result, SITE, 'alice', html, 'text/html', 'https://example.com/u/bob').captureMetadata, undefined);
   assert.equal(withProfile(result, SITE, 'alice', html, 'application/json', url).captureMetadata, undefined);
   assert.equal(withProfile({ ...result, status: 'unknown' }, SITE, 'alice', html, 'text/html', url).captureMetadata, undefined);
   assert.equal(withProfile(result, SITE, 'alice', '<html>empty</html>', 'text/html', url).captureMetadata, undefined);
+  const loginWall = '<title>Log in to continue</title><link rel="canonical" href="https://example.com/login">';
+  assert.equal(withProfile(result, SITE, 'alice', loginWall, 'text/html', url).captureMetadata.title, 'Log in to continue');
 });
 
 test('Discourse class requires a matching identity and extracts only explicit safe fields', t => {

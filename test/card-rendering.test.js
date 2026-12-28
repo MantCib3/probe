@@ -156,7 +156,7 @@ for (const filename of ['script.js', 'script.min.js']) {
       assert.match(html, /class="card-top"[\s\S]*class="pin-btn[^"]*"[^>]*title="Pin"[^>]*>📌 <span class="pin-label">Pin<\/span>[\s\S]*class="report-btn"[^>]*title="Report"[^>]*>⚑ <span>Report<\/span>/);
     });
 
-    test('script.js: Found cards show safely escaped metadata captured from their exact public page', () => {
+    test('script.js: Found cards show safely escaped metadata tagged with the requested URL', () => {
       const captureMetadata = {
         url: 'https://example.com/alice',
         title: 'Alice <Profile>',
@@ -173,7 +173,9 @@ for (const filename of ['script.js', 'script.min.js']) {
         name: 'Example', category: 'social', status: 'found',
         url: 'https://example.com/alice', captureMetadata: ${JSON.stringify(captureMetadata)}
       })`, context);
-      assert.match(card.innerHTML, /Captured page metadata \(9\)/);
+      assert.match(card.innerHTML, /Requested URL metadata \(9\) · identity unverified/);
+      assert.match(card.innerHTML, /URL equality only associates this metadata with the requested address/);
+      assert.match(card.innerHTML, /login, error, or another account page; it is not identity evidence/);
       for (const value of ['Page title:', 'Description:', 'Open Graph title:', 'Site name:',
         'Author:', 'Keywords:', 'Published:', 'Twitter card:', 'Captured at:']) {
         assert.ok(card.innerHTML.includes(value), value);
@@ -186,14 +188,26 @@ for (const filename of ['script.js', 'script.min.js']) {
         name: 'Example', category: 'social', status: 'found', url: 'https://example.com/alice',
         captureMetadata: { ...${JSON.stringify(captureMetadata)}, url: 'https://example.com/other' }
       })`, context);
-      assert.doesNotMatch(wrongPage.innerHTML, /Captured page metadata/);
+      assert.doesNotMatch(wrongPage.innerHTML, /Requested URL metadata/);
       const nonFound = vm.runInContext(`makeCard({
         name: 'Example', category: 'social', status: 'blocked',
         url: 'https://example.com/alice', captureMetadata: ${JSON.stringify(captureMetadata)}
       })`, context);
-      assert.doesNotMatch(nonFound.innerHTML, /Captured page metadata/);
+      assert.doesNotMatch(nonFound.innerHTML, /Requested URL metadata/);
     });
   }
+
+  test(`${filename}: URL-tagged login and other-account pages remain explicitly unverified`, () => {
+    for (const title of ['Log in to continue', 'Bob’s profile']) {
+      const card = vm.runInContext(`makeCard({
+        name: 'Example', category: 'social', status: 'found',
+        url: 'https://example.com/alice',
+        captureMetadata: { url: 'https://example.com/alice', title: ${JSON.stringify(title)} }
+      })`, context);
+      assert.match(card.innerHTML, /Requested URL metadata \(1\) · identity unverified/);
+      assert.match(card.innerHTML, /it is not identity evidence/);
+    }
+  });
 
   test(`${filename}: status evidence is reason-based, qualified and never aggregated`, () => {
     const fixtures = [

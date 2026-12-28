@@ -4700,7 +4700,7 @@ function captureMetadataHtml(result) {
   ].filter(([, value]) => typeof value === 'string' && value.trim());
   if (!fields.length) return '';
   const items = fields.map(([label, value]) => `<span><strong>${label}:</strong> ${escHtml(value)}</span>`).join('');
-  return `<details class="profile-page-metadata"><summary>Captured page metadata (${fields.length})</summary><div class="profile-facts">${items}</div></details>`;
+  return `<div class="profile-page-metadata"><details><summary>Requested URL metadata (${fields.length}) · identity unverified</summary><div class="profile-facts">${items}</div></details><div>URL equality only associates this metadata with the requested address. It may be a login, error, or another account page; it is not identity evidence.</div></div>`;
 }
 
 function attachProfileAvatar(card, picture, reportFailure = false) {
