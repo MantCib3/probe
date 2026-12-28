@@ -179,6 +179,72 @@ test('prepaid disabled (rollback): signed prepaid webhook still closes out, post
   assert.equal(revoked.length, 1);
 });
 
+test('rollback switches stop purchases and capture while preserving status, recovery and signed close-out', async t => {
+  const token = 'r'.repeat(43);
+  const guest = { id: randomUUID(), currency: 'usd', csrf_hash: hash(csrfFor(token)),
+    recovery_code_hash: 'confirmed' };
+  const calls = { checkout: 0, capture: 0, recovery: 0, revoked: 0 };
+  const store = {
+    async authenticate() { return guest; },
+    async status() { return { state: 'active', jobs: [] }; },
+    async creditStatus() { return { balanceCredits: 5, reservedCredits: 0 }; },
+    async setRecoveryCode() { calls.recovery++; },
+    async preparePackPurchase() { calls.checkout++; throw new Error('unexpected checkout'); },
+    async reserveCredit() { calls.capture++; throw new Error('unexpected capture'); },
+    async revokePackCredits() { calls.revoked++; return { removedCredits: 0 }; },
+  };
+  const prepaid = { ...prepaidOn, captureEnabled: true, zyteEnabled: true };
+  const config = { identity, enabled: false, origin: ORIGIN, rates: [], prepaid };
+  const request = await fixtureServer(t, createBillingHandler({
+    env: { STRIPE_WEBHOOK_SECRET: 'whsec_fixture' }, config, store, stripe: {},
+    notifyOperator: async () => {}, verifyToken: async () => true,
+  }));
+  const headers = { origin: ORIGIN, cookie: `${COOKIE}=${token}`, 'content-type': 'application/json',
+    'x-probe-csrf': csrfFor(token) };
+  prepaid.admissionEnabled = false;
+  prepaid.checkoutEnabled = false;
+  const pack = await request('/api/paid/pack', { method: 'POST', headers,
+    body: { consent: true, consentVersion: PREPAID_CONSENT_VERSION, cfToken: 'fixture' } });
+  assert.equal(pack.body.error, 'checkout_disabled');
+  prepaid.captureEnabled = false;
+  prepaid.zyteEnabled = false;
+  const capture = await request('/api/paid/capture', { method: 'POST', headers,
+    body: { action: 'screenshot', requestKey: randomUUID(), url: 'https://example.com/alice' } });
+  assert.equal(capture.body.error, 'capture_disabled');
+  const status = await request('/api/paid/status', { headers });
+  assert.equal(status.status, 200);
+  assert.equal(status.body.credits.balanceCredits, 5);
+  const recovery = await request('/api/paid/recovery-code', { method: 'POST', headers,
+    body: { replaceRecoveryCode: true } });
+  assert.equal(recovery.status, 200);
+  assert.equal(calls.recovery, 1);
+  const refund = await request('/api/paid/webhook', signed({
+    id: 'evt_rollback_refund', livemode: false, type: 'charge.refunded',
+    data: { object: { id: 'ch_fixture', payment_intent: 'pi_fixture' } } }));
+  assert.equal(refund.status, 200);
+  assert.equal(calls.revoked, 1);
+  prepaid.enabled = false;
+  assert.equal((await request('/api/paid/status', { headers })).status, 503);
+  assert.equal((await request('/api/paid/recovery-code', { method: 'POST', headers,
+    body: { replaceRecoveryCode: true } })).status, 503);
+  assert.equal(calls.recovery, 1);
+  assert.equal(calls.checkout, 0);
+  assert.equal(calls.capture, 0);
+});
+
+test('missing paid identity blocks even signed webhooks before storage access', async t => {
+  const { store, state } = forbiddenStore();
+  const config = { identity: null, enabled: false, prepaid: prepaidOff };
+  const request = await fixtureServer(t, createBillingHandler({
+    env: { STRIPE_WEBHOOK_SECRET: 'whsec_fixture' }, config, store, stripe: {},
+  }));
+  const event = signed({ id: 'evt_no_identity', livemode: false, type: 'charge.refunded',
+    data: { object: { id: 'ch_fixture', payment_intent: 'pi_fixture' } } });
+  assert.equal((await request('/api/paid/webhook', event)).status, 404);
+  assert.equal((await request('/api/paid/config')).status, 404);
+  assert.equal(state.calls, 0);
+});
+
 test('missing termsHash is rejected explicitly on consent routes', async t => {
   const token = 'g'.repeat(43);
   const owner = { id: randomUUID(), currency: 'usd', csrf_hash: hash(csrfFor(token)) };

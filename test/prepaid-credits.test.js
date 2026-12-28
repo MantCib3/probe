@@ -65,6 +65,11 @@ test('prepaid ledger: grant once, reserve/settle/refund, used key, stale release
   const guestId = await store.createGuest(hashOf(randomUUID()), hashOf(randomUUID()));
 
   const { purchase, checkout, intent, result } = await grantPack(store, guestId, 'evt_fixture_1');
+  assert.equal(purchase.consent_version, PREPAID_CONSENT_VERSION);
+  const consent = (await db.query('SELECT consent_version, consent_at FROM probe_billing.credit_accounts WHERE guest_id=$1',
+    [guestId])).rows[0];
+  assert.equal(consent.consent_version, PREPAID_CONSENT_VERSION);
+  assert.ok(consent.consent_at);
   assert.equal(result.granted, true);
   assert.equal((await store.creditStatus(guestId)).balanceCredits, 50);
   // Duplicate webhook grants once.

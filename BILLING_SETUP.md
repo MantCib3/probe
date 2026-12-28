@@ -94,6 +94,11 @@ deployment, migration, live charge, or supplier request.
   window. Separately approve the production source/rate card: the Quora
   fixture is not a production approval. Verify limits, recovery, test-mode
   flows and an incident/rollback owner before requesting enablement.
+- Consent traceability: prepaid purchases record `prepaid-credits-v3` and the
+  account's consent timestamp; the existing tests pin that version's text.
+  Purchases do not store a hash of the consent text or the published Terms
+  page. Reconcile and approve those surfaces and their traceability in #267
+  before enablement; a version record alone is not proof of the Terms revision.
 - Immediately stop admission and checkout, then capture and Zyte as needed,
   for invite bypass or reuse, a double grant or debit, checkout created with
   its switch off, unexpected charges, supplier spend, refund failures, webhook mode or

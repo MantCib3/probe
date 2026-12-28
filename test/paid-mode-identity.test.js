@@ -41,6 +41,13 @@ test('paid identity is frozen, canonical, and mode-specific', () => {
 
 test('paid identity rejects mixed platforms, unpaired services and production staging secrets', () => {
   for (const env of [
+    {},
+    { ...STAGING, PROBE_ENVIRONMENT: undefined },
+    { ...STAGING, PROBE_ENVIRONMENT: '' },
+    { ...PRODUCTION, RENDER: undefined },
+    { ...PRODUCTION, RAILWAY_ENVIRONMENT_NAME: '' },
+    { ...STAGING, RAILWAY_SERVICE_NAME: '' },
+    { ...STAGING, RENDER_SERVICE_NAME: 'probe-staging' },
     { ...STAGING, RAILWAY_ENVIRONMENT: 'production', RENDER: '1', RENDER_SERVICE_NAME: 'probe-staging' },
     { ...STAGING, PROBE_STAGING: '0' },
     { ...STAGING, RENDER: '1', RENDER_SERVICE_NAME: 'probe' },
@@ -51,7 +58,10 @@ test('paid identity rejects mixed platforms, unpaired services and production st
     { ...PRODUCTION, STAGING_PROBE_KEY: '' },
     { ...PRODUCTION, LAB_VIEW_PASSWORD: '' },
     { ...PRODUCTION, PROBE_ENVIRONMENT: 'testing' },
-  ]) assert.equal(resolvePaidIdentity(env), null);
+  ]) {
+    assert.equal(resolvePaidIdentity(env), null);
+    assert.equal(loadPrepaidConfig(env).enabled, false);
+  }
 });
 
 test('prepaid identity and flat switches survive a disabled prepaid rollback', () => {

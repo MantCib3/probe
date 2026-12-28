@@ -229,3 +229,22 @@ test('flat switches and prepaid default off for staging and production', () => {
     }
   }
 });
+
+test('flat switches enable only their own lane and only for exact 1', () => {
+  const env = { NODE_ENV: 'test', PROBE_ENVIRONMENT: 'staging', PROBE_STAGING: '1' };
+  const switches = {
+    PAID_ADMISSION_ENABLED: 'admissionEnabled',
+    PAID_CHECKOUT_ENABLED: 'checkoutEnabled',
+    PAID_CAPTURE_ENABLED: 'captureEnabled',
+    PAID_ZYTE_ENABLED: 'zyteEnabled',
+  };
+  for (const [name, field] of Object.entries(switches)) {
+    for (const value of ['1', '0', 'true', '', undefined]) {
+      const config = loadPrepaidConfig({ ...env, [name]: value });
+      assert.equal(config.enabled, false);
+      for (const other of Object.values(switches)) {
+        assert.equal(config[other], other === field && value === '1', `${name}=${value} ${other}`);
+      }
+    }
+  }
+});
