@@ -3,6 +3,7 @@
 const { createPool } = require('../lib/billing/db');
 const { fetchStats, parseWindow, saveStats } = require('../lib/billing/zyte-stats');
 const { checkDatabase, safeDatabaseError } = require('./billing-check');
+const { resolvePaidIdentity } = require('../lib/deployment-identity');
 
 function sumDecimals(values) {
   const scale = 8;
@@ -31,7 +32,7 @@ function argumentsFrom(argv) {
 }
 
 async function main(env = process.env) {
-  if (env.PROBE_STAGING !== '1' || env.PAID_INFRA_ENABLED !== '0' || env.RENDER) {
+  if (resolvePaidIdentity(env)?.environment !== 'staging' || env.PAID_INFRA_ENABLED !== '0' || env.RENDER) {
     throw new Error('Run this importer only from the private local staging checkout with paid execution disabled.');
   }
   const args = argumentsFrom(process.argv.slice(2));

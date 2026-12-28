@@ -1,6 +1,6 @@
 # Source intake (free track)
 
-This is how a new source gets into `sites.json`: propose it, test it, have a human approve it, then add it. Every step is a command in [cli.js](cli.js), and state is kept in two JSON files in this folder. No web endpoint can write to the catalog.
+This is how a new source gets into `sites.json`: propose it, test it, have a human approve it, then add it. Every step is a command in [cli.js](cli.js). Control values, per-check usernames and URLs, and full test evidence stay in the private, gitignored `.local/source-intake/` directory. The tracked `source-candidates-public.json` contains the review queue and sanitized summaries only. No web endpoint can write to the catalog.
 
 ```
 propose ─► test ×3 (≥ 1 h apart) ─► passed_awaiting_approval ─► approve (human) ─► add ─► commit
@@ -11,25 +11,28 @@ propose ─► test ×3 (≥ 1 h apart) ─► passed_awaiting_approval ─► a
 
 ## Why a CLI and a file queue
 
-`sites.json` is a static file that people edit and review in pull requests. A queue file in the repo works the same way:
+`sites.json` is a static file that people edit and review in pull requests. The sanitized queue works the same way:
 
-- every proposal, test run and decision is visible in `git diff`;
+- proposal fields, decisions, counts, and aggregate test outcomes are visible in `git diff`;
+- positive and negative control values, tested usernames, and instantiated profile URLs never enter the tracked queue;
 - approval stays a deliberate human action;
 - the server gets no new authenticated write path.
 
-`tools/` is a private directory: it is not served (`lib/static.js`), and it is not part of the runtime classifier hash.
+`tools/` is not served (`lib/static.js`) and is not part of the runtime classifier hash. This is not a security boundary for tracked data: the source-intake queue is public, which is why its control material is kept outside the repository.
 
 ## Commands (run from the repo root)
 
 | Command | What it does |
 |---|---|
-| `propose --file c.json` | `c.json` is `{ "fields": {…catalog entry…}, "positiveControls": ["a","b"], "proposedBy": "…", "notes": "…" }`. It validates the entry against the catalog rules, refuses duplicates, generates 2 random negative controls, and stores the entry's content hash. |
+| `propose --file .local/source-intake/c.json` | `c.json` is `{ "fields": {…catalog entry…}, "positiveControls": ["a","b"], "proposedBy": "…", "notes": "…" }`. Keep the input under the private directory with user-only permissions. It validates the entry, refuses duplicates, generates 2 random negative controls, and stores control data privately. |
 | `test --id ID [--egress label]` | Runs one test pass: every control goes through the real engine (`probeWithDeadline` → `normalizeResult`, the same path as `/api/staging-probe`), with 3 s between checks. Positives must be `found` and negatives `not_found`. `blocked` and `unknown` count as failures. A run fails the signal on its first miss, with no retries. |
 | `edit --id ID --file f.json` | Merges the fields in `f.json` (a `null` value removes a field). This creates a new hash and a new signal attempt (at most 3), and clears any decision. |
+| `rotate-controls --id ID --file .local/source-intake/controls.json` | Replaces the positive controls and generates new negatives. The input is private; prior evidence is retired. Previously public controls must be rotated before testing or approval. |
+| `migrate-private-controls` | Moves the legacy tracked queue into private control storage and writes a sanitized public queue. Previously tracked controls are marked exposed and cannot be tested or approved until rotated. The old file is removed after successful migration; its existing Git history remains public. |
 | `manual-only --id ID --reason "…"` | Only allowed after a failed signal. Sets `undetectable: true`, like existing manual-only entries. |
-| `show [--id ID]` | Lists the queue, or shows the approval screen for one candidate: exact fields, hash, runs, controls and the production-reachability flag. |
+| `show [--id ID]` | Lists the queue, or shows the approval screen for one candidate: exact fields, hash, aggregate outcomes, control counts and production-reachability flag. It never prints control values or per-check usernames/URLs. |
 | `approve` / `reject --id ID --approver NAME --confirm HASH12 [--reason]` | For humans only. `--confirm` must be the first 12 hex characters of the hash shown on the approval screen, so an approval can never apply to different bytes. |
-| `add --id ID` | Re-checks the approval, hash, controls hash, evidence and duplicates, appends the entry to `sites.json`, and runs `scripts/sync-counts.js`. If anything fails it rolls back. It does not commit. Commit `sites.json`, the count files and the queue files together, as one commit per source. |
+| `add --id ID` | Re-checks the approval, hash, controls hash, evidence and duplicates, appends the entry to `sites.json`, and runs `scripts/sync-counts.js`. If anything fails it rolls back. It does not commit. Commit `sites.json`, the count files and the sanitized queue together, as one commit per source. |
 
 Every command accepts `--root DIR` so it can run against a copy of the repo (this is what the gate tests do).
 

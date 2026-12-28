@@ -4,10 +4,10 @@ const assert = require('node:assert/strict');
 const { randomUUID } = require('node:crypto');
 const { createSourceBenchmark } = require('../lib/source-benchmark');
 
-const env = { PROBE_STAGING: '1', PAID_INFRA_ENABLED: '0', PAID_WORKER_ENABLED: '0',
+const env = { NODE_ENV: 'test', PROBE_ENVIRONMENT: 'staging', PROBE_STAGING: '1', PAID_INFRA_ENABLED: '0', PAID_WORKER_ENABLED: '0',
   PAID_MONEY_PATH_VERIFIED: '0', PAID_USD_MONEY_PATH_VERIFIED: '0', ZYTE_API_KEY: 'fixture-only' };
-const sites = [{ name: 'BenchmarkFixture', url: 'https://example.com/{}' }];
-const fingerprint = { catalogSha256: 'b'.repeat(64), classifierSha256: 'c'.repeat(64),
+const sites = [{ name: 'BenchmarkFixture', sourceId: 'benchmark-fixture', url: 'https://example.com/{}' }];
+const fingerprint = { catalogSha256: 'b'.repeat(64), catalogueHash: 'f'.repeat(64), classifierSha256: 'c'.repeat(64),
   profileMetadataSha256: 'd'.repeat(64), metadataHintsSha256: 'e'.repeat(64), nodeVersion: process.version };
 const commit = 'a'.repeat(40);
 function manifest() {
@@ -56,6 +56,10 @@ async function runBenchmarkFixture(pool) {
     assert.equal(first.run.region, 'fixture-region');
     assert.ok(first.run.createdAt);
     assert.ok(first.run.expiresAt);
+    const emptyYield = first.metadataFieldYield.sources[0];
+    assert.equal(emptyYield.foundOutcomes, 0);
+    assert.deepEqual(emptyYield.fields.find(field => field.field === 'bio'),
+      { field: 'bio', present: 0, rate: null });
     assert.deepEqual((await restarted({ action: 'start', manifest: input })).run.manifest, input);
     const reverseKeys = value => Array.isArray(value) ? value.map(reverseKeys)
       : value && typeof value === 'object' ? Object.fromEntries(Object.keys(value).reverse().map(key => [key, reverseKeys(value[key])])) : value;
@@ -70,6 +74,10 @@ async function runBenchmarkFixture(pool) {
     assert.equal(direct.state, 'response');
     assert.equal(direct.result.profile.displayName, 'Alice Fixture');
     assert.equal(direct.result.statusCode, 200);
+    assert.equal(direct.result.provenance.source.sourceId, sites[0].sourceId);
+    assert.equal(direct.result.provenance.catalogueHash, fingerprint.catalogueHash);
+    assert.equal(direct.result.provenance.handle, 'alice');
+    assert.equal(direct.result.provenance.metadataHintsHash, fingerprint.metadataHintsSha256);
     assert.ok(direct.checkedAt);
     assert.equal(direct.cost, null);
     assert.equal(direct.costVerified, false);
@@ -107,7 +115,21 @@ async function runBenchmarkFixture(pool) {
     assert.equal(status.attempts.length, 5);
     assert.equal(status.run.supplierStopped, true);
     assert.deepEqual(status.attempts.find(attempt => attempt.id === blocked.id).diagnostic, blocked.diagnostic);
-    assert.equal((await service({ action: 'status', runId: input.runId, offset: 5 })).attempts.length, 0);
+    const yieldReport = status.metadataFieldYield.sources[0];
+    assert.equal(status.metadataFieldYield.denominator, 'found_outcomes');
+    assert.equal(yieldReport.site, sites[0].name);
+    assert.equal(yieldReport.foundOutcomes, 1);
+    assert.deepEqual(yieldReport.fields.find(field => field.field === 'bio'),
+      { field: 'bio', present: 1, rate: 1 });
+    assert.deepEqual(yieldReport.fields.find(field => field.field === 'name'),
+      { field: 'name', present: 0, rate: 0 });
+    const reportText = JSON.stringify(status.metadataFieldYield);
+    assert.equal(reportText.includes('Alice Fixture'), false);
+    assert.equal(reportText.includes('retained metadata'), false);
+    assert.equal(reportText.includes('alice'), false);
+    const nextPage = await service({ action: 'status', runId: input.runId, offset: 5 });
+    assert.equal(nextPage.attempts.length, 0);
+    assert.deepEqual(nextPage.metadataFieldYield, status.metadataFieldYield);
     const changed = createSourceBenchmark({ ...options, runtimeFingerprint: { ...fingerprint, metadataHintsSha256: 'f'.repeat(64) } });
     assert.deepEqual((await changed({ action: 'status', runId: input.runId })).run.runtimeFingerprint, fingerprint);
     await assert.rejects(changed(observe('direct')), /benchmark_runtime_mismatch/);
@@ -227,6 +249,10 @@ async function runBenchmarkInterruptionFixture(pool) {
       assert.equal(response.attempt.id, ids[0]);
       assert.equal(response.attempt.state, 'uncertain');
       assert.deepEqual(response.attempt.result.reasonCodes, ['benchmark_attempt_interrupted']);
+      assert.equal(response.attempt.result.provenance.source.sourceId, sites[0].sourceId);
+      assert.equal(response.attempt.result.provenance.catalogueHash, fingerprint.catalogueHash);
+      assert.equal(response.attempt.result.provenance.handle, 'alice');
+      assert.equal(response.attempt.result.provenance.metadataHintsHash, fingerprint.metadataHintsSha256);
       assert.ok(response.attempt.checkedAt);
       assert.ok(response.attempt.durationMs >= 10 * 60 * 1000);
     }

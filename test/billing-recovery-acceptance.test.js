@@ -2,7 +2,13 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { runSetupAcceptance, assertAcceptanceEvent, TERMS_HASH, RECOVERY_GUEST } = require('../lib/billing/acceptance');
+const { runSetupAcceptance: runSetup, assertAcceptanceEvent, TERMS_HASH, RECOVERY_GUEST } = require('../lib/billing/acceptance');
+const { resolvePaidIdentity } = require('../lib/deployment-identity');
+const acceptanceEnv = { NODE_ENV: 'test', PROBE_ENVIRONMENT: 'staging', PROBE_STAGING: '1',
+  PAID_INFRA_ENABLED: '0', PAID_WORKER_ENABLED: '0', PAID_MONEY_PATH_VERIFIED: '0',
+  STRIPE_SECRET_KEY: 'sk_test_fixture', STRIPE_WEBHOOK_SECRET: 'whsec_fixture' };
+const runSetupAcceptance = (pool, stripe, input) =>
+  runSetup(pool, { ...stripe, paidIdentity: resolvePaidIdentity(acceptanceEnv) }, input, acceptanceEnv);
 const { randomUUID } = require('node:crypto');
 
 function fixture() {
@@ -44,14 +50,23 @@ test('sandbox recovery status is read-only, exposes safe counts and admits only 
   f.changeMarker({ scenario: 'decline', synthetic: true });
   await assert.rejects(runSetupAcceptance(f.pool, {}, input('recovery-status')), /recovery_acceptance_fixture_required/);
 });
-test('ready checkout returns its full URL without provider calls; completed/uncertain/expired runs cannot start another checkout', async () => {
+test('ready checkout verifies and returns its full URL; completed/uncertain/expired runs cannot start another checkout', async () => {
   const f = fixture();
-  const result = await runSetupAcceptance(f.pool, {}, input('recovery-start'));
+  const calls = [];
+  const stripe = { checkout: { sessions: { retrieve: async id => {
+    calls.push(id);
+    return { id, livemode: false, mode: 'payment', status: 'open', url: f.recovery.checkout_url,
+      customer: f.guest.customer_id, metadata: { probe_recovery: f.recovery.id,
+        probe_collection: f.recovery.collection_id, probe_guest: f.guest.id, probe_terms: TERMS_HASH } };
+  } } } };
+  const result = await runSetupAcceptance(f.pool, stripe, input('recovery-start'));
   assert.equal(result.url, f.recovery.checkout_url);
+  assert.deepEqual(calls, [f.recovery.checkout_id]);
   for (const state of ['confirmed','uncertain','expired','creating']) {
     f.recovery.state = state;
-    await assert.rejects(runSetupAcceptance(f.pool, {}, input('recovery-start')), /already_started/);
+    await assert.rejects(runSetupAcceptance(f.pool, stripe, input('recovery-start')), /already_started/);
   }
+  assert.deepEqual(calls, [f.recovery.checkout_id]);
   f.recovery.state = 'ready';
   await assert.rejects(runSetupAcceptance(f.pool, {}, input('recovery-resume')), /not_verified/);
 });
@@ -81,7 +96,7 @@ test('replacement status verifies a changed card without charges; ready checkout
   f.recovery.state = 'confirmed';
   f.collection.state = 'succeeded';
   f.collection.payment_method_id = 'pm_old';
-  const setup = { id: randomUUID(), state: 'ready', terms_hash: TERMS_HASH,
+  const setup = { id: randomUUID(), guest_id: f.guest.id, customer_id: f.guest.customer_id, state: 'ready', terms_hash: TERMS_HASH,
     created_at: new Date(), checkout_id: 'cs_replacement',
     checkout_url: 'https://checkout.stripe.com/c/pay/replacement#full-fragment' };
   const baseQuery = f.pool.query;
@@ -93,13 +108,21 @@ test('replacement status verifies a changed card without charges; ready checkout
   f.pool.query = query;
   f.pool.connect = async () => ({ query, release() {} });
   const request = action => ({ action, guestId: RECOVERY_GUEST, confirmation: 'stripe-test-replacement-one-setup-v1' });
-  const ready = await runSetupAcceptance(f.pool, {}, request('replacement-start'));
+  const calls = [];
+  const stripe = { checkout: { sessions: { retrieve: async id => {
+    calls.push(id);
+    return { id, livemode: false, mode: 'setup', status: 'open', url: setup.checkout_url,
+      customer: f.guest.customer_id, metadata: { probe_setup: setup.id, probe_guest: f.guest.id, probe_terms: TERMS_HASH } };
+  } } } };
+  const ready = await runSetupAcceptance(f.pool, stripe, request('replacement-start'));
   assert.equal(ready.url, setup.checkout_url);
+  assert.deepEqual(calls, [setup.checkout_id]);
   assert.equal(ready.replacementVerified, false);
   for (const state of ['confirmed','uncertain','expired','creating']) {
     setup.state = state;
-    await assert.rejects(runSetupAcceptance(f.pool, {}, request('replacement-start')), /already_started/);
+    await assert.rejects(runSetupAcceptance(f.pool, stripe, request('replacement-start')), /already_started/);
   }
+  assert.deepEqual(calls, [setup.checkout_id]);
   setup.state = 'confirmed';
   const verified = await runSetupAcceptance(f.pool, {}, request('replacement-status'));
   assert.equal(verified.replacementVerified, true);

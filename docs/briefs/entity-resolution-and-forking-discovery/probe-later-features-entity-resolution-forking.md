@@ -46,6 +46,6 @@ The work already underway builds the raw material these features need:
 These are open questions, not decisions — they are here so they are not lost:
 
 - How forked results are presented and vetted, and what confidence level makes a result worth showing.
-- How sure entity resolution has to be before it says "same person", and how that confidence is shown.
+- Confidence does not show that accounts belong to the same person; no person-linking confidence threshold is in scope.
 - Whether forking is a paid feature (it uses more searches) or free.
 - How the features are sequenced against the current work (flagged sources, full hard-source check, full-page storage, adding sources).

@@ -4,18 +4,18 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>PROBE | Username Intelligence</title>
-  <meta name="description" content="Search a username across 424 functional social, developer, gaming, forum, and creative sources with evidence-aware results.">
+  <meta name="description" content="Search a username across 372 sources automatically, with 52 more manual-check links and evidence-aware results.">
   <meta name="theme-color" content="#ffffff">
   <link rel="canonical" href="https://usernameprobe.com/">
   <link rel="icon" href="/favicon.svg" type="image/svg+xml">
   <meta property="og:type" content="website">
   <meta property="og:site_name" content="PROBE">
   <meta property="og:title" content="PROBE | Username Intelligence">
-  <meta property="og:description" content="Search a username across 424 functional sources with evidence-aware results.">
+  <meta property="og:description" content="Search a username across 372 sources automatically, with 52 more manual-check links and evidence-aware results.">
   <meta property="og:url" content="https://usernameprobe.com/">
   <meta name="twitter:card" content="summary">
   <meta name="twitter:title" content="PROBE | Username Intelligence">
-  <meta name="twitter:description" content="Search a username across 424 functional sources with evidence-aware results.">
+  <meta name="twitter:description" content="Search a username across 372 sources automatically, with 52 more manual-check links and evidence-aware results.">
   <script type="application/ld+json">
   {
     "@context": "https://schema.org",
@@ -40,7 +40,7 @@
         "url": "https://usernameprobe.com/",
         "applicationCategory": "SecurityApplication",
         "operatingSystem": "Any",
-        "description": "Search a username across 424 functional sources with evidence-aware results.",
+        "description": "Search a username across 372 sources automatically, with 52 more manual-check links and evidence-aware results.",
         "isAccessibleForFree": true,
         "publisher": { "@id": "https://usernameprobe.com/#organization" }
       }
@@ -50,7 +50,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=Outfit:wght@400;500;600;700&family=Bebas+Neue&display=swap">
-  <link rel="stylesheet" href="styles.min.css?v=25">
+  <link rel="stylesheet" href="styles.min.css?v=35">
   <!-- Cloudflare Turnstile — replace data-sitekey with your own key from dash.cloudflare.com -->
   <script src="https://challenges.cloudflare.com/turnstile/v0/api.js" defer></script>
 </head>
@@ -67,11 +67,50 @@
         <li><a href="/blog/">Blog</a></li>
         <li><a href="#contact">Contact</a></li>
       </ul>
+      <button type="button" class="session-pill" id="sessionPill" aria-haspopup="dialog" aria-controls="sessionSheet">
+        <span id="sessionDot" class="session-dot" aria-hidden="true"></span><span id="sessionLabel">No session</span>
+      </button>
       <button class="hamburger" id="hamburger" type="button" aria-label="Toggle menu" aria-controls="navMenu" aria-expanded="false">
         <span></span>
       </button>
     </div>
   </nav>
+
+  <dialog id="sessionSheet" class="session-sheet" aria-labelledby="sessionSheetTitle">
+    <div class="session-sheet-header">
+      <h2 id="sessionSheetTitle">Secure session</h2>
+      <button type="button" id="sessionClose" class="session-close" aria-label="Close secure session">Close</button>
+    </div>
+    <p id="sessionUnavailable">Session controls are unavailable while paid features are disabled or unavailable.</p>
+    <fieldset id="sessionControls" hidden disabled>
+      <details id="paidSessionHelp" open>
+        <summary>Save a recovery code or restore this billing session</summary>
+        <p>No account or email is required. Keep the code in a password manager: anyone holding it can access this billing session. Lost cookie and lost code require <a href="/#contact">operator assistance</a>; do not send your code or card details in a message.</p>
+        <label><input type="checkbox" id="paidCodeReplaceConsent"> Create a private recovery code (your previous code stays valid until you confirm the new one is saved)</label>
+        <button type="button" class="btn" id="paidCreateCode">Create recovery code</button>
+        <div id="paidCodeOutput" hidden>
+          <label>Private recovery code <input type="password" id="paidNewCode" readonly autocomplete="off" spellcheck="false" aria-label="New private recovery code"></label>
+          <button type="button" class="btn" id="paidRevealCode">Show / hide code</button>
+          <button type="button" class="btn" id="paidCopyCode">Copy code</button>
+          <label><input type="checkbox" id="paidCodeSaved"> I saved this code privately before leaving this page</label>
+          <button type="button" class="btn" id="paidConfirmCode" disabled>Confirm new code saved (old code then stops working)</button>
+        </div>
+        <label>Your saved recovery code <input type="password" id="paidRestoreCode" maxlength="43" autocomplete="off" spellcheck="false"></label>
+        <button type="button" class="btn" id="paidRestoreSession">Restore billing session</button>
+        <p>Optional email recovery: if you give us an email for recovery, we store it only to restore access to your balance. Anyone with a recovery link can restore your balance; treat it like your recovery code.</p>
+        <p id="paidRecoveryEmailStatus" role="status" aria-live="polite">No recovery email is configured.</p>
+        <label>Recovery email <input type="email" id="paidRecoveryEmail" maxlength="254" autocomplete="email" spellcheck="false"></label>
+        <label><input type="checkbox" id="paidRecoveryEmailConsent"> Store this email only to restore access to my balance</label>
+        <button type="button" class="btn" id="paidAttachRecoveryEmail">Add / replace recovery email</button>
+        <button type="button" class="btn" id="paidRemoveRecoveryEmail">Remove recovery email</button>
+        <button type="button" class="btn" id="paidRedeemRecoveryEmail" hidden>Confirm recovery email link</button>
+        <label>Email me a recovery link <input type="email" id="paidRequestRecoveryEmail" maxlength="254" autocomplete="email" spellcheck="false"></label>
+        <button type="button" class="btn" id="paidRequestRecoveryEmailBtn">Email recovery link</button>
+        <p id="paidSessionStatus" role="status" aria-live="polite"></p>
+      </details>
+      <div id="sessionTurnstile"></div>
+    </fieldset>
+  </dialog>
 
   <!-- ── Hero / Search ───────────────────────────────────────────────── -->
   <section id="search" class="hero">
@@ -91,6 +130,14 @@
         >
         <button class="btn btn-primary" id="scanBtn">SCAN</button>
       </div>
+      <div class="username-variants">
+        <details id="usernameVariantsDisclosure">
+          <summary>Unprobed spelling leads</summary>
+          <p id="usernameVariantsHelp">These are unprobed spelling leads only. Generate up to 24 by changing separators, joining parts, or removing existing digits. Choose each lead separately to fill the search field; it is not checked unless you start a scan.</p>
+          <button type="button" class="btn" id="usernameVariantsButton" aria-describedby="usernameVariantsHelp">Other spellings to try (username variants)</button>
+          <ul id="usernameVariantsList" aria-live="polite"></ul>
+        </details>
+      </div>
       <!-- Engine wave is subscription-only; toggle hidden until billing gates it. -->
       <label class="toggle-label" hidden>
         <input type="checkbox" id="includeEngineSources">
@@ -98,40 +145,34 @@
       </label>
       <div class="quick-checks" id="quickChecks" aria-live="polite"></div>
 
-      <p class="search-hint" id="searchHint"><span id="siteCount">424</span> platforms <!-- hint updated by JS --></p>
+      <p class="search-hint" id="searchHint"><span id="siteCount">372</span> automatic · <span class="manual-count">52</span> manual <!-- hint updated by JS --></p>
       <p class="search-error" id="searchError" style="display:none"></p>
       <details id="paid" class="paid-panel" hidden>
-        <summary>Optional paid infrastructure — sandbox</summary>
+        <summary>Optional paid credits</summary>
         <p id="paidStatus" role="status" aria-live="polite">Disabled. No measured paid rates are approved. Free scans are unchanged.</p>
-        <label class="toggle-label"><input type="checkbox" id="paidOptIn" disabled> Allow sandbox paid checks under the terms below (off by default)</label>
-        <p id="paidTerms">USD daily postpaid, with earlier credit-threshold collection. Measured supplier usage before promotional credits is shared equally across comparable requests, plus a separately disclosed margin, including inconclusive results. PROBE test, duplicate and error shares are absorbed, not redistributed. Fractional usage carries forward without per-request rounding up. Your card issuer may charge conversion fees. Revocation stops new spending, not existing debt. Stripe may retain identity/payment records; PROBE stores pseudonymous references, consent and a ledger.</p>
+        <label class="toggle-label"><input type="checkbox" id="paidOptIn" disabled> <span>Allow paid checks — I agree to the <a href="/terms" target="_blank" rel="noopener">Terms</a> and <a href="/privacy" target="_blank" rel="noopener">Privacy Policy</a></span></label>
+        <details id="paidCheckTermsDetails">
+          <summary>Paid check terms (full text)</summary>
+          <p id="paidTerms">Terms load with paid configuration</p>
+        </details>
         <p id="paidRates">Rates unavailable — paid execution disabled.</p>
         <div id="paidControls" hidden>
-          <details id="paidSessionHelp">
-            <summary>Save a recovery code or restore this billing session</summary>
-            <p>No account or email is required. Keep the code in a password manager: anyone holding it can access this billing session. Lost cookie and lost code require <a href="/#contact">operator assistance</a>; do not send your code or card details in a message.</p>
-            <label><input type="checkbox" id="paidCodeReplaceConsent"> Create a private recovery code; replace and invalidate any previous code</label>
-            <button type="button" class="btn" id="paidCreateCode">Create recovery code</button>
-            <div id="paidCodeOutput" hidden>
-              <label>Private recovery code <input type="password" id="paidNewCode" readonly autocomplete="off" spellcheck="false" aria-label="New private recovery code"></label>
-              <button type="button" class="btn" id="paidRevealCode">Show / hide code</button>
-              <button type="button" class="btn" id="paidCopyCode">Copy code</button>
-              <label><input type="checkbox" id="paidCodeSaved"> I saved this code privately before leaving this page</label>
+          <div id="paidPack" hidden>
+            <p id="paidPackBalance" role="status" aria-live="polite"></p>
+            <p id="paidPackSummary"></p>
+            <details>
+              <summary>Prepaid credit terms (full text)</summary>
+              <p id="paidPackTerms"></p>
+            </details>
+            <label><input type="checkbox" id="paidPackConsent"> <span>I agree to the <a href="/terms" target="_blank" rel="noopener">Terms</a> and <a href="/privacy" target="_blank" rel="noopener">Privacy Policy</a></span></label>
+            <div id="paidInviteLabel" hidden>
+              <p>New access is invite-only. An invite permits buying credits; it does not change scan verdicts.</p>
+              <label>Invite code (if required) <input type="text" id="paidInviteCode" autocomplete="off" spellcheck="false"></label>
             </div>
-            <label>Your saved recovery code <input type="password" id="paidRestoreCode" maxlength="43" autocomplete="off" spellcheck="false"></label>
-            <button type="button" class="btn" id="paidRestoreSession">Restore billing session</button>
-            <p>Optional email recovery: if you give us an email for recovery, we store it only to restore access to your balance. Anyone with a recovery link can restore your balance; treat it like your recovery code.</p>
-            <p id="paidRecoveryEmailStatus" role="status" aria-live="polite">No recovery email is configured.</p>
-            <label>Recovery email <input type="email" id="paidRecoveryEmail" maxlength="254" autocomplete="email" spellcheck="false"></label>
-            <label><input type="checkbox" id="paidRecoveryEmailConsent"> Store this email only to restore access to my balance</label>
-            <button type="button" class="btn" id="paidAttachRecoveryEmail">Add / replace recovery email</button>
-            <button type="button" class="btn" id="paidRemoveRecoveryEmail">Remove recovery email</button>
-            <button type="button" class="btn" id="paidRedeemRecoveryEmail" hidden>Confirm recovery email link</button>
-            <label>Email me a recovery link <input type="email" id="paidRequestRecoveryEmail" maxlength="254" autocomplete="email" spellcheck="false"></label>
-            <button type="button" class="btn" id="paidRequestRecoveryEmailBtn">Email recovery link</button>
-            <p id="paidSessionStatus" role="status" aria-live="polite"></p>
-          </details>
-          <button type="button" class="btn" id="paidSetup">Save sandbox payment method with Stripe</button>
+            <button type="button" class="btn" id="paidBuyPack" disabled>Buy credit pack with Stripe</button>
+            <p id="paidPackStatus" role="status" aria-live="polite"></p>
+          </div>
+          <button type="button" class="btn" id="paidSetup">Save payment method with Stripe</button>
           <label>Optional lifetime cap (USD) <input type="text" id="paidCap" inputmode="decimal" maxlength="12" placeholder="No customer cap"></label>
           <button type="button" class="btn" id="paidSaveCap">Save cap</button>
           <label>Approved source <select id="paidSource"></select></label>
@@ -139,10 +180,10 @@
           <button type="button" class="btn" id="paidRefresh">Refresh meter</button>
           <button type="button" class="btn" id="paidRevoke">Revoke new spending</button>
           <div id="paidRecovery" hidden>
-            <p>Spending is paused. Stripe can authenticate a debt payment or save a replacement card. Paying never resumes spending or reverses revocation. A private saved recovery code can restore a lost browser session; there is no customer account; optional email recovery can be set up above.</p>
+            <p>Spending is paused. Stripe can authenticate a debt payment or save a replacement card. Paying never resumes spending or reverses revocation. A private saved recovery code can restore a lost browser session; there is no customer account; optional email recovery can be set up in Secure session.</p>
             <label><input type="checkbox" id="paidRecoveryConsent"> Agree to the terms above to save a replacement card or pay the disclosed outstanding debt through Stripe</label>
-            <button type="button" class="btn" id="paidReplace">Replace sandbox card only</button>
-            <button type="button" class="btn" id="paidSettle">Review and pay sandbox debt with Stripe</button>
+            <button type="button" class="btn" id="paidReplace">Replace card only</button>
+            <button type="button" class="btn" id="paidSettle">Review and pay balance with Stripe</button>
             <button type="button" class="btn" id="paidResume">Explicitly resume new spending</button>
             <p id="paidRecoveryStatus" role="status" aria-live="polite"></p>
           </div>
@@ -204,15 +245,27 @@
           <span class="stat-num" id="statNotFound">0</span>
           <span class="stat-label">not found</span>
         </button>
-        <button class="stat-item stat-pill stat-error" data-status-filter="error" title="Filter: errors">
+        <button class="stat-item stat-pill stat-error" data-status-filter="error" title="Filter: errors and timeouts">
           <span class="dot dot-error">●</span>
           <span class="stat-num" id="statError">0</span>
-          <span class="stat-label">error</span>
+          <span class="stat-label">error / timeout</span>
         </button>
         <button class="stat-item stat-pill stat-skipped" data-status-filter="skipped" title="Filter: incompatible usernames skipped without a request">
           <span class="dot dot-skipped" aria-hidden="true">●</span>
           <span class="stat-num" id="statSkipped">0</span>
           <span class="stat-label">skipped</span>
+        </button>
+        <button class="stat-item stat-pill" data-status-filter="unknown" title="Filter: unknown">
+          <span class="stat-num" id="statUnknown">0</span>
+          <span class="stat-label">unknown</span>
+        </button>
+        <button class="stat-item stat-pill" data-status-filter="auth_required" title="Filter: login required">
+          <span class="stat-num" id="statAuthRequired">0</span>
+          <span class="stat-label">login required</span>
+        </button>
+        <button class="stat-item stat-pill" data-status-filter="other" title="Filter: other statuses, including deleted, link and manual">
+          <span class="stat-num" id="statOther">0</span>
+          <span class="stat-label">other statuses</span>
         </button>
       </div>
     </div>
@@ -252,7 +305,7 @@
             Unknown
             <span class="manual-check-count" id="manualCheckCount">0</span>
           </span>
-          <span class="manual-check-hint">Open to verify.</span>
+          <span class="manual-check-hint">Open to check these yourself. Unknown means PROBE could not tell — it does not mean the account is not there.</span>
           <span class="manual-chevron" id="manualChevron">▼</span>
         </div>
         <div class="manual-check-body" id="manualCheckBody">
@@ -260,7 +313,29 @@
         </div>
       </div>
 
-
+      <section id="recursiveExpansionPanel" class="recursive-expansion-panel" aria-labelledby="recursiveExpansionHeading" hidden>
+        <details id="recursiveExpansionDisclosure" class="recursive-expansion-disclosure">
+          <summary>Optional follow-up: explore linked username clues</summary>
+          <div class="recursive-expansion-disclosure-content">
+            <h2 id="recursiveExpansionHeading">Explore linked username clues</h2>
+            <p>Optional, separate follow-up after this scan. A fresh decision is required for every lead: discovered leads are not checked until you confirm that specific lead using its “Check this lead” button. Each confirmation checks only that one lead; anything it discovers is shown unprobed and needs its own confirmation. A lead is not proof of the same person. Former handles may now belong to someone else. Each hop can attach to the wrong account; deeper leads are less reliable. This does not change the scan, its counts, verdicts, or standard exports.</p>
+            <p>Request budget: up to 600 source requests, at most 10 per host; at most 10 usernames in total, following links at most 2 steps out and at most 5 new usernames at each step (10 nodes, depth 2, breadth 5), and five minutes maximum runtime (server-enforced). No paid credits are used. A source may involve zero, one, or multiple requests.</p>
+            <p>Each lead check is separate and subject to the time and request limits, depth, breadth and node caps, suppression, source restrictions, and rate limits. Unchecked leads are unknown, not absent. There is no “check all” action.</p>
+            <p id="recursiveExpansionEstimate" role="status" aria-live="polite"></p>
+            <div id="recursiveExpansionCandidates" class="recursive-expansion-candidates"></div>
+            <label for="recursiveExpansionManual">Enter one spelling you confirmed yourself (optional; it appears as an unprobed lead)</label>
+            <input id="recursiveExpansionManual" maxlength="50" autocomplete="off" spellcheck="false">
+            <div class="recursive-expansion-actions">
+              <button type="button" class="btn" id="recursiveExpansionStop" hidden>Stop follow-up check</button>
+              <button type="button" class="btn" id="recursiveExpansionExport" hidden>Export follow-up results (separate recursive JSON)</button>
+            </div>
+            <p id="recursiveExpansionDenominator" role="status" aria-live="polite"></p>
+            <p id="recursiveExpansionProgress" role="status" aria-live="polite"></p>
+            <p id="recursiveExpansionStatus" role="status" aria-live="polite"></p>
+            <div id="recursiveExpansionNodes" class="recursive-expansion-nodes" aria-live="polite"></div>
+          </div>
+        </details>
+      </section>
 
     </div>
   </section>
@@ -269,30 +344,45 @@
   <section id="pivots" class="pivots-section">
     <div class="container">
       <button class="research-toggle" id="researchToggle" type="button" aria-expanded="false" aria-controls="researchBody">
-        <span><span class="research-title">Research tools</span><span class="research-caption">Search engines &amp; manual pivots</span></span>
+        <span><span class="research-title">Research tools</span><span class="research-caption">Search the web and follow links by hand (manual pivots)</span></span>
         <span class="research-toggle-mark" aria-hidden="true">+</span>
       </button>
       <div class="research-body" id="researchBody" inert>
       <div class="research-content">
-      <p class="section-intro">Search engines look for indexed references. Pivots are manual reference links; only matching email, phone or domain searches are prefilled.</p>
+      <p class="section-intro">Search engines look for pages that mention this username (indexed references). The links below are for checking by hand (manual pivots); only matching email, phone or domain searches are filled in for you.</p>
+
+      <section aria-labelledby="gravatarTitle">
+        <h3 class="research-panel-title" id="gravatarTitle">Gravatar (email you supply)</h3>
+        <p>The email is hashed in your browser and the raw address is not sent to PROBE by this panel. The hash is still an identifier: anyone who guesses or already knows the address can reproduce it; this is not anonymous.</p>
+        <form id="gravatarForm" novalidate>
+          <label for="gravatarEmail">Email address to check</label>
+          <input id="gravatarEmail" type="email" autocomplete="off" maxlength="254" required>
+          <button type="submit" id="gravatarSubmit">Look up Gravatar</button>
+          <button type="button" id="gravatarClear">Clear</button>
+        </form>
+        <div id="gravatarResult" aria-live="polite"></div>
+      </section>
 
       <div class="pivot-shell">
-        <div class="dork-column">
-          <div class="dork-header">
-            <div class="dork-tabs" id="dorkTabs">
-              <button class="dork-tab active" data-engine="google">Google</button>
-              <button class="dork-tab" data-engine="bing">Bing</button>
-              <button class="dork-tab" data-engine="ddg">DDG</button>
-              <button class="dork-tab" data-engine="yandex">Yandex</button>
-            </div>
-            <p class="dork-disclosure">Running a scan searches the selected engine through PROBE; choosing a different engine after the scan runs another search.</p>
-            <div class="dork-status" id="dorkStatus" role="status" aria-live="polite">Awaiting scan…</div>
-          </div>
-          <div class="dork-results" id="dorkResultsList"></div>
+        <div class="pivot-combined">
+          <h3 class="research-panel-title">Check by hand (manual pivots)</h3>
+          <div id="pivotList" class="pivot-box-list"></div>
         </div>
 
-        <div class="pivot-combined">
-          <div id="pivotList" class="pivot-box-list"></div>
+        <div class="dork-column">
+          <h3 class="research-panel-title">Search engines</h3>
+          <div class="dork-header">
+            <div class="dork-tabs" id="dorkTabs">
+              <button type="button" class="dork-tab active" data-engine="google">Google</button>
+              <button type="button" class="dork-tab" data-engine="bing">Bing</button>
+              <button type="button" class="dork-tab" data-engine="ddg">DDG</button>
+              <button type="button" class="dork-tab" data-engine="yandex">Yandex</button>
+            </div>
+            <button type="button" class="btn dork-search-button" id="dorkSearchBtn" disabled>Search web for this username</button>
+            <p class="dork-disclosure">Clicking Search web sends this username through PROBE to an external search provider. Choosing a search engine does not search by itself.</p>
+            <div class="dork-status" id="dorkStatus" role="status" aria-live="polite">Run a scan to choose a username.</div>
+          </div>
+          <div class="dork-results" id="dorkResultsList"></div>
         </div>
       </div>
       </div>
@@ -308,9 +398,10 @@
         <h2 class="about-heading">Public clues.<br>Clearer context.</h2>
       </div>
       <div class="about-copy">
-        <p>PROBE helps you find where a public username appears online. It checks <strong id="heroCount">424</strong> sources across social networks, developer communities, forums, gaming platforms, marketplaces, and the wider web.</p>
+        <p>PROBE helps you find where a public username appears online. It checks <strong id="heroCount">372</strong> sources automatically across social networks, developer communities, forums, gaming platforms, marketplaces, and the wider web, and provides manual-check links for <strong class="manual-count">52</strong> more.</p>
         <p>Each result is a useful lead, not proof that two accounts belong to the same person. When a site does not give us a clear answer, we say so and leave the final check to you.</p>
-        <a class="text-link" href="/blog/measuring-username-search-accuracy">Read how we measure accuracy <span aria-hidden="true">↗</span></a>
+        <p>Status evidence concerns one source's status only. It does not show that accounts belong to the same person.</p>
+        <a class="text-link" href="/blog/accuracy-methodology">Read how we measure accuracy <span aria-hidden="true">↗</span></a>
       </div>
     </div>
   </section>
@@ -319,7 +410,7 @@
   <section id="sites" class="platforms-section">
     <div class="container">
       <h2 class="section-heading sm">Supported Platforms</h2>
-      <p class="section-intro">PROBE checks <span class="step-count"></span> platforms across 8 categories. The list is built from public research projects and updated as sites change.</p>
+      <p class="section-intro">PROBE checks <span class="step-count">372</span> sources automatically across 8 categories and provides manual-check links for <span class="manual-count">52</span> more. The list is built from public research projects and updated as sites change.</p>
 
       <div class="platforms-ticker-wrap">
         <div class="platforms-track" id="platformsGrid"></div>
@@ -371,7 +462,7 @@
     <div class="container footer-inner">
       <div class="footer-brand">
         <span class="footer-logo">PROBE</span>
-        <p>Open-source username research with evidence-aware results.</p>
+        <p>Open-source username research, with the evidence shown behind each result.</p>
       </div>
       <nav class="footer-links" aria-label="Footer navigation">
         <div>
@@ -388,6 +479,7 @@
         <div>
           <span class="footer-label">Use responsibly</span>
           <a href="/privacy">Privacy &amp; acceptable use</a>
+          <a href="/terms">Terms &amp; refunds</a>
           <a href="/#contact">Contact</a>
         </div>
       </nav>
@@ -408,30 +500,161 @@
       <div class="sp-detach-bar" id="spDetachBar">
         <span class="np-drag-icon">⋯</span>
       </div>
-      <input class="np-title-input" id="npTitle" type="text" placeholder="Title…" spellcheck="false" autocomplete="off" aria-label="Case note title">
       <div class="np-format-bar">
         <button class="np-fmt-btn" id="npFmtBold" title="Bold"><b>B</b></button>
         <button class="np-fmt-btn" id="npFmtUnder" title="Underline"><u>U</u></button>
         <button class="np-fmt-btn" id="npFmtBullet" title="Bullet list">•</button>
         <span class="np-fmt-sep"></span>
-        <button class="np-fmt-btn np-export-btn" id="npExportBtn" title="Export notes as markdown">↓</button>
         <button class="np-icon-btn" id="notepadDetachBtn" title="Detach from edge">⊞</button>
         <button class="np-icon-btn" id="notepadCloseBtn" title="Close">✕</button>
       </div>
-      <div class="np-editor" id="npEditor" contenteditable="true" spellcheck="false" role="textbox" aria-label="Case notes" aria-multiline="true"></div>
-      <div class="np-pins-section">
-        <span class="np-pins-label">pinned <span id="npPinCount">0</span></span>
-        <div class="np-pins" id="npPins"><span class="np-empty">No pins yet</span></div>
-        <button class="np-capture-dl" id="npClearSaved" style="display:none">Clear saved pins &amp; captures</button>
-        <div id="npCapturesSection" style="display:none"><span class="np-pins-label">captures <span id="npCaptureCount">0</span></span><div id="npCaptures"></div></div>
-        <div class="np-url-row">
-          <input class="np-url-input" id="npUrlInput" type="url" placeholder="+ paste URL to pin" autocomplete="off" aria-label="URL to pin">
-          <button class="np-url-btn" id="npAddUrl" title="Add" aria-label="Add pinned URL">↵</button>
+      <div id="npCaseWarning" role="alert" aria-live="assertive" class="np-case-warning" style="display:none"></div>
+      <details class="np-workspace-group" id="npQuestionGroup">
+        <summary>Question</summary>
+        <div class="np-workspace-group-content">
+          <input class="np-title-input" id="npTitle" type="text" placeholder="Title…" spellcheck="false" autocomplete="off" aria-label="Case note title">
+          <div class="np-editor" id="npEditor" contenteditable="true" spellcheck="false" role="textbox" aria-label="Case notes" aria-multiline="true"></div>
+          <section class="np-analyst-section" aria-labelledby="npRequirementHeading">
+            <h3 class="np-pins-label" id="npRequirementHeading">What you need to decide (requirement)</h3>
+            <form class="np-analyst-form" id="npRequirement">
+              <label>Decision to make<input id="npReqDecision" type="text" maxlength="1000" placeholder="What decision will this help you make?…"></label>
+              <label>Deadline<input id="npReqDeadline" type="date"></label>
+              <label>When to stop (stop criteria)<input id="npReqStop" type="text" maxlength="2000" placeholder="When will you stop?…"></label>
+              <button id="npReqSave" type="submit">Save what you need to decide</button>
+            </form>
+          </section>
         </div>
-      </div>
+      </details>
+      <details class="np-workspace-group" id="npPinsGroup">
+        <summary>Evidence pins</summary>
+        <div class="np-workspace-group-content">
+          <div class="np-pins-section">
+            <span class="np-pins-label">saved items (pinned) <span id="npPinCount">0</span></span>
+            <div class="np-pins" id="npPins"><span class="np-empty">No pins yet</span></div>
+            <button class="np-capture-dl" id="npClearSaved" style="display:none">Clear saved items, page copies &amp; notes (pins, captures, analyst work)</button>
+            <p class="np-storage-note" role="note">Your notes and saved items (analyst work) are saved in this browser. Screenshots are limited to about 2 megabytes (MiB) each. The oldest screenshots may be removed toward a soft 25-megabyte (MiB) target; profile details (metadata) can exceed it. Browser storage failures show a visible warning; export the case bundle for metadata and notes, and download screenshots separately.</p>
+            <div id="npCapturesSection" style="display:none"><span class="np-pins-label">saved page copies (captures) <span id="npCaptureCount">0</span></span><div id="npCaptures"></div></div>
+            <div class="np-url-row">
+              <input class="np-url-input" id="npUrlInput" type="url" placeholder="+ paste URL to pin" autocomplete="off" aria-label="URL to pin">
+              <button class="np-url-btn" id="npAddUrl" title="Add" aria-label="Add pinned URL">↵</button>
+            </div>
+          </div>
+        </div>
+      </details>
+      <details class="np-workspace-group" id="npEvidenceGroup">
+        <summary>More evidence actions</summary>
+        <div class="np-workspace-group-content">
+          <section class="np-analyst-section">
+            <details id="npPivotLeads">
+              <summary>Other accounts to check (pivot leads)</summary>
+              <p class="np-analyst-note">Possible other accounts and links, worked out in this browser from saved profile details (captured profile fields). A lead does not assert the same person or account and does not change any verdict. Scanning a username (handle) starts a new scan and replaces current results; pins are kept. Each scan is started manually from that lead's own button; no scans run automatically or in bulk.</p>
+              <p class="np-analyst-note">To check a captured public link, select one link and confirm the action. Each action resolves at most one public page; no links are fetched until you select, click, and confirm.</p>
+              <label for="npResolveLinkSelect">Captured public link (one at a time)
+                <select id="npResolveLinkSelect"><option value="">No eligible public links</option></select>
+              </label>
+              <button type="button" id="npResolveLinks">Resolve selected link</button>
+              <p id="npResolveLinksStatus" aria-live="polite"></p>
+              <div id="npPivotLeadsList"></div>
+            </details>
+          </section>
+          <div id="turnstileContainerAux"></div>
+          <section class="np-analyst-section" id="npArchiveSection" hidden>
+            <details id="npArchiveDetails">
+              <summary>Old saved copies of pages — clues only (archived public captures)</summary>
+              <p class="np-analyst-note">One request to the Wayback public index per selected saved profile (pin), at most 20 returned items. Public/indexed only, never all — we do not know how many exist in total (denominator unknown). Returned-item counts do not establish independent corroboration or one person. Old copies do not change verdicts or show the current state. Some sensitive sites are hidden from this list (suppressed).</p>
+              <label>Saved profile (pin) <select id="npArchivePin"></select></label>
+              <label>Exact username (handle) <input id="npArchiveHandle" maxlength="50" autocomplete="off"></label>
+              <label><input type="checkbox" id="npArchiveOverride"> Show this sensitive site anyway, for this session only (explicit override)</label>
+              <button type="button" id="npArchiveLookup">Look up old saved copies</button>
+              <p id="npArchiveStatus" aria-live="polite"></p>
+              <div id="npArchiveList"></div>
+              <div id="npIndexedStatus" aria-live="polite"></div>
+              <button type="button" id="npIndexedLookup">Search public pages found by search engines (indexed public activity) · 8 requests maximum</button>
+              <div id="npIndexedList"></div>
+              <p class="np-analyst-note">Search one Bing index page for a Found X or Instagram profile. Snippets are index-only, incomplete clues, not first-party activity or proof of authorship. Results are unscored Tier B, with unknown total; they stay with the local pin. A robots policy check and security check are required.</p>
+              <label for="npSelectedIndexedPin">Found X or Instagram pin</label>
+              <select id="npSelectedIndexedPin"></select>
+              <button type="button" id="npSelectedIndexedLookup">Search one indexed page</button>
+              <p id="npSelectedIndexedStatus" aria-live="polite"></p>
+            </details>
+          </section>
+          <section class="np-analyst-section">
+            <details id="npAuthoredActivity" hidden>
+              <summary>Public posts by this account (authored-activity clues)</summary>
+              <p class="np-analyst-note">Only when you ask, and only for a saved (pinned), Found Discourse, Reddit, Hacker News or GitHub profile. Public/indexed only, never all; at most 25 returned items per request. Returned-item counts do not establish independent corroboration or one person. Results stay in this browser and case export. These are supporting clues only (Tier B observations), not proof of identity and never affect a verdict. Some sensitive sites are hidden (suppressed); site crawling rules (robots), per-site limits and the extra security check apply. An initial access-policy check may require you to request activity again.</p>
+              <label for="npDiscoursePinSelect">Saved public profile (pinned)</label>
+              <select id="npDiscoursePinSelect"></select>
+              <button type="button" id="npFetchDiscourseActivity">Fetch public posts (authored activity)</button>
+              <p id="npDiscourseActivityStatus" aria-live="polite"></p>
+              <div id="npDiscourseActivityList"></div>
+            </details>
+          </section>
+        </div>
+      </details>
+      <details class="np-workspace-group" id="npCompareGroup">
+        <summary>Compare/explain</summary>
+        <div class="np-workspace-group-content">
+          <section class="np-analyst-section" aria-label="Compare possible explanations worksheet (ACH)">
+            <details id="npAchSection">
+              <summary>Compare possible explanations (analysis of competing hypotheses, ACH)</summary>
+              <p class="np-analyst-note">Rate how each saved item (pin) fits each possible explanation (hypothesis). Your ratings are working notes, not a verdict. Status evidence applies only to a source's status and does not show that accounts belong to the same person.</p>
+              <div id="npAchWorksheet"></div>
+              <button type="button" class="np-capture-dl" id="npAchClear">Clear worksheet</button>
+            </details>
+          </section>
+          <section class="np-analyst-section">
+            <details id="npContentClues">
+              <summary>Matching words and pictures (content &amp; image clues)</summary>
+              <p class="np-analyst-note">Worked out from saved profile text and picture links (captured profile text and picture references). Same picture reference ≠ same image content ≠ same person. Avatar images are fetched only when you click Compare profile pictures (avatar images), for up to 12 unique picture and profile URL pairs; visual similarity is not face recognition. Clues do not assert the same account or change any verdict.</p>
+              <button type="button" id="npCompareAvatars">Compare profile pictures (avatar images)</button>
+              <p id="npCompareAvatarsStatus" aria-live="polite"></p>
+              <div id="npContentCluesList"></div>
+            </details>
+          </section>
+        </div>
+      </details>
+      <details class="np-workspace-group" id="npDecideGroup">
+        <summary>Case log</summary>
+        <div class="np-workspace-group-content">
+          <section class="np-analyst-section" id="npAnalystLogSection" aria-labelledby="npAnalystLogHeading">
+            <h3 class="np-pins-label" id="npAnalystLogHeading">Your notes log (analyst log) <span id="npActionCount">0</span></h3>
+            <div class="np-analyst-log" id="npActionLog"></div>
+            <div class="np-analyst-actions"><button type="button" id="npAnnotateCase">Add case note to log</button></div>
+            <p class="np-analyst-note">Your ratings and decisions about saved items (grades and dispositions) are your judgements. They do not change PROBE verdicts. Reverting an action for a removed pin records the revert but does not restore the pin.</p>
+          </section>
+        </div>
+      </details>
+      <details class="np-workspace-group" id="npExportGroup">
+        <summary>Export</summary>
+        <div class="np-workspace-group-content">
+          <section class="np-analyst-section">
+            <div id="npHandling">
+              <h3>Before export: sharing rules</h3>
+              <p class="np-analyst-note">These markings are sharing instructions (handling) for exports from this browser. They do not encrypt or protect data. Unmarked does not mean cleared to share.</p>
+              <label>Sharing rule for this case (case handling)
+                <select id="npCaseHandling">
+                  <option value="">Not marked (unmarked)</option>
+                  <option value="shareable">Shareable</option>
+                  <option value="share_with_conditions">Share with conditions</option>
+                  <option value="local_only">Local only</option>
+                </select>
+              </label>
+              <label id="npCaseHandlingNoteLabel">Conditions<input id="npCaseHandlingNote" maxlength="500"></label>
+              <div id="npHandlingSummary"></div>
+              <div id="npExportCheckpoint" class="np-export-checkpoint" aria-live="polite"></div>
+            </div>
+          </section>
+          <div class="np-export-actions">
+            <button class="np-fmt-btn np-export-btn" id="npExportBtn" title="Export notes as markdown" aria-label="Export notes as markdown">↓</button>
+            <button class="np-fmt-btn" id="npExportBundleBtn" title="Export case bundle" aria-label="Export case bundle">⇩</button>
+            <button class="np-fmt-btn" id="npImportBundleBtn" title="Import case bundle" aria-label="Import case bundle">⇧</button>
+            <input type="file" id="npBundleFile" accept=".json,application/json" hidden>
+          </div>
+        </div>
+      </details>
     </div>
   </div>
 
-  <script src="script.min.js?v=31" defer></script>
+  <script src="script.min.js?v=72" defer></script>
 </body>
 </html>

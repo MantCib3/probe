@@ -12,9 +12,10 @@
     "billing:reconcile": "node scripts/billing-reconcile.js",
     "zyte:stats-import": "node scripts/zyte-stats-import.js",
     "billing:allocate": "node scripts/billing-allocate.js",
+    "billing:pack-sweep": "node scripts/billing-pack-sweep.js",
     "build:assets": "node build-assets.js",
     "social:render": "node social/render-cards.js",
-    "check": "node --check server.js && node --check script.js && node --check build-assets.js && node --check username-rules.js && node --check source-request-adapter.js && node tools/check-lib.js",
+    "check": "node --check server.js && node --check client/profile-fields.js && node --check client/profile-model.js && node --check client/analyst-core.js && node --check client/username-variants.js && node --check client/recursive-expansion-ui.js && node --check script.js && node --check recover.js && node --check build-assets.js && node --check username-rules.js && node --check source-request-adapter.js && node tools/check-lib.js && node tools/check-staging-gate.js",
     "test": "node --test test/*.test.js"
   },
   "engines": {
@@ -28,7 +29,9 @@
   },
   "dependencies": {
     "cheerio": "1.2.0",
+    "jpeg-js": "0.4.4",
     "pg": "^8.16.3",
+    "pngjs": "7.0.0",
     "stripe": "^23.1.0"
   }
 }
