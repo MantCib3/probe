@@ -13,6 +13,7 @@ const { isPrivateHost } = require('../lib/net-guard');
 const root = path.join(__dirname, '..');
 const html = fs.readFileSync(path.join(root, 'index.html'), 'utf8');
 const uiSource = fs.readFileSync(path.join(root, 'client/recursive-expansion-ui.js'), 'utf8');
+const script = buildAsset(ASSETS.find(asset => asset.output === 'script.min.js'));
 const css = fs.readFileSync(path.join(root, 'styles.min.css'), 'utf8');
 const sites = [
   { name: 'Social Fixture', url: 'https://social.example/{}', urlMain: 'https://social.example', undetectable: false },
@@ -86,7 +87,7 @@ async function fixtureServer(t) {
     }
     if (url.pathname === '/script.min.js') {
       response.writeHead(200, { 'content-type': 'application/javascript' });
-      return response.end(script);
+      return response.end(await script);
     }
     if (url.pathname === '/styles.min.css') {
       response.writeHead(200, { 'content-type': 'text/css' });
@@ -320,6 +321,11 @@ test('offline UI uses only explicit, confirmed recursive seeds and preserves iso
   await page.waitForFunction(() => document.getElementById('recursiveExpansionPanel').hidden === false);
   assert.equal(fixture.requests.scan, 1);
   assert.equal(fixture.requests.recursive.length, 0, 'opening a completed scan does not start another request');
+  const forkDisclosure = page.locator('#recursiveExpansionDisclosure');
+  assert.equal(await forkDisclosure.evaluate(element => element.open), false,
+    'the optional fork stays collapsed until explicitly opened');
+  assert.match(await forkDisclosure.locator('summary').innerText(), /optional follow-up/i);
+  await forkDisclosure.locator('summary').click();
   const consentCopy = await page.locator('#recursiveExpansionPanel').innerText();
   assert.match(consentCopy, /fresh decision/i);
   assert.match(consentCopy, /each hop can attach to the wrong account/i);
@@ -440,6 +446,9 @@ test('offline UI uses only explicit, confirmed recursive seeds and preserves iso
   }, { oldGeneration: oldFinishedRunGeneration, currentGeneration: nextScanGeneration });
   assert.equal(await page.locator('#recursiveExpansionPanel').isHidden(), false,
     'only the current scan generation can reopen the panel');
+  assert.equal(await forkDisclosure.evaluate(element => element.open), false,
+    'a fresh scan resets the optional fork to its collapsed state');
+  await forkDisclosure.locator('summary').click();
   assert.equal(await page.locator('#recursiveExpansionNodes .recursive-node').count(), 0,
     'a late event from the completed run cannot restore cleared nodes');
   const malformedLead = await page.evaluate(() => {

@@ -6,6 +6,7 @@ const path = require('node:path');
 const test = require('node:test');
 const vm = require('node:vm');
 const { chromium } = require('playwright');
+const { ASSETS, buildAsset } = require('../build-assets');
 const { usernameVariants } = require('../client/username-variants');
 
 const root = path.join(__dirname, '..');
@@ -47,7 +48,7 @@ test('generation has no network or DOM dependencies', () => {
   assert.ok(context.module.exports.usernameVariants('ab_cd').length);
 });
 
-test('browser variants are explicit leads and never start a scan', { timeout: 30000 }, async t => {
+test('browser variants are collapsed unprobed leads and never start a scan', { timeout: 30000 }, async t => {
   let browser;
   try { browser = await chromium.launch({ headless: true, executablePath: process.env.PROBE_BROWSER_EXECUTABLE_PATH }); }
   catch (error) {
@@ -61,7 +62,7 @@ test('browser variants are explicit leads and never start a scan', { timeout: 30
   const page = await browser.newPage();
   const calls = [];
   const html = fs.readFileSync(path.join(root, 'index.html'), 'utf8');
-  const bundle = fs.readFileSync(path.join(root, 'script.min.js'), 'utf8');
+  const bundle = await buildAsset(ASSETS.find(asset => asset.output === 'script.min.js'));
   const css = fs.readFileSync(path.join(root, 'styles.min.css'), 'utf8');
   await page.route('**/*', async route => {
     const url = new URL(route.request().url());
@@ -85,14 +86,36 @@ test('browser variants are explicit leads and never start a scan', { timeout: 30
   await page.locator('#usernameInput').fill('ab_cd12');
   assert.equal(await page.locator('#usernameVariantsList li').count(), 0);
   const before = calls.length;
+  const disclosure = page.locator('#usernameVariantsDisclosure');
+  assert.equal(await disclosure.evaluate(element => element.open), false);
+  assert.equal(await disclosure.locator('summary').textContent(), 'Unprobed spelling leads');
+  for (const selector of ['#usernameVariantsButton', '#usernameVariantsHelp', '#usernameVariantsList']) {
+    assert.equal(await disclosure.locator(selector).count(), 1, `${selector} is inside the disclosure`);
+  }
+  await disclosure.locator('summary').click();
   await page.locator('#usernameVariantsButton').click();
-  assert.match(await page.locator('#usernameVariantsHelp').textContent(), /guesses are leads only/i);
-  assert.match(await page.locator('#usernameVariantsHelp').textContent(), /does not show/i);
+  assert.match(await page.locator('#usernameVariantsHelp').textContent(), /leads only/i);
+  assert.doesNotMatch(await page.locator('#usernameVariantsHelp').textContent(), /same person|other people/i);
+  assert.equal(await disclosure.evaluate(element => element.open), true, 'generating leads does not close the disclosure');
+  assert.equal(await disclosure.locator('summary').textContent(), 'Unprobed spelling leads');
   assert.ok(await page.locator('#usernameVariantsList li').count() > 0);
   assert.doesNotMatch(await page.locator('#usernameVariantsList').textContent(), /confidence|score|rank|status/i);
+  assert.equal(await page.locator('#usernameVariantsList button').count(),
+    await page.locator('#usernameVariantsList li').count(), 'each lead has its own explicit action');
+  assert.equal(await page.locator('#researchToggle').getAttribute('aria-expanded'), 'false');
+  assert.equal(await page.locator('#researchBody').getAttribute('inert'), '');
+  assert.equal(await page.locator('#paid').evaluate(element => element.open), false);
   await page.locator('#usernameVariantsList button').first().click();
   assert.equal(await page.locator('#usernameInput').inputValue(), 'ab.cd12');
   assert.equal(await page.locator('#usernameVariantsList li').count(), 0);
+  await page.locator('#usernameInput').fill('another');
+  assert.equal(await disclosure.evaluate(element => element.open), true, 'editing clears leads without hiding the disclosure');
+  assert.equal(await page.locator('#usernameVariantsList li').count(), 0);
+  await page.locator('#usernameInput').fill('ab_cd12');
+  await page.locator('#usernameVariantsButton').click();
+  assert.ok(await page.locator('#usernameVariantsList li').count() > 0, 'lead generation remains available after editing');
+  await page.locator('#usernameVariantsList button').first().click();
+  assert.equal(await page.locator('#usernameInput').inputValue(), 'ab.cd12');
   assert.deepEqual(await page.evaluate(() => window.scanRequests), []);
   assert.equal(calls.length, before);
   await page.locator('#scanBtn').click();

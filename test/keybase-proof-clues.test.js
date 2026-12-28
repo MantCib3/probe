@@ -1,7 +1,18 @@
 'use strict';
 
+const previousNodeEnv = process.env.NODE_ENV;
+const previousStaging = process.env.PROBE_STAGING;
+process.env.NODE_ENV = 'test';
+process.env.PROBE_STAGING = '1';
+
 const assert = require('node:assert/strict');
 const test = require('node:test');
+test.after(() => {
+  if (previousNodeEnv === undefined) delete process.env.NODE_ENV;
+  else process.env.NODE_ENV = previousNodeEnv;
+  if (previousStaging === undefined) delete process.env.PROBE_STAGING;
+  else process.env.PROBE_STAGING = previousStaging;
+});
 const { classify } = require('../lib/classifier');
 const { cleanKeybaseProofs } = require('../lib/enrichment');
 const { withProfile } = require('../lib/probe-engine');

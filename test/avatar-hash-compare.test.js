@@ -102,7 +102,7 @@ test('compareAvatars reuses valid matching saved hashes and fetches only missing
   assert.equal(savedPin.avatarHash.hash, 'abcdef0123456789');
   assert.equal(badHash.avatarHash.hash, '2222222222222222');
   assert.equal(staleReference.avatarHash.hash, '3333333333333333');
-  assert.match(context.status.textContent, /reused saved hashes 1/);
+  assert.match(context.status.textContent, /Reused saved hashes 1/);
 });
 
 test('compareAvatars skips the auxiliary check when every eligible group has a valid saved hash', async () => {
@@ -113,6 +113,6 @@ test('compareAvatars skips the auxiliary check when every eligible group has a v
   context.acquireTurnstileToken = async () => { throw new Error('should not request a token'); };
 
   await vm.runInContext('compareAvatars()', context);
-  assert.match(context.status.textContent, /reused saved hashes 1/);
+  assert.match(context.status.textContent, /Reused saved hashes 1/);
   assert.equal(context.button.disabled, false);
 });
