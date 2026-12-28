@@ -50,7 +50,10 @@ test('a failed X avatar load reports a browser failure without guessing the caus
 test('result cards show the X limitation even when no profile block exists', () => {
   const makeCardStart = source.indexOf('function makeCard(');
   const makeCardEnd = source.indexOf('\nfunction makeIntelCard(', makeCardStart);
+  const identityStart = source.indexOf('function pinIdentityKey(');
+  const identityEnd = source.indexOf('\nfunction setPinButtonLabel(', identityStart);
   assert.ok(makeCardStart >= 0 && makeCardEnd > makeCardStart);
+  assert.ok(identityStart >= 0 && identityEnd > identityStart);
   const context = vm.createContext({
     document: { createElement: () => ({ dataset: {}, style: {} }) },
     safeUrl: value => value, escHtml: value => String(value),
@@ -60,7 +63,8 @@ test('result cards show the X limitation even when no profile block exists', () 
     formerHandleCluesHtml: () => ({ warnings: '', content: '', dateLabels: '' }),
     pinnedItems: [],
   });
-  vm.runInContext(source.slice(start, end) + source.slice(makeCardStart, makeCardEnd), context);
+  vm.runInContext(source.slice(start, end) + source.slice(identityStart, identityEnd) +
+    source.slice(makeCardStart, makeCardEnd), context);
   const card = context.makeCard({ name: 'X (Twitter)', status: 'found', url: 'https://x.com/alice' });
   assert.match(card.innerHTML, /Avatar unavailable: no X profile picture was captured/);
 });

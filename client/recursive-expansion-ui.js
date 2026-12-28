@@ -87,6 +87,89 @@ function recursiveFormerHandleClues(result) {
   });
 }
 
+function recursiveCapturedClues(result, sourceName, sourceUrl) {
+  const fields = result.enrichment?.fields;
+  if (!fields || typeof fields !== 'object') return [];
+  const clues = [];
+  const unsafeText = /[\u0000-\u001f\u007f-\u009f\u200e\u200f\u202a-\u202e\u2066-\u2069]/u;
+  const safeLink = raw => {
+    if (typeof raw !== 'string' || /\s/u.test(raw) || unsafeText.test(raw)) return null;
+    const url = recursiveHttpUrl(raw);
+    if (!url) return null;
+    const parsed = new URL(url);
+    const host = parsed.hostname.toLowerCase().replace(/\.$/, '');
+    if (parsed.protocol !== 'https:' ||
+        ['forum.breastcancernow.org', 'www.sextfun.com'].some(denied => host === denied || host.endsWith(`.${denied}`))) return null;
+    return url;
+  };
+  const add = (value, fieldName, reason, clueUrl = null) => {
+    if (!recursiveValidHandle(value)) return;
+    const field = fields[fieldName];
+    const metadata = field?.provenance;
+    const provenance = recursiveClueProvenance(
+      `captured ${fieldName} from ${sourceName}`, sourceUrl, clueUrl, metadata?.observedAt,
+    );
+    provenance.field = fieldName;
+    for (const [key, val] of [
+      ['schema', metadata?.schema], ['epistemicState', metadata?.epistemicState],
+      ['sourceId', metadata?.source?.sourceId || result.sourceId],
+    ]) {
+      if (typeof val === 'string' && val.length <= 128 && !unsafeText.test(val)) provenance[key] = val;
+    }
+    clues.push({
+      value, label: reason, discoveryKind: 'captured_profile_field',
+      sourcePlatform: sourceName, sourceProfile: sourceUrl || 'unknown', reason, provenance,
+    });
+  };
+  const addLink = (raw, fieldName) => {
+    const url = safeLink(raw);
+    if (!url || typeof linkedAccountsFor !== 'function') return;
+    const parsed = new URL(url);
+    if (parsed.search || parsed.hash) return;
+    for (const account of linkedAccountsFor([url])) {
+      const bare = url.replace(/^https?:\/\/(www\.)?/i, '').replace(/\/+$/, '');
+      const matcher = typeof linkMatchers !== 'undefined' && linkMatchers.find(item =>
+        item.name === account.site && item.regex.test(bare));
+      if (matcher && matcher.regex.source.indexOf('(') > matcher.regex.source.indexOf('/') &&
+          recursiveValidHandle(account.username) && parsed.pathname.includes(account.username)) {
+        add(account.username, fieldName, 'Captured link matched a catalogued profile path', url);
+      }
+    }
+  };
+  for (const [field, label] of [
+    ['twitterUsername', 'Captured Twitter username'],
+    ['githubUsername', 'Captured GitHub username'],
+  ]) add(fields[field]?.value, field, label);
+  if (Array.isArray(fields.keybaseProofs?.value)) {
+    for (const proof of fields.keybaseProofs.value.slice(0, 12)) {
+      const url = safeLink(proof?.url);
+      if (!url) continue;
+      addLink(url, 'keybaseProofs');
+      if (typeof proof.service === 'string' && proof.service.length <= 100 && !unsafeText.test(proof.service) &&
+          typeof linkMatchers !== 'undefined' && linkMatchers.some(item =>
+            typeof item.name === 'string' && item.name.toLowerCase() === proof.service.toLowerCase())) {
+        add(proof.nametag, 'keybaseProofs', `Public account claim for ${proof.service}`, url);
+      }
+    }
+  }
+  if (Array.isArray(fields.mastodonFields?.value)) {
+    for (const item of fields.mastodonFields.value.slice(0, 10)) {
+      if (Array.isArray(item?.urls)) for (const url of item.urls.slice(0, 10)) addLink(url, 'mastodonFields');
+    }
+  }
+  const bio = fields.bio?.value;
+  if (typeof bio === 'string' && bio.length <= 1000 && !unsafeText.test(bio)) {
+    for (const url of (bio.match(/https:\/\/[^\s<>"']+/gi) || []).slice(0, 12)) {
+      addLink(url.replace(/[).,;]+$/, ''), 'bio');
+    }
+    for (const match of bio.matchAll(/(?:^|[\s(])@([A-Za-z0-9._-]{2,50})(?![A-Za-z0-9._-])/g)) {
+      const value = match[1].replace(/[._-]+$/, '');
+      if (value.length >= 2 && !/^\d+$/.test(value)) add(value, 'bio', 'Mentioned in profile bio');
+    }
+  }
+  return clues;
+}
+
 function recursiveCandidatesFromScan() {
   const candidates = new Map();
   const add = candidate => {
@@ -135,6 +218,7 @@ function recursiveCandidatesFromScan() {
         provenance: recursiveClueProvenance(`profile link listed by ${sourceName}`, sourceUrl, url, observedAt),
       });
     }
+    for (const candidate of recursiveCapturedClues(result, sourceName, sourceUrl)) add(candidate);
     for (const candidate of recursiveFormerHandleClues(result)) add({
       ...candidate, provenance: { ...candidate.provenance, formerUse: candidate.provenance.formerUse },
     });

@@ -165,14 +165,18 @@ test('ordinary scan exposes Keybase proofs only while staging is enabled', async
 
   const outside = (await scan(false)).find(event => event.type === 'result' && event.name === 'Keybase');
   const inside = (await scan(true)).find(event => event.type === 'result' && event.name === 'Keybase');
+  assert.ok(outside.profile);
   assert.equal(outside.profile?.keybaseProofs, undefined);
+  assert.equal(outside.profileProvenance?.keybaseProofs, undefined);
   assert.equal(outside.enrichment?.fields?.keybaseProofs, undefined);
   assert.equal(inside.profile.keybaseProofs[0].nametag, 'lead');
   assert.ok(inside.enrichment.fields.keybaseProofs);
   assert.deepEqual(verdictProjection(outside), verdictProjection(inside));
   setProductionIdentity(t);
   const production = (await scan(true)).find(event => event.type === 'result' && event.name === 'Keybase');
+  assert.ok(production.profile);
   assert.equal(production.profile?.keybaseProofs, undefined);
+  assert.equal(production.profileProvenance?.keybaseProofs, undefined);
   assert.equal(production.enrichment?.fields?.keybaseProofs, undefined);
   assert.deepEqual(verdictProjection(production), verdictProjection(inside));
 });

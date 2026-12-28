@@ -5,7 +5,8 @@ const fs = require('node:fs');
 const path = require('node:path');
 const test = require('node:test');
 const vm = require('node:vm');
-const { FIELD_REGISTRY } = require('../lib/enrichment');
+const { FIELD_REGISTRY, buildEnrichment } = require('../lib/enrichment');
+const metadata = require('../profile-metadata');
 const { profileFieldsSource } = require('../build-assets');
 
 const root = path.join(__dirname, '..');
@@ -22,7 +23,7 @@ test('committed client fields are generated from the server registry', () => {
   assert.deepEqual(Array.from(vm.runInContext('PROFILE_FIELD_NAMES', context)), Object.keys(FIELD_REGISTRY));
 });
 
-function modelContext() {
+function modelContext(fieldsSource = profileFields) {
   const context = vm.createContext({
     URL,
     isPrivateProfileHost: () => false,
@@ -33,9 +34,61 @@ function modelContext() {
       } catch (_) { return null; }
     },
   });
-  vm.runInContext(`${util}\n${profileFields}\n${profileModel}`, context);
+  vm.runInContext(`${util}\n${fieldsSource}\n${profileModel}`, context);
   return context;
 }
+
+test('captured long bio and twelve links survive profile and provenance normalization', () => {
+  const context = modelContext(profileFieldsSource());
+  const bio = 'Long bio '.repeat(60).trim();
+  const links = Array.from({ length: 12 }, (_, i) => `https://example.test/${i}`);
+  const observedAt = '2026-12-22T13:00:00Z';
+  const provenance = { epistemicState: 'extracted', schema: 'meta',
+    source: { host: 'example.test' }, observedAt };
+  const view = context.profileView({
+    profile: { bio, links },
+    enrichment: { schemaVersion: 1, kind: 'profile_enrichment', verdictContribution: 'none',
+      observedAt, source: { host: 'example.test' }, fields: {
+        bio: { value: bio, provenance },
+        links: { value: links, provenance },
+      } },
+  });
+  assert.equal(view.profile.bio, bio);
+  assert.deepEqual(Array.from(view.profile.links), links);
+  assert.equal(view.enrichment.fields.bio.value, bio);
+  assert.deepEqual(Array.from(view.enrichment.fields.links.value), links);
+  assert.equal(context.normaliseProfile({ links: [...links, 'https://example.test/extra'] }).links.length, 12);
+});
+
+test('captured and oversized text keeps matching provenance across normalization', t => {
+  const context = modelContext(profileFieldsSource());
+  const site = { name: 'Example', url: 'https://example.com/u/{}' };
+  const fetchedUrl = 'https://example.com/u/alice';
+  metadata.setHints({ sites: { Example: { fields: { bio: [{ schema: 'meta' }] } } } });
+  t.after(() => metadata.setHints({ sites: {} }));
+
+  for (const rawBio of ['x'.repeat(280), 'x'.repeat(281), 'x'.repeat(1000), 'x'.repeat(1001),
+    `  ${'x'.repeat(995)}   more`]) {
+    const extracted = metadata.extractProfileWithProvenance(site, 'alice',
+      `<meta name="description" content="${rawBio}">`, 'text/html', fetchedUrl);
+    const envelope = buildEnrichment({ site, profile: extracted.profile, fields: extracted.fields, fetchedUrl });
+    const view = context.profileView({ profile: extracted.profile, enrichment: envelope });
+    assert.equal(view.profile.bio, extracted.profile.bio);
+    assert.equal(view.enrichment.fields.bio.value, view.profile.bio);
+  }
+
+  for (const field of ['name', 'bio', 'location']) {
+    const max = FIELD_REGISTRY[field].maxLength;
+    for (const raw of ['x'.repeat(max), 'x'.repeat(max + 1), `  ${'x'.repeat(max - 5)}   extra`]) {
+      const profile = { [field]: raw };
+      const fields = { [field]: { schema: 'meta', epistemicState: 'extracted' } };
+      const envelope = buildEnrichment({ site, profile, fields, fetchedUrl });
+      const view = context.profileView({ profile, enrichment: envelope });
+      assert.equal(view.profile[field], envelope.fields[field].value.trim());
+      assert.equal(view.enrichment.fields[field].value, view.profile[field]);
+    }
+  }
+});
 
 test('registry-driven normalization retains profile shape and legacy value rules', () => {
   const context = modelContext();
@@ -172,6 +225,7 @@ test('enrichment mismatch is dropped and provenance labels keep their historical
     contactEmail: 'alice@example.test',
     links: ['https://example.test/alice'],
   });
+
   const provenance = {
     epistemicState: 'extracted',
     schema: 'meta',
@@ -196,4 +250,45 @@ test('enrichment mismatch is dropped and provenance labels keep their historical
   const html = context.profileProvenanceHtml(profile, normalized, true);
   assert.deepEqual([...html.matchAll(/<li>(.*?) —/g)].map(match => match[1]),
     ['Picture', 'Name', 'Public email', 'Links']);
+});
+
+test('link provenance covers only its displayed subset and corresponding linked accounts', () => {
+  const context = modelContext(profileFieldsSource());
+  context.buildLinkMatchers([
+    { name: 'GitHub', url: 'https://github.com/{}', urlMain: 'https://github.com/' },
+    { name: 'Twitter', url: 'https://twitter.com/{}', urlMain: 'https://twitter.com/' },
+  ]);
+  const links = ['https://github.com/alice?x=1&y=2', 'https://twitter.com/alice'];
+  const observedAt = '2026-12-22T13:00:00Z';
+  const entry = { value: [links[0]], provenance: {
+    epistemicState: 'extracted', schema: 'link_rel',
+    source: { host: 'origin.example.test' }, observedAt,
+  } };
+  const raw = { profile: { links }, enrichment: {
+    schemaVersion: 1, kind: 'profile_enrichment', verdictContribution: 'none',
+    observedAt, source: { host: 'origin.example.test' }, fields: { links: entry },
+  } };
+  const view = context.profileView(raw);
+  assert.deepEqual(Array.from(view.enrichment.fields.links.value), [links[0]]);
+  const html = context.profileProvenanceHtml(view.profile, view.enrichment, true);
+  assert.match(html, /Links \(only: https:\/\/github\.com\/alice\?x=1&amp;y=2\) —/);
+  assert.match(html, /Linked accounts \(only: https:\/\/github\.com\/alice\?x=1&amp;y=2\) —/);
+  assert.doesNotMatch(html, /twitter\.com/);
+  assert.match(html, /provenance unavailable/);
+  const savedHtml = context.profileProvenanceHtml(view.profile, view.enrichment);
+  assert.match(savedHtml, /one or more details shown have no matching source record/);
+  assert.doesNotMatch(savedHtml, /saved before source tracking began/);
+
+  entry.value = [links[0], 'https://elsewhere.example/alice'];
+  const unmatched = context.profileView(raw);
+  assert.equal(unmatched.enrichment.fields.links, undefined);
+  assert.doesNotMatch(context.profileProvenanceHtml(unmatched.profile, unmatched.enrichment, true),
+    /Linked accounts —/);
+
+  entry.value = [...links].reverse();
+  const full = context.profileView(raw);
+  const fullHtml = context.profileProvenanceHtml(full.profile, full.enrichment, true);
+  assert.match(fullHtml, /<li>Links —/);
+  assert.match(fullHtml, /<li>Linked accounts —/);
+  assert.doesNotMatch(fullHtml, /provenance unavailable/);
 });
