@@ -38,8 +38,10 @@ async function fixtureServer(t, handler) {
       method: options.method || 'GET', headers: options.headers || {} }, res => {
       const chunks = [];
       res.on('data', chunk => chunks.push(chunk));
-      res.on('end', () => resolve({ status: res.statusCode,
-        body: JSON.parse(Buffer.concat(chunks).toString()) }));
+      res.on('end', () => {
+        const raw = Buffer.concat(chunks).toString();
+        resolve({ status: res.statusCode, body: raw ? JSON.parse(raw) : null });
+      });
     });
     req.on('error', reject);
     req.end(options.body === undefined ? undefined : JSON.stringify(options.body));
@@ -50,6 +52,36 @@ function forbiddenStore() {
   const store = new Proxy({}, { get() { state.calls++; throw new Error('store must not be touched'); } });
   return { store, state };
 }
+
+test('legacy pay-later jobs return 503 for standard methods and paid-switch combinations', async t => {
+  const methods = ['GET', 'HEAD', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'];
+  for (const enabled of [false, true]) {
+    for (const prepaidEnabled of [false, true]) {
+      const { store, state } = forbiddenStore();
+      const config = { identity, staging: true, enabled, origin: ORIGIN, rates: [],
+        reason: 'disabled', prepaid: prepaidEnabled ? prepaidOn : prepaidOff };
+      const request = await fixtureServer(t, createBillingHandler({ config, store, stripe: {} }));
+      for (const method of methods) {
+        const res = await request('/api/paid/jobs', { method });
+        assert.equal(res.status, 503, `postpaid=${enabled} prepaid=${prepaidEnabled} ${method}`);
+        if (method !== 'HEAD') assert.deepEqual(res.body, { error: 'paid_disabled' });
+      }
+      assert.equal(state.calls, 0, `postpaid=${enabled} prepaid=${prepaidEnabled}`);
+    }
+  }
+});
+
+test('legacy pay-later jobs fail closed with 404 when paid identity is absent', async t => {
+  const { store, state } = forbiddenStore();
+  const config = { identity: null, enabled: false, prepaid: prepaidOff };
+  const request = await fixtureServer(t, createBillingHandler({ config, store, stripe: {} }));
+  for (const method of ['GET', 'HEAD', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS']) {
+    const res = await request('/api/paid/jobs', { method });
+    assert.equal(res.status, 404, method);
+    if (method !== 'HEAD') assert.deepEqual(res.body, { error: 'not_found' });
+  }
+  assert.equal(state.calls, 0);
+});
 
 test('prepaid-only deployment returns 503 for every postpaid route before handler work', async t => {
   const { store, state } = forbiddenStore();
@@ -449,4 +481,10 @@ test('docs truth: jobs payload, approved sources, webhook events and pending ale
   assert.match(billing, /NOT READY TO ENABLE/);
   assert.match(staging, /alert demonstration[^\n]*pending/i);
   assert.doesNotMatch(staging, /alert demonstration (?:passed|completed|verified)/i);
+});
+
+test('privacy wording distinguishes the legacy route from missing paid identity', () => {
+  const privacy = fs.readFileSync(path.join(__dirname, '..', 'privacy.html'), 'utf8');
+  assert.match(privacy, /without a configured paid identity, the older pay-later job route fails closed with 404\. with a paid identity configured, the route is unavailable in the current implementation and returns 503 regardless of paid-service settings/i);
+  assert.doesNotMatch(privacy, /older pay-later job route is disabled by default/i);
 });
