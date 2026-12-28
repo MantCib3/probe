@@ -3,8 +3,12 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { runSetupAcceptance: runSetup, assertAcceptanceEvent, TERMS_HASH, RECOVERY_GUEST } = require('../lib/billing/acceptance');
-const runSetupAcceptance = (pool, stripe, input) => runSetup(pool, stripe, input,
-  { NODE_ENV: 'test', PROBE_ENVIRONMENT: 'staging', PROBE_STAGING: '1' });
+const { resolvePaidIdentity } = require('../lib/deployment-identity');
+const acceptanceEnv = { NODE_ENV: 'test', PROBE_ENVIRONMENT: 'staging', PROBE_STAGING: '1',
+  PAID_INFRA_ENABLED: '0', PAID_WORKER_ENABLED: '0', PAID_MONEY_PATH_VERIFIED: '0',
+  STRIPE_SECRET_KEY: 'sk_test_fixture', STRIPE_WEBHOOK_SECRET: 'whsec_fixture' };
+const runSetupAcceptance = (pool, stripe, input) =>
+  runSetup(pool, { ...stripe, paidIdentity: resolvePaidIdentity(acceptanceEnv) }, input, acceptanceEnv);
 const { randomUUID } = require('node:crypto');
 
 function fixture() {
