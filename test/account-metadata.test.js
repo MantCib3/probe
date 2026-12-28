@@ -4,6 +4,7 @@ const assert = require('node:assert/strict');
 const test = require('node:test');
 const metadata = require('../profile-metadata');
 const { withProfile } = require('../server');
+const catalog = require('../sites.json');
 
 const site = name => ({ name, url: 'https://example.com/{}' });
 const extract = (name, username, value) =>
@@ -60,6 +61,42 @@ test('metadata identity failure does not downgrade a confirmed existence verdict
   const result = withProfile(found, site('GitHub'), 'alice', '{"login":"bob","bio":"Not Alice"}', 'application/json');
   assert.equal(result.status, 'found');
   assert.equal(result.profile, undefined);
+});
+
+test('Reddit captures only identity-bound public account ID and joined date', () => {
+  const reddit = catalog.find(entry => entry.name === 'Reddit');
+  const fixture = {
+    kind: 't2',
+    data: { name: 'alice', id: 'abc123', created_utc: 1609459200, total_karma: 1200 },
+  };
+  const result = metadata.extractProfileWithProvenance(reddit, 'alice', JSON.stringify(fixture),
+    'application/json', 'https://www.reddit.com/user/alice/about.json');
+  assert.deepEqual(result.profile, { joined: '2021-01-01', accountId: 'abc123' });
+  assert.deepEqual(result.fields.accountId, {
+    schema: 'account_json', epistemicState: 'observed', endpoint: 'account_json',
+    fieldPath: 'data.id', namespace: 'www.reddit.com', stability: 'unverified',
+  });
+  assert.equal(result.profile.followers, undefined, 'karma is not a follower count');
+  assert.equal(result.profile.posts, undefined, 'karma is not a post count');
+});
+
+test('Reddit shell, not-found, and mismatched account fixtures contribute no trusted fields', () => {
+  const reddit = catalog.find(entry => entry.name === 'Reddit');
+  const capture = body => metadata.extractProfile(reddit, 'alice', body, 'application/json',
+    'https://www.reddit.com/user/alice/about.json');
+  for (const body of [
+    JSON.stringify({ message: 'Not Found', error: 404 }),
+    JSON.stringify({ data: { name: 'bob', id: 'other', created_utc: 1609459200 } }),
+    JSON.stringify({}),
+    '<html><title>Log in</title></html>',
+  ]) assert.equal(capture(body), null);
+
+  const found = { status: 'found', statusCode: 200, reasonCodes: ['fixture'], url: reddit.url };
+  const unchanged = withProfile(found, reddit, 'alice',
+    JSON.stringify({ data: { name: 'bob', id: 'other', created_utc: 1609459200 } }),
+    'application/json', 'https://www.reddit.com/user/alice/about.json');
+  assert.equal(unchanged.status, 'found');
+  assert.equal(unchanged.profile, undefined);
 });
 
 test('widened account fields respect identity, privacy flags, and never widen email', () => {
