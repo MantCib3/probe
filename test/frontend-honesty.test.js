@@ -286,7 +286,7 @@ test('public pages share one stylesheet version and paid markup is prepaid-only'
     return matches[0][1];
   });
   assert.equal(new Set(versions).size, 1, 'all public pages should use one styles.min.css version');
-  assert.equal(versions[0], '34');
+  assert.equal(versions[0], '35');
 
   const html = read('index.html');
   const paidPanel = html.slice(html.indexOf('<details id="paid"'), html.indexOf('<div id="turnstileContainerPaid">'));
@@ -309,7 +309,8 @@ test('public pages share one stylesheet version and paid markup is prepaid-only'
   const privacy = read('privacy.html');
   assert.doesNotMatch(privacy, /sandbox|postpaid|AUD financial|allocation/i);
   for (const phrase of ['Zyte', 'Search web', 'HttpOnly', 'SameSite=Strict', 'keyed HMAC hashes',
-    'within five business days', 'within 14 days', 'OAIC', '[OPERATOR TO CONFIRM: log retention period]']) {
+    'within five business days', 'within 14 days', 'OAIC', 'log retention periods',
+    'have not yet been verified']) {
     assert.ok(privacy.includes(phrase), `privacy page should explain ${phrase}`);
   }
 });
@@ -340,7 +341,7 @@ test('not-found and note placeholders meet AA contrast and note fields have visi
   }
   assert.match(css, /\.np-title-input:focus-visible,\s*\.np-editor:focus-visible\s*\{\s*outline:\s*2px solid/);
   assert.match(css, /@media \(max-width: 600px\)[\s\S]*?#paidControls button \{ width: 100%; min-height: 44px; \}/);
-  assert.match(css, /\.side-panel\.detached \.sp-inner \{\s*max-width: min\(92vw, 420px\)/);
+  assert.match(css, /\.side-panel\.detached \.sp-inner \{\s*max-width: min\(640px, calc\(100vw - 16px\)\)/);
   assert.match(css, /#paidTerms,\s*#paidPackTerms\s*\{[^}]*border:[^}]*color:\s*var\(--muted/s);
   assert.match(css, /#paidControls label:not\(:has\(input\[type="checkbox"\]\)\)\s*\{\s*display:\s*grid/);
   assert.match(css, /#paidControls label:has\(input\[type="checkbox"\]\)\s*\{\s*display:\s*inline-flex;[^}]*gap:/);

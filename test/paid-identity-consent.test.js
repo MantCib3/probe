@@ -1,8 +1,14 @@
 'use strict';
 
 // Brief G: identity, consent and suppression hardening.
+const previousNodeEnv = process.env.NODE_ENV;
+process.env.NODE_ENV = 'test';
 const assert = require('node:assert/strict');
 const test = require('node:test');
+test.after(() => {
+  if (previousNodeEnv === undefined) delete process.env.NODE_ENV;
+  else process.env.NODE_ENV = previousNodeEnv;
+});
 const http = require('node:http');
 const fs = require('node:fs');
 const fsp = require('node:fs/promises');
@@ -480,6 +486,12 @@ test('Brief G /recover: script inventory, fragment first, explicit confirm only'
 });
 
 test('Brief G suppression: URL candidates, paid fail-closed, free warn', async t => {
+  const previousStaging = process.env.PROBE_STAGING;
+  process.env.PROBE_STAGING = '1';
+  t.after(() => {
+    if (previousStaging === undefined) delete process.env.PROBE_STAGING;
+    else process.env.PROBE_STAGING = previousStaging;
+  });
   const sites = [
     { name: 'Fixture', sourceId: 'fixture', url: 'https://example.com/@{}' },
     { name: 'Sub', sourceId: 'sub', url: 'https://{}.example.net/' },
@@ -538,7 +550,7 @@ test('Brief G suppression: URL candidates, paid fail-closed, free warn', async t
   ]) {
     const blocked = await paidCall(unconfigured, endpoint, body);
     assert.equal(blocked.status, 503, endpoint);
-    assert.equal(blocked.body.error, 'suppression_unconfigured');
+    assert.equal(blocked.body.error, endpoint === 'jobs' ? 'paid_disabled' : 'suppression_unconfigured');
     assert.equal(blocked.reservations, 0);
   }
 

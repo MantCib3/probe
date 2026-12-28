@@ -78,10 +78,83 @@ for (const filename of ['script.js', 'script.min.js']) {
         statusCode: 200, url: 'https://example.com/alice'
       })`, context);
       assert.match(card.innerHTML, /class="card-heading"><span class="status-badge found"[^>]*aria-label="FOUND"/);
+      if (filename === 'script.js') assert.match(card.innerHTML, /class="card-verdict-text">FOUND<\/span>/);
       assert.match(card.innerHTML, /class="site-name"[^>]*>Example &lt;source&gt;<\/div><\/div>/);
       assert.equal((card.innerHTML.match(/class="site-name"/g) || []).length, 1);
     }
   });
+
+  if (filename === 'script.js') {
+    test('script.js: visible verdict and Pin label track their accessible state', () => {
+      assert.equal(vm.runInContext(`statusText('not_found')`, context), 'NOT FOUND');
+      vm.runInContext(`globalThis.__pinLabel = { textContent: 'Pin' };
+        globalThis.__pinAttrs = {};
+        globalThis.__pinButton = {
+          querySelector: () => globalThis.__pinLabel,
+          setAttribute: (name, value) => { globalThis.__pinAttrs[name] = value; }
+        };
+        setPinButtonLabel(globalThis.__pinButton, true)`, context);
+      assert.equal(vm.runInContext('globalThis.__pinLabel.textContent', context), 'Unpin');
+      assert.equal(vm.runInContext('globalThis.__pinAttrs["aria-label"]', context), 'Unpin');
+      assert.equal(vm.runInContext('globalThis.__pinButton.title', context), 'Unpin');
+      vm.runInContext('setPinButtonLabel(globalThis.__pinButton, false)', context);
+      assert.equal(vm.runInContext('globalThis.__pinLabel.textContent', context), 'Pin');
+      assert.equal(vm.runInContext('globalThis.__pinAttrs["aria-label"]', context), 'Pin');
+
+      vm.runInContext(`globalThis.__statusBadge = {
+        textContent: '', setAttribute(name, value) { this[name] = value; }
+      };
+      globalThis.__visibleVerdict = { textContent: '' };
+      globalThis.__testCard = {
+        dataset: { status: 'auth_required', site: 'Example' },
+        classList: { remove() {}, add() {} },
+        querySelector(selector) {
+          return selector === '.status-badge' ? globalThis.__statusBadge : globalThis.__visibleVerdict;
+        }
+      };
+      results = [{ name: 'Example', status: 'auth_required' }];
+      applyFilters = () => {};
+      _applyVerdict(globalThis.__testCard, 'found', 'FOUND (browser)')`, context);
+      assert.equal(vm.runInContext('globalThis.__visibleVerdict.textContent', context), 'FOUND (browser)');
+    });
+
+    test('script.js: result cards lead with the verdict and profile, while details stay collapsed', () => {
+      vm.runInContext(`pinnedItems = [];
+        recheckStableAccountIds = () => [{ outcome: 'different-id', pinIndex: null }]`, context);
+      const card = vm.runInContext(`makeCard({
+        name: 'Example', category: 'social', status: 'found',
+        confidence: 0.9, reasonCodes: ['site_positive_message'],
+        url: 'https://example.com/alice',
+        profile: { name: 'Alice Profile', bio: 'Profile bio', location: 'Portland',
+          followers: 123, trustLevel: 2, accountId: '12345',
+          links: ['https://first.example/alice', 'https://second.example/alice', 'https://third.example/alice'] },
+        clues: [{
+          kind: 'former_username',
+          payload: { formerHandle: 'old.alice', firstSeen: '2024-01-01T00:00:00.000Z',
+            superseded: '2024-01-02T00:00:00.000Z', firstCid: 'cid1', supersededCid: 'cid2' },
+          provenance: { sourceUrl: 'https://example.com/history' }
+        }]
+      })`, context);
+      const html = card.innerHTML;
+      assert.ok(html.indexOf('class="status-badge found"') < html.indexOf('Alice Profile'));
+      assert.ok(html.indexOf('Alice Profile') < html.indexOf('Status evidence:'));
+      assert.ok(html.indexOf('Status evidence:') < html.indexOf('https://example.com/alice'));
+      assert.match(html, /class="result-details"><summary>Why this result<\/summary>/);
+      assert.doesNotMatch(html, /Full profile fields and audit/);
+      assert.match(html, /Trust level 2/);
+      assert.match(html, /Account ID: 12345/);
+      assert.ok(html.indexOf('https://third.example/alice') < html.indexOf('<details class="result-details">'));
+      assert.match(html, /Permanent account ID comparison \(stable ID\) · clues, not proof of identity/);
+      assert.match(html, /Why PROBE reached this result \(classification signals\)/);
+      assert.match(html, /Evidence concerns this source&#39;s status only/);
+      assert.ok(html.includes('class="reason-codes interpretation-warning"><strong>Warning: different permanent account ID'));
+      assert.match(html, /May now belong to someone else — lead only, not identity proof/);
+      assert.match(html, /class="historical-date-label">2024-01-01T00:00:00\.000Z to 2024-01-02T00:00:00\.000Z · Historical former-handle clue \(old username\)/);
+      assert.equal((html.match(/<details\b/g) || []).length, 2);
+      assert.doesNotMatch(html, /<(?:details)[^>]* open(?:[ =>])/);
+      assert.match(html, /class="card-top"[\s\S]*class="pin-btn[^"]*"[^>]*title="Pin"[^>]*>📌 <span class="pin-label">Pin<\/span>[\s\S]*class="report-btn"[^>]*title="Report"[^>]*>⚑ <span>Report<\/span>/);
+    });
+  }
 
   test(`${filename}: status evidence is reason-based, qualified and never aggregated`, () => {
     const fixtures = [
@@ -175,6 +248,9 @@ for (const filename of ['script.js', 'script.min.js']) {
     assert.match(render({ ...result, name: 'Other' }), /Old username \(former handle\) — where this came from \(provenance\)/);
     assert.doesNotMatch(render({ ...result, clues: [{ ...clue, provenance: { ...clue.provenance, sourceUrl: 'https://127.0.0.1/' } }] }), /Old username \(former handle\) — where this came from \(provenance\)/);
     assert.doesNotMatch(render({ ...result, clues: [{ ...clue, payload: { ...clue.payload, formerHandle: '<script>' } }] }), /<script>/i);
+    const escapedCaveat = render({ ...result, clues: [{ ...clue, payload: { ...clue.payload, caveat: '<script>' } }] });
+    assert.ok(escapedCaveat.includes('&lt;script&gt;'));
+    assert.equal(escapedCaveat.includes('&amp;lt;script&amp;gt;'), false);
   });
 
   test(`${filename}: categories use short labels without losing full accessible names`, () => {
