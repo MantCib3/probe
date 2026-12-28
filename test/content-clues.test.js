@@ -252,7 +252,7 @@ test('notepad scrolls and both opt-in controls remain inside the panel and wired
     assert.equal($(`#caseNotepad #notepadBody details button[type="button"]#${id}`).length, 1);
     assert.match(script, new RegExp(`\\$\\('${id}'\\)\\?\\.addEventListener\\('click', ${handler}\\)`));
   }
-  const rule = css.match(/\.sp-inner\s*\{([^}]*)\}/)[1];
+  const rule = css.match(/^\.sp-inner\s*\{([^}]*)\}/m)[1];
   assert.match(rule, /max-height:\s*calc\(100dvh\s*-\s*24px\)/);
   assert.match(rule, /overflow-y:\s*auto/);
   assert.match(rule, /overflow-x:\s*hidden/);
