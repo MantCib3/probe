@@ -292,7 +292,32 @@ test('failed subdomain capture does not log the username or target hostname', as
   assert.equal(result.body.error, 'capture_upstream_status');
   assert.equal(state.refunded, 1);
   assert.match(logged.join('\n'), /refunded_but_billed/);
-  assert.doesNotMatch(logged.join('\n'), /privatefixture|privatefixture\.example\.com/);
+  assert.match(logged.join('\n'), /source=subdomain-fixture/);
+  assert.doesNotMatch(logged.join('\n'), /privatefixture|example\.com/);
+});
+
+test('refund failure does not log the subdomain target', async t => {
+  const { store, token } = fakeStore(3);
+  store.refundCredit = async () => { throw new Error('refund failed'); };
+  const subdomain = { ...site, sourceId: 'subdomain-fixture', url: 'https://{}.example.com/' };
+  const logged = [];
+  const originalError = console.error;
+  console.error = (...args) => logged.push(args.join(' '));
+  t.after(() => { console.error = originalError; });
+  const capture = await captureServer(t, store, {
+    token, sites: [subdomain],
+    rates: [{ sourceId: subdomain.sourceId, hosts: ['example.com'] }],
+    handler: { captureZyteFetch: async () => ({
+      status: 404, headers: { 'content-type': 'text/html' }, body: '',
+      url: 'https://privatefixture.example.com/',
+    }) },
+  });
+  const result = await capture({ action: 'metadata', requestKey: randomUUID(),
+    sourceId: subdomain.sourceId, username: 'privatefixture' });
+  assert.equal(result.body.error, 'capture_upstream_status');
+  assert.match(logged.join('\n'), /capture_refund_failed source=subdomain-fixture/);
+  assert.match(logged.join('\n'), /refunded_but_billed source=subdomain-fixture/);
+  assert.doesNotMatch(logged.join('\n'), /privatefixture|example\.com/);
 });
 
 test('capture endpoint: client disconnect before write refunds', async t => {
