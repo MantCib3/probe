@@ -1157,6 +1157,14 @@ button.stat-item.stat-pill.active .dot { color: #fff !important; }
   color: #6b7280;
   margin-top: 0.2rem;
 }
+.profile-page-metadata {
+  margin: 0.2rem 0 0.4rem;
+  font-size: 0.68rem;
+  color: #6b7280;
+  overflow-wrap: anywhere;
+}
+.profile-page-metadata summary { cursor: pointer; }
+.profile-page-metadata .profile-facts > span { min-width: 0; overflow-wrap: anywhere; }
 .profile-facts a { color: var(--muted); text-decoration: none; }
 .profile-facts a:hover { color: var(--primary); text-decoration: underline; }
 .profile-provenance {

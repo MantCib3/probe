@@ -155,6 +155,44 @@ for (const filename of ['script.js', 'script.min.js']) {
       assert.doesNotMatch(html, /<(?:details)[^>]* open(?:[ =>])/);
       assert.match(html, /class="card-top"[\s\S]*class="pin-btn[^"]*"[^>]*title="Pin"[^>]*>📌 <span class="pin-label">Pin<\/span>[\s\S]*class="report-btn"[^>]*title="Report"[^>]*>⚑ <span>Report<\/span>/);
     });
+
+    test('script.js: Found cards show safely escaped metadata captured from their exact public page', () => {
+      const captureMetadata = {
+        url: 'https://example.com/alice',
+        title: 'Alice <Profile>',
+        description: 'Public bio & details',
+        ogTitle: 'Alice at Example',
+        ogSiteName: 'Example',
+        author: 'Alice',
+        keywords: 'art, cycling',
+        publishedTime: '2024-01-02T03:04:05Z',
+        twitterCard: 'summary',
+        capturedAt: '2026-12-28T12:00:00.000Z',
+      };
+      const card = vm.runInContext(`makeCard({
+        name: 'Example', category: 'social', status: 'found',
+        url: 'https://example.com/alice', captureMetadata: ${JSON.stringify(captureMetadata)}
+      })`, context);
+      assert.match(card.innerHTML, /Captured page metadata \(9\)/);
+      for (const value of ['Page title:', 'Description:', 'Open Graph title:', 'Site name:',
+        'Author:', 'Keywords:', 'Published:', 'Twitter card:', 'Captured at:']) {
+        assert.ok(card.innerHTML.includes(value), value);
+      }
+      assert.match(card.innerHTML, /Alice &lt;Profile&gt;/);
+      assert.match(card.innerHTML, /Public bio &amp; details/);
+      assert.doesNotMatch(card.innerHTML, /Alice <Profile>/);
+
+      const wrongPage = vm.runInContext(`makeCard({
+        name: 'Example', category: 'social', status: 'found', url: 'https://example.com/alice',
+        captureMetadata: { ...${JSON.stringify(captureMetadata)}, url: 'https://example.com/other' }
+      })`, context);
+      assert.doesNotMatch(wrongPage.innerHTML, /Captured page metadata/);
+      const nonFound = vm.runInContext(`makeCard({
+        name: 'Example', category: 'social', status: 'blocked',
+        url: 'https://example.com/alice', captureMetadata: ${JSON.stringify(captureMetadata)}
+      })`, context);
+      assert.doesNotMatch(nonFound.innerHTML, /Captured page metadata/);
+    });
   }
 
   test(`${filename}: status evidence is reason-based, qualified and never aggregated`, () => {

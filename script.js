@@ -4683,6 +4683,26 @@ function xAvatarStatusHtml(result, profile) {
   return '<div class="reason-codes">Avatar unavailable: no X profile picture was captured. The configured X oEmbed check has no reviewed avatar extraction.</div>';
 }
 
+function captureMetadataHtml(result) {
+  const metadata = result?.captureMetadata;
+  if (result?.status !== 'found' || !metadata || typeof result.url !== 'string' ||
+      metadata.url !== result.url) return '';
+  const fields = [
+    ['Page title', metadata.title],
+    ['Description', metadata.description],
+    ['Open Graph title', metadata.ogTitle],
+    ['Site name', metadata.ogSiteName],
+    ['Author', metadata.author],
+    ['Keywords', metadata.keywords],
+    ['Published', metadata.publishedTime],
+    ['Twitter card', metadata.twitterCard],
+    ['Captured at', metadata.capturedAt],
+  ].filter(([, value]) => typeof value === 'string' && value.trim());
+  if (!fields.length) return '';
+  const items = fields.map(([label, value]) => `<span><strong>${label}:</strong> ${escHtml(value)}</span>`).join('');
+  return `<details class="profile-page-metadata"><summary>Captured page metadata (${fields.length})</summary><div class="profile-facts">${items}</div></details>`;
+}
+
 function attachProfileAvatar(card, picture, reportFailure = false) {
   const block = card.querySelector('.profile-meta');
   if (!block) return;
@@ -4849,6 +4869,7 @@ function makeCard(r, animDelay = 0) {
     </div>
     ${displayNameHtml}
     ${profileHtml}
+    ${captureMetadataHtml(r)}
     ${xAvatarStatusHtml(r, profile)}
     ${confidenceHtml}
     ${badgeHtml}
