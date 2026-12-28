@@ -960,10 +960,12 @@ function togglePin(r, btn) {
     }
     btn.classList.remove('pinned');
   } else {
-    const picture = r.status === 'found' && r.profile ? httpsUrl(r.profile.picture) : null;
+    const scanMetadata = r.status === 'found' && r.captureMetadata && r.captureMetadata.url === r.url ? r.captureMetadata : null;
+    const picture = (r.status === 'found' && r.profile && httpsUrl(r.profile.picture)) ||
+      (scanMetadata && httpsUrl(scanMetadata.ogImage));
     pinnedItems.push({ name: r.name, url: r.url || '', status: r.status, category: r.category || '',
       sourceId: r.sourceId || null,
-      scanMetadata: r.status === 'found' && r.captureMetadata && r.captureMetadata.url === r.url ? r.captureMetadata : null,
+      scanMetadata,
       username: r.username || lastScannedTarget || (usernameInput ? usernameInput.value.trim() : '') });
     pinStore.putPin(pinnedItems[pinnedItems.length - 1]);
     btn.classList.add('pinned');
@@ -2216,6 +2218,30 @@ function resetScanState() {
  * count — that's what drives an accurate progress bar (as opposed to
  * the old approach of building every card up-front and only then
  * kicking off async verification). */
+function scanResultFromMessage(msg) {
+  return {
+    name        : msg.name,
+    category    : msg.category || 'misc',
+    url         : msg.url || '',
+    sourceId    : msg.sourceId || null,
+    auth        : !!msg.auth,
+    status      : msg.status || 'unknown',
+    statusCode  : msg.statusCode || null,
+    reasonCodes : Array.isArray(msg.reasonCodes) ? msg.reasonCodes : [],
+    formatReason: msg.formatReason || null,
+    detectionMethod: msg.detectionMethod || null,
+    confidence  : typeof msg.confidence === 'number' ? msg.confidence : null,
+    evidence    : msg.evidence || null,
+    displayName : msg.displayName || null,
+    profile     : msg.status === 'found' ? normaliseProfile(msg.profile) : null,
+    profileProvenance: msg.status === 'found' ? msg.profileProvenance || null : null,
+    captureMetadata: msg.status === 'found' ? msg.captureMetadata || null : null,
+    resolvedBy  : msg.resolvedBy || null,
+    engineMode  : msg.engineMode || null,
+    verificationLabel: msg.verificationLabel || null,
+  };
+}
+
 function startScan(username, cfToken) {
   if (scanActive) return;
   scanActive = true;
@@ -2290,25 +2316,7 @@ function startScan(username, cfToken) {
     }
 
     if (msg.type === 'result') {
-      const category = msg.category || 'misc';
-      const result = {
-        name        : msg.name,
-        category,
-        url         : msg.url || '',
-        auth        : !!msg.auth,
-        status      : msg.status || 'unknown',
-        statusCode  : msg.statusCode || null,
-        reasonCodes : Array.isArray(msg.reasonCodes) ? msg.reasonCodes : [],
-        formatReason: msg.formatReason || null,
-        detectionMethod: msg.detectionMethod || null,
-        confidence  : typeof msg.confidence === 'number' ? msg.confidence : null,
-        evidence    : msg.evidence || null,
-        displayName : msg.displayName || null,
-        profile     : msg.status === 'found' ? normaliseProfile(msg.profile) : null,
-        resolvedBy  : msg.resolvedBy || null,
-        engineMode  : msg.engineMode || null,
-        verificationLabel: msg.verificationLabel || null,
-      };
+      const result = scanResultFromMessage(msg);
       results.push(result);
       const card = makeCard(result, 0);
       card.dataset.resultIndex = String(results.length - 1);

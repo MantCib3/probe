@@ -155,4 +155,18 @@ for (const filename of ['script.js', 'script.min.js']) {
     assert.equal(vm.runInContext('fetchCalls', context), 1);
     assert.equal(vm.runInContext("captures['https://example.com/bob'].metadata.title", context), 'Fetched');
   });
+
+  test(`${filename}: scan result preserves captured metadata and provenance only for found results`, () => {
+    vm.runInContext(`var scanMessage = {name: 'Example', status: 'found', sourceId: 'example',
+      url: 'https://example.com/alice', profile: {name: 'Alice'},
+      profileProvenance: {name: {kind: 'extracted', schema: 'og:title'}},
+      captureMetadata: {url: 'https://example.com/alice', title: 'Alice'}};
+      var scanResult = scanResultFromMessage(scanMessage);`, context);
+    assert.equal(vm.runInContext('scanResult.sourceId', context), 'example');
+    assert.equal(vm.runInContext('scanResult.captureMetadata.title', context), 'Alice');
+    assert.match(vm.runInContext('makeCard(scanResult).innerHTML', context), /extracted · unverified/);
+    vm.runInContext("scanMessage.status = 'unknown'; scanResult = scanResultFromMessage(scanMessage)", context);
+    assert.equal(vm.runInContext('scanResult.captureMetadata', context), null);
+    assert.equal(vm.runInContext('scanResult.profileProvenance', context), null);
+  });
 }
