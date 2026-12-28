@@ -450,10 +450,10 @@ test('Brief G pack UI and prepaid-only terms are wired in the panel', () => {
   assert.doesNotMatch(script, /redeemRecoveryEmailLink\(\);\s*\n\s*\} catch/);
 });
 
-test('consent contracts retain their existing versions and text', () => {
+test('consent contracts pin their versions and text', () => {
   const digest = text => createHash('sha256').update(text).digest('hex');
-  assert.equal(PREPAID_CONSENT_VERSION, 'prepaid-credits-v3');
-  assert.equal(digest(PREPAID_CONSENT_TEXT), '8685d8edc31bb2db6e3d5ad23e9ef4283f205dbe7bdd18d9c89131ed5ef3ae22');
+  assert.equal(PREPAID_CONSENT_VERSION, 'prepaid-credits-v4');
+  assert.equal(digest(PREPAID_CONSENT_TEXT), '092baeb81a35efcda8d57094f903e5ec1aad414adfa39e441e72506676b0f15f');
   assert.equal(CONSENT_VERSION, 'sandbox-usd-equal-share-v1');
   assert.equal(digest(CONSENT_TEXT), '7a80ef90123ff76601bdcfe02113d822e4665229e86024c7f8d2ba58b24a7701');
 });

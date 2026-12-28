@@ -94,7 +94,7 @@ deployment, migration, live charge, or supplier request.
   window. Separately approve the production source/rate card: the Quora
   fixture is not a production approval. Verify limits, recovery, test-mode
   flows and an incident/rollback owner before requesting enablement.
-- Consent traceability: prepaid purchases record `prepaid-credits-v3` and the
+- Consent traceability: prepaid purchases record `prepaid-credits-v4` and the
   account's consent timestamp; the existing tests pin that version's text.
   Purchases do not store a hash of the consent text or the published Terms
   page. Reconcile and approve those surfaces and their traceability in #267
@@ -170,9 +170,9 @@ or the code, this section and the code win.
 - The held balance (balance plus reserved credits) is capped at
   **USD 12**. A purchase that would take the held balance over the
   cap grants no credits; it is parked and refunded in full,
-  automatically where possible, with the manual fallback promised
-  in the consent wording.
-- Consent version `prepaid-credits-v3` pins the price, credits,
+  automatically where possible; failed refunds require operator
+  attention.
+- Consent version `prepaid-credits-v4` pins the price, credits,
   costs, cap and refund promise above. Changing any of them needs
   new consent wording and a matching configuration change.
 - The balance belongs to the guest session, its recovery code and
