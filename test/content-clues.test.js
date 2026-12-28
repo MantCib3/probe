@@ -326,6 +326,7 @@ test('compare is opt-in, deduplicates and caps requests, persists results and re
   ctx.pinnedItems = Array.from({ length: 14 }, (_, i) => ({
     ...hashPin(String(i), 'ffffffffffffffff'), url: `https://source${i}.test/user`, username: `user${i}`,
   }));
+  for (const pin of ctx.pinnedItems) delete pin.avatarHash;
   const duplicate = { ...ctx.pinnedItems[0], localId: 'duplicate' };
   ctx.pinnedItems.splice(1, 0, duplicate);
   const saved = [];
@@ -351,7 +352,7 @@ test('compare is opt-in, deduplicates and caps requests, persists results and re
   assert.equal(saved.length, 13);
   assert.equal(duplicate.avatarHash.hash, '0000000000000000');
   assert.equal(ctx.pinnedItems[3].avatarHash, undefined);
-  assert.match(status.textContent, /Compared 2; matched 2; skipped as default pictures 2; too little detail to compare 2; unsupported format 3; unavailable 3/);
+  assert.match(status.textContent, /Compared 2; reused saved hashes 0; matched 2; skipped as default pictures 2; too little detail to compare 2; unsupported format 3; unavailable 3/);
   assert.match(status.textContent, /Unavailable reasons \(attempted 12\): timeout 3\/12\. Hashed formats: png 1\/2, jpeg 1\/2\. Unsupported formats: webp 1, gif 2\./);
   assert.equal(button.disabled, false);
 });
@@ -364,6 +365,7 @@ test('comparison reports zero eligible inputs and all-unavailable results withou
   await ctx.compareAvatars();
   assert.equal(status.textContent, 'No eligible public profile pictures (avatars) to compare.');
   ctx.pinnedItems = [{ ...hashPin('1', 'ffffffffffffffff'), url: 'https://source.test/user' }];
+  delete ctx.pinnedItems[0].avatarHash;
   ctx.pinStore = { putPin: async () => {} };
   ctx.acquireTurnstileToken = async () => 'token';
   ctx.isIsoTimestamp = () => true;
@@ -379,16 +381,20 @@ test('comparison ignores results when the picture or eligibility changes in flig
   const button = {}, status = {};
   ctx.$ = id => ({ npCompareAvatars: button, npCompareAvatarsStatus: status })[id] || null;
   ctx.pinnedItems = [{ ...hashPin('1', 'ffffffffffffffff'), url: 'https://source.test/user' }];
+  ctx.pinnedItems[0].avatarHash.pictureReference = 'old.test/avatar.png';
   ctx.pinStore = { putPin: () => assert.fail('stale pin must not be persisted') };
   ctx.acquireTurnstileToken = async () => 'token';
   ctx.isIsoTimestamp = () => true;
+  let fetched = false;
   ctx.fetch = async () => {
+    fetched = true;
     ctx.pinnedItems[0].profile.picture = 'https://new.test/avatar.png';
     return { ok: true };
   };
   ctx.readApiResponse = async () => ({ results: [{ status: 'ok', hash: '0000000000000000', observedAt: '2026-12-22T00:00:00Z' }] });
   vm.runInContext(between('async function compareAvatars(', '\nfunction renderClusters('), ctx);
   await ctx.compareAvatars();
+  assert.equal(fetched, true);
   assert.equal(ctx.pinnedItems[0].avatarHash.hash, 'ffffffffffffffff');
   assert.deepEqual(clues(ctx.pinnedItems, 'image_hash_match'), []);
 });

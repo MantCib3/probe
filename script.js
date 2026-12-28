@@ -5179,7 +5179,10 @@ function exportCsvFound() {
 }
 
 function exportScanResult(result) {
-  return exportResult(result);
+  const exported = exportResult(result);
+  if (exported?.profile) delete exported.profile.accountId;
+  if (exported?.enrichment?.fields) delete exported.enrichment.fields.accountId;
+  return exported;
 }
 
 function exportJson() {
