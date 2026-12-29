@@ -1,5 +1,7 @@
 # Former-handle exposure audit
 
+**Scope: plumbing only, not a delivered former-handles feature.** No active source has been verified to expose former handles in its already-fetched profile body. The extractor and presentation paths have synthetic test coverage, but do not establish support for any real source. Issue #314 remains open for source verification, source-specific evidence, and delivery of the feature.
+
 Audit snapshot: 2026-12-29. Baseline: staging 2b5dd5a92485004090fd41bc7b661244e8077ff5. The denominator is the 424 sources returned by the runtime scan catalogue (getScanSites() in lib/config.js), which applies active/defunct and promoted-engine rules. This is a repository-evidence audit, not a live-service survey.
 
 After integrating staging 910b098e076ac374d037610a92da291bcb6e83b0, getScanSites() still returns 424 sources. The classifications below remain those of the original evidence snapshot.
