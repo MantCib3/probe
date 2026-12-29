@@ -94,11 +94,30 @@ deployment, migration, live charge, or supplier request.
   window. Separately approve the production source/rate card: the Quora
   fixture is not a production approval. Verify limits, recovery, test-mode
   flows and an incident/rollback owner before requesting enablement.
-- Consent traceability: prepaid purchases record `prepaid-credits-v4` and the
-  account's consent timestamp; the existing tests pin that version's text.
-  Purchases do not store a hash of the consent text or the published Terms
-  page. Reconcile and approve those surfaces and their traceability in #267
-  before enablement; a version record alone is not proof of the Terms revision.
+- **Merge-blocking paid-readiness gap — consent traceability (#300):**
+  `credit_purchases` stores `consent_version` (`prepaid-credits-v4`), but no
+  consent-text hash, immutable published Terms revision/hash, or purchase-level
+  consent timestamp. `preparePackPurchase` updates only the account's consent
+  timestamp, which later purchases can overwrite. Tests pinning the version's
+  text and the wording reconciliation in #267 do not close this storage gap.
+  #300 remains open and incomplete; PR #303 must not auto-close it.
+  A separate implementation follow-up was requested on 29 December 2026,
+  but the agent's issue-creation request returned HTTP 403: an operator must
+  file it and link it from #300 and PR #303. This is not a waiver of the blocker.
+  Before closing it:
+  - Approve the canonical consent text, hash input/canonicalization and
+    immutable Terms revision. Store server-derived version, hash, revision
+    and consent timestamp atomically on each purchase.
+  - Reject missing/stale consent before Checkout; preserve the original
+    evidence on retries and saved Checkout sessions rather than overwriting
+    it with current wording.
+  - Decide how legacy rows without evidence are handled; never backfill
+    current wording as proof of historical acceptance.
+  - Test persistence, missing/stale consent rejection, retry idempotence,
+    changed text/revisions and legacy rows, plus ephemeral migration replay.
+  - Coordinate migration numbering before implementation: #282 owns 017;
+    #247's proposed 016 conflicts and needs renumbering. Do not edit the
+    checksummed 001–016 migrations or apply anything to a live database.
 - Immediately stop admission and checkout, then capture and Zyte as needed,
   for invite bypass or reuse, a double grant or debit, checkout created with
   its switch off, unexpected charges, supplier spend, refund failures, webhook mode or
