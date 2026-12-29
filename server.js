@@ -183,6 +183,13 @@ const server = http.createServer((req, res) => {
           res.end(JSON.stringify({ error: 'Public activity is unavailable.' }));
         }
       });
+    } else if (pathname === '/api/capture/free') {
+      handleFreeCapture(req, res).catch(() => {
+        if (!res.writableEnded && !res.destroyed) {
+          res.writeHead(500, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
+          res.end(JSON.stringify({ ok: false, error: 'capture_failed' }));
+        }
+      });
     } else if (pathname === '/api/link-graph') {
       handleLinkGraph(req, res).catch(() => {
         if (!res.writableEnded && !res.destroyed) { res.writeHead(500); res.end('Internal Server Error'); }
