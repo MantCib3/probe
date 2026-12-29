@@ -78,6 +78,7 @@ test('historical renderers tolerate absent and malformed clue provenance without
     safeUrl: value => value || '#', ensurePinId: () => 'pin', escHtml: String,
     plainEpistemicState: value => value || 'unknown', displayCoverage: value => value || 'unknown',
     sanitiseArchiveClues: () => [archive], sanitiseTraceClues: () => [indexed],
+    formatObservedAt: value => (typeof value === 'string' && !Number.isNaN(Date.parse(value)) ? value : ''),
   });
   vm.runInContext(between(script, 'const HISTORICAL_LIVE_STATE', '\nasync function lookupArchiveClues'), context);
   vm.runInContext(between(script, 'function renderDiscourseActivity()', '\nasync function loadDiscourseActivityConfig'), context);

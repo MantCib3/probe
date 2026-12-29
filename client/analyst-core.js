@@ -2670,6 +2670,8 @@ function exportProvenance(provenance) {
 }
 
 function sanitiseAuthoredActivity(value, pin = null) {
+  const ACTIVITY_TYPES = ['post', 'topic', 'reply', 'comment', 'issue', 'pull_request', 'issue_comment',
+    'review', 'review_comment', 'commit_comment'];
   if (!value || typeof value !== 'object' || Array.isArray(value) || value.schemaVersion !== 1 ||
       typeof value.sourceId !== 'string' || value.sourceId.length > 100 ||
       typeof value.handle !== 'string' || !/^[A-Za-z0-9._-]{1,50}$/.test(value.handle) ||
@@ -2727,6 +2729,7 @@ function sanitiseAuthoredActivity(value, pin = null) {
           extractionMethod: provenance.extractionMethod, evidenceHash: null,
           classifierVersion: null, catalogueHash: null, validFrom: null, validTo: null },
       },
+      ...(ACTIVITY_TYPES.includes(item.type) ? { type: item.type } : {}),
       tier: 'B', source: stripControls(item.source, 120), permalink, acquisitionClass,
       context: typeof item.context === 'string' ? stripControls(item.context, 160) : '',
       excerpt: typeof item.excerpt === 'string' ? stripControls(item.excerpt, 280) : '',
