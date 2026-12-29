@@ -94,30 +94,24 @@ deployment, migration, live charge, or supplier request.
   window. Separately approve the production source/rate card: the Quora
   fixture is not a production approval. Verify limits, recovery, test-mode
   flows and an incident/rollback owner before requesting enablement.
-- **Merge-blocking paid-readiness gap — consent traceability (#300):**
-  `credit_purchases` stores `consent_version` (`prepaid-credits-v4`), but no
-  consent-text hash, immutable published Terms revision/hash, or purchase-level
-  consent timestamp. `preparePackPurchase` updates only the account's consent
-  timestamp, which later purchases can overwrite. Tests pinning the version's
-  text and the wording reconciliation in #267 do not close this storage gap.
-  #300 remains open and incomplete; PR #303 must not auto-close it.
-  A separate implementation follow-up was requested on 29 December 2026,
-  but the agent's issue-creation request returned HTTP 403: an operator must
-  file it and link it from #300 and PR #303. This is not a waiver of the blocker.
-  Before closing it:
-  - Approve the canonical consent text, hash input/canonicalization and
-    immutable Terms revision. Store server-derived version, hash, revision
-    and consent timestamp atomically on each purchase.
-  - Reject missing/stale consent before Checkout; preserve the original
-    evidence on retries and saved Checkout sessions rather than overwriting
-    it with current wording.
-  - Decide how legacy rows without evidence are handled; never backfill
-    current wording as proof of historical acceptance.
-  - Test persistence, missing/stale consent rejection, retry idempotence,
-    changed text/revisions and legacy rows, plus ephemeral migration replay.
-  - Coordinate migration numbering before implementation: #282 owns 017;
-    #247's proposed 016 conflicts and needs renumbering. Do not edit the
-    checksummed 001–016 migrations or apply anything to a live database.
+- **Consent traceability (#300):** migration
+  `019-purchase-consent-evidence.sql` adds `consent_hash`, `terms_revision`
+  and `consented_at` to `credit_purchases`, written atomically with each new
+  purchase. The server derives the hash from the consent version and text,
+  the Terms revision and the pinned SHA-256 of the `<main>` content of
+  `terms.html`; client-supplied digests are not used. The pack route rejects
+  a missing or stale consent version or Terms revision before Checkout.
+  A saved purchase keeps its original evidence. An open purchase with missing
+  or superseded evidence is not reused and needs operator review. Changing
+  the Terms content requires a new revision (the effective date) and digest
+  in `lib/billing/config.js`.
+  - Apply 019 before attesting `PAID_PREPAID_MIGRATIONS_VERIFIED=1`; without
+    it, new purchases fail. It has not been applied to any live database.
+  - Operator decisions still open: legal approval of consent wording and
+    Terms revision `2026-12-18`, and treatment of rows that predate 019
+    (they stay NULL; nothing is backfilled).
+  - Numbering: #282 owns 017 (and the legacy 018 name); #247's proposed 016
+    conflicts and needs renumbering.
 - Immediately stop admission and checkout, then capture and Zyte as needed,
   for invite bypass or reuse, a double grant or debit, checkout created with
   its switch off, unexpected charges, supplier spend, refund failures, webhook mode or
@@ -1141,7 +1135,8 @@ exempt. Webhooks are signed-buffer exempt, not browser-authorized.
   queued reservations. Already leased attempts are in flight and incurred
   debt remains collectible.
 - `POST /api/paid/webhook`: raw, signed Stripe snapshot events, max 256 KiB.
-- `POST /api/paid/pack`: prepaid only; explicit prepaid consent plus a
+- `POST /api/paid/pack`: prepaid only; explicit prepaid consent
+  (`consentVersion` and `termsRevision`) plus a
   fresh `cfToken` Turnstile token for the `paid` action; returns a
   validated Stripe-hosted Checkout URL for the USD 5 / 100-credit pack.
 - `POST /api/paid/capture`: prepaid only; catalogue pin

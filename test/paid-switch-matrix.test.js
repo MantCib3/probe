@@ -6,7 +6,8 @@ const http = require('node:http');
 const fs = require('node:fs');
 const crypto = require('node:crypto');
 const { randomUUID } = require('node:crypto');
-const { loadConfig, loadPrepaidConfig, PREPAID_CONSENT_VERSION } = require('../lib/billing/config');
+const { loadConfig, loadPrepaidConfig, PREPAID_CONSENT_VERSION,
+  PREPAID_TERMS_REVISION } = require('../lib/billing/config');
 const { createBillingHandler, COOKIE, csrfFor, hash } = require('../lib/routes/billing');
 const { startPackPurchase, startSetup, startRecovery } = require('../lib/billing/stripe');
 
@@ -114,7 +115,8 @@ test('mock disable and rollback deny paid operations until re-enabled', async t 
   const request = await fixtureServer(t, createBillingHandler({ config, store, stripe,
     notifyOperator: async () => {}, verifyToken: async () => true }));
   const pack = () => request('/api/paid/pack', { consent: true,
-    consentVersion: PREPAID_CONSENT_VERSION, cfToken: 'fixture' });
+    consentVersion: PREPAID_CONSENT_VERSION,
+          termsRevision: PREPAID_TERMS_REVISION, cfToken: 'fixture' });
   assert.equal((await pack()).status, 200);
   prepaid.enabled = false;
   for (const [path, body, method] of [
@@ -208,7 +210,8 @@ test('all admission and checkout switch combinations gate only their lane', asyn
       prepaid.captureEnabled = true;
       prepaid.zyteEnabled = true;
       const response = await request('/api/paid/pack',
-        { consent: true, consentVersion: PREPAID_CONSENT_VERSION, cfToken: 'fixture' });
+        { consent: true, consentVersion: PREPAID_CONSENT_VERSION,
+          termsRevision: PREPAID_TERMS_REVISION, cfToken: 'fixture' });
       if (!checkout) assert.equal(response.body.error, 'checkout_disabled');
       else if (!admission) assert.equal(response.body.error, 'admission_disabled');
       else {
@@ -220,7 +223,8 @@ test('all admission and checkout switch combinations gate only their lane', asyn
         history = true;
         prepared = 0;
         const admitted = await request('/api/paid/pack',
-          { consent: true, consentVersion: PREPAID_CONSENT_VERSION, cfToken: 'fixture' });
+          { consent: true, consentVersion: PREPAID_CONSENT_VERSION,
+          termsRevision: PREPAID_TERMS_REVISION, cfToken: 'fixture' });
         if (admission) {
           assert.equal(admitted.status, 200);
         } else {

@@ -509,7 +509,8 @@ document.addEventListener('DOMContentLoaded', async () => {
     const cfToken = await paidTurnstile();
     if (!cfToken) throw new Error('Security check failed; try again.');
     const pack = await api('pack', { consent: true,
-      consentVersion: config.prepaid.consentVersion, cfToken, ...(inviteCode ? { inviteCode } : {}) });
+      consentVersion: config.prepaid.consentVersion,
+      termsRevision: config.prepaid.termsRevision, cfToken, ...(inviteCode ? { inviteCode } : {}) });
     element('paidPackConsent').checked = false;
     goToStripe(pack.url);
   });
