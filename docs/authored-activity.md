@@ -49,9 +49,11 @@ Hacker News uses its public Firebase user and item endpoints. It verifies the
 exact account ID, then inspects at most the 10 most recent submitted items,
 five at a time: 11 requests per action and 120 per API host per worker-hour.
 It stops asking after the first failed batch and keeps items already verified;
-if nothing answered, the lookup is reported as unavailable, not empty. Deleted,
-dead, mismatched and unsupported items are omitted. This is not a complete
-history.
+if nothing answered, the lookup is reported as unavailable, not empty. The
+coverage reports the number of submitted IDs in the account response (not a
+total of visible posts), attempted IDs, omitted reason counts, and whether a
+fetch failed or robots excluded an ID. Deleted, dead, mismatched and unsupported
+items are omitted. This is not a complete history.
 
 GitHub checks the public user ID and login against the actor and author on one
 page of public events. Only attributable public issue, pull request, review
@@ -76,6 +78,8 @@ result to it are retained. They are labelled indexed, incomplete, Tier B and
 unscored, not first-party activity or proof of authorship. The action checks
 robots and suppression, uses the shared auxiliary security check and rate
 limit, and fails unavailable rather than treating a blocked index as empty.
+The retrieval date is shown for every observation; a structured page date is
+shown when the index supplies one, otherwise the page age is unknown.
 The indexed action also requires the staging deployment identity when running
 in production mode. The existing multi-platform dork search remains separate.
 

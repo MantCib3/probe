@@ -27,7 +27,8 @@ test('activity and indexed controls remain unique inside the closed evidence gro
   assert.match(platforms, /Works on: GitHub, Hacker News, Discourse/);
   assert.match(platforms, /Often blocked by the site: Reddit/);
   assert.match(platforms, /Search-engine snippets only: X, Instagram/);
-  assert.match(platforms, /Not available: YouTube, Stack Overflow/);
+  assert.match(platforms, /Not available: YouTube.*exact public channel attribution/);
+  assert.match(platforms, /Not available: Stack Exchange.*display-name search/);
 });
 
 test('the notes panel opens on the title, editor, pins and tools without section accordions', () => {
@@ -54,6 +55,33 @@ test('activity profile selection requires a Found pin with the exact platform UR
     assert.equal(context.isPinnedDiscourseProfile({ ...pin, username: 'Mallory' }), false);
     assert.equal(context.isPinnedDiscourseProfile({ ...pin, url: `${url}#fragment` }), false);
   }
+});
+
+test('partial Hacker News coverage is visible and never displayed as a complete empty lookup', () => {
+  const start = script.indexOf('function renderDiscourseActivity(');
+  const end = script.indexOf('\nasync function loadDiscourseActivityConfig(', start);
+  const select = { value: 'pin', innerHTML: '' };
+  const button = {};
+  const list = {};
+  const pin = { localId: 'pin', name: 'Hacker News', username: 'Alice' };
+  const activity = {
+    sourceId: 'Hacker News', observedAt: '2026-12-29T00:00:00Z', items: [],
+    coverage: { returned: 0, total: 30, attempted: 5, partial: true,
+      omitted: { mismatch: 0, deleted: 4, unsupported: 0, fetchFailure: 1, robotsDisallowed: 0 } },
+  };
+  const elements = { npDiscoursePinSelect: select, npFetchDiscourseActivity: button, npDiscourseActivityList: list };
+  const browser = vm.createContext({
+    $: id => elements[id], pinnedItems: [pin], isPinnedDiscourseProfile: () => true,
+    discourseActivityPending: false, sanitiseAuthoredActivity: () => activity,
+    escHtml: String, formatObservedAt: String, historicalOriginNotice: () => '',
+  });
+  vm.runInContext(script.slice(start, end), browser);
+  browser.renderDiscourseActivity();
+  assert.match(list.innerHTML, /submitted IDs.*30/);
+  assert.match(list.innerHTML, /5 IDs attempted/);
+  assert.match(list.innerHTML, /1 fetch failures/);
+  assert.match(list.innerHTML, /Partial lookup: some items were unavailable/);
+  assert.doesNotMatch(list.innerHTML, /The site answered, but returned no recent public posts/);
 });
 
 test('new first-party activity provenance is accepted only for its matching source', () => {

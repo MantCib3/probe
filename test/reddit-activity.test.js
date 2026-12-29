@@ -104,6 +104,8 @@ test('uses at most two public data requests and returns bounded first-party, uns
   assert.equal(result.coverage.label, 'Public/indexed only, never all');
   assert.equal(result.coverage.total, null);
   assert.equal(result.coverage.denominator, 'unknown');
+  assert.equal(result.coverage.inspected, 7);
+  assert.equal(result.coverage.returned, 2);
   assert.deepEqual(result.items.map(item => item.type), ['post', 'comment']);
   assert.ok(result.items.every(item => item.tier === 'B' && item.source === site.name &&
     item.acquisitionClass === 'first-party' && item.provenance.tier === 'B'));

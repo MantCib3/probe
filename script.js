@@ -1928,9 +1928,9 @@ function renderArchiveClues() {
       const p = clue.payload;
       const provenance = historicalProvenance(clue.provenance);
       const sourceUrl = provenance.sourceUrl;
-      return `<article class="np-nextprobe-card"><strong>Index date: ${escHtml(p.timestamp || 'unknown')} · ${escHtml(p.source || 'source unknown')}</strong>
+      return `<article class="np-nextprobe-card"><strong>${p.timestamp ? `Page date: ${escHtml(p.timestamp)}` : 'Page age unknown'} · ${escHtml(p.source || 'source unknown')}</strong>
         <p>${escHtml(pin.name || 'Saved item')} · ${escHtml(p.label)}</p><p>${escHtml(displayCoverage(p.coverage))} · ${escHtml(plainEpistemicState(clue.epistemicState))} · lookup observed: ${escHtml(provenance.observedAt || 'unknown')}</p>
-        <p>Index origin: ${escHtml(sourceUrl || 'unavailable')}</p><p>${escHtml(historicalPinState(pin))} ${HISTORICAL_LIVE_STATE}</p>
+        <p>Search engine: ${escHtml(sourceUrl && new URL(sourceUrl).hostname === 'www.bing.com' ? 'Bing' : 'unknown')} · index origin: ${escHtml(sourceUrl || 'unavailable')}</p><p>${escHtml(historicalPinState(pin))} ${HISTORICAL_LIVE_STATE}</p>
         ${p.excerpt ? `<blockquote>${escHtml(p.excerpt)}</blockquote>` : ''}
         <a href="${escHtml(p.url)}" target="_blank" rel="noopener noreferrer">Public page found by search engine (indexed result)</a>
         ${sourceUrl ? ` · <a href="${escHtml(sourceUrl)}" target="_blank" rel="noopener noreferrer">Search that found this (index query provenance)</a>` : ''}</article>`;
@@ -2151,7 +2151,15 @@ function renderDiscourseActivity() {
   }
   const denominator = activity.coverage.total === null
     ? `${activity.coverage.returned} returned items; total unknown (denominator unknown)`
-    : `${activity.coverage.returned} returned items; site-reported total (endpoint total) ${activity.coverage.total}`;
+    : `${activity.coverage.returned} returned items; ${activity.sourceId === 'Hacker News' ? 'submitted IDs' : 'site-reported total'} (endpoint total) ${activity.coverage.total}`;
+  const inspectedCoverage = Number.isSafeInteger(activity.coverage.inspected) && activity.coverage.inspected >= 0 && activity.coverage.inspected <= 100
+    ? ` · ${activity.coverage.inspected} items inspected` : '';
+  const hnCoverage = activity.sourceId === 'Hacker News' && Number.isSafeInteger(activity.coverage.attempted) &&
+    activity.coverage.attempted >= 0 && activity.coverage.attempted <= 10 && activity.coverage.omitted &&
+    ['mismatch', 'deleted', 'unsupported', 'fetchFailure', 'robotsDisallowed'].every(key =>
+      Number.isSafeInteger(activity.coverage.omitted[key]) && activity.coverage.omitted[key] >= 0 && activity.coverage.omitted[key] <= 10)
+    ? ` · ${activity.coverage.partial ? 'Partial lookup · ' : ''}${activity.coverage.attempted} IDs attempted · omitted: ${activity.coverage.omitted.mismatch} mismatched, ${activity.coverage.omitted.deleted} deleted/hidden, ${activity.coverage.omitted.unsupported} unsupported, ${activity.coverage.omitted.fetchFailure} fetch failures, ${activity.coverage.omitted.robotsDisallowed} disallowed by robots`
+    : '';
   const originNotice = historicalOriginNotice(activity.items.map(item => item.clue?.provenance?.sourceUrl));
   const acquisition = {
     'first-party': 'From the site itself (first-party)', indexed: 'Found through a search index (indexed)',
@@ -2162,7 +2170,7 @@ function renderDiscourseActivity() {
     pull_request: 'Pull request', issue_comment: 'Comment', review: 'Code review',
     review_comment: 'Code review comment', commit_comment: 'Commit comment',
   };
-  list.innerHTML = `<p class="np-analyst-note">Recent public posts only, never all · ${escHtml(denominator)} · lookup observed ${escHtml(formatObservedAt(activity.observedAt))}</p>
+  list.innerHTML = `<p class="np-analyst-note">Recent public posts only, never all · ${escHtml(denominator)}${escHtml(inspectedCoverage)}${escHtml(hnCoverage)} · lookup observed ${escHtml(formatObservedAt(activity.observedAt))}</p>
     ${activity.items.length ? `<p class="np-analyst-note">Supporting clues only (Tier B). They do not affect any verdict. ${escHtml(historicalPinState(pin))} ${HISTORICAL_LIVE_STATE}</p>` : ''}
     ${originNotice ? `<p class="np-analyst-note">${escHtml(originNotice)}</p>` : ''}
     ${activity.items.length ? activity.items.map(item => {
@@ -2176,7 +2184,9 @@ function renderDiscourseActivity() {
         ${item.context && item.excerpt ? `<p>${escHtml(item.excerpt)}</p>` : ''}
         <details><summary>Source</summary><p>${escHtml(acquisition[item.acquisitionClass] || item.acquisitionClass)} · ${escHtml(provenance.source || 'source unknown')} · ${escHtml(plainEpistemicState(provenance.epistemicState || 'unknown'))} · lookup observed: ${escHtml(formatObservedAt(provenance.observedAt) || 'unknown')} · origin: ${escHtml(clueProvenance.sourceUrl || 'unavailable')}</p></details>
       </article>`;
-    }).join('') : '<p class="np-empty">The site answered, but returned no recent public posts clearly attributed to this account.</p>'}`;
+    }).join('') : activity.coverage.partial
+      ? '<p class="np-empty">Partial lookup: some items were unavailable, so no conclusion can be drawn from the empty result.</p>'
+      : '<p class="np-empty">The site answered, but returned no recent public posts clearly attributed to this account.</p>'}`;
 }
 
 async function loadDiscourseActivityConfig() {

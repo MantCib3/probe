@@ -72,6 +72,22 @@ test('only exact snippet usernames and attributable matching post links yield in
   }
 });
 
+test('indexed page dates are retained only when explicitly supplied', async () => {
+  const rows = [
+    link('https://x.com/Alice/status/123', 'Alice', 'Posted by @Alice')
+      .replace('</h2>', '</h2><time datetime="2026-12-01">December 1</time>'),
+    link('https://x.com/Alice/status/456', 'Alice', 'Posted by @Alice'),
+    link('https://x.com/Alice/status/789', 'Alice', 'Posted by @Alice')
+      .replace('</h2>', '</h2><time datetime="yesterday">yesterday</time>'),
+  ].join('');
+  const { search } = harness({ rows });
+  const clues = await search(target(xParams));
+  assert.equal(clues[0].payload.timestamp, '2026-12-01T00:00:00.000Z');
+  assert.equal(clues[1].payload.timestamp, undefined);
+  assert.equal(clues[2].payload.timestamp, undefined);
+  assert.ok(clues.every(clue => clue.provenance.observedAt));
+});
+
 test('robots, suppression, host limits, and concurrency fail closed', async () => {
   const denied = harness({ response: { ...robots, body: 'User-agent: *\nDisallow: /search' } });
   await assert.rejects(denied.search(target(xParams)));

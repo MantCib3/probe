@@ -119,8 +119,9 @@ test('fetches one submitted item under robots and request budgets with first-par
   assert.equal(dataRequests[1].url.pathname, '/v0/item/123.json');
   assert.equal(result.sourceId, 'Hacker News');
   assert.equal(result.coverage.label, 'Public/indexed only, never all');
-  assert.equal(result.coverage.total, null);
-  assert.equal(result.coverage.denominator, 'unknown');
+  assert.equal(result.coverage.total, 1);
+  assert.equal(result.coverage.denominator, 'endpoint total');
+  assert.equal(result.coverage.attempted, 1);
   assert.equal(result.coverage.returned, 1);
   assert.equal(result.items.length, 1);
   const [activity] = result.items;
@@ -165,6 +166,9 @@ test('returns up to ten recent submissions with decoded text and no further requ
   const result = await fetch(input);
   assert.equal(result.items.length, 10);
   assert.equal(result.coverage.returned, 10);
+  assert.equal(result.coverage.total, 30);
+  assert.equal(result.coverage.attempted, 10);
+  assert.equal(result.coverage.partial, false);
   assert.deepEqual(items.sort((a, b) => b - a), Array.from({ length: 10 }, (_, index) => 1000 - index));
   assert.equal(result.items[0].excerpt, "It's <b> & fine");
   assert.equal(new Set(result.items.map(item => item.clue.id)).size, 10);
@@ -173,11 +177,30 @@ test('returns up to ten recent submissions with decoded text and no further requ
 test('a failing item stops further requests but keeps verified items; total failure is not empty', async () => {
   const partial = manyItems(id => id === 998 ? { statusCode: 503, contentType: 'text/html', body: '' } : itemResponse({ id }));
   await assert.rejects(partial.fetch(input), { code: 'ROBOTS_READY' });
-  assert.equal((await partial.fetch(input)).items.length, 4);
+  const result = await partial.fetch(input);
+  assert.equal(result.items.length, 4);
+  assert.equal(result.coverage.partial, true);
+  assert.equal(result.coverage.attempted, 5);
+  assert.equal(result.coverage.omitted.fetchFailure, 1);
+  assert.equal(result.coverage.total, 30);
   assert.equal(partial.items.length, 5);
   const failed = manyItems(() => { throw new Error('network'); });
   await assert.rejects(failed.fetch(input), { code: 'ROBOTS_READY' });
   await assert.rejects(failed.fetch(input), { code: 'upstream_unavailable' });
+});
+
+test('coverage counts omitted items by reason', async () => {
+  const { fetch } = manyItems(id => itemResponse({
+    id, ...(id === 999 ? { by: 'Other' } : id === 998 ? { deleted: true } :
+      id === 997 ? { type: 'poll' } : {}),
+  }), [1000, 999, 998, 997, 996]);
+  await assert.rejects(fetch(input), { code: 'ROBOTS_READY' });
+  const result = await fetch(input);
+  assert.equal(result.items.length, 2);
+  assert.deepEqual(result.coverage.omitted, {
+    mismatch: 1, deleted: 1, unsupported: 1, fetchFailure: 0, robotsDisallowed: 0,
+  });
+  assert.equal(result.coverage.attempted, 5);
 });
 
 test('wrong-account, non-public and unsupported items are omitted without expanding the fetch', async () => {
