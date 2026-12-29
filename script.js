@@ -1152,8 +1152,6 @@ function acquireTurnstileToken(surface, containerId) {
 const $  = (id) => document.getElementById(id);
 const usernameInput     = $('usernameInput');
 const scanBtn           = $('scanBtn');
-const bulkUsernamesInput = $('bulkUsernames');
-const bulkScanBtn       = $('bulkScanBtn');
 const bulkScanStatus    = $('bulkScanStatus');
 const includeEngineSourcesToggle = $('includeEngineSources');
 const quickChecks       = $('quickChecks');
@@ -1195,15 +1193,16 @@ let bulkScan = null;
 function parseBulkUsernames(value) {
   const usernames = [];
   const seen = new Set();
-  for (const username of String(value || '').split(/[\s,]+/).filter(Boolean)) {
+  const entries = String(value || '').split(',').map(username => username.trim()).filter(Boolean);
+  if (entries.length > 3) return { usernames: [], error: 'Up to 3 usernames at a time — remove one and scan again.' };
+  for (const username of entries) {
     const key = username.toLowerCase();
     if (!seen.has(key)) {
       seen.add(key);
       usernames.push(username);
     }
   }
-  if (!usernames.length) return { usernames: [], error: 'Enter at least one username.' };
-  if (usernames.length > 3) return { usernames: [], error: 'Search up to three usernames at a time.' };
+  if (!usernames.length) return { usernames: [], error: validateUsername('') };
   const invalid = usernames.find(username => validateUsername(username));
   if (invalid) return { usernames: [], error: `${invalid}: ${validateUsername(invalid)}` };
   return { usernames, error: '' };
@@ -1233,15 +1232,15 @@ function finishBulkSearch() {
   }
   updateStats(results.length, total);
   populateManualPanel();
-  if (bulkScanBtn) bulkScanBtn.disabled = false;
 }
 
 async function beginBulkSearch(usernames) {
   if (scanActive || !usernames.length || usernames.length > 3) return;
   bulkScan = { usernames, index: 0, batches: [] };
   if (bulkScanStatus) bulkScanStatus.textContent = `Searching 1 of ${usernames.length}: @${usernames[0]}`;
-  if (bulkScanBtn) bulkScanBtn.disabled = true;
+  scanBtn.disabled = true;
   const token = await acquireTurnstileToken('scan', 'turnstileContainer');
+  scanBtn.disabled = false;
   if (!bulkScan) return;
   startScan(usernames[0], token);
 }
@@ -1270,7 +1269,7 @@ function categoryBadgeHtml(category = 'misc') {
 }
 
 function cardHeadingHtml(result) {
-  return `<div class="card-heading">${statusBadgeHtml(result.status)}<span class="card-verdict-text">${escHtml(statusText(result.status))}</span><div class="site-name" title="${escHtml(result.name)}">${escHtml(result.name)}</div></div>`;
+  return `<div class="card-heading">${statusBadgeHtml(result.status)}<div class="site-name" title="${escHtml(result.name)}">${escHtml(result.name)}</div></div>`;
 }
 
 function setScanAction(done) {
@@ -2154,23 +2153,30 @@ function renderDiscourseActivity() {
     ? `${activity.coverage.returned} returned items; total unknown (denominator unknown)`
     : `${activity.coverage.returned} returned items; site-reported total (endpoint total) ${activity.coverage.total}`;
   const originNotice = historicalOriginNotice(activity.items.map(item => item.clue?.provenance?.sourceUrl));
-  list.innerHTML = `<p class="np-analyst-note">${escHtml(displayCoverage(activity.coverage.label))} · ${escHtml(denominator)} · lookup observed ${escHtml(activity.observedAt)}</p>
+  const acquisition = {
+    'first-party': 'From the site itself (first-party)', indexed: 'Found through a search index (indexed)',
+    'public-archive': 'From a public archive (public-archive)',
+  };
+  const typeLabels = {
+    post: 'Post', topic: 'Topic', reply: 'Reply', comment: 'Comment', issue: 'Issue',
+    pull_request: 'Pull request', issue_comment: 'Comment', review: 'Code review',
+    review_comment: 'Code review comment', commit_comment: 'Commit comment',
+  };
+  list.innerHTML = `<p class="np-analyst-note">Recent public posts only, never all · ${escHtml(denominator)} · lookup observed ${escHtml(formatObservedAt(activity.observedAt))}</p>
+    ${activity.items.length ? `<p class="np-analyst-note">Supporting clues only (Tier B). They do not affect any verdict. ${escHtml(historicalPinState(pin))} ${HISTORICAL_LIVE_STATE}</p>` : ''}
     ${originNotice ? `<p class="np-analyst-note">${escHtml(originNotice)}</p>` : ''}
     ${activity.items.length ? activity.items.map(item => {
       const href = safeUrl(item.permalink);
       const provenance = historicalProvenance(item.provenance);
       const clueProvenance = historicalProvenance(item.clue?.provenance);
-      return `<article class="np-nextprobe-card">
-        <strong>Post date: ${escHtml(item.timestamp || 'unknown')} · ${escHtml(provenance.source || 'source unknown')}</strong>
-        <p>Public post by this account (authored activity) · ${escHtml(({ 'first-party': 'from the site itself (first-party)', indexed: 'found via search index (indexed)', 'public-archive': 'from a public archive (public-archive)' })[item.acquisitionClass] || item.acquisitionClass)} · supporting clue only (Tier B) · does not affect any verdict</p>
-        <p>Lookup observed: ${escHtml(provenance.observedAt || 'unknown')} · origin: ${escHtml(clueProvenance.sourceUrl || 'unavailable')} · ${escHtml(plainEpistemicState(provenance.epistemicState || 'unknown'))}</p>
-        <p>${escHtml(historicalPinState(pin))} ${HISTORICAL_LIVE_STATE}</p>
-        ${item.context ? `<p>${escHtml(item.context)}</p>` : ''}
-        ${item.excerpt ? `<p>${escHtml(item.excerpt)}</p>` : '<p>No excerpt was returned.</p>'}
-        <p>${escHtml(provenance.source || 'source unknown')} · ${escHtml(plainEpistemicState(provenance.epistemicState || 'unknown'))} · ${escHtml(provenance.url || 'unavailable')}</p>
-        ${href !== '#' ? `<a href="${escHtml(href)}" target="_blank" rel="noopener noreferrer">Open public post</a>` : ''}
+      const heading = item.context || item.excerpt || 'Public post';
+      return `<article class="np-activity-item">
+        <div class="np-activity-meta"><span>${escHtml(typeLabels[item.type] || 'Public post')}</span><time>Post date: ${escHtml(formatObservedAt(item.timestamp) || 'unknown')}</time></div>
+        ${href !== '#' ? `<a class="np-activity-title" href="${escHtml(href)}" target="_blank" rel="noopener noreferrer">${escHtml(heading)}</a>` : `<span class="np-activity-title">${escHtml(heading)}</span>`}
+        ${item.context && item.excerpt ? `<p>${escHtml(item.excerpt)}</p>` : ''}
+        <details><summary>Source</summary><p>${escHtml(acquisition[item.acquisitionClass] || item.acquisitionClass)} · ${escHtml(provenance.source || 'source unknown')} · ${escHtml(plainEpistemicState(provenance.epistemicState || 'unknown'))} · lookup observed: ${escHtml(formatObservedAt(provenance.observedAt) || 'unknown')} · origin: ${escHtml(clueProvenance.sourceUrl || 'unavailable')}</p></details>
       </article>`;
-    }).join('') : '<p class="np-empty">No public posts clearly attributed to this account were returned.</p>'}`;
+    }).join('') : '<p class="np-empty">The site answered, but returned no recent public posts clearly attributed to this account.</p>'}`;
 }
 
 async function loadDiscourseActivityConfig() {
@@ -2211,7 +2217,9 @@ async function fetchPinnedDiscourseActivity() {
     if (!activity) throw new Error(data?.error || 'Public activity could not be verified for this pin.');
     pin.authoredActivity = activity;
     await pinStore.putPin(pin);
-    status.textContent = `Saved ${activity.items.length} returned items (public-post clues) in this browser. They are not scored and do not affect any verdict.`;
+    status.textContent = activity.items.length
+      ? `Saved ${activity.items.length} public ${activity.items.length === 1 ? 'post' : 'posts'} with this pin.`
+      : 'The site answered, but there was nothing new to save.';
     renderDiscourseActivity();
   } catch (error) {
     status.textContent = error.message || 'Public activity is unavailable.';
@@ -2496,25 +2504,18 @@ function pinEvidenceActionsHtml(pin, index) {
   const archiveAvailable = !excluded && $('npArchiveSection')?.hidden === false && pin.url && safeCaseUrl(pin.url) !== '#' && validHandle;
   const activityAvailable = !excluded && $('npAuthoredActivity')?.hidden === false && isPinnedDiscourseProfile(pin);
   const profile = profileView(pin)?.profile;
-  const linkAvailable = !excluded && httpsUrl(pin.url) && profile &&
-    [...(profile.links || []), ...((profile.bio || '').match(/https:\/\/[^\s<>"']+/gi) || [])]
-      .some(url => httpsUrl(url.replace(/[).,;]+$/, '')));
   const avatarAvailable = !excluded && httpsUrl(pin.url) && httpsUrl(profile?.picture);
   const actions = [
     [activityAvailable, 'activity', 'See public posts/comments'],
     [archiveAvailable, 'archive', 'Look up archived captures'],
     [archiveAvailable, 'indexed', 'Search indexed mentions'],
-    [linkAvailable, 'links', 'Check linked profiles'],
     [avatarAvailable, 'avatars', 'Compare profile pictures'],
   ].filter(([available]) => available);
   return `<details class="np-pin-evidence"><summary>More evidence from this profile</summary>
-    <p class="np-analyst-note">These are optional clues, not proof of identity. Nothing is fetched until you confirm in the next section. Link and picture checks use all eligible saved profiles.</p>
+    <p class="np-analyst-note">Opens the matching tool below. Nothing is fetched until you confirm there. Clues only, not proof of identity.</p>
     ${excluded ? '<p class="np-analyst-note">Include this saved profile before using these shortcuts.</p>' : ''}
     ${actions.map(([, action, label]) => `<button type="button" data-pin-evidence="${action}" data-pin-idx="${index}">${label}</button>`).join('')}
-    ${!activityAvailable ? '<p class="np-analyst-note">Public posts are available only for eligible saved Discourse, Reddit, Hacker News or GitHub profiles when enabled.</p>' : ''}
-    ${!archiveAvailable ? '<p class="np-analyst-note">Archive and indexed lookups need an eligible profile URL, a simple username, and the feature enabled.</p>' : ''}
-    ${!linkAvailable ? '<p class="np-analyst-note">Linked-profile checks need an included profile with a public HTTPS link.</p>' : ''}
-    ${!avatarAvailable ? '<p class="np-analyst-note">Picture comparison needs an included profile with a public HTTPS picture.</p>' : ''}
+    ${!activityAvailable && !excluded ? '<p class="np-analyst-note">Public posts can only be fetched for GitHub, Hacker News, Reddit and Discourse profiles.</p>' : ''}
   </details>`;
 }
 
@@ -2524,14 +2525,13 @@ function openPinEvidenceAction(pin, action) {
     activity: $('npAuthoredActivity')?.hidden === false && isPinnedDiscourseProfile(pin),
     archive: $('npArchiveSection')?.hidden === false && pin.url && safeCaseUrl(pin.url) !== '#' && /^[A-Za-z0-9._-]{1,50}$/.test(pin.username || ''),
     indexed: $('npArchiveSection')?.hidden === false && pin.url && safeCaseUrl(pin.url) !== '#' && /^[A-Za-z0-9._-]{1,50}$/.test(pin.username || ''),
-    links: true,
     avatars: true,
   };
   if (!available[action]) return;
-  const sectionId = { activity: 'npAuthoredActivity', archive: 'npArchiveDetails', indexed: 'npArchiveDetails', avatars: 'npContentClues' }[action];
+  const sectionId = { activity: 'npAuthoredActivity', archive: 'npArchiveDetails', indexed: 'npArchiveDetails', avatars: 'npCompareSection' }[action];
   const section = $(sectionId);
   if (!section) return;
-  const group = $(action === 'avatars' ? 'npCompareGroup' : 'npEvidenceGroup');
+  const group = $('npEvidenceGroup');
   if (group) {
     group.open = true;
     group.querySelectorAll('details').forEach(details => { details.open = false; });
@@ -2548,7 +2548,7 @@ function openPinEvidenceAction(pin, action) {
     select.value = pin.localId;
     if ($('npArchiveHandle')) $('npArchiveHandle').value = pin.username;
   }
-  const target = $({ activity: 'npFetchDiscourseActivity', archive: 'npArchiveLookup', indexed: 'npIndexedLookup', links: 'npResolveLinks', avatars: 'npCompareAvatars' }[action]);
+  const target = $({ activity: 'npFetchDiscourseActivity', archive: 'npArchiveLookup', indexed: 'npIndexedLookup', avatars: 'npCompareAvatars' }[action]);
   target?.focus();
   target?.scrollIntoView({ block: 'nearest' });
 }
@@ -4811,6 +4811,13 @@ function makeCard(r, animDelay = 0) {
     ? `<span class="site-url auth-req-note">🔒 open manually to check</span>`
     : `<span class="site-url">${urlDisplay}</span>`;
 
+  const statusCodeBadge = Number.isInteger(r.statusCode)
+    ? `<span class="sc-badge" title="Response code">${r.statusCode}</span>` : '';
+  const browserBadge = r.resolvedBy === 'browser'
+    ? '<span class="sc-badge" title="Checked by loading the page in a browser" aria-label="Checked by loading the page in a browser">WEB</span>' : '';
+  const verificationBadge = r.verificationLabel === 'not verified'
+    ? '<span class="sc-badge sc-badge-wide" title="One search signal only; not independently verified">not verified</span>' : '';
+
   const view = r.status === 'found' ? profileView(r) : null;
   const profile = view?.profile || null;
   const enrichment = view?.enrichment || null;
@@ -4846,7 +4853,7 @@ function makeCard(r, animDelay = 0) {
   card.innerHTML = `
     <div class="card-top">
       ${cardHeadingHtml(r)}
-      <div class="card-top-right">${categoryBadgeHtml(r.category)}<button class="pin-btn${isPinned ? ' pinned' : ''}" data-pin-key="${escHtml(pinKey)}" title="${isPinned ? 'Unpin' : 'Pin'}" aria-label="${isPinned ? 'Unpin' : 'Pin'}">📌</button><button class="report-btn" data-report-site="${escHtml(r.name)}" title="Report" aria-label="Report">⚑</button></div>
+      <div class="card-top-right">${statusCodeBadge}${browserBadge}${verificationBadge}${categoryBadgeHtml(r.category)}<button class="pin-btn${isPinned ? ' pinned' : ''}" data-pin-key="${escHtml(pinKey)}" title="${isPinned ? 'Unpin' : 'Pin'}" aria-label="${isPinned ? 'Unpin' : 'Pin'}">📌</button><button class="report-btn" data-report-site="${escHtml(r.name)}" title="Report" aria-label="Report">⚑</button></div>
     </div>
     ${displayNameHtml}
     ${profileHtml}
@@ -4932,8 +4939,6 @@ function _applyVerdict(card, verdict, label) {
     statusEl.setAttribute('aria-label', statusEl.textContent);
     statusEl.title = statusEl.textContent;
   }
-  const verdictText = card.querySelector('.card-verdict-text');
-  if (verdictText) verdictText.textContent = label || statusText(verdict);
   const idx = results.findIndex(r => r.name === card.dataset.site);
   if (idx !== -1) results[idx].status = verdict;
   applyFilters();
@@ -5197,7 +5202,6 @@ function startScan(username, cfToken) {
         } else {
           bulkScan = null;
           if (bulkScanStatus) bulkScanStatus.textContent = `Bulk search stopped at @${username}: ${msg.error || 'scan failed'}`;
-          if (bulkScanBtn) bulkScanBtn.disabled = false;
         }
       }
       if (window.turnstile && _ts.scan.widgetId !== null) {
@@ -5398,7 +5402,6 @@ function cancelScan() {
     else {
       bulkScan = null;
       if (bulkScanStatus) bulkScanStatus.textContent = 'Bulk search stopped.';
-      if (bulkScanBtn) bulkScanBtn.disabled = false;
     }
   }
   if (evtSource) { evtSource.close(); evtSource = null; }
@@ -5620,21 +5623,12 @@ function initFadeIn() {
 
 /* ── Event wiring ────────────────────────────────────────────────────── */
 function initEvents() {
-  bulkScanBtn?.addEventListener('click', () => {
-    const parsed = parseBulkUsernames(bulkUsernamesInput?.value);
-    if (parsed.error) {
-      if (bulkScanStatus) bulkScanStatus.textContent = parsed.error;
-      return;
-    }
-    if (bulkScanStatus) bulkScanStatus.textContent = '';
-    beginBulkSearch(parsed.usernames);
-  });
-
   // Scan button
   scanBtn.addEventListener('click', async () => {
     if (bulkScanStatus) bulkScanStatus.textContent = '';
-    const val = usernameInput.value.trim();
-    const err = validateUsername(val);
+    let val = usernameInput.value.trim();
+    const parsed = val.includes(',') ? parseBulkUsernames(val) : null;
+    const err = parsed ? parsed.error : validateUsername(val);
     if (err) {
       searchError.textContent = err;
       searchError.style.display = 'block';
@@ -5642,6 +5636,13 @@ function initEvents() {
       return;
     }
     searchError.style.display = 'none';
+    if (parsed) {
+      if (parsed.usernames.length > 1) {
+        beginBulkSearch(parsed.usernames);
+        return;
+      }
+      val = parsed.usernames[0];
+    }
 
     const hadToken = !!_ts.scan.token;
     const origText = scanBtn.textContent;
