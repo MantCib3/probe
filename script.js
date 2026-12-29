@@ -2994,7 +2994,8 @@ async function captureFreePin(idx, btn) {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ name: p.name, sourceId: p.sourceId, username: p.username }),
     });
-    const data = await res.json();
+    const data = await res.json().catch(() => null);
+    if (!data) throw new Error(`Free capture is unavailable (HTTP ${res.status}). Try again later.`);
     if (!res.ok) throw new Error(data.error === 'free_capture_automatic_sources_only'
       ? 'Free capture covers automatic catalogue sources only; use paid capture for this pin.'
       : (data.error || 'Free capture failed.'));

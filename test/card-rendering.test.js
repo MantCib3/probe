@@ -347,6 +347,16 @@ for (const filename of ['script.js', 'script.min.js']) {
     assert.equal(vm.runInContext("captures['https://example.com/bob'].metadata.title", context), 'Fetched');
   });
 
+  test(`${filename}: free capture explains a non-JSON error response plainly`, async () => {
+    vm.runInContext(`
+      fetch = async () => ({ok: false, status: 405, json: async () => JSON.parse('Method Not Allowed')});
+      pinnedItems = [{name: 'Other', url: 'https://example.com/bob', username: 'bob'}]; captures = {};
+    `, context);
+    await vm.runInContext('captureFreePin(0, {disabled: false})', context);
+    assert.equal(vm.runInContext('pinnedItems[0].captureError', context),
+      'Free capture is unavailable (HTTP 405). Try again later.');
+  });
+
   test(`${filename}: scan result preserves captured metadata and provenance only for found results`, () => {
     if (filename === 'script.js') {
       const source = fs.readFileSync(path.join(__dirname, '..', 'script.js'), 'utf8');
