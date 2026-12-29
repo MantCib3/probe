@@ -87,7 +87,7 @@ test('upstream failures are distinguished from Lite pages', () => {
   assert.equal(isUpstreamFailureBody('<title>captcha - Search</title><p>Please solve this puzzle</p>'), false);
 });
 
-function request(engine, responses, query = '') {
+function request(engine, responses, query = '', target = 'torvalds') {
   const calls = [];
   fetchStub = async (...args) => {
     calls.push(args);
@@ -100,7 +100,7 @@ function request(engine, responses, query = '') {
       writeHead(status) { this.status = status; },
       end(body) { resolve({ status: this.status, body: JSON.parse(body), calls }); },
     };
-    handleDorkSearch(res, new URL(`https://example.com/?target=torvalds&engine=${engine}${query}`));
+    handleDorkSearch(res, new URL(`https://example.com/?target=${encodeURIComponent(target)}&engine=${engine}${query}`));
   });
 }
 
@@ -137,7 +137,7 @@ test('each tab queries only its own engine, in provider order', async () => {
     ['ddg', ['https://lite.duckduckgo.com/lite/?q=%22torvalds%22', 'https://r.jina.ai/https://duckduckgo.com/html/?q=%22torvalds%22'], 'proxy-ddg', 'https://duckduckgo.com/l/?uddg=https%3A%2F%2Fexample.org%2Fa'],
     ['bing', ['https://www.bing.com/search?q=%22torvalds%22&setlang=en-US&cc=US', 'https://r.jina.ai/http://www.bing.com/search?q=%22torvalds%22'], 'proxy-bing', bingLink('https://example.org/a').replace(/&amp;/g, '&')],
   ]) {
-    const result = await request(engine, [...Array(urls.length - 1).fill('{"code":429}'), `## [Result](${resultUrl})\nSnippet`]);
+    const result = await request(engine, [...Array(urls.length - 1).fill('{"code":429}'), `## [torvalds](${resultUrl})\nSnippet`]);
     assert.equal(result.status, 200);
     assert.equal(result.body.results[0].engine, engine);
     assert.equal(result.body.requestedEngine, engine);
@@ -148,7 +148,7 @@ test('each tab queries only its own engine, in provider order', async () => {
     assert.deepEqual(result.calls.map(call => call[0]), urls);
     for (const call of result.calls) assert.deepEqual(call.slice(1), [6500, 4, {}]);
   }
-  for (const [engine, html, provider] of [['ddg', fixture, 'lite-ddg'], ['bing', bingFixture, 'bing-html']]) {
+  for (const [engine, html, provider] of [['ddg', fixture, 'lite-ddg'], ['bing', bingFixture.replace('First &amp;', 'torvalds &amp;'), 'bing-html']]) {
     const result = await request(engine, [html]);
     assert.equal(result.calls.length, 1);
     assert.equal(result.body.provider, provider);
@@ -178,8 +178,52 @@ test('all failed attempts produce explicit unavailability, but a genuine empty p
   suppressed = false;
   assert.equal(hidden.calls.length, 0);
   assert.deepEqual(hidden.body, { ok: true, results: [] });
-  const recovered = await request('bing', ['<html>No results found</html>', `## [Result](${bingLink('https://example.org/a').replace(/&amp;/g, '&')})\nSnippet`]);
+  const recovered = await request('bing', ['<html>No results found</html>', `## [torvalds](${bingLink('https://example.org/a').replace(/&amp;/g, '&')})\nSnippet`]);
   assert.equal(recovered.body.results[0].url, 'https://example.org/a');
+});
+
+test('Bing returns only target-related SERP entries and rejects consent or generic pages', async () => {
+  const readFixture = name => fs.readFileSync(path.join(__dirname, 'fixtures', name), 'utf8');
+  const html = readFixture('dork-bing-results.html');
+  const consent = readFixture('dork-bing-consent.html');
+  const result = await request('bing', [html], '', 'codinghorror');
+  assert.equal(result.status, 200);
+  assert.deepEqual(result.body.results.map(item => item.url),
+    ['https://example.org/codinghorror', 'https://example.net/profile']);
+  assert.equal(result.body.provider, 'bing-html');
+
+  const irrelevant = await request('bing', [consent, '## [Microsoft](https://www.microsoft.com/)\nProducts'], '', 'codinghorror');
+  assert.equal(irrelevant.status, 503);
+  assert.equal(irrelevant.body.unavailable, true);
+  assert.equal(irrelevant.body.engine, 'bing');
+
+  const rawLink = await request('bing', [consent, 'https://example.org/codinghorror'], '', 'codinghorror');
+  assert.equal(rawLink.status, 503);
+  const footer = await request('bing', [consent, '## [Microsoft](https://www.microsoft.com/)\nProducts\n\nSearch for codinghorror'], '', 'codinghorror');
+  assert.equal(footer.status, 503);
+  const proxy = await request('bing', [consent, '## [CodingHorror](https://example.org/profile)\nA developer'], '', 'codinghorror');
+  assert.equal(proxy.body.provider, 'proxy-bing');
+  assert.equal(proxy.body.results[0].url, 'https://example.org/profile');
+});
+
+test('Bing filters before applying the result limit', async () => {
+  const unrelated = Array.from({ length: 9 }, (_, i) =>
+    `<li class="b_algo"><h2><a href="https://example.org/${i}">Generic</a></h2></li>`).join('');
+  const relevant = '<li class="b_algo"><h2><a href="https://example.org/%74orvalds">Profile</a></h2></li>';
+  const result = await request('bing', [`<ul>${unrelated}${relevant}</ul>`]);
+  assert.equal(result.status, 200);
+  assert.equal(result.body.results[0].url, 'https://example.org/%74orvalds');
+});
+
+test('Google and DuckDuckGo failures retain their requested engine without substitution', async () => {
+  for (const engine of ['google', 'ddg']) {
+    const result = await request(engine, [new Error('Unavailable'), new Error('Unavailable')]);
+    assert.equal(result.status, 503);
+    assert.equal(result.body.engine, engine);
+    assert.equal(result.body.requestedEngine, engine);
+    assert.equal(result.body.unavailable, true);
+    assert.ok(result.calls.every(call => !/bing\.com|yandex\.com/.test(call[0])));
+  }
 });
 
 test('unsupported engines are rejected instead of silently substituting Google', async () => {
@@ -338,6 +382,14 @@ for (const filename of ['script.js', 'script.min.js']) {
     assert.equal(status.textContent, 'Google is currently unavailable. Try another engine or try again later.');
     assert.match(list.innerHTML, /Google is currently unavailable/);
     assert.doesNotMatch(status.textContent + list.innerHTML, /No (?:indexed references|results)/i);
+
+    vm.runInContext("activeDorkEngine = 'ddg'", context);
+    response = { ok: false, json: async () => ({ ok: false,
+      error: 'Search engine temporarily unavailable.', engine: 'ddg', unavailable: true }) };
+    await vm.runInContext('runDorkSearch()', context);
+    assert.equal(status.textContent, 'DuckDuckGo is currently unavailable. Try another engine or try again later.');
+    assert.match(list.innerHTML, /DuckDuckGo is currently unavailable/);
+    vm.runInContext("activeDorkEngine = 'google'", context);
 
     response = { ok: true, json: async () => ({ ok: true, results: [] }) };
     await vm.runInContext('runDorkSearch()', context);
