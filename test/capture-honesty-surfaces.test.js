@@ -65,11 +65,17 @@ test('every fixed empty reason survives payload, card, JSON, CSV, Markdown and c
 });
 
 test('nonempty capture clears stale reason from card response and all exports', () => {
-  const rendered = surfaces(context(), fixture({ profile: { bio: 'A public biography.' },
+  const sandbox = context();
+  const rendered = surfaces(sandbox, fixture({ profile: { bio: 'A public biography.' },
     captureEmptyReason: { code: 'no_fields_matched', message: REASON_MESSAGES.no_fields_matched } }));
   for (const key of ['payload', 'exported', 'roundtrip', 'capture']) assert.equal(rendered[key].captureEmptyReason, undefined);
   for (const key of ['card', 'csv', 'markdown']) assert.ok(!rendered[key].includes(REASON_MESSAGES.no_fields_matched));
   assert.doesNotMatch(rendered.card, /&quot;captureEmptyReason&quot;/);
+  const bundle = { bundleVersion: 1, schemaVersion: 1, evidenceSchemaVersion: 2,
+    generatedAt: queryDate, pins: [rendered.exported], captures: [rendered.capture] };
+  const parsed = sandbox.parseCaseBundle(JSON.stringify(bundle));
+  assert.equal(parsed.captures[0].captureEmptyReason, undefined);
+  assert.equal(sandbox.exportCapture(parsed.captures[0], originalUrl).captureEmptyReason, undefined);
 });
 
 test('archive/index fields survive every surface, with exact links and dates, independently of verdict', () => {
@@ -131,7 +137,7 @@ test('full archive and index lanes survive case-file parsing without dropping ei
   const archiveClues = parseCdx([['timestamp', 'original'], ...Array.from({ length: 20 }, (_, i) =>
     [`202001${String(i + 1).padStart(2, '0')}030405`, originalUrl])],
   { profileUrl: originalUrl, handle: 'alice', sourceId: 'X', observedAt: queryDate });
-  const traceClues = parseIndexedResults([{ url: 'https://x.com/alice/status/123', snippet: 'A mention of @alice' }],
+  const traceClues = parseIndexedResults([{ url: 'https://x.com/search?q=alice', snippet: 'A mention of @alice' }],
     { handle: 'alice', sourceId: 'X', observedAt: queryDate, source: 'X',
       engine: 'bing', sourceUrl: 'https://www.bing.com/search?q=alice', profileUrl: originalUrl });
   const rendered = surfaces(sandbox, fixture({ archiveClues, traceClues }));
@@ -142,6 +148,24 @@ test('full archive and index lanes survive case-file parsing without dropping ei
   assert.equal(parsed.pins[0].archiveTrace.items.length, 21);
   assert.equal(parsed.captures[0].archiveTrace.items.length, 21);
   assert.equal(parsed.pins[0].archiveTrace.items[20].kind, 'indexed_mention');
+});
+
+test('free-capture UI persists actual network failures and metadata-only reasons', async () => {
+  const sandbox = context();
+  sandbox.fixture = fixture({ captureEmptyReason: { code: 'no_fields_matched' } });
+  vm.runInContext(`pinnedItems.push(fixture);
+    pinStore.putPin = async () => ({ ok: true });
+    pinStore.putCapture = async () => ({ ok: true });
+    updateNotepad = () => {};`, sandbox);
+  sandbox.fetch = async () => { throw new Error('network unavailable'); };
+  await sandbox.captureFreePin(0, { disabled: false });
+  assert.equal(vm.runInContext('pinnedItems[0].captureEmptyReason.code', sandbox), 'fetch_error');
+  sandbox.fetch = async () => ({ ok: true, json: async () => ({
+    ok: true, metadata: { title: 'Page metadata' }, captureEmptyReason: { code: 'metadata_only' },
+  }) });
+  await sandbox.captureFreePin(0, { disabled: false });
+  assert.equal(vm.runInContext('pinnedItems[0].captureEmptyReason.code', sandbox), 'metadata_only');
+  assert.equal(vm.runInContext('captures[fixture.url].captureEmptyReason.code', sandbox), 'metadata_only');
 });
 
 test('new presentation copy has no identity-ranking language; production stays unchanged', () => {

@@ -3059,6 +3059,7 @@ function renderAnalystLog() {
 async function captureFreePin(idx, btn) {
   const p = pinnedItems[idx];
   if (!p) return;
+  let captureResponseReceived = false;
   btn.disabled = true;
   try {
     if (p.scanMetadata) {
@@ -3078,6 +3079,7 @@ async function captureFreePin(idx, btn) {
     });
     const data = await res.json().catch(() => null);
     if (!data) throw new Error(`Free capture is unavailable (HTTP ${res.status}). Try again later.`);
+    captureResponseReceived = true;
     if (captureHonestyEnabled) {
       p.captureEmptyReason = CaptureHonesty.captureEmptyReason({
         profile: p.profile,
@@ -3110,9 +3112,14 @@ async function captureFreePin(idx, btn) {
     p.capturedMetadata = data.metadata;
   } catch (error) {
     p.captureError = error.message;
+    if (captureHonestyEnabled && !captureResponseReceived) {
+      p.captureEmptyReason = CaptureHonesty.captureEmptyReason({
+        profile: p.profile, captureAttempt: { fetchError: true },
+      });
+    }
   } finally {
     btn.disabled = false;
-    await pinStore.putPin(p);
+    if (captureHonestyEnabled) await pinStore.putPin(p);
     updateNotepad();
   }
 }

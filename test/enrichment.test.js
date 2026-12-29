@@ -413,7 +413,7 @@ test('frontend provenance, export, CSV, and hostile Markdown source protections 
     assert.match(source, /captured/);
     assert.match(source, /observedAt/);
   }
-  assert.match(script, /function csvCell\(value\)/);
+  assert.match(script, /function csvCell\(value(?:,\s*maxLength\s*=\s*1000)?\)/);
   assert.ok(script.includes('[=+\\-@]'));
   assert.match(script, /p\.status === 'found' && p\.profile \? profileView\(p\) : null/);
   assert.match(script, /function profileView\(resultOrPin\)/);

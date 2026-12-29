@@ -2827,11 +2827,14 @@ function sanitiseArchiveClues(value, pinUrl) {
   return sanitiseTraceClues(value, pinUrl).filter(clue => clue.kind === 'archived_snapshot');
 }
 
-function captureHonestyFields(result) {
+function captureHonestyFields(result, captureRecord = false) {
   if (typeof CaptureHonesty === 'undefined' || typeof TracePresentation === 'undefined' ||
       !(typeof captureHonestyEnabled !== 'undefined' && captureHonestyEnabled ||
         result.captureEmptyReason || result.archiveTrace || result.archiveClues?.length || result.traceClues?.length)) return {};
-  const reason = CaptureHonesty.captureEmptyReason(result);
+  const storedReason = CaptureHonesty.sanitizeCaptureEmptyReason(result.captureEmptyReason);
+  const reason = captureRecord
+    ? (storedReason ? CaptureHonesty.captureEmptyReason({ profile: result.profile, captureEmptyReason: storedReason }) : undefined)
+    : CaptureHonesty.captureEmptyReason(result);
   const rawHandle = result.indexedHandle || result.username || result.archiveTrace?.handle;
   const handle = typeof rawHandle === 'string' ? rawHandle : '';
   const storedClues = Array.isArray(result.archiveTrace?.clues) ? result.archiveTrace.clues.slice(0, 40) : [];
@@ -2967,7 +2970,7 @@ function exportCapture(capture, url) {
     capturedAt: captureTime,
     mimeType: safeImageMime(capture.mimeType),
     metadata,
-    ...captureHonestyFields(pin || { ...capture, url }),
+    ...captureHonestyFields(pin || { ...capture, url }, !pin),
     screenshotOmitted: true,
   };
 }
@@ -3166,7 +3169,7 @@ function parseCaseBundle(text) {
         : (isIsoTimestamp(capture.capturedAt) ? Date.parse(capture.capturedAt) : null),
       mimeType: typeof capture.mimeType === 'string' ? safeImageMime(capture.mimeType) : null,
       metadata: exportMetadata(capture.metadata),
-      ...captureHonestyFields(capture),
+      ...captureHonestyFields(capture, true),
       screenshotOmitted: true,
     })),
     notes: 'Screenshots are omitted from case bundles.',
