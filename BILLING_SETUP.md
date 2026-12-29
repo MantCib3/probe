@@ -128,38 +128,33 @@ deployment, migration, live charge, or supplier request.
 
 ## Offline history verification — 29 December 2026
 
-PR #303 fetched the full advertised history: 215 branch refs, 199 PR-head
-refs, 7 PR-merge refs and no tags (421 remote refs). Gitleaks v8.30.1 scanned
-933 reachable commits, including `df56cd9`, using its default rules without
-a baseline or repository ignore file. Git scan options were
+PR #303 re-ran this at head `eb521fe`, which contains `staging` `910b098`.
+The full history was fetched: 224 branch refs and 219 pull refs (443 advertised
+refs, no tags). Gitleaks v8.30.1 used its default rules without a baseline or
+repository ignore file. Git scan options were
 `--all --root -m --full-history --no-renames --no-ext-diff --no-textconv -- . :(exclude,glob).github/agents/**`.
-The excluded path was verified absent from scanner input. Reports were
-fully redacted; no online credential validation was performed.
+Reports were fully redacted; no online credential validation was performed.
 
-The history scan returned **2 unverified `generic-api-key` detections**,
-both for one distinct historical Disqus key-like value in
-`metadata-hints.json` (historical line 9500). **Operator rotation remains
-required**; removing a value from the current tree does not revoke it.
-No secret values are included in this report.
+Of 985 reachable commits, Gitleaks processed the 866 that add text outside the
+excluded path (about 178.45 MB, 0 errors). It returned **2 unverified
+`generic-api-key` detections**, both for one distinct historical Disqus
+key-like value in `metadata-hints.json` (historical line 9500). **Operator
+rotation remains required**; removing a value from the current tree does not
+revoke it. No secret values are included in this report.
 
-A supplementary scan of 3,728 eligible historical blob versions completed
-with 0 errors and 6 unverified `generic-api-key` detections in 6 blob versions.
-All six were subsequently attributed to Disqus context in historical
-`metadata-hints.json`, at lines 9471, 9500 (two versions), 9542, 9548 and 9574;
-none was identified as an obvious test fixture. The per-blob stdin scan
-lacked original-path rule attribution, limiting path-dependent rules and
-allowlists. Its population matches the 933-commit enumeration, but refs
-were not captured atomically, so its exact boundary is unproven.
-These counts must not be treated as six distinct credentials or added to
-the history count as deduplicated findings. Sensitivity/validity remains
-unverified; operator rotation and review are still outstanding.
+A supplementary `gitleaks dir` scan covered 3,974 distinct historical blobs,
+each written once under one of its historical paths (about 185.69 MB). It
+returned **6 unverified `generic-api-key` detections** in 6 blobs, all in
+`metadata-hints.json`, at lines 9471, 9500 (two blobs), 9542, 9548 and 9574.
+An earlier run attributed these lines to Disqus metadata. They must not be
+treated as six distinct credentials or added to the history count as
+deduplicated findings. Sensitivity and validity remain unverified.
 
-The scan had no configured size limit, decode depth 5 and archive depth 0.
-Gitleaks' built-in path/regex allowlists and inline exclusions still apply.
-Binary patch contents, archive contents, the excluded path, deleted or
+Archive contents, binary patch contents, the excluded path, deleted or
 unadvertised refs, unreachable objects, external forks, service logs,
-artifacts and deployed secret stores were not scanned. These results are
-not a guarantee that history contains no other secrets.
+artifacts and deployed secret stores were not scanned. Gitleaks' built-in
+path/regex allowlists and inline exclusions apply. These results are not a
+guarantee that history contains no other secrets.
 
 # Historical paid billing setup — PAID-ENABLE-GATE (staging, test mode only)
 
