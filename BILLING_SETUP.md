@@ -132,6 +132,37 @@ deployment, migration, live charge, or supplier request.
   cannot pass the intentionally strict free/dark profile while those names
   are present; use the paid profile when preparing a paid deployment.
 
+## Offline history verification — 29 December 2026
+
+PR #303 fetched the full advertised history: 215 branch refs, 199 PR-head
+refs, 7 PR-merge refs and no tags (421 remote refs). Gitleaks v8.30.1 scanned
+933 reachable commits, including `df56cd9`, using its default rules without
+a baseline or repository ignore file. Git scan options were
+`--all --root -m --full-history --no-renames --no-ext-diff --no-textconv -- . :(exclude,glob).github/agents/**`.
+The excluded path was verified absent from scanner input. Reports were
+fully redacted; no online credential validation was performed.
+
+The history scan returned **2 unverified `generic-api-key` detections**,
+both for one distinct historical Disqus key-like value in
+`metadata-hints.json` (historical line 9500). **Operator rotation remains
+required**; removing a value from the current tree does not revoke it.
+No secret values are included in this report.
+
+A supplementary scan of 3,728 eligible historical blob versions completed
+with 0 errors and 6 unverified `generic-api-key` detections in 6 blob versions.
+That scan used per-blob standard input without original path attribution:
+path-dependent rules/allowlists are therefore limited, and those counts
+must not be treated as six distinct credentials or added to the history
+count as deduplicated findings. These candidates require attribution and
+triage before the secrets review can be called complete.
+
+The scan had no configured size limit, decode depth 5 and archive depth 0.
+Gitleaks' built-in path/regex allowlists and inline exclusions still apply.
+Binary patch contents, archive contents, the excluded path, deleted or
+unadvertised refs, unreachable objects, external forks, service logs,
+artifacts and deployed secret stores were not scanned. These results are
+not a guarantee that history contains no other secrets.
+
 # Historical paid billing setup — PAID-ENABLE-GATE (staging, test mode only)
 
 ## Verdict: NOT READY TO ENABLE
