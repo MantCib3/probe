@@ -200,7 +200,7 @@ test('activity failures retain distinct internal codes without changing generic 
   }, { code: 'budget_exhausted', message: 'Unavailable' });
 });
 
-test('activity internal failure codes never escape the generic 503 response', async () => {
+test('activity failures share one helpful body so suppression cannot be inferred', async () => {
   let expected;
   for (const code of ['suppressed', 'denied_host', 'robots_disallowed', 'missing_identity',
     'malformed_body', 'budget_exhausted', 'upstream_unavailable']) {
@@ -220,6 +220,7 @@ test('activity internal failure codes never escape the generic 503 response', as
     assert.equal(res.statusCode, 503);
     expected ||= res.body;
     assert.equal(res.body, expected);
+    assert.match(JSON.parse(res.body).error, /does not mean the account has no posts/);
     assert.doesNotMatch(res.body, /suppressed|denied_host|robots_disallowed|missing_identity|malformed_body|budget_exhausted|upstream_unavailable|Alice|forum\.example\.test/);
   }
 });
@@ -301,11 +302,11 @@ test('browser-local authored clues survive case export sanitisation and reject m
 test('authored activity panel remains explicitly user-triggered and separate from verdict UI', () => {
   const html = fs.readFileSync(path.join(root, 'index.html'), 'utf8');
   const client = fs.readFileSync(path.join(root, 'script.js'), 'utf8');
-  assert.match(html, /Public\/indexed only, never all/);
+  assert.match(html, /clues, not proof of identity, and never change a verdict/);
   assert.match(html, /id="npFetchDiscourseActivity"/);
   assert.match(client, /addEventListener\('click', fetchPinnedDiscourseActivity\)/);
   assert.match(client, /fetch\('\/api\/discourse-activity'/);
-  assert.match(client, /supporting clue only \(Tier B\) · does not affect any verdict/);
+  assert.match(client, /Supporting clues only \(Tier B\)\. They do not affect any verdict/);
 });
 
 test('authored activity remains outside and cannot mutate replayed verdicts', async () => {

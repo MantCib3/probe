@@ -92,7 +92,7 @@ function sse(response, payload) {
 
 async function fixtureServer(t) {
   const script = await buildAsset(ASSETS.find(asset => asset.output === 'script.min.js'));
-  const requests = { recursive: [], scan: 0, closed: 0, configEnabled: true };
+  const requests = { recursive: [], scan: 0, scanTargets: [], closed: 0, configEnabled: true };
   const server = http.createServer(async (request, response) => {
     const url = new URL(request.url, 'http://127.0.0.1');
     if (url.pathname === '/') {
@@ -120,6 +120,7 @@ async function fixtureServer(t) {
     }
     if (url.pathname === '/api/check') {
       requests.scan++;
+      requests.scanTargets.push(url.searchParams.get('username'));
       response.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-cache' });
       sse(response, { type: 'start', username: url.searchParams.get('username'), total: 1 });
       sse(response, { ...originalResult, done: 1, total: 1 });
@@ -205,6 +206,51 @@ async function openOfflineBrowser(t) {
   t.after(() => browser.close());
   return browser;
 }
+
+test('main search submits single and comma-separated usernames without truncating', { timeout: 90000 }, async t => {
+  const browser = await openOfflineBrowser(t);
+  if (!browser) return;
+  const fixture = await fixtureServer(t);
+  const page = await browser.newPage();
+  await page.addInitScript(() => {
+    let options;
+    window.turnstile = {
+      render(_container, widgetOptions) {
+        options = widgetOptions;
+        setTimeout(() => options.callback('fixture-token'), 0);
+        return 1;
+      },
+      reset() {
+        if (options) setTimeout(() => options.callback('fixture-token'), 0);
+      },
+    };
+  });
+  await page.route('**/*', route => {
+    if (new URL(route.request().url()).origin !== fixture.origin) return route.abort();
+    return route.continue();
+  });
+  await page.goto(fixture.origin);
+  const input = page.locator('#usernameInput');
+  assert.equal(await page.locator('#searchBox input').count(), 1);
+  assert.equal(await page.locator('#bulkUsernames, #bulkScanBtn').count(), 0);
+
+  await input.fill('Alice');
+  await input.press('Enter');
+  await page.waitForFunction(() => document.getElementById('scanBtn').textContent === 'SCAN');
+  assert.deepEqual(fixture.requests.scanTargets, ['Alice']);
+  assert.equal(await page.locator('.bulk-result-heading').count(), 0);
+
+  await input.fill(' alice, bob,, carol, ');
+  await page.locator('#scanBtn').click();
+  await page.waitForFunction(() => document.getElementById('bulkScanStatus').textContent.startsWith('Searched 3 usernames'));
+  assert.deepEqual(fixture.requests.scanTargets, ['Alice', 'alice', 'bob', 'carol']);
+  assert.deepEqual(await page.locator('.bulk-result-heading').allTextContents(), ['@alice', '@bob', '@carol']);
+
+  await input.fill('a, b, c, d');
+  await input.press('Enter');
+  assert.match(await page.locator('#searchError').innerText(), /up to 3 usernames/i);
+  assert.equal(fixture.requests.scan, 4);
+});
 
 test('captured cross-references are individual unprobed leads with field provenance', async () => {
   const calls = [];
