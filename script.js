@@ -4740,7 +4740,24 @@ function captureMetadataHtml(result) {
       ['Captured at', metadata.capturedAt],
     ].filter(([, value]) => typeof value === 'string' && value.trim());
     if (!fields.length) return '';
-    const items = fields.map(([label, value]) => `<span><strong>${label}:</strong> ${escHtml(value)}</span>`).join('');
+    const displayValue = value => {
+      const text = String(value);
+      const urlPattern = /https?:\/\/[^\s<>"']+/gi;
+      let html = '';
+      let offset = 0;
+      for (const match of text.matchAll(urlPattern)) {
+        let candidate = match[0];
+        while (/[),.;!?]$/.test(candidate)) candidate = candidate.slice(0, -1);
+        const url = safeUrl(candidate);
+        if (!candidate || url === '#') continue;
+        const start = match.index;
+        html += escHtml(text.slice(offset, start)) +
+          `<a href="${escHtml(url)}" target="_blank" rel="noopener noreferrer nofollow">${escHtml(candidate)}</a>`;
+        offset = start + candidate.length;
+      }
+      return html ? html + escHtml(text.slice(offset)) : escHtml(text);
+    };
+    const items = fields.map(([label, value]) => `<span><strong>${label}:</strong> ${displayValue(value)}</span>`).join('');
     return `<div class="profile-page-metadata"><details><summary>Requested URL metadata (${fields.length}) · identity unverified</summary><div class="profile-facts">${items}</div></details><div>URL equality only associates this metadata with the requested address. It may be a login, error, or another account page; it is not identity evidence.</div></div>`;
 }
 

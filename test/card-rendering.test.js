@@ -153,7 +153,7 @@ for (const filename of ['script.js', 'script.min.js']) {
       const captureMetadata = {
         url: 'https://example.com/alice',
         title: 'Alice <Profile>',
-        description: 'Public bio & details',
+        description: 'Public bio & details https://public.example/alice.',
         ogTitle: 'Alice at Example',
         ogSiteName: 'Example',
         author: 'Alice',
@@ -175,6 +175,7 @@ for (const filename of ['script.js', 'script.min.js']) {
       }
       assert.match(card.innerHTML, /Alice &lt;Profile&gt;/);
       assert.match(card.innerHTML, /Public bio &amp; details/);
+      assert.match(card.innerHTML, /<a href="https:\/\/public\.example\/alice"[^>]*>https:\/\/public\.example\/alice<\/a>\./);
       assert.doesNotMatch(card.innerHTML, /Alice <Profile>/);
 
       const wrongPage = vm.runInContext(`makeCard({
