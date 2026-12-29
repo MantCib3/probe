@@ -49,8 +49,8 @@
   </script>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap">
-  <link rel="stylesheet" href="styles.min.css?v=35">
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=Outfit:wght@400;500;600;700&family=Bebas+Neue&display=swap">
+  <link rel="stylesheet" href="styles.min.css?v=36">
   <!-- Cloudflare Turnstile — replace data-sitekey with your own key from dash.cloudflare.com -->
   <script src="https://challenges.cloudflare.com/turnstile/v0/api.js" defer></script>
 </head>
@@ -122,17 +122,14 @@
         <input
           type="text"
           id="usernameInput"
-          placeholder="Enter a username…"
+          placeholder="Up to 3 usernames, comma-separated"
           autocomplete="off"
           spellcheck="false"
-          maxlength="50"
-          aria-label="Username to search"
+          maxlength="160"
+          aria-label="Usernames to search, separated by commas"
         >
         <button class="btn btn-primary" id="scanBtn">SCAN</button>
       </div>
-      <label class="bulk-search-label" for="bulkUsernames">Bulk search (up to 3 usernames)</label>
-      <textarea id="bulkUsernames" rows="2" maxlength="160" placeholder="Enter up to 3 usernames, one per line or separated by commas" aria-label="Up to three usernames for bulk search"></textarea>
-      <button type="button" class="btn" id="bulkScanBtn">Search usernames</button>
       <p id="bulkScanStatus" role="status" aria-live="polite"></p>
       <!-- Engine wave is subscription-only; toggle hidden until billing gates it. -->
       <label class="toggle-label" hidden>
@@ -141,7 +138,7 @@
       </label>
       <div class="quick-checks" id="quickChecks" aria-live="polite"></div>
 
-      <p class="search-hint" id="searchHint">Search one username or a list of up to three.</p>
+      <p class="search-hint" id="searchHint">Search one username or up to three separated by commas.</p>
       <p class="search-error" id="searchError" style="display:none"></p>
       <details id="paid" class="paid-panel" hidden>
         <summary>Optional paid credits</summary>
@@ -447,51 +444,37 @@
       <div class="sp-detach-bar" id="spDetachBar">
         <span class="np-drag-icon">⋯</span>
       </div>
+      <input class="np-title-input" id="npTitle" type="text" placeholder="Case notes" spellcheck="false" autocomplete="off" aria-label="Case note title">
       <div class="np-format-bar">
-        <button class="np-fmt-btn" id="npFmtBold" title="Bold"><b>B</b></button>
-        <button class="np-fmt-btn" id="npFmtUnder" title="Underline"><u>U</u></button>
-        <button class="np-fmt-btn" id="npFmtBullet" title="Bullet list">•</button>
+        <button class="np-fmt-btn" id="npFmtBold" title="Bold" aria-label="Bold"><b>B</b></button>
+        <button class="np-fmt-btn" id="npFmtUnder" title="Underline" aria-label="Underline"><u>U</u></button>
+        <button class="np-fmt-btn" id="npFmtBullet" title="Bullet list" aria-label="Bullet list">•</button>
         <span class="np-fmt-sep"></span>
-        <button class="np-icon-btn" id="notepadDetachBtn" title="Detach from edge">⊞</button>
-        <button class="np-icon-btn" id="notepadCloseBtn" title="Close">✕</button>
+        <button class="np-fmt-btn np-export-btn" id="npExportBtn" title="Export notes as markdown" aria-label="Export notes as markdown">↓</button>
+        <button class="np-fmt-btn" id="npExportBundleBtn" title="Export case bundle" aria-label="Export case bundle">⇩</button>
+        <button class="np-fmt-btn" id="npImportBundleBtn" title="Import case bundle" aria-label="Import case bundle">⇧</button>
+        <input type="file" id="npBundleFile" accept=".json,application/json" hidden>
+        <span class="np-fmt-sep"></span>
+        <button class="np-icon-btn" id="notepadDetachBtn" title="Detach from edge" aria-label="Detach from edge">⊞</button>
+        <button class="np-icon-btn" id="notepadCloseBtn" title="Close" aria-label="Close notes">✕</button>
       </div>
       <div id="npCaseWarning" role="alert" aria-live="assertive" class="np-case-warning" style="display:none"></div>
-      <details class="np-workspace-group" id="npQuestionGroup">
-        <summary>Question</summary>
-        <div class="np-workspace-group-content">
-          <input class="np-title-input" id="npTitle" type="text" placeholder="Title…" spellcheck="false" autocomplete="off" aria-label="Case note title">
-          <div class="np-editor" id="npEditor" contenteditable="true" spellcheck="false" role="textbox" aria-label="Case notes" aria-multiline="true"></div>
-          <section class="np-analyst-section" aria-labelledby="npRequirementHeading">
-            <h3 class="np-pins-label" id="npRequirementHeading">What you need to decide (requirement)</h3>
-            <form class="np-analyst-form" id="npRequirement">
-              <label>Decision to make<input id="npReqDecision" type="text" maxlength="1000" placeholder="What decision will this help you make?…"></label>
-              <label>Deadline<input id="npReqDeadline" type="date"></label>
-              <label>When to stop (stop criteria)<input id="npReqStop" type="text" maxlength="2000" placeholder="When will you stop?…"></label>
-              <button id="npReqSave" type="submit">Save what you need to decide</button>
-            </form>
-          </section>
+      <div class="np-editor" id="npEditor" contenteditable="true" spellcheck="false" role="textbox" aria-label="Case notes" aria-multiline="true"></div>
+      <div class="np-pins-section">
+        <span class="np-pins-label">Pinned <span id="npPinCount">0</span></span>
+        <div class="np-pins" id="npPins"><span class="np-empty">No pins yet</span></div>
+        <div id="npCapturesSection" style="display:none"><span class="np-pins-label">saved page copies (captures) <span id="npCaptureCount">0</span></span><div id="npCaptures"></div></div>
+        <div class="np-url-row">
+          <input class="np-url-input" id="npUrlInput" type="url" placeholder="+ paste URL to pin" autocomplete="off" aria-label="URL to pin">
+          <button class="np-url-btn" id="npAddUrl" title="Add" aria-label="Add pinned URL">↵</button>
         </div>
-      </details>
-      <details class="np-workspace-group" id="npPinsGroup">
-        <summary>Evidence pins</summary>
-        <div class="np-workspace-group-content">
-          <div class="np-pins-section">
-            <span class="np-pins-label">saved items (pinned) <span id="npPinCount">0</span></span>
-            <div class="np-pins" id="npPins"><span class="np-empty">No pins yet</span></div>
-            <button class="np-capture-dl" id="npClearSaved" style="display:none">Clear saved items, page copies &amp; notes (pins, captures, analyst work)</button>
-            <p class="np-storage-note" role="note">Your notes and saved items (analyst work) are saved in this browser. Screenshots are limited to about 2 megabytes (MiB) each. The oldest screenshots may be removed toward a soft 25-megabyte (MiB) target; profile details (metadata) can exceed it. Browser storage failures show a visible warning; export the case bundle for metadata and notes, and download screenshots separately.</p>
-            <div id="npCapturesSection" style="display:none"><span class="np-pins-label">saved page copies (captures) <span id="npCaptureCount">0</span></span><div id="npCaptures"></div></div>
-            <div class="np-url-row">
-              <input class="np-url-input" id="npUrlInput" type="url" placeholder="+ paste URL to pin" autocomplete="off" aria-label="URL to pin">
-              <button class="np-url-btn" id="npAddUrl" title="Add" aria-label="Add pinned URL">↵</button>
-            </div>
-          </div>
-        </div>
-      </details>
-      <details class="np-workspace-group" id="npEvidenceGroup">
+        <button class="np-capture-dl" id="npClearSaved" style="display:none">Clear saved items, page copies &amp; notes (pins, captures, analyst work)</button>
+        <p class="np-storage-note" role="note">Your notes and saved items (analyst work) are saved in this browser. Screenshots are limited to about 2 megabytes (MiB) each. The oldest screenshots may be removed toward a soft 25-megabyte (MiB) target; profile details (metadata) can exceed it. Browser storage failures show a visible warning; export the case bundle for metadata and notes, and download screenshots separately.</p>
+      </div>
+      <details class="np-evidence-group" id="npEvidenceGroup">
         <summary>More evidence actions</summary>
-        <div class="np-workspace-group-content">
-          <section class="np-analyst-section">
+        <div class="np-evidence-content">
+          <section class="np-analyst-section" id="npCompareSection">
             <h3 class="np-pins-label">Matching words and pictures (content &amp; image clues)</h3>
             <p class="np-analyst-note">Derived from captured profile text and pictures. Compare profile pictures only when requested. Similar text or pictures are observations, not identity claims, and never affect a verdict.</p>
             <button type="button" id="npCompareAvatars">Compare profile pictures</button>
@@ -522,7 +505,13 @@
           <section class="np-analyst-section">
             <details id="npAuthoredActivity" hidden>
               <summary>Public posts by this account (authored-activity clues)</summary>
-              <p class="np-analyst-note">Only when you ask, and only for a saved (pinned), Found Discourse, Reddit, Hacker News or GitHub profile. Public/indexed only, never all; at most 25 returned items per request. Returned-item counts do not establish independent corroboration or one person. Results stay in this browser and case export. These are supporting clues only (Tier B observations), not proof of identity and never affect a verdict. Some sensitive sites are hidden (suppressed); site crawling rules (robots), per-site limits and the extra security check apply. An initial access-policy check may require you to request activity again.</p>
+              <p class="np-analyst-note">Fetches recent public posts from the site itself, for one saved Found profile at a time. They are clues, not proof of identity, and never change a verdict.</p>
+              <ul class="np-platform-list" aria-label="Where public posts can be fetched">
+                <li><b>Works on:</b> GitHub, Hacker News, Discourse forums</li>
+                <li><b>Often blocked by the site:</b> Reddit</li>
+                <li><b>Search-engine snippets only:</b> X, Instagram — use “Old saved copies of pages” above</li>
+                <li><b>Not available:</b> YouTube, Stack Overflow and every other site</li>
+              </ul>
               <label for="npDiscoursePinSelect">Saved public profile (pinned)</label>
               <select id="npDiscoursePinSelect"></select>
               <button type="button" id="npFetchDiscourseActivity">Fetch public posts (authored activity)</button>
@@ -532,61 +521,49 @@
           </section>
         </div>
       </details>
-      <details class="np-workspace-group" id="npCompareGroup">
-        <summary>Compare/explain</summary>
-        <div class="np-workspace-group-content">
-          <section class="np-analyst-section" aria-label="Compare possible explanations worksheet (ACH)">
-            <details id="npAchSection">
-              <summary>Compare possible explanations (analysis of competing hypotheses, ACH)</summary>
-              <p class="np-analyst-note">Rate how each saved item (pin) fits each possible explanation (hypothesis). Your ratings are working notes, not a verdict. Status evidence applies only to a source's status and does not show that accounts belong to the same person.</p>
-              <div id="npAchWorksheet"></div>
-              <button type="button" class="np-capture-dl" id="npAchClear">Clear worksheet</button>
-            </details>
-          </section>
+      <section class="np-analyst-section" aria-labelledby="npRequirementHeading">
+        <h3 class="np-pins-label" id="npRequirementHeading">What you need to decide (requirement)</h3>
+        <form class="np-analyst-form" id="npRequirement">
+          <label>Decision to make<input id="npReqDecision" type="text" maxlength="1000" placeholder="What decision will this help you make?…"></label>
+          <label>Deadline<input id="npReqDeadline" type="date"></label>
+          <label>When to stop (stop criteria)<input id="npReqStop" type="text" maxlength="2000" placeholder="When will you stop?…"></label>
+          <button id="npReqSave" type="submit">Save what you need to decide</button>
+        </form>
+      </section>
+      <section class="np-analyst-section" aria-label="Compare possible explanations worksheet (ACH)">
+        <details id="npAchSection">
+          <summary>Compare possible explanations (analysis of competing hypotheses, ACH)</summary>
+          <p class="np-analyst-note">Rate how each saved item (pin) fits each possible explanation (hypothesis). Your ratings are working notes, not a verdict. Status evidence applies only to a source's status and does not show that accounts belong to the same person.</p>
+          <div id="npAchWorksheet"></div>
+          <button type="button" class="np-capture-dl" id="npAchClear">Clear worksheet</button>
+        </details>
+      </section>
+      <section class="np-analyst-section" id="npAnalystLogSection" aria-labelledby="npAnalystLogHeading">
+        <h3 class="np-pins-label" id="npAnalystLogHeading">Your notes log (analyst log) <span id="npActionCount">0</span></h3>
+        <div class="np-analyst-log" id="npActionLog"></div>
+        <div class="np-analyst-actions"><button type="button" id="npAnnotateCase">Add case note to log</button></div>
+        <p class="np-analyst-note">Your ratings and decisions about saved items (grades and dispositions) are your judgements. They do not change PROBE verdicts. Reverting an action for a removed pin records the revert but does not restore the pin.</p>
+      </section>
+      <section class="np-analyst-section">
+        <div id="npHandling">
+          <h3>Before export: sharing rules</h3>
+          <p class="np-analyst-note">These markings are sharing instructions (handling) for exports from this browser. They do not encrypt or protect data. Unmarked does not mean cleared to share.</p>
+          <label>Sharing rule for this case (case handling)
+            <select id="npCaseHandling">
+              <option value="">Not marked (unmarked)</option>
+              <option value="shareable">Shareable</option>
+              <option value="share_with_conditions">Share with conditions</option>
+              <option value="local_only">Local only</option>
+            </select>
+          </label>
+          <label id="npCaseHandlingNoteLabel">Conditions<input id="npCaseHandlingNote" maxlength="500"></label>
+          <div id="npHandlingSummary"></div>
+          <div id="npExportCheckpoint" class="np-export-checkpoint" aria-live="polite"></div>
         </div>
-      </details>
-      <details class="np-workspace-group" id="npDecideGroup">
-        <summary>Case log</summary>
-        <div class="np-workspace-group-content">
-          <section class="np-analyst-section" id="npAnalystLogSection" aria-labelledby="npAnalystLogHeading">
-            <h3 class="np-pins-label" id="npAnalystLogHeading">Your notes log (analyst log) <span id="npActionCount">0</span></h3>
-            <div class="np-analyst-log" id="npActionLog"></div>
-            <div class="np-analyst-actions"><button type="button" id="npAnnotateCase">Add case note to log</button></div>
-            <p class="np-analyst-note">Your ratings and decisions about saved items (grades and dispositions) are your judgements. They do not change PROBE verdicts. Reverting an action for a removed pin records the revert but does not restore the pin.</p>
-          </section>
-        </div>
-      </details>
-      <details class="np-workspace-group" id="npExportGroup">
-        <summary>Export</summary>
-        <div class="np-workspace-group-content">
-          <section class="np-analyst-section">
-            <div id="npHandling">
-              <h3>Before export: sharing rules</h3>
-              <p class="np-analyst-note">These markings are sharing instructions (handling) for exports from this browser. They do not encrypt or protect data. Unmarked does not mean cleared to share.</p>
-              <label>Sharing rule for this case (case handling)
-                <select id="npCaseHandling">
-                  <option value="">Not marked (unmarked)</option>
-                  <option value="shareable">Shareable</option>
-                  <option value="share_with_conditions">Share with conditions</option>
-                  <option value="local_only">Local only</option>
-                </select>
-              </label>
-              <label id="npCaseHandlingNoteLabel">Conditions<input id="npCaseHandlingNote" maxlength="500"></label>
-              <div id="npHandlingSummary"></div>
-              <div id="npExportCheckpoint" class="np-export-checkpoint" aria-live="polite"></div>
-            </div>
-          </section>
-          <div class="np-export-actions">
-            <button class="np-fmt-btn np-export-btn" id="npExportBtn" title="Export notes as markdown" aria-label="Export notes as markdown">↓</button>
-            <button class="np-fmt-btn" id="npExportBundleBtn" title="Export case bundle" aria-label="Export case bundle">⇩</button>
-            <button class="np-fmt-btn" id="npImportBundleBtn" title="Import case bundle" aria-label="Import case bundle">⇧</button>
-            <input type="file" id="npBundleFile" accept=".json,application/json" hidden>
-          </div>
-        </div>
-      </details>
+      </section>
     </div>
   </div>
 
-  <script src="script.min.js?v=73" defer></script>
+  <script src="script.min.js?v=74" defer></script>
 </body>
 </html>

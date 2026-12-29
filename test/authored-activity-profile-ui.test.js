@@ -23,7 +23,23 @@ test('activity and indexed controls remain unique inside the closed evidence gro
     assert.equal($(`[id="${id}"]`).length, 1, id);
     assert.equal($(`#npEvidenceGroup [id="${id}"]`).length, 1, id);
   }
-  assert.match($('#npAuthoredActivity').text(), /Discourse, Reddit, Hacker News or GitHub/);
+  const platforms = $('#npAuthoredActivity .np-platform-list').text();
+  assert.match(platforms, /Works on: GitHub, Hacker News, Discourse/);
+  assert.match(platforms, /Often blocked by the site: Reddit/);
+  assert.match(platforms, /Search-engine snippets only: X, Instagram/);
+  assert.match(platforms, /Not available: YouTube, Stack Overflow/);
+});
+
+test('the notes panel opens on the title, editor, pins and tools without section accordions', () => {
+  const $ = cheerio.load(fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8'));
+  for (const id of ['npTitle', 'npExportBtn', 'npEditor', 'npPins', 'npUrlInput', 'npRequirement', 'npAchSection', 'npActionLog']) {
+    assert.equal($(`#notepadBody #${id}`).length, 1, id);
+    assert.equal($(`#${id}`).parents('details').length, 0, `${id} must not be hidden in a disclosure`);
+  }
+  const order = $('#notepadBody [id]').map((_, el) => el.attribs.id).get();
+  const positions = ['npTitle', 'npExportBtn', 'npEditor', 'npPins', 'npUrlInput', 'npEvidenceGroup',
+    'npRequirement', 'npAchSection', 'npActionLog', 'npHandling'].map(id => order.indexOf(id));
+  assert.deepEqual(positions, [...positions].sort((a, b) => a - b));
 });
 
 test('activity profile selection requires a Found pin with the exact platform URL', () => {
