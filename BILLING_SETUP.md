@@ -150,11 +150,15 @@ No secret values are included in this report.
 
 A supplementary scan of 3,728 eligible historical blob versions completed
 with 0 errors and 6 unverified `generic-api-key` detections in 6 blob versions.
-That scan used per-blob standard input without original path attribution:
-path-dependent rules/allowlists are therefore limited, and those counts
-must not be treated as six distinct credentials or added to the history
-count as deduplicated findings. These candidates require attribution and
-triage before the secrets review can be called complete.
+All six were subsequently attributed to Disqus context in historical
+`metadata-hints.json`, at lines 9471, 9500 (two versions), 9542, 9548 and 9574;
+none was identified as an obvious test fixture. The per-blob stdin scan
+lacked original-path rule attribution, limiting path-dependent rules and
+allowlists. Its population matches the 933-commit enumeration, but refs
+were not captured atomically, so its exact boundary is unproven.
+These counts must not be treated as six distinct credentials or added to
+the history count as deduplicated findings. Sensitivity/validity remains
+unverified; operator rotation and review are still outstanding.
 
 The scan had no configured size limit, decode depth 5 and archive depth 0.
 Gitleaks' built-in path/regex allowlists and inline exclusions still apply.
