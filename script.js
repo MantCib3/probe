@@ -1152,8 +1152,6 @@ function acquireTurnstileToken(surface, containerId) {
 const $  = (id) => document.getElementById(id);
 const usernameInput     = $('usernameInput');
 const scanBtn           = $('scanBtn');
-const bulkUsernamesInput = $('bulkUsernames');
-const bulkScanBtn       = $('bulkScanBtn');
 const bulkScanStatus    = $('bulkScanStatus');
 const includeEngineSourcesToggle = $('includeEngineSources');
 const quickChecks       = $('quickChecks');
@@ -1195,15 +1193,16 @@ let bulkScan = null;
 function parseBulkUsernames(value) {
   const usernames = [];
   const seen = new Set();
-  for (const username of String(value || '').split(/[\s,]+/).filter(Boolean)) {
+  const entries = String(value || '').split(',').map(username => username.trim()).filter(Boolean);
+  if (entries.length > 3) return { usernames: [], error: 'Up to 3 usernames at a time — remove one and scan again.' };
+  for (const username of entries) {
     const key = username.toLowerCase();
     if (!seen.has(key)) {
       seen.add(key);
       usernames.push(username);
     }
   }
-  if (!usernames.length) return { usernames: [], error: 'Enter at least one username.' };
-  if (usernames.length > 3) return { usernames: [], error: 'Search up to three usernames at a time.' };
+  if (!usernames.length) return { usernames: [], error: validateUsername('') };
   const invalid = usernames.find(username => validateUsername(username));
   if (invalid) return { usernames: [], error: `${invalid}: ${validateUsername(invalid)}` };
   return { usernames, error: '' };
@@ -1233,15 +1232,15 @@ function finishBulkSearch() {
   }
   updateStats(results.length, total);
   populateManualPanel();
-  if (bulkScanBtn) bulkScanBtn.disabled = false;
 }
 
 async function beginBulkSearch(usernames) {
   if (scanActive || !usernames.length || usernames.length > 3) return;
   bulkScan = { usernames, index: 0, batches: [] };
   if (bulkScanStatus) bulkScanStatus.textContent = `Searching 1 of ${usernames.length}: @${usernames[0]}`;
-  if (bulkScanBtn) bulkScanBtn.disabled = true;
+  scanBtn.disabled = true;
   const token = await acquireTurnstileToken('scan', 'turnstileContainer');
+  scanBtn.disabled = false;
   if (!bulkScan) return;
   startScan(usernames[0], token);
 }
@@ -5197,7 +5196,6 @@ function startScan(username, cfToken) {
         } else {
           bulkScan = null;
           if (bulkScanStatus) bulkScanStatus.textContent = `Bulk search stopped at @${username}: ${msg.error || 'scan failed'}`;
-          if (bulkScanBtn) bulkScanBtn.disabled = false;
         }
       }
       if (window.turnstile && _ts.scan.widgetId !== null) {
@@ -5398,7 +5396,6 @@ function cancelScan() {
     else {
       bulkScan = null;
       if (bulkScanStatus) bulkScanStatus.textContent = 'Bulk search stopped.';
-      if (bulkScanBtn) bulkScanBtn.disabled = false;
     }
   }
   if (evtSource) { evtSource.close(); evtSource = null; }
@@ -5620,21 +5617,12 @@ function initFadeIn() {
 
 /* ── Event wiring ────────────────────────────────────────────────────── */
 function initEvents() {
-  bulkScanBtn?.addEventListener('click', () => {
-    const parsed = parseBulkUsernames(bulkUsernamesInput?.value);
-    if (parsed.error) {
-      if (bulkScanStatus) bulkScanStatus.textContent = parsed.error;
-      return;
-    }
-    if (bulkScanStatus) bulkScanStatus.textContent = '';
-    beginBulkSearch(parsed.usernames);
-  });
-
   // Scan button
   scanBtn.addEventListener('click', async () => {
     if (bulkScanStatus) bulkScanStatus.textContent = '';
-    const val = usernameInput.value.trim();
-    const err = validateUsername(val);
+    let val = usernameInput.value.trim();
+    const parsed = val.includes(',') ? parseBulkUsernames(val) : null;
+    const err = parsed ? parsed.error : validateUsername(val);
     if (err) {
       searchError.textContent = err;
       searchError.style.display = 'block';
@@ -5642,6 +5630,13 @@ function initEvents() {
       return;
     }
     searchError.style.display = 'none';
+    if (parsed) {
+      if (parsed.usernames.length > 1) {
+        beginBulkSearch(parsed.usernames);
+        return;
+      }
+      val = parsed.usernames[0];
+    }
 
     const hadToken = !!_ts.scan.token;
     const origText = scanBtn.textContent;
