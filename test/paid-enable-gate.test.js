@@ -53,34 +53,33 @@ function forbiddenStore() {
   return { store, state };
 }
 
-test('legacy pay-later jobs return 503 for standard methods and paid-switch combinations', async t => {
+test('legacy postpaid routes fail closed for every identity and paid-switch combination', async t => {
   const methods = ['GET', 'HEAD', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'];
-  for (const enabled of [false, true]) {
-    for (const prepaidEnabled of [false, true]) {
-      const { store, state } = forbiddenStore();
-      const config = { identity, staging: true, enabled, origin: ORIGIN, rates: [],
-        reason: 'disabled', prepaid: prepaidEnabled ? prepaidOn : prepaidOff };
-      const request = await fixtureServer(t, createBillingHandler({ config, store, stripe: {} }));
-      for (const method of methods) {
-        const res = await request('/api/paid/jobs', { method });
-        assert.equal(res.status, 503, `postpaid=${enabled} prepaid=${prepaidEnabled} ${method}`);
-        if (method !== 'HEAD') assert.deepEqual(res.body, { error: 'paid_disabled' });
+  const routes = ['setup', 'replacement', 'recovery', 'resume', 'revoke', 'cap', 'jobs'];
+  for (const paidIdentity of [null, identity]) {
+    for (const enabled of [false, true]) {
+      for (const prepaidEnabled of [false, true]) {
+        const { store, state } = forbiddenStore();
+        const config = { identity: paidIdentity, staging: true, enabled, origin: ORIGIN, rates: [],
+          reason: 'disabled', prepaid: prepaidEnabled ? prepaidOn : prepaidOff };
+        const request = await fixtureServer(t, createBillingHandler({ config, store, stripe: {} }));
+        for (const route of routes) {
+          for (const method of methods) {
+            const res = await request(`/api/paid/${route}`, { method });
+            const label = `${route} identity=${Boolean(paidIdentity)} postpaid=${enabled} prepaid=${prepaidEnabled} ${method}`;
+            assert.equal(res.status, paidIdentity ? 503 : 404, label);
+            if (method !== 'HEAD') assert.deepEqual(res.body, { error: paidIdentity ? 'paid_disabled' : 'not_found' }, label);
+          }
+        }
+        if (paidIdentity) {
+          const publicConfig = await request('/api/paid/config');
+          assert.equal(publicConfig.body.enabled, false);
+          assert.equal(publicConfig.body.prepaid.enabled, prepaidEnabled);
+        }
+        assert.equal(state.calls, 0, `postpaid=${enabled} prepaid=${prepaidEnabled}`);
       }
-      assert.equal(state.calls, 0, `postpaid=${enabled} prepaid=${prepaidEnabled}`);
     }
   }
-});
-
-test('legacy pay-later jobs fail closed with 404 when paid identity is absent', async t => {
-  const { store, state } = forbiddenStore();
-  const config = { identity: null, enabled: false, prepaid: prepaidOff };
-  const request = await fixtureServer(t, createBillingHandler({ config, store, stripe: {} }));
-  for (const method of ['GET', 'HEAD', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS']) {
-    const res = await request('/api/paid/jobs', { method });
-    assert.equal(res.status, 404, method);
-    if (method !== 'HEAD') assert.deepEqual(res.body, { error: 'not_found' });
-  }
-  assert.equal(state.calls, 0);
 });
 
 test('prepaid-only deployment returns 503 for every postpaid route before handler work', async t => {
@@ -277,7 +276,7 @@ test('missing paid identity blocks even signed webhooks before storage access', 
   assert.equal(state.calls, 0);
 });
 
-test('missing termsHash is rejected explicitly on consent routes', async t => {
+test('legacy consent routes remain disabled for missing termsHash', async t => {
   const token = 'g'.repeat(43);
   const owner = { id: randomUUID(), currency: 'usd', csrf_hash: hash(csrfFor(token)) };
   let setupCalls = 0;
@@ -298,8 +297,8 @@ test('missing termsHash is rejected explicitly on consent routes', async t => {
       { consent: true, consentVersion: CONSENT_VERSION, termsHash: '' },
     ]) {
       const res = await request(`/api/paid/${route}`, { method: 'POST', headers, body });
-      assert.equal(res.status, 403, `${route} ${JSON.stringify(body)}`);
-      assert.equal(res.body.error, 'explicit_current_consent_required', route);
+      assert.equal(res.status, 503, `${route} ${JSON.stringify(body)}`);
+      assert.equal(res.body.error, 'paid_disabled', route);
     }
   }
   assert.equal(setupCalls, 0);
@@ -483,8 +482,7 @@ test('docs truth: jobs payload, approved sources, webhook events and pending ale
   assert.doesNotMatch(staging, /alert demonstration (?:passed|completed|verified)/i);
 });
 
-test('privacy wording distinguishes the legacy route from missing paid identity', () => {
+test('privacy wording distinguishes legacy routes from missing paid identity', () => {
   const privacy = fs.readFileSync(path.join(__dirname, '..', 'privacy.html'), 'utf8');
-  assert.match(privacy, /without a configured paid identity, the older pay-later job route fails closed with 404\. with a paid identity configured, the route is unavailable in the current implementation and returns 503 regardless of paid-service settings/i);
-  assert.doesNotMatch(privacy, /older pay-later job route is disabled by default/i);
+  assert.match(privacy, /without a configured paid identity, the older pay-later routes fail closed with 404\. with a paid identity configured, those routes are unavailable and return 503 regardless of paid-service settings/i);
 });

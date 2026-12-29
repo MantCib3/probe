@@ -187,16 +187,23 @@ pass does not revise public privacy/terms copy. The current legacy-route
 sentence at `privacy.html:50` was updated separately and is checked below
 against the current route behavior.
 
+Territory work in #282 is separate: its proposed checkout selection is
+Australia, New Zealand and the United States, with billing-country/state
+validation before granting credits and a refund attempt on mismatch.
+This branch does not implement that check. The current refund wording
+describes failed credit grants without asserting that territory enforcement
+is already deployed; a billing-country check would not verify physical location.
+
 | Published statement / data class | Code evidence | Finding or mismatch |
 |---|---|---|
 | Terms: credits have no programmed expiry (`terms.html:48`). | Credit account, purchase, reservation and entry schemas (`migrations/billing/008-prepaid-credits.sql:3-43`) have no credit-expiry field. Checkout expiry only changes a purchase to `expired` and clears its checkout URL (`lib/billing/prepaid.js:196-212`, `511-516`); it does not expire a granted balance. | Verified for programmed credit expiry. Do not confuse checkout-session expiry with credit expiry. |
 | Case titles/notes remain in localStorage and do not expire; the in-app clear control preserves them (`privacy.html:42`). | Titles and notes are written/read at `script.js:1231-1244`, `4370-4387`; the clear confirmation explicitly says they are not deleted (`script.js:4419-4427`). | Verified. |
-| Pins/captures are client-side IndexedDB and age out after 90 days; screenshots have a ~2 MiB item cap and a soft 25 MiB target (`privacy.html:42`, `terms.html:59`). | Constants and size accounting: `script.js:827-840`; age cutoff and deletion/filter: `script.js:964-975`; startup restore calls `loadAll` on `DOMContentLoaded` (`script.js:979-1020`). Matching pure logic is `lib/pin-persistence.js:3-21`. | The 90-day deletion is lazy: it runs when the page loads, not at the instant an item reaches day 90. Old records can remain in browser storage until a later load or user clear, so “expire after 90 days” is not a guaranteed wall-clock purge. The item size checks the encoded screenshot string length; “about” is appropriate. The total is screenshot-string length plus metadata JSON length and only screenshots are evicted (`script.js:831-840`), so metadata alone can exceed the target as disclosed. |
+| Pins/captures are client-side IndexedDB and are removed on a page load after reaching 90 days; screenshots have a ~2 MiB item cap and a soft 25 MiB target (`privacy.html:42`, `terms.html:59`). | Constants and size accounting: `script.js:827-840`; age cutoff and deletion/filter: `script.js:964-975`; startup restore calls `loadAll` on `DOMContentLoaded` (`script.js:979-1020`). Matching pure logic is `lib/pin-persistence.js:3-21`. | The 90-day deletion is lazy: it runs when the page loads, not at the instant an item reaches day 90. Old records can remain in browser storage until a later load or user clear. The item size checks the encoded screenshot string length; “about” is appropriate. The total is screenshot-string length plus metadata JSON length and only screenshots are evicted (`script.js:831-840`), so metadata alone can exceed the target as disclosed. |
 | Search/results are not retained server-side for reuse (`privacy.html:39,41`). | The scan endpoint emits each result as an SSE response and ends that response (`lib/routes/scan.js:96-110, 280-313`); the handler contains no result persistence. The source-health map stores only source block counters/cooldown time (`lib/scan-scheduler.js:121-159`), not a username or scan result. | No server-side scan-result cache/persistence path was found in the scan route. The source-health cooldown is limited, aggregate in-process state, not reuse of an individual's search result. The SSE header is `Cache-Control: no-cache`, not `no-store` (`lib/routes/scan.js:106-110`), so intermediary cache behavior remains outside this code review. Separate browser-side web-search results are held in a JS `Map` (`script.js:1027, 4157-4168`) and cleared when starting a new scan (`script.js:5148-5154`); this is not server persistence. |
 | Paid capture does not save target/result/screenshot in PROBE's database; only credit use is recorded (`privacy.html:47`). | Paid capture performs the fetch and returns the result (`lib/routes/billing.js:590-630`); the credit ledger schema records guest, kind, credits, request/purchase/provider-event references and timestamp, not target/content (`migrations/billing/008-prepaid-credits.sql:35-43`). | Consistent for the prepaid credit ledger/schema reviewed. This does not cover provider-side retention or infrastructure logs. |
 | The duplicate-prevention fingerprint is temporary server memory (`privacy.html:47`). | `DuplicateGuard` retains an HMAC key in a `Map`, with five-minute success TTL, one-minute default post-fetch failure cooldown, lazy expiry on the next claim, and explicit release (`lib/credit-capture.js:255-284`); it is not written to DB/logs (same file, comment at 255-258). | Verified. “Next capture” means the next guard claim; an expired map entry can stay allocated until that claim or process restart. |
 | No automatic financial-ledger/invite-audit purge (`privacy.html:48`). | Legacy money rows are in `probe_billing.ledger` (`migrations/billing/001-private-ledger.sql:88-100`); prepaid entries and invite audit rows are in `migrations/billing/008-prepaid-credits.sql:35-43` and `migrations/billing/016-paid-beta-invites.sql:1-8`. `Store.scrubExpiredJobs` scrubs job content, prunes identity retention, clears expired pending recovery codes and hosted-checkout URLs (`lib/billing/store.js:477-526`); it does not purge those ledger/invite rows. | Verified: application scrub does not purge these records. There is no application operator retention-purge path in this code; “until an operator purges them” would require an out-of-band database action. Separate accounting/recovery check scripts delete only their own UUID-owned fixtures (`scripts/billing-accounting-check.js:49-60`, `scripts/billing-recovery-check.js:196-201`), not a retention purge. |
-| Historical pay-later job content is scrubbed after 7 days terminal / 90 days stuck (`privacy.html:50`). | The older jobs route returns 404 without a paid identity and 503 with one (`lib/routes/billing.js:225-226`). Terminal jobs use `finished_at < now - 7 days`; queued/leased/reconcile jobs use `created_at < now - 90 days` (`lib/billing/store.js:477-498`). The scrub sets content columns to NULL/scrubbed; it does not delete job rows. Server startup enables scheduled scrub when identity and DB are configured; first pass is after five minutes, then every 24 hours (`server.js:332-336`, `scripts/billing-scrub.js:32-45`). | Thresholds and current route behavior match. “Separately run scrub” is imprecise: the server schedules it automatically when configured. Delays remain possible when the service/scrub is off or fails; row deletion is not what this scrub does. |
+| Historical pay-later job content is scrubbed after 7 days terminal / 90 days stuck (`privacy.html:50`). | Legacy postpaid routes return 404 without a paid identity and 503 with one. Terminal jobs use `finished_at < now - 7 days`; queued/leased/reconcile jobs use `created_at < now - 90 days` (`lib/billing/store.js:477-498`). The scrub sets content columns to NULL/scrubbed; it does not delete job rows. Server startup enables scheduled scrub when identity and DB are configured; first pass is after five minutes, then every 24 hours (`server.js:332-336`, `scripts/billing-scrub.js:32-45`). | Thresholds and current route behavior match. Delays remain possible when the service/scrub is off or fails; row deletion is not what this scrub does. |
 | Recovery email, pending-address and link retention/removal (`privacy.html:49`, `terms.html:60`). | Verified addresses are stored as plaintext plus lookup hash with no expiry column (`migrations/billing/011-email-recovery.sql:1-15`); pending addresses expire after 72h (`migrations/billing/015-paid-identity-consent.sql:1-19`); links are 30 minutes (`lib/billing/email-recovery.js:31-32, 163-165, 197-199`). Pruning removes expired pending/tokens, used tokens after 7 days and rate rows after 2 days, on attach/request or scrub (`lib/billing/email-recovery.js:72-83`). Removal deletes verified, pending and token rows for the guest (`lib/billing/email-recovery.js:293-304`) and is available through the authenticated route (`lib/routes/billing.js:405-422`). | Pending/token pruning is opportunistic, not exact-at-expiry. The verified email has no timed expiry and remains until removed/replaced. Email is also used for verification/recovery/change/removal notices (`lib/routes/billing.js:303-340, 415-440`), all recovery/security-related; no marketing use is stated in `lib/billing/email-recovery.js:10-15`. The “by request” path is a support process, not an operator deletion route in code. Focused removal test: `test/email-recovery.test.js:326-352`; it asserts only recovery rows are deleted and the 17-credit account survives. |
 | Billing session cookie lasts 30 days (`privacy.html:51`). | `Max-Age=2592000` seconds is set in `lib/routes/billing.js:48-50`. | Verified as the browser cookie lifetime; this is not a billing-record retention duration. |
 | Suppression stores keyed hashes, not usernames (`privacy.html:54`). | The configured list is parsed from environment or `SUPPRESSION_FILE`; hashes use HMAC (`lib/suppression.js:5-32`), and list refresh is file-mtime based (`lib/suppression.js:43-61`). | No expiry/purge mechanism is defined in this code; the configured hashes persist until the operator changes/removes configuration or file entries. |
@@ -225,20 +232,21 @@ sessions and refuses anything else.
 
 ## Route gating (code-enforced)
 
-Each paid route belongs to one surface and returns `503` before
-origin, session or body handling when that surface is disabled, so
-a prepaid-only deployment never exposes postpaid handlers:
+Without a paid identity, paid routes return `404`. With an identity,
+legacy postpaid routes return `503` before origin, session or body
+handling regardless of switches. Prepaid and shared routes retain
+their separate gates:
 
 | Surface | Routes | Gate |
 |---|---|---|
-| Postpaid | `setup`, `replacement`, `recovery`, `resume`, `revoke`, `cap`, `jobs` | `503 paid_disabled` unless postpaid is enabled |
-| Prepaid | `pack`, `capture`, `recovery-email` and its `request`/`redeem`/`remove` routes | `503 prepaid_disabled` unless prepaid is enabled |
-| Shared | `session`, `status`, `recovery-code`, `restore-session` | `503` when both surfaces are disabled |
-| Public | `GET config` | Always readable on staging; reports both surfaces |
+| Postpaid | `setup`, `replacement`, `recovery`, `resume`, `revoke`, `cap`, `jobs` | `503 paid_disabled` regardless of postpaid or prepaid switches |
+| Prepaid | `pack`, `capture`, `recovery-email` and its `request`/`redeem`/`remove` routes | `503 prepaid_disabled` unless prepaid is enabled; authenticated email removal remains available |
+| Shared | `session`, `status`, `recovery-code`, `recovery-code/confirm`, `restore-session` | `503` when both surfaces are disabled |
+| Public | `GET config` | Readable with a paid identity; reports postpaid disabled and the prepaid configuration |
 | Webhook | `POST webhook` | Signed events only; see below |
 
-Consent routes reject a missing `termsHash` explicitly; it must
-never compare equal to an absent configured hash.
+The inactive postpaid consent handlers reject a missing `termsHash`;
+their routes currently return `503` before reaching those handlers.
 
 Webhook events are classified only after signature verification.
 Prepaid events (pack completion or expiry, `charge.refunded`,
@@ -433,8 +441,8 @@ staging and redeploy or restart as the platform requires. Then:
   refund cap-exceeded purchases and remove credits on refund or
   dispute. Do not delete the webhook endpoint or rotate its
   secret until in-flight purchases have settled.
-- Postpaid routes and identifiable postpaid webhook events remain
-  gated off unless postpaid is separately enabled.
+- Postpaid routes remain unavailable regardless of switches. Identifiable
+  postpaid webhook events remain gated unless postpaid is separately enabled.
 - Balances are preserved in the ledger; rollback does not erase
   credits, debt or consent records. While both surfaces are off,
   shared session/status routes also return `503`, so users cannot

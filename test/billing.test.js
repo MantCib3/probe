@@ -204,7 +204,7 @@ test('paid expansion IDs resolve only to their approved catalog targets and rate
   assert.equal(loaded.enabled, true);
   assert.equal(loaded.rates.length, 22);
 });
-test('recovery routes require the owning cookie, same origin, CSRF and explicit current consent; settlement and resume are separate actions', async t => {
+test('legacy recovery routes remain disabled regardless of session and consent', async t => {
   const token = 'r'.repeat(43);
   const owner = { ...guest(), state: 'action_required', csrf_hash: hash(csrfFor(token)) };
   const recoverySetup = { id: randomUUID(), guest_id: owner.id,
@@ -233,22 +233,20 @@ test('recovery routes require the owning cookie, same origin, CSRF and explicit 
     cookie: `${COOKIE}=${token}`, 'x-probe-csrf': csrfFor(token) };
   const body = { consent: true, consentVersion: CONSENT_VERSION, termsHash: config.termsHash, settleDebt: true };
   for (const endpoint of ['recovery','resume','replacement']) {
-    assert.equal((await request(endpoint, { method: 'GET', headers })).status, 405);
-    assert.equal((await request(endpoint, { method: 'POST', headers: { ...headers, cookie: '' }, body })).status, 401);
-    assert.equal((await request(endpoint, { method: 'POST', headers: { ...headers, origin: 'https://foreign.test' }, body })).status, 403);
-    assert.equal((await request(endpoint, { method: 'POST', headers: { ...headers, 'x-probe-csrf': '' }, body })).status, 403);
-    assert.equal((await request(endpoint, { method: 'POST', headers, body: { ...body, consent: false } })).status, 403);
-    assert.equal((await request(endpoint, { method: 'POST', headers, body: { ...body, termsHash: 'b'.repeat(64) } })).status, 403);
+    assert.equal((await request(endpoint, { method: 'GET', headers })).status, 503);
+    assert.equal((await request(endpoint, { method: 'POST', headers: { ...headers, cookie: '' }, body })).status, 503);
+    assert.equal((await request(endpoint, { method: 'POST', headers: { ...headers, origin: 'https://foreign.test' }, body })).status, 503);
+    assert.equal((await request(endpoint, { method: 'POST', headers: { ...headers, 'x-probe-csrf': '' }, body })).status, 503);
+    assert.equal((await request(endpoint, { method: 'POST', headers, body: { ...body, consent: false } })).status, 503);
+    assert.equal((await request(endpoint, { method: 'POST', headers, body: { ...body, termsHash: 'b'.repeat(64) } })).status, 503);
   }
-  assert.equal((await request('recovery', { method: 'POST', headers, body: { ...body, settleDebt: false } })).status, 403);
+  assert.equal((await request('recovery', { method: 'POST', headers, body: { ...body, settleDebt: false } })).status, 503);
   const recovery = await request('recovery', { method: 'POST', headers, body });
-  assert.equal(recovery.status, 200);
-  assert.equal(recovery.body.url, 'https://checkout.stripe.com/c/pay/fixture#intact');
-  assert.equal(recovery.body.authorized, false);
-  assert.equal(prepared, 1);
+  assert.equal(recovery.status, 503);
+  assert.equal(prepared, 0);
   assert.equal(resumed, 0);
-  assert.equal((await request('resume', { method: 'POST', headers, body })).status, 200);
-  assert.equal(resumed, 1);
+  assert.equal((await request('resume', { method: 'POST', headers, body })).status, 503);
+  assert.equal(resumed, 0);
 });
 test('real rate parser requires explicit gates, measured per-source USD rates, private storage and test keys', t => {
   const directory = path.join(__dirname, '..', 'billing-private', `fixture-${randomUUID()}`);
@@ -416,21 +414,22 @@ test('forged sessions, missing CSRF, cross-origin and cross-site requests fail c
   const owner = { ...guest(), csrf_hash: hash(csrfFor(token)) };
   let changes = 0;
   const store = { async authenticate(value) { return value === hash(token) ? owner : null; },
-    async revoke() { changes++; }, async status(id) { assert.equal(id, owner.id); return { state: 'active', jobs: [], usage: [] }; } };
+    async setRecoveryCode() { changes++; }, async status(id) { assert.equal(id, owner.id); return { state: 'active', jobs: [], usage: [] }; } };
   const request = await fixtureServer(t, createBillingHandler({ config, store, stripe: {} }));
   const headers = { origin: config.origin, cookie: `${COOKIE}=${token}`, 'content-type': 'application/json',
     'x-probe-csrf': csrfFor(token) };
   assert.equal((await request('status')).status, 401);
   assert.equal((await request('status', { headers: { cookie: `${COOKIE}=${'x'.repeat(43)}` } })).status, 401);
-  assert.equal((await request('revoke', { method: 'POST', headers: { ...headers, 'x-probe-csrf': '' }, body: {} })).status, 403);
-  assert.equal((await request('revoke', { method: 'POST', headers: { ...headers, origin: 'https://evil.test' }, body: {} })).status, 403);
-  assert.equal((await request('revoke', { method: 'POST', headers: { ...headers, 'sec-fetch-site': 'cross-site' }, body: {} })).status, 403);
+  const body = { replaceRecoveryCode: true };
+  assert.equal((await request('recovery-code', { method: 'POST', headers: { ...headers, 'x-probe-csrf': '' }, body })).status, 403);
+  assert.equal((await request('recovery-code', { method: 'POST', headers: { ...headers, origin: 'https://evil.test' }, body })).status, 403);
+  assert.equal((await request('recovery-code', { method: 'POST', headers: { ...headers, 'sec-fetch-site': 'cross-site' }, body })).status, 403);
   assert.equal((await request('status', { headers: { cookie: headers.cookie } })).status, 200);
-  assert.equal((await request('revoke', { method: 'POST', headers, body: {} })).status, 200);
+  assert.equal((await request('recovery-code', { method: 'POST', headers, body })).status, 200);
   assert.equal(changes, 1);
   assert.equal((await request('session', { method: 'POST', headers: { ...headers, cookie: `${COOKIE}=${'x'.repeat(43)}` }, body: {} })).status, 401);
 });
-test('setup requires explicit current consent and does not authorize through a return URL', async t => {
+test('legacy setup stays disabled regardless of consent', async t => {
   const token = 'c'.repeat(43);
   const owner = { ...guest(), csrf_hash: hash(csrfFor(token)) };
   let setupCalls = 0;
@@ -438,9 +437,9 @@ test('setup requires explicit current consent and does not authorize through a r
   const request = await fixtureServer(t, createBillingHandler({ config, store, stripe: {} }));
   const headers = { origin: config.origin, cookie: `${COOKIE}=${token}`, 'content-type': 'application/json', 'x-probe-csrf': csrfFor(token) };
   for (const body of [{}, { consent: true }, { consent: true, consentVersion: CONSENT_VERSION, termsHash: 'wrong' }]) {
-    assert.equal((await request('setup', { method: 'POST', headers, body })).status, 403);
+    assert.equal((await request('setup', { method: 'POST', headers, body })).status, 503);
   }
-  assert.equal((await request('setup', { headers })).status, 405);
+  assert.equal((await request('setup', { headers })).status, 503);
   assert.equal(setupCalls, 0);
 });
 test('hosted setup creation uses durable ownership metadata and distinct idempotency keys', async () => {

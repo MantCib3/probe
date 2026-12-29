@@ -79,7 +79,7 @@ test('terms route serves the prepaid terms and refund policy', () => {
   for (const phrase of ['disabled by default', 'invite-only beta', 'Stripe test mode',
     'no automated change-of-mind refund window', 'Admission off:', 'Checkout off:',
     'Capture off:', 'Hard-source service off:', 'operator reconciliation',
-    'expire after 90 days', 'device and browser profile may see them',
+    'removed on a page load after they reach 90 days', 'device and browser profile may see them',
     'Stripe may retain identity and payment records', 'pseudonymous references, consent and a credit ledger',
     'store it only to restore access to your balance']) {
     assert.ok(String(response.body).includes(phrase), phrase);
