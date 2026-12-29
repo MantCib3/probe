@@ -8,7 +8,7 @@ const vm = require('node:vm');
 const metadata = require('../profile-metadata');
 
 const source = fs.readFileSync(path.join(__dirname, '..', 'script.js'), 'utf8');
-const start = source.indexOf('function attachProfileAvatar(');
+const start = source.indexOf('function captureMetadataHtml(');
 const end = source.indexOf('\n/* ── Card creation', start);
 assert.ok(start >= 0 && end > start);
 
