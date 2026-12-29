@@ -106,6 +106,25 @@ test('recursive discoveries use captured fields and exact safe profile paths onl
   assert.deepEqual(expansion.discoveries(hostile, sites), []);
 });
 
+test('fetched-body former handles retain source attribution in recursive leads', () => {
+  const former = {
+    ...result,
+    username: 'seed-handle',
+    clues: [{
+      kind: 'former_username',
+      target: { handle: 'seed-handle', sourceId: 'fixture' },
+      payload: { formerHandle: 'old-handle', sourceName: 'Fixture Source',
+        fieldPath: 'profile.previousUsername' },
+      provenance: { sourceUrl: 'https://origin.test/seed', observedAt: stamp,
+        extractionMethod: 'profile_body:profile.previousUsername' },
+    }],
+  };
+  const lead = expansion.discoveries(former, sites)[0];
+  assert.equal(lead.value, 'old-handle');
+  assert.equal(lead.label, 'Former handle shown by Fixture Source for @seed-handle');
+  assert.equal(lead.provenance.sourceUrl, former.clues[0].provenance.sourceUrl);
+});
+
 test('recursive bio discovery accepts at most 1000 characters and rejects unsafe text', () => {
   const suffix = ' @longbio https://example.test/long-link';
   const bio = 'a'.repeat(1000 - suffix.length) + suffix;

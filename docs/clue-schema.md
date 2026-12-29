@@ -29,7 +29,7 @@ Staging-only public account and SSH-key kinds additionally require provenance
 
 | Kind | Payload | Promotion eligibility |
 |---|---|---|
-| `former_username` | `formerHandle`, `proofLevel`, optional nonnegative integer `renameCount`; PLC clues additionally carry `did`, `firstSeen`, `superseded`, optional `firstCid`/`supersededCid`, and `caveat` | F1–F4 and `validFrom` or `validTo`; `count_only`, `redirect_only`, `snippet_only` are insufficient |
+| `former_username` | `formerHandle`, `proofLevel`; fetched-profile clues additionally carry `sourceName`, `fieldPath`, `profileUrl`, optional source-provided `firstSeen`, `superseded`, or `changedAt`, and a caveat; PLC clues additionally carry `did`, `firstSeen`, `superseded`, optional `firstCid`/`supersededCid` | F1–F4 and `validFrom` or `validTo`; `count_only`, `redirect_only`, `snippet_only` are insufficient |
 | `account_state` | `state`, `marker` | Marker required; deleted/reassigned never rewrite a verdict |
 | `activity_trace` | `activity`, optional `authorMarker`, ISO `timestamp`, HTTPS `corroborationUrl` | `authored` with all three optionals and corroboration URL distinct from source URL; `mentioned`/`quoted` are not authorship |
 | `handle_lead` | `leadHandle` | Human vetting only; fork candidate |
@@ -41,6 +41,13 @@ Staging-only public account and SSH-key kinds additionally require provenance
 | `indexed_authored`, `indexed_mention` | Result URL, source, tier, coverage, label, optional excerpt and timestamp | Human vetting only; excerpts are incomplete |
 | `public_account_claim` | `service`, HTTPS `linkUrl`, optional `linkedHandle`, `assertion: "self_asserted"` | Human vetting only; a source's public claim, not identity proof |
 | `ssh_key_match` | public SHA-256 `fingerprint`, `peerHandle`, `peerSourceId`, HTTPS `peerUrl` | Human vetting only; matching published keys are not proof of control or person identity |
+
+Fetched-profile former handles are extracted only from explicitly labeled
+JSON account fields after matching the account identity in that same response.
+At most ten distinct names are retained per source, excluding the current
+handle and case-insensitive duplicates. These clues use `snippet_only`, carry
+`verdictContribution: "none"`, and are never proof that the current holder is
+the same person.
 
 The archive and index clue kinds carry `verdictContribution: "none"`. The staging archive
 lookup requests at most 20 Wayback CDX rows in one request for a selected pin;

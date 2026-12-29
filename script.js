@@ -4750,13 +4750,17 @@ function formerHandleCluesHtml(result) {
     const p = clue?.payload;
     const firstSeen = p?.firstSeen || clue?.provenance?.validFrom;
     const superseded = p?.superseded || clue?.provenance?.validTo;
+    const changedAt = p?.changedAt;
     if (clue?.kind !== 'former_username' || !p ||
         typeof p.formerHandle !== 'string' || !/^[A-Za-z0-9._-]{1,50}$/.test(p.formerHandle)) return [];
-    const dateRange = typeof firstSeen === 'string' && typeof superseded === 'string' &&
-      /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$/.test(firstSeen) &&
-      /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$/.test(superseded) && firstSeen <= superseded
-      ? ` (${escHtml(firstSeen.slice(0, 10))}–${escHtml(superseded.slice(0, 10))})` : '';
-    return [`<span>Former handle: ${escHtml(p.formerHandle)}${dateRange}</span>`];
+    const validDate = value => typeof value === 'string' && /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$/.test(value);
+    const dateNote = validDate(firstSeen) && validDate(superseded) && firstSeen <= superseded
+      ? ` (${escHtml(firstSeen.slice(0, 10))}–${escHtml(superseded.slice(0, 10))})`
+      : validDate(changedAt) ? ` (changed ${escHtml(changedAt.slice(0, 10))})`
+        : validDate(firstSeen) ? ` (first shown ${escHtml(firstSeen.slice(0, 10))})`
+          : validDate(superseded) ? ` (superseded ${escHtml(superseded.slice(0, 10))})` : ' (undated)';
+    const source = p.sourceName || clue?.target?.sourceId || 'Source';
+    return [`<span>Former handle shown by ${escHtml(source)}: ${escHtml(p.formerHandle)}${dateNote}. The source records this account previously used this name; it may now belong to someone else — lead only, not identity proof.</span>`];
   });
   return clues.join('');
 }
