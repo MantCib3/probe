@@ -50,9 +50,13 @@ test('saved checkout URLs are revalidated in both Stripe modes for every checkou
   }
 });
 
-async function fixtureServer(t, handler) {
+async function fixtureServer(t, handler, clientErrors) {
   const server = http.createServer((req, res) =>
     void handler(new URL(req.url, 'http://localhost').pathname, req, res));
+  if (clientErrors) server.on('clientError', (error, socket) => {
+    clientErrors.push(error.code);
+    socket.end('HTTP/1.1 400 Bad Request\r\nConnection: close\r\n\r\n');
+  });
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
   t.after(() => new Promise(resolve => server.close(resolve)));
   const port = server.address().port;
@@ -68,9 +72,25 @@ async function fixtureServer(t, handler) {
         body: JSON.parse(Buffer.concat(chunks).toString()) }));
     });
     req.on('error', reject);
-    req.end(JSON.stringify(body));
+    req.end(method === 'GET' ? undefined : JSON.stringify(body));
   });
 }
+
+test('fixture sends a bodyless GET without corrupting the next request', async t => {
+  const clientErrors = [];
+  const request = await fixtureServer(t, (pathname, req, res) => {
+    const chunks = [];
+    req.on('data', chunk => chunks.push(chunk));
+    req.on('end', () => {
+      res.writeHead(200, { 'content-type': 'application/json' });
+      res.end(JSON.stringify({ method: req.method, body: Buffer.concat(chunks).toString() }));
+    });
+  }, clientErrors);
+  assert.deepEqual((await request('/api/paid/status', {}, 'GET')).body, { method: 'GET', body: '' });
+  assert.deepEqual((await request('/api/paid/pack', { consent: true })).body,
+    { method: 'POST', body: '{"consent":true}' });
+  assert.deepEqual(clientErrors, []);
+});
 
 test('mock disable and rollback deny paid operations until re-enabled', async t => {
   const guest = { id: randomUUID(), currency: 'usd', csrf_hash: hash(csrfFor(TEST_TOKEN)),
