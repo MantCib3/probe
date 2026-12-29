@@ -9,7 +9,9 @@ const http = require('http');
 const path = require('path');
 const { URL } = require('url');
 const { handleFreeCapture } = require('./lib/routes/free-capture');
-const { SITES, PORT, LAB_RUNTIME_FINGERPRINT, IS_PRODUCTION, getCataloguedCount, getScanSites } = require('./lib/config');
+const { SITES, PORT, LAB_RUNTIME_FINGERPRINT, IS_PRODUCTION, getCataloguedCount, getScanSites,
+  isStagingDeployment } = require('./lib/config');
+const { captureEmptyReason, withArchiveTrace } = require('./lib/capture-honesty');
 const { isEngineSource, resolveEngineSites } = require('./lib/scan-waves');
 const { isPrivateHost } = require('./lib/net-guard');
 const {
@@ -187,7 +189,11 @@ const server = http.createServer((req, res) => {
       handleFreeCapture(req, res).catch(() => {
         if (!res.writableEnded && !res.destroyed) {
           res.writeHead(500, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
-          res.end(JSON.stringify({ ok: false, error: 'capture_failed' }));
+          const failure = { ok: false, error: 'capture_failed' };
+          res.end(JSON.stringify(isStagingDeployment()
+            ? withArchiveTrace({ ...failure, captureEmptyReason: captureEmptyReason({
+              captureAttempt: { attempted: false, reason: 'capture_failed' },
+            }) }) : failure));
         }
       });
     } else if (pathname === '/api/link-graph') {

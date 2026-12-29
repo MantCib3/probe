@@ -31,7 +31,7 @@ test('historical capture cards keep archive provenance while former handles stay
   vm.runInContext(between(script, 'const HISTORICAL_LIVE_STATE', '\nasync function lookupArchiveClues'), context);
   vm.runInContext('renderArchiveClues()', context);
   assert.match(elements.npArchiveList.innerHTML, /<strong>Capture date: 2021-01-01 · Wayback CDX<\/strong>/);
-  assert.match(elements.npIndexedList.innerHTML, /<strong>Index date: unknown · Example<\/strong>/);
+  assert.match(elements.npIndexedList.innerHTML, /<strong>Source-reported result date: unknown · Example<\/strong>/);
   for (const html of [elements.npArchiveList.innerHTML, elements.npIndexedList.innerHTML]) {
     assert.match(html, /Live state not rechecked for this historical clue\./);
     assert.match(html, /lookup observed:/);
@@ -50,7 +50,7 @@ test('historical capture cards keep archive provenance while former handles stay
   assert.match(script, /deleted\s*:\s*'SOURCE REPORTED DELETED\/SUSPENDED'/);
   assert.match(script, /not proof of deletion/);
   const markdown = between(script, 'function exportMarkdown(', '\nfunction exportAllImages(');
-  for (const label of ['Capture date:', 'Index date:', 'Post date:', 'lookup observed', 'epistemic state',
+  for (const label of ['Capture date:', 'Source-reported result date:', 'Post date:', 'lookup observed', 'epistemic state',
     'coverage', 'HISTORICAL_LIVE_STATE', 'HISTORICAL_HOLDER_WARNING', 'historicalOriginNotice']) {
     assert.ok(markdown.includes(label), `missing historical export field: ${label}`);
   }

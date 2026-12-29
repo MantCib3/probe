@@ -6,9 +6,15 @@ const https = require('node:https');
 const { EventEmitter } = require('node:events');
 const fs = require('node:fs');
 const vm = require('node:vm');
+const path = require('node:path');
 const { indexedTarget, createIndexedSearch, requestIndex, MAX_BYTES, HOST_LIMIT } = require('../lib/indexed-search');
 const { extractBingEntries, isUpstreamFailureBody, handleDorkSearch, handleSelectedIndexedSearch } = require('../lib/routes/dork-search');
 const { verdictProjection } = require('../lib/evidence-envelope');
+const root = path.join(__dirname, '..');
+const analystCore = fs.readFileSync(path.join(root, 'client', 'analyst-core.js'), 'utf8');
+const utility = fs.readFileSync(path.join(root, 'client', 'util.js'), 'utf8');
+const captureHonesty = fs.readFileSync(path.join(root, 'lib', 'capture-honesty.js'), 'utf8');
+const tracePresentation = fs.readFileSync(path.join(root, 'lib', 'trace-presentation.js'), 'utf8');
 
 const xParams = { target: 'Alice', sourceId: 'X (Twitter)', site: 'x.com',
   profileUrl: 'https://x.com/Alice', pinStatus: 'found' };
@@ -237,13 +243,22 @@ test('UI requires a matching Found pin, one request, and retains only local pin 
   const pin = { localId: 'p', status: 'found', name: 'X (Twitter)', username: 'Alice', url: xParams.profileUrl };
   let calls = 0, stored = 0;
   const context = vm.createContext({ URL, URLSearchParams, AbortSignal, JSON,
-    $: id => elements[id], pinnedItems: [pin], sanitiseTraceClues: value => value,
-    pinStore: { putPin: async () => { stored++; } }, renderArchiveClues() {},
+    $: id => elements[id], pinnedItems: [pin], results: [], sanitiseTraceClues: value => value,
+    pinStore: { putPin: async () => { stored++; } }, renderArchiveClues() {}, updateNotepad() {},
     acquireTurnstileToken: async () => 'valid',
     fetch: async (url, options) => { calls++; assert.equal(new URL(url, 'https://probe.test').searchParams.get('mode'), 'selected-indexed');
       assert.equal(options.method, 'POST');
       assert.equal(JSON.parse(options.body).site, 'x.com');
       return { ok: true, json: async () => ({ ok: true, site: 'x.com', clues: [] }) }; } });
+  const supportStart = analystCore.indexOf('function safeCaseUrl(');
+  const supportEnd = analystCore.indexOf('\nfunction exportResult(', supportStart);
+  assert.ok(supportStart >= 0 && supportEnd > supportStart);
+  const traceCheckStart = source.indexOf('function recordTraceCheck(');
+  const traceCheckEnd = source.indexOf('\nfunction togglePin(', traceCheckStart);
+  assert.ok(traceCheckStart >= 0 && traceCheckEnd > traceCheckStart);
+  vm.runInContext(utility + '\n' + captureHonesty + '\n' + tracePresentation + '\n' +
+    analystCore.slice(supportStart, supportEnd) + '\n' +
+    source.slice(traceCheckStart, traceCheckEnd), context);
   vm.runInContext(source.slice(start, end), context);
   pin.status = 'unknown';
   await vm.runInContext('lookupSelectedIndexedTraces()', context);

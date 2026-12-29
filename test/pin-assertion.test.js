@@ -11,6 +11,8 @@ const util = fs.readFileSync(path.join(__dirname, '..', 'client', 'util.js'), 'u
 const profileFields = fs.readFileSync(path.join(__dirname, '..', 'client', 'profile-fields.js'), 'utf8');
 const profileModel = fs.readFileSync(path.join(__dirname, '..', 'client', 'profile-model.js'), 'utf8');
 const analystCore = fs.readFileSync(path.join(__dirname, '..', 'client', 'analyst-core.js'), 'utf8');
+const captureHonesty = fs.readFileSync(path.join(__dirname, '..', 'lib', 'capture-honesty.js'), 'utf8');
+const tracePresentation = fs.readFileSync(path.join(__dirname, '..', 'lib', 'trace-presentation.js'), 'utf8');
 const script = util + '\n' + profileFields + '\n' + profileModel + '\n' +
   fs.readFileSync(path.join(__dirname, '..', 'script.js'), 'utf8');
 function between(start, end, source = script) {
@@ -71,6 +73,11 @@ function pinContext() {
   vm.runInContext(between('function setPaidRecoveryCodeConfigured(', '\nfunction revealPaidPanelIfEnabled('), context);
   vm.runInContext(between('function httpsUrl(', '\nfunction isPrivateProfileHost('), context);
   vm.runInContext(profileFields + '\n' + profileModel, context);
+  vm.runInContext(captureHonesty + '\n' + tracePresentation + '\n' + functionSlice('safeCaseUrl') +
+    '\n' + analystCore.slice(analystCore.indexOf('function safeTraceUrl('),
+      analystCore.indexOf('\nfunction exportResult(', analystCore.indexOf('function safeTraceUrl('))) +
+    '\n' + functionSlice('traceItemHtml') + '\n' + functionSlice('captureHonestyHtml') +
+    '\n' + functionSlice('captureHonestyText'), context);
   vm.runInContext(between('function isPrivateProfileHost(', '\nfunction compactCount('), context);
   context.buildLinkMatchers([{ name: 'Example', url: 'https://example.test/{}' }]);
   vm.runInContext(between('function pinIdentityKey(', '\nfunction samePinIdentity('), context);

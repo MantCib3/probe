@@ -2789,7 +2789,7 @@ function sanitiseTraceClues(value, pinUrl) {
         validFrom: timestamp, validTo: null },
       }];
     }
-    const resultUrl = safeTraceUrl(p.url);
+    const resultUrl = safeTraceUrl(p.url) ? p.url : null;
     const hasIndexedTier = clue.tier != null || clue.acquisitionClass != null;
     if (hasIndexedTier && (clue.tier !== 'B' || clue.acquisitionClass !== 'indexed')) return [];
     const indexedSource = ['Instagram', 'X', 'Reddit'].includes(p.source);
@@ -2798,6 +2798,7 @@ function sanitiseTraceClues(value, pinUrl) {
       /results returned; (?:index total \d+|denominator unknown); public\/indexed only, never all/.test(p.coverage)
       ? stripControls(p.coverage, 180) : null;
     if (clue.epistemicState !== 'extracted' || !resultUrl || !indexedSource || !validTier ||
+        (p.originalUrl && (safeTraceUrl(p.originalUrl) !== p.originalUrl || pinUrl && p.originalUrl !== pinUrl)) ||
         !coverage || cleanProvenance.extractionMethod !== 'public_index' ||
         (p.timestamp != null && !isIsoTimestamp(p.timestamp))) return [];
     return [{
@@ -2805,17 +2806,59 @@ function sanitiseTraceClues(value, pinUrl) {
       vettingState: 'unvetted', verdictContribution: 'none', target,
       ...(hasIndexedTier ? { tier: 'B', acquisitionClass: 'indexed' } : {}),
       payload: { url: resultUrl, source: p.source, tier: p.tier,
+        ...(typeof p.engine === 'string' && ['bing', 'google', 'ddg', 'duckduckgo', 'yandex', 'yahoo', 'brave'].includes(p.engine.toLowerCase()) ? { engine: p.engine.toLowerCase() } : {}),
+        ...(p.originalUrl ? { originalUrl: p.originalUrl } : {}),
+        ...(isIsoTimestamp(p.captureDate) ? { captureDate: new Date(p.captureDate).toISOString() } : {}),
         label: `index-only, incomplete — ${p.tier === 'explicit_author' ? 'explicit author attribution' : 'mention'}; excerpt, not full text`,
         coverage, ...(p.timestamp ? { timestamp: new Date(p.timestamp).toISOString() } : {}),
         ...(typeof p.excerpt === 'string' ? { excerpt: stripControls(p.excerpt, 280) } : {}) },
       provenance: { ...cleanProvenance, extractionMethod: 'public_index',
         evidenceHash: null, classifierVersion: null, catalogueHash: null, validFrom: null, validTo: null },
     }];
+  }).map(clue => {
+    if (typeof TracePresentation !== 'undefined') {
+      clue.payload.presentation = TracePresentation.traceFields(clue, pinUrl);
+    }
+    return clue;
   });
 }
 
 function sanitiseArchiveClues(value, pinUrl) {
   return sanitiseTraceClues(value, pinUrl).filter(clue => clue.kind === 'archived_snapshot');
+}
+
+function captureHonestyFields(result) {
+  if (typeof CaptureHonesty === 'undefined' || typeof TracePresentation === 'undefined' ||
+      !(typeof captureHonestyEnabled !== 'undefined' && captureHonestyEnabled ||
+        result.captureEmptyReason || result.archiveTrace || result.archiveClues?.length || result.traceClues?.length)) return {};
+  const reason = CaptureHonesty.captureEmptyReason(result);
+  const rawHandle = result.indexedHandle || result.username || result.archiveTrace?.handle;
+  const handle = typeof rawHandle === 'string' ? rawHandle : '';
+  const storedClues = Array.isArray(result.archiveTrace?.clues) ? result.archiveTrace.clues.slice(0, 40) : [];
+  const candidates = [
+    ...sanitiseTraceClues(result.archiveClues, result.url),
+    ...sanitiseTraceClues(result.traceClues, result.url),
+    ...sanitiseTraceClues(storedClues.slice(0, 20), result.url),
+    ...sanitiseTraceClues(storedClues.slice(20), result.url),
+  ].filter(clue => clue.kind === 'archived_snapshot' ||
+      (clue.target.handle.toLowerCase() === handle.toLowerCase() &&
+        (!clue.payload.originalUrl || clue.payload.originalUrl === result.url)));
+  const clues = [...new Map(candidates.map(clue => [clue.id, clue])).values()];
+  const items = clues.map(clue => TracePresentation.traceFields(clue, result.url));
+  const checks = (Array.isArray(result.archiveTrace?.checks) ? result.archiveTrace.checks : [])
+    .slice(0, 20).flatMap(check => {
+      if (!['Wayback CDX', 'google', 'bing', 'ddg', 'duckduckgo', 'brave', 'yahoo', 'yandex'].includes(check?.source) ||
+          !['complete', 'unavailable'].includes(check.status) || !isIsoTimestamp(check.queryDate)) return [];
+      return [{ source: check.source, status: check.status, queryDate: new Date(check.queryDate).toISOString() }];
+    });
+  const message = TracePresentation.traceCheckMessage(checks, items.length > 0);
+  return { ...(reason ? { captureEmptyReason: reason } : {}),
+    archiveTrace: { items, checks, message,
+      clues: clues.map(clue => {
+        const { presentation, ...payload } = clue.payload;
+        return { ...clue, payload };
+      }),
+      handle: /^[A-Za-z0-9._-]{1,50}$/.test(handle) ? handle : '' } };
 }
 
 function exportResult(result) {
@@ -2834,12 +2877,14 @@ function exportResult(result) {
   if (typeof result.confidence === 'number') {
     out.confidenceKind = 'uncalibrated_evidence_strength_bucket';
   }
-  out.url = typeof result.url === 'string' && safeCaseUrl(result.url) !== '#' ? stripControls(result.url, 2000) : null;
+  out.url = typeof result.url === 'string' && safeCaseUrl(result.url) !== '#' ? stripControls(result.url, 2048) : null;
   const archiveClues = typeof sanitiseArchiveClues === 'function' ? sanitiseArchiveClues(result.archiveClues, out.url) : [];
   if (archiveClues.length) out.archiveClues = archiveClues;
-  const traceClues = typeof sanitiseTraceClues === 'function' ? sanitiseTraceClues(result.traceClues) : [];
+  const traceClues = typeof sanitiseTraceClues === 'function' ? sanitiseTraceClues(result.traceClues, out.url) : [];
   if (traceClues.length) out.traceClues = traceClues;
+  if (typeof result.indexedHandle === 'string' && /^[A-Za-z0-9._-]{1,50}$/.test(result.indexedHandle)) out.indexedHandle = result.indexedHandle;
   out.profile = exportProfile(result.profile);
+  Object.assign(out, captureHonestyFields(result));
   const authoredActivity = typeof sanitiseAuthoredActivity === 'function'
     ? sanitiseAuthoredActivity(result.authoredActivity, result) : null;
   if (authoredActivity) out.authoredActivity = authoredActivity;
@@ -2909,6 +2954,7 @@ function exportResult(result) {
 function exportCapture(capture, url) {
   if (!capture || typeof capture !== 'object') return null;
   const metadata = capture.metadata && typeof capture.metadata === 'object' ? exportMetadata(capture.metadata) : {};
+  const pin = typeof pinnedItems !== 'undefined' ? pinnedItems.find(item => item.url === url) : null;
   const captureTime = typeof capture.capturedAt === 'number' && Number.isFinite(capture.capturedAt)
     ? capture.capturedAt
     : (typeof capture.capturedAt === 'string' && isIsoTimestamp(capture.capturedAt)
@@ -2921,6 +2967,7 @@ function exportCapture(capture, url) {
     capturedAt: captureTime,
     mimeType: safeImageMime(capture.mimeType),
     metadata,
+    ...captureHonestyFields(pin || { ...capture, url }),
     screenshotOmitted: true,
   };
 }
@@ -3119,6 +3166,7 @@ function parseCaseBundle(text) {
         : (isIsoTimestamp(capture.capturedAt) ? Date.parse(capture.capturedAt) : null),
       mimeType: typeof capture.mimeType === 'string' ? safeImageMime(capture.mimeType) : null,
       metadata: exportMetadata(capture.metadata),
+      ...captureHonestyFields(capture),
       screenshotOmitted: true,
     })),
     notes: 'Screenshots are omitted from case bundles.',

@@ -10,7 +10,10 @@ const vm = require('node:vm');
 const profileFields = fs.readFileSync(path.join(__dirname, '..', 'client', 'profile-fields.js'), 'utf8');
 const profileModel = fs.readFileSync(path.join(__dirname, '..', 'client', 'profile-model.js'), 'utf8');
 const analystCore = fs.readFileSync(path.join(__dirname, '..', 'client', 'analyst-core.js'), 'utf8');
-const script = fs.readFileSync(path.join(__dirname, '..', 'client', 'util.js'), 'utf8') + '\n' +
+const util = fs.readFileSync(path.join(__dirname, '..', 'client', 'util.js'), 'utf8');
+const captureHonesty = fs.readFileSync(path.join(__dirname, '..', 'lib', 'capture-honesty.js'), 'utf8');
+const tracePresentation = fs.readFileSync(path.join(__dirname, '..', 'lib', 'trace-presentation.js'), 'utf8');
+const script = util + '\n' +
   profileFields + '\n' + profileModel + '\n' +
   '\n' + fs.readFileSync(path.join(__dirname, '..', 'script.js'), 'utf8');
 
@@ -54,8 +57,16 @@ function makeContext(extra = {}) {
     CASE_BUNDLE_MAX_DEPTH: 8, CASE_BUNDLE_MAX_NODES: 10000,
     ...extra,
   });
+  vm.runInContext(util + '\n' + captureHonesty + '\n' + tracePresentation, context);
   vm.runInContext(profileFields, context);
   vm.runInContext(between('const STATUS_EVIDENCE_NOTE', '\nfunction pushCaseEvent('), context);
+  const traceStart = analystCore.indexOf('function safeTraceUrl(');
+  const traceEnd = analystCore.indexOf('\nfunction exportResult(', traceStart);
+  assert.ok(traceStart >= 0 && traceEnd > traceStart);
+  vm.runInContext(functionSlice('safeCaseUrl') + '\n' +
+    analystCore.slice(traceStart, traceEnd) + '\n' +
+    functionSlice('traceItemHtml') + '\n' +
+    functionSlice('captureHonestyHtml') + '\n' + functionSlice('captureHonestyText'), context);
   return context;
 }
 
@@ -492,6 +503,8 @@ test('case bundle builder and parser use the exact v1 shape and preserve closed 
     coverage: { returned: 1 },
     items: [{ clue: { provenance: null }, provenance: null }],
   });
+  const originalCaptureHonestyFields = context.captureHonestyFields;
+  context.captureHonestyFields = () => ({});
   const missingProvenance = context.exportResult({
     archiveClues: [{}], traceClues: [{}], authoredActivity: {},
   });
@@ -503,6 +516,7 @@ test('case bundle builder and parser use the exact v1 shape and preserve closed 
   const malformedBundle = vm.runInContext('buildCaseBundle()', context);
   assert.doesNotMatch(malformedBundle.notes, /single-origin returned items/,
     'unknown provenance is not treated as a shared origin');
+  context.captureHonestyFields = originalCaptureHonestyFields;
   context.sanitiseArchiveClues = originalArchiveSanitiser;
   context.sanitiseTraceClues = originalTraceSanitiser;
   context.sanitiseAuthoredActivity = originalActivitySanitiser;

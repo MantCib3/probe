@@ -5,6 +5,7 @@ const { HONEST_USER_AGENT } = require('./source-request-adapter');
 const { githubSocialClues } = require('./lib/staging-social-clues');
 const { keybaseClues } = require('./lib/staging-keybase-clues');
 const { keyUrl, comparePublicKeys } = require('./lib/staging-ssh-clues');
+const { captureEmptyReason, withArchiveTrace } = require('./lib/capture-honesty');
 const census = require('./tools/census-observe');
 const {
   isGuardedControlSource, isVerificationCandidate, isJsonIdentityCandidate,
@@ -535,8 +536,11 @@ function createStagingHandler(options) {
       }
       const normalized = options.normalizeResult(result, { catalogueHash: runtimeFingerprint?.catalogueHash,
         metadataHintsHash: runtimeFingerprint?.metadataHintsSha256, sourceId: site.sourceId, handle: body.username });
+      const reason = captureEmptyReason(normalized);
+      const { captureEmptyReason: previousReason, ...cleanResult } = normalized;
+      const finalResult = withArchiveTrace(reason ? { ...cleanResult, captureEmptyReason: reason } : cleanResult);
       send(200, { ok: true, runtimeFingerprint, variant: body.variant || 'catalog',
-        result: richClues.length ? { ...normalized, clues: [...(normalized.clues || []), ...richClues] } : normalized,
+        result: richClues.length ? { ...finalResult, clues: [...(finalResult.clues || []), ...richClues] } : finalResult,
         ...(campaignProbe ? isControl ? { guardedControls: options.controlCampaign.status(body) }
           : { guardedCampaign: options.censusCampaign.status(body) } : {}),
         ...(controlMarkers ? { controlMarkerEvidence: controlMarkers } : {}),
