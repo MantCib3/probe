@@ -37,7 +37,7 @@ section { opacity: 0; }
 section.fade-in { animation: fadeInUp 0.6s ease-out forwards; }
 
 body {
-  font-family: 'Inter', 'Outfit', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
   color: var(--text);
   line-height: 1.6;
   background-color: var(--paper);
@@ -80,14 +80,14 @@ body.scan-running::before { animation: scan-ripple 4s linear infinite; }
 :focus-visible { outline: 2px solid var(--primary); outline-offset: 4px; }
 
 h1, h2, h3, h4 {
-  font-family: 'Outfit', 'Inter', sans-serif;
+  font-family: 'Inter', sans-serif;
   letter-spacing: -0.01em;
   font-weight: 700;
 }
 
 .hero-content h1,
 .section-heading {
-  font-family: 'Bebas Neue', 'Outfit', sans-serif;
+  font-family: 'Inter', sans-serif;
   letter-spacing: 0.06em;
   font-weight: 400;
 }
@@ -111,7 +111,7 @@ h1, h2, h3, h4 {
 }
 
 a.nav-logo {
-  font-family: 'Bebas Neue', sans-serif;
+  font-family: 'Inter', sans-serif;
   font-size: 1.7rem;
   color: var(--primary);
   letter-spacing: 3px;
@@ -302,7 +302,7 @@ a.nav-logo {
 
 /* PROBE wordmark above the search bar */
 .probe-wordmark {
-  font-family: 'Bebas Neue', sans-serif;
+  font-family: 'Inter', sans-serif;
   font-size: clamp(5.5rem, 14vw, 9rem);
   line-height: 0.85;
   letter-spacing: 0.03em;
@@ -346,7 +346,7 @@ a.nav-logo {
   line-height: 0.92;
   margin-bottom: 1.2rem;
   color: var(--primary);
-  font-family: 'Bebas Neue', sans-serif;
+  font-family: 'Inter', sans-serif;
   font-weight: 400;
   letter-spacing: 0.03em;
 }
@@ -626,7 +626,7 @@ a.nav-logo {
 }
 
 .report-text h3 {
-  font-family: 'Bebas Neue', sans-serif;
+  font-family: 'Inter', sans-serif;
   font-size: 1.1rem;
   letter-spacing: 0.06em;
   font-weight: 400;
@@ -894,7 +894,7 @@ button.stat-item.stat-pill.active .dot { color: #fff !important; }
 }
 
 .case-time {
-  font-family: 'Inter', monospace;
+  font-family: 'Inter', sans-serif;
   color: #9ca3af;
 }
 
@@ -994,9 +994,7 @@ button.stat-item.stat-pill.active .dot { color: #fff !important; }
 .card-heading .site-name {
   min-width: 0;
   margin: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
 }
 .card-heading .status-badge { width: 12px; flex: 0 0 12px; }
 
@@ -1021,7 +1019,7 @@ button.stat-item.stat-pill.active .dot { color: #fff !important; }
   border-radius: var(--radius);
   font-size: 0.65rem;
   font-weight: 700;
-  font-family: 'Inter', monospace;
+  font-family: 'Inter', sans-serif;
   background: #f0f0f0;
   color: #888;
   letter-spacing: 0.04em;
@@ -1089,7 +1087,7 @@ button.stat-item.stat-pill.active .dot { color: #fff !important; }
 .np-pin-status.auth_required { background: #fff3cd; color: #856404; }
 
 .site-name {
-  font-family: 'Outfit', sans-serif;
+  font-family: 'Inter', sans-serif;
   font-size: 1rem;
   font-weight: 700;
   color: var(--primary);
@@ -1134,19 +1132,13 @@ button.stat-item.stat-pill.active .dot { color: #fff !important; }
   font-weight: 600;
   color: #374151;
   line-height: 1.3;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
 }
 .profile-bio {
   font-size: 0.74rem;
   color: #6b7280;
   line-height: 1.4;
   margin-top: 0.1rem;
-  display: -webkit-box;
-  -webkit-line-clamp: 2;
-  -webkit-box-orient: vertical;
-  overflow: hidden;
   overflow-wrap: anywhere;
 }
 .profile-facts {
@@ -1167,6 +1159,29 @@ button.stat-item.stat-pill.active .dot { color: #fff !important; }
 .profile-page-metadata .profile-facts > span { min-width: 0; overflow-wrap: anywhere; }
 .profile-facts a { color: var(--muted); text-decoration: none; }
 .profile-facts a:hover { color: var(--primary); text-decoration: underline; }
+.card-evidence-line {
+  color: #536171;
+  font-size: 0.72rem;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+.result-details { margin-top: 0.35rem; }
+.result-details summary { color: var(--muted); cursor: pointer; font-size: 0.7rem; }
+.result-details pre {
+  max-height: 24rem;
+  overflow: auto;
+  padding: 0.65rem;
+  border-radius: var(--radius);
+  background: #f3f5f7;
+  font-size: 0.68rem;
+  line-height: 1.45;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.bulk-search-label { display: block; margin-top: 0.6rem; font-size: 0.78rem; }
+#bulkUsernames { width: 100%; max-width: 32rem; margin: 0.25rem 0; font: inherit; }
+#bulkScanStatus { min-height: 1.3em; font-size: 0.75rem; }
+.bulk-result-heading { grid-column: 1 / -1; margin: 0.5rem 0 0; font-size: 0.9rem; }
 .profile-provenance {
   font-size: 0.68rem;
   color: #6b7280;
@@ -1548,7 +1563,7 @@ a.site-url::after { content: ' ↗'; font-size: 0.7rem; opacity: 0.6; }
 }
 
 .step-num {
-  font-family: 'Bebas Neue', sans-serif;
+  font-family: 'Inter', sans-serif;
   font-size: 2.2rem;
   color: #e0e0e0;
   line-height: 1;
@@ -1557,7 +1572,7 @@ a.site-url::after { content: ' ↗'; font-size: 0.7rem; opacity: 0.6; }
 }
 
 .step-card h3 {
-  font-family: 'Bebas Neue', sans-serif;
+  font-family: 'Inter', sans-serif;
   font-size: 1.2rem;
   font-weight: 400;
   letter-spacing: 0.06em;
@@ -1884,7 +1899,7 @@ a.site-url::after { content: ' ↗'; font-size: 0.7rem; opacity: 0.6; }
 }
 
 .footer-logo {
-  font-family: 'Bebas Neue', sans-serif;
+  font-family: 'Inter', sans-serif;
   display: block;
   font-size: 2.2rem;
   letter-spacing: 3px;
@@ -2058,7 +2073,7 @@ a.site-url::after { content: ' ↗'; font-size: 0.7rem; opacity: 0.6; }
 .float-panel-header:active { cursor: grabbing; }
 
 .fp-title {
-  font-family: 'Bebas Neue', sans-serif;
+  font-family: 'Inter', sans-serif;
   font-size: 0.85rem;
   letter-spacing: 0.1em;
 }
@@ -2436,7 +2451,7 @@ a.site-url::after { content: ' ↗'; font-size: 0.7rem; opacity: 0.6; }
   width: 100%;
   border: none;
   outline: none;
-  font-family: 'Outfit', 'Inter', sans-serif;
+  font-family: 'Inter', sans-serif;
   font-size: 0.88rem;
   font-weight: 600;
   color: #111;
@@ -2806,7 +2821,7 @@ a.site-url::after { content: ' ↗'; font-size: 0.7rem; opacity: 0.6; }
 .float-panel-header:active { cursor: grabbing; }
 
 .fp-title {
-  font-family: 'Bebas Neue', sans-serif;
+  font-family: 'Inter', sans-serif;
   font-size: 0.85rem;
   letter-spacing: 0.1em;
 }
@@ -3112,7 +3127,7 @@ a.site-url::after { content: ' ↗'; font-size: 0.7rem; opacity: 0.6; }
   border: 1.5px solid #e8e8e8;
   border-radius: var(--radius);
   padding: 0.45rem 0.6rem;
-  font-family: 'Inter', monospace, sans-serif;
+  font-family: 'Inter', sans-serif;
   font-size: 0.78rem;
   color: #222;
   resize: vertical;
