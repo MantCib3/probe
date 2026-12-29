@@ -78,14 +78,14 @@ for (const filename of ['script.js', 'script.min.js']) {
         statusCode: 200, url: 'https://example.com/alice'
       })`, context);
       assert.match(card.innerHTML, /class="card-heading"><span class="status-badge found"[^>]*aria-label="FOUND"/);
-      if (filename === 'script.js') assert.match(card.innerHTML, /class="card-verdict-text">FOUND<\/span>/);
+      assert.doesNotMatch(card.innerHTML, /card-verdict-text/);
       assert.match(card.innerHTML, /class="site-name"[^>]*>Example &lt;source&gt;<\/div><\/div>/);
       assert.equal((card.innerHTML.match(/class="site-name"/g) || []).length, 1);
     }
   });
 
   if (filename === 'script.js') {
-    test('script.js: visible verdict and Pin label track their accessible state', () => {
+    test('script.js: status dot and Pin label track their accessible state', () => {
       assert.equal(vm.runInContext(`statusText('not_found')`, context), 'NOT FOUND');
       vm.runInContext(`globalThis.__pinLabel = { textContent: 'Pin' };
         globalThis.__pinAttrs = {};
@@ -104,18 +104,24 @@ for (const filename of ['script.js', 'script.min.js']) {
       vm.runInContext(`globalThis.__statusBadge = {
         textContent: '', setAttribute(name, value) { this[name] = value; }
       };
-      globalThis.__visibleVerdict = { textContent: '' };
       globalThis.__testCard = {
         dataset: { status: 'auth_required', site: 'Example' },
         classList: { remove() {}, add() {} },
-        querySelector(selector) {
-          return selector === '.status-badge' ? globalThis.__statusBadge : globalThis.__visibleVerdict;
-        }
+        querySelector: selector => selector === '.status-badge' ? globalThis.__statusBadge : null
       };
       results = [{ name: 'Example', status: 'auth_required' }];
       applyFilters = () => {};
       _applyVerdict(globalThis.__testCard, 'found', 'FOUND (browser)')`, context);
-      assert.equal(vm.runInContext('globalThis.__visibleVerdict.textContent', context), 'FOUND (browser)');
+      assert.equal(vm.runInContext('globalThis.__statusBadge["aria-label"]', context), 'FOUND (browser)');
+    });
+
+    test('script.js: result cards carry response-code, browser and unverified pills', () => {
+      const pills = extra => (vm.runInContext(`makeCard(${JSON.stringify({ name: 'Example', category: 'developer',
+        status: 'found', url: 'https://example.com/alice', ...extra })})`, context).innerHTML
+        .match(/<span class="sc-badge[^>]*>[^<]*/g) || []).map(pill => pill.split('>')[1]);
+      assert.deepEqual(pills({ statusCode: 200, resolvedBy: 'browser', verificationLabel: 'not verified' }),
+        ['200', 'WEB', 'not verified']);
+      assert.deepEqual(pills({ statusCode: '<img>' }), []);
     });
 
     test('script.js: result cards show captured profile facts and expose the result as JSON', () => {
@@ -282,13 +288,21 @@ for (const filename of ['script.js', 'script.min.js']) {
   });
 
   test(`${filename}: bulk usernames are validated and capped at three`, () => {
-    assert.deepEqual(JSON.parse(vm.runInContext("JSON.stringify(parseBulkUsernames('alice, bob\\ncarol'))", context)),
-      { usernames: ['alice', 'bob', 'carol'], error: '' });
-    assert.deepEqual(JSON.parse(vm.runInContext("JSON.stringify(parseBulkUsernames('Alice alice, bob'))", context)),
-      { usernames: ['Alice', 'bob'], error: '' });
-    assert.match(vm.runInContext("parseBulkUsernames('a b c d').error", context), /up to three/i);
-    assert.match(vm.runInContext("parseBulkUsernames('alice bad!').error", context), /bad!/);
-    assert.match(vm.runInContext("parseBulkUsernames('').error", context), /enter at least one/i);
+    for (const [input, usernames] of [
+      ['alice', ['alice']],
+      ['alice, bob', ['alice', 'bob']],
+      [' alice , bob , carol ', ['alice', 'bob', 'carol']],
+      ['alice,, bob, ', ['alice', 'bob']],
+      ['Alice, alice, bob', ['Alice', 'bob']],
+    ]) {
+      assert.deepEqual(JSON.parse(vm.runInContext(`JSON.stringify(parseBulkUsernames(${JSON.stringify(input)}))`, context)),
+        { usernames, error: '' });
+    }
+    assert.match(vm.runInContext("parseBulkUsernames('a, b, c, d').error", context), /up to 3/i);
+    assert.match(vm.runInContext("parseBulkUsernames('a, a, b, c').error", context), /up to 3/i);
+    assert.match(vm.runInContext("parseBulkUsernames('alice, bad!').error", context), /bad!/);
+    assert.match(vm.runInContext("parseBulkUsernames('alice bob').error", context), /only contain/i);
+    assert.match(vm.runInContext("parseBulkUsernames('').error", context), /please enter a username/i);
   });
 
   test(`${filename}: extracted profile fields are visibly unverified`, () => {
@@ -345,6 +359,16 @@ for (const filename of ['script.js', 'script.min.js']) {
     await vm.runInContext('captureFreePin(1, {disabled: false})', context);
     assert.equal(vm.runInContext('fetchCalls', context), 1);
     assert.equal(vm.runInContext("captures['https://example.com/bob'].metadata.title", context), 'Fetched');
+  });
+
+  test(`${filename}: free capture explains a non-JSON error response plainly`, async () => {
+    vm.runInContext(`
+      fetch = async () => ({ok: false, status: 405, json: async () => JSON.parse('Method Not Allowed')});
+      pinnedItems = [{name: 'Other', url: 'https://example.com/bob', username: 'bob'}]; captures = {};
+    `, context);
+    await vm.runInContext('captureFreePin(0, {disabled: false})', context);
+    assert.equal(vm.runInContext('pinnedItems[0].captureError', context),
+      'Free capture is unavailable (HTTP 405). Try again later.');
   });
 
   test(`${filename}: scan result preserves captured metadata and provenance only for found results`, () => {
