@@ -2818,6 +2818,56 @@ function sanitiseArchiveClues(value, pinUrl) {
   return sanitiseTraceClues(value, pinUrl).filter(clue => clue.kind === 'archived_snapshot');
 }
 
+function sanitiseFormerUsernameClues(value, result) {
+  if (!Array.isArray(value)) return [];
+  const validDate = date => typeof date === 'string' &&
+    /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d{1,3})?Z$/.test(date) &&
+    Number.isFinite(Date.parse(date)) ? date : 'unknown';
+  return value.slice(0, 100).flatMap(clue => {
+    const payload = clue?.payload;
+    const provenance = clue?.provenance;
+    const formerHandle = typeof payload?.formerHandle === 'string'
+      ? stripControls(payload.formerHandle, 253).trim() : '';
+    const sourceUrl = safeCaseUrl(provenance?.sourceUrl);
+    if (clue?.kind !== 'former_username' || !formerHandle || sourceUrl === '#') return [];
+    const sourceName = stripControls(payload.sourceName || result.name || 'Source', 100);
+    const profileUrl = safeCaseUrl(payload.profileUrl || result.url);
+    const fieldPath = stripControls(payload.fieldPath || provenance.extractionMethod || 'unknown', 200);
+    const dateValues = payload.dates && typeof payload.dates === 'object' ? payload.dates : payload;
+    const dates = {
+      firstSeen: validDate(dateValues.firstSeen),
+      superseded: validDate(dateValues.superseded),
+      changedAt: validDate(dateValues.changedAt),
+    };
+    const observedAt = validDate(provenance.observedAt);
+    const warning = 'The source records this account previously used this name; it may now belong to someone else — lead only, not identity proof.';
+    return [{
+      ...(typeof clue.id === 'string' && /^[a-f0-9]{64}$/.test(clue.id) ? { id: clue.id } : {}),
+      schemaVersion: 1,
+      kind: 'former_username',
+      epistemicState: 'observed',
+      verdictContribution: 'none',
+      target: {
+        handle: stripControls(clue.target?.handle || result.username || '', 50),
+        sourceId: stripControls(clue.target?.sourceId || result.sourceId || result.name || 'unknown', 100),
+      },
+      payload: {
+        formerHandle,
+        sourceName,
+        fieldPath,
+        profileUrl: profileUrl === '#' ? 'unknown' : profileUrl,
+        dates,
+        currentHolderWarning: warning,
+      },
+      provenance: {
+        sourceUrl,
+        observedAt,
+        extractionMethod: stripControls(provenance.extractionMethod || 'unknown', 100),
+      },
+    }];
+  });
+}
+
 function exportResult(result) {
   if (!result || typeof result !== 'object' || Array.isArray(result)) return null;
   const out = {};
@@ -2839,6 +2889,8 @@ function exportResult(result) {
   if (archiveClues.length) out.archiveClues = archiveClues;
   const traceClues = typeof sanitiseTraceClues === 'function' ? sanitiseTraceClues(result.traceClues) : [];
   if (traceClues.length) out.traceClues = traceClues;
+  const formerUsernameClues = sanitiseFormerUsernameClues(result.clues, result);
+  if (formerUsernameClues.length) out.clues = formerUsernameClues;
   out.profile = exportProfile(result.profile);
   const authoredActivity = typeof sanitiseAuthoredActivity === 'function'
     ? sanitiseAuthoredActivity(result.authoredActivity, result) : null;

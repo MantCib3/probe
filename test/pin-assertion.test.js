@@ -336,7 +336,7 @@ test('JSON and case bundle exports retain only safely normalised enrichment prov
   vm.runInContext([
     between('function safeCaseUrl(', '\nfunction caseExportFilename(', analystCore),
     ...['stripControls', 'exportEvidence', 'exportProfile', 'exportProvenance',
-      'exportResult', 'isIsoTimestamp', 'exportMetadata', 'localId',
+      'sanitiseFormerUsernameClues', 'exportResult', 'isIsoTimestamp', 'exportMetadata', 'localId',
       'validateCaseBundle', 'parseCaseBundle']
       .map(functionSlice),
   ].join('\n'), context);
@@ -391,10 +391,10 @@ test('CSV retains evidence and field provenance alongside format rules', () => {
   assert.match(note, /^# This export records what a page showed at the time of the check;/);
   const widenedColumns = ['Last posted', 'Trust level', 'Badge count', 'Groups', 'Pronouns',
     'Timezone', 'Title', 'Profile views', 'Time read', 'Admin', 'Moderator',
-    'Twitter username', 'GitHub username', 'Mastodon profile fields'];
+    'Twitter username', 'GitHub username', 'Mastodon profile fields', 'Former handle clues'];
   assert.deepEqual(header.split(',').slice(-widenedColumns.length), widenedColumns);
   assert.equal(header.split(',').length, row.split(',').length);
-  assert.ok(row.endsWith('"2026-01-02","0","2","\'=group|community","they/them","UTC","\'=2+2","0","7","no","yes","","",""'));
+  assert.ok(row.endsWith('"2026-01-02","0","2","\'=group|community","they/them","UTC","\'=2+2","0","7","no","yes","","","",""'));
   assert.match(header, /Format rule,Method/);
   assert.match(header, /Evidence hash,Classifier version,Catalogue hash,Checked at,Enrichment fetched,Field provenance/);
   assert.match(row, /"matched format"/);

@@ -1541,6 +1541,8 @@ function togglePin(r, btn) {
       confidenceKind: typeof r.confidence === 'number' ? 'uncalibrated_evidence_strength_bucket' : undefined,
       enrichment: r.enrichment || null,
       profileProvenance: r.profileProvenance || null,
+      clues: Array.isArray(r.clues)
+        ? r.clues.filter(clue => clue?.kind === 'former_username').slice(0, 100) : [],
       reasonCodes: r.reasonCodes, statusCode: r.statusCode, detectionMethod: r.detectionMethod,
       displayName: r.displayName, resolvedBy: r.resolvedBy, verificationLabel: r.verificationLabel,
       scanMetadata,
@@ -3847,6 +3849,14 @@ function exportMarkdown(mode = null) {
       const screenshotMime = capture ? safeImageMime(capture.mimeType) : null;
       const hasScreenshot = Boolean(capture?.screenshot && screenshotMime && validBase64(capture.screenshot));
       lines.push(`- **[${markdownText(String(p.status || 'unknown').toUpperCase())}]** ${markdownText(p.name)}: ${mdUrl(p.url)}`);
+      const formerHandleClues = typeof sanitiseFormerUsernameClues === 'function'
+        ? sanitiseFormerUsernameClues(p.clues, p) : [];
+      for (const clue of formerHandleClues) {
+        const payload = clue.payload;
+        const dates = payload.dates;
+        const profileUrl = payload.profileUrl === 'unknown' ? 'unknown' : mdUrl(payload.profileUrl);
+        lines.push(`  - Former handle shown by ${markdownText(payload.sourceName)}: ${markdownText(payload.formerHandle)}; field ${markdownText(payload.fieldPath)}; first seen ${markdownText(dates.firstSeen)}; superseded ${markdownText(dates.superseded)}; changed ${markdownText(dates.changedAt)}; profile ${profileUrl}; provenance ${mdUrl(clue.provenance.sourceUrl)}; observed ${markdownText(clue.provenance.observedAt)}. ${markdownText(payload.currentHolderWarning)}`);
+      }
       if (typeof ANALYST_DISPOSITIONS !== 'undefined' && ANALYST_DISPOSITIONS.includes(p.analystDisposition)
         && p.analystDisposition !== 'unreviewed') {
         lines.push(`  - Disposition: ${markdownText(p.analystDisposition)}`);
@@ -5455,7 +5465,7 @@ function csvCell(value) {
 }
 
 function buildCsvRows(subset) {
-  const header = 'Name,Category,Status,Status evidence,Uncalibrated evidence-strength bucket (not a probability),Reasons,URL,Profile name,Bio,Picture,Location,Joined,Followers,Links,Format rule,Method,Following,Posts,Verified,Last active,Public email,Linked accounts,Evidence hash,Classifier version,Catalogue hash,Checked at,Enrichment fetched,Field provenance,Last posted,Trust level,Badge count,Groups,Pronouns,Timezone,Title,Profile views,Time read,Admin,Moderator,Twitter username,GitHub username,Mastodon profile fields';
+  const header = 'Name,Category,Status,Status evidence,Uncalibrated evidence-strength bucket (not a probability),Reasons,URL,Profile name,Bio,Picture,Location,Joined,Followers,Links,Format rule,Method,Following,Posts,Verified,Last active,Public email,Linked accounts,Evidence hash,Classifier version,Catalogue hash,Checked at,Enrichment fetched,Field provenance,Last posted,Trust level,Badge count,Groups,Pronouns,Timezone,Title,Profile views,Time read,Admin,Moderator,Twitter username,GitHub username,Mastodon profile fields,Former handle clues';
   const rows = subset.map(r => {
     const view = r.status === 'found' ? profileView(r) : null;
     const profile = view?.profile || null;
@@ -5472,6 +5482,11 @@ function buildCsvRows(subset) {
           (entry.provenance.visibilityVerification ? ':visibility=' + entry.provenance.visibilityVerification : '') +
           (entry.provenance.fetchedUrl ? ':url=' + entry.provenance.fetchedUrl : '')).join('|')
       : '';
+    const formerHandleClues = typeof exportResult === 'function' ? exportResult(r)?.clues || [] : [];
+    const formerHandleSummary = formerHandleClues.map(clue => {
+      const p = clue.payload, dates = p.dates;
+      return `${p.formerHandle}; source=${p.sourceName}; field=${p.fieldPath}; firstSeen=${dates.firstSeen}; superseded=${dates.superseded}; changedAt=${dates.changedAt}; profile=${p.profileUrl}; provenance=${clue.provenance.sourceUrl}; observedAt=${clue.provenance.observedAt}; ${p.currentHolderWarning}`;
+    }).join(' | ');
     return [r.name, r.category, r.status,
      typeof r.confidence === 'number' ? statusEvidenceStrength(r) : '',
      typeof r.confidence === 'number' ? r.confidence : '',
@@ -5488,7 +5503,7 @@ function buildCsvRows(subset) {
      Array.isArray(p.groups) ? p.groups.join('|') : '', p.pronouns || '', p.timezone || '', p.title || '',
      p.profileViews ?? '', p.timeRead ?? '', p.isAdmin === true ? 'yes' : p.isAdmin === false ? 'no' : '',
      p.isModerator === true ? 'yes' : p.isModerator === false ? 'no' : '', p.twitterUsername || '', p.githubUsername || '',
-     p.mastodonFields ? JSON.stringify(p.mastodonFields) : '']
+     p.mastodonFields ? JSON.stringify(p.mastodonFields) : '', formerHandleSummary]
       .map(csvCell)
       .join(',');
   });
