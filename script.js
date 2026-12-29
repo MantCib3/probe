@@ -1518,12 +1518,12 @@ function captureHonestyHtml(result) {
   const reason = fields.captureEmptyReason;
   const trace = fields.archiveTrace;
   if (!trace) return '';
-  return `<section class="capture-honesty">
+  return `<div class="capture-honesty" role="region" aria-label="Capture and archive trace details">
     ${reason ? `<p class="card-evidence-line" data-capture-empty-reason="${escHtml(reason.code)}">${escHtml(reason.message)}</p>` : ''}
     <h4>Archive/index traces</h4>
     <p>${escHtml(trace.message)}</p>
     ${trace.items.map(traceItemHtml).join('')}
-  </section>`;
+  </div>`;
 }
 
 function captureHonestyText(result) {

@@ -60,6 +60,8 @@ test('every fixed empty reason survives payload, card, JSON, CSV, Markdown and c
       assert.ok(rendered[key].includes(code), `${code}: ${key} code`);
     }
     assert.doesNotMatch(rendered.card, />\s*(?:null|undefined|-)\s*</);
+    assert.match(rendered.card, /class="capture-honesty" role="region"/);
+    assert.doesNotMatch(rendered.card, /<section class="capture-honesty"/);
     assert.doesNotMatch(rendered.markdown, /^(?:null|undefined|-)?$/);
   }
 });

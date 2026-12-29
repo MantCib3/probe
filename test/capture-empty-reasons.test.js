@@ -58,6 +58,10 @@ test('meaningful fields clear stale reasons and empty containers do not', () => 
   const captureEmptyReason = { code: 'blocked', message: 'stale' };
   assert.equal(honesty.captureEmptyReason({ profile: { bio: '  hello  ' }, captureEmptyReason }), undefined);
   assert.equal(honesty.captureEmptyReason({ profile: { followers: 0 }, captureEmptyReason }), undefined);
+  for (const profile of [{ verified: true }, { isAdmin: false }, { isModerator: false }]) {
+    assert.equal(honesty.captureEmptyReason({ profile, captureEmptyReason }), undefined);
+  }
+  assert.equal(honesty.captureEmptyReason({ profile: { verified: false }, captureEmptyReason }).code, 'blocked');
   assert.equal(honesty.captureEmptyReason({ profile: { bio: ' ', links: [], nested: {} }, captureEmptyReason }).code, 'blocked');
   assert.equal(honesty.captureEmptyReason({ profile: { bio: ' ' }, captureAttempt: { attempted: true } }).code, 'no_fields_matched');
   assert.equal(honesty.captureEmptyReason({ profile: { name: 'Alice' },
