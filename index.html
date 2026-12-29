@@ -122,17 +122,14 @@
         <input
           type="text"
           id="usernameInput"
-          placeholder="Enter a username…"
+          placeholder="Up to 3 usernames, comma-separated"
           autocomplete="off"
           spellcheck="false"
-          maxlength="50"
-          aria-label="Username to search"
+          maxlength="160"
+          aria-label="Usernames to search, separated by commas"
         >
         <button class="btn btn-primary" id="scanBtn">SCAN</button>
       </div>
-      <label class="bulk-search-label" for="bulkUsernames">Bulk search (up to 3 usernames)</label>
-      <textarea id="bulkUsernames" rows="2" maxlength="160" placeholder="Enter up to 3 usernames, one per line or separated by commas" aria-label="Up to three usernames for bulk search"></textarea>
-      <button type="button" class="btn" id="bulkScanBtn">Search usernames</button>
       <p id="bulkScanStatus" role="status" aria-live="polite"></p>
       <!-- Engine wave is subscription-only; toggle hidden until billing gates it. -->
       <label class="toggle-label" hidden>
@@ -141,7 +138,7 @@
       </label>
       <div class="quick-checks" id="quickChecks" aria-live="polite"></div>
 
-      <p class="search-hint" id="searchHint">Search one username or a list of up to three.</p>
+      <p class="search-hint" id="searchHint">Search one username or up to three separated by commas.</p>
       <p class="search-error" id="searchError" style="display:none"></p>
       <details id="paid" class="paid-panel" hidden>
         <summary>Optional paid credits</summary>

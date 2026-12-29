@@ -282,13 +282,21 @@ for (const filename of ['script.js', 'script.min.js']) {
   });
 
   test(`${filename}: bulk usernames are validated and capped at three`, () => {
-    assert.deepEqual(JSON.parse(vm.runInContext("JSON.stringify(parseBulkUsernames('alice, bob\\ncarol'))", context)),
-      { usernames: ['alice', 'bob', 'carol'], error: '' });
-    assert.deepEqual(JSON.parse(vm.runInContext("JSON.stringify(parseBulkUsernames('Alice alice, bob'))", context)),
-      { usernames: ['Alice', 'bob'], error: '' });
-    assert.match(vm.runInContext("parseBulkUsernames('a b c d').error", context), /up to three/i);
-    assert.match(vm.runInContext("parseBulkUsernames('alice bad!').error", context), /bad!/);
-    assert.match(vm.runInContext("parseBulkUsernames('').error", context), /enter at least one/i);
+    for (const [input, usernames] of [
+      ['alice', ['alice']],
+      ['alice, bob', ['alice', 'bob']],
+      [' alice , bob , carol ', ['alice', 'bob', 'carol']],
+      ['alice,, bob, ', ['alice', 'bob']],
+      ['Alice, alice, bob', ['Alice', 'bob']],
+    ]) {
+      assert.deepEqual(JSON.parse(vm.runInContext(`JSON.stringify(parseBulkUsernames(${JSON.stringify(input)}))`, context)),
+        { usernames, error: '' });
+    }
+    assert.match(vm.runInContext("parseBulkUsernames('a, b, c, d').error", context), /up to 3/i);
+    assert.match(vm.runInContext("parseBulkUsernames('a, a, b, c').error", context), /up to 3/i);
+    assert.match(vm.runInContext("parseBulkUsernames('alice, bad!').error", context), /bad!/);
+    assert.match(vm.runInContext("parseBulkUsernames('alice bob').error", context), /only contain/i);
+    assert.match(vm.runInContext("parseBulkUsernames('').error", context), /please enter a username/i);
   });
 
   test(`${filename}: extracted profile fields are visibly unverified`, () => {

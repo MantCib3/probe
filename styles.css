@@ -1170,8 +1170,6 @@ button.stat-item.stat-pill.active .dot { color: #fff !important; }
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
-.bulk-search-label { display: block; margin-top: 0.6rem; font-size: 0.78rem; }
-#bulkUsernames { width: 100%; max-width: 32rem; margin: 0.25rem 0; font: inherit; }
 #bulkScanStatus { min-height: 1.3em; font-size: 0.75rem; }
 .bulk-result-heading { grid-column: 1 / -1; margin: 0.5rem 0 0; font-size: 0.9rem; }
 .profile-provenance {
