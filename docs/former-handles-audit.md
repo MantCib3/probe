@@ -2,6 +2,8 @@
 
 Audit snapshot: 2026-12-29. Baseline: staging 2b5dd5a92485004090fd41bc7b661244e8077ff5. The denominator is the 424 sources returned by the runtime scan catalogue (getScanSites() in lib/config.js), which applies active/defunct and promoted-engine rules. This is a repository-evidence audit, not a live-service survey.
 
+After integrating staging 910b098e076ac374d037610a92da291bcb6e83b0, getScanSites() still returns 424 sources. The classifications below remain those of the original evidence snapshot.
+
 **Verified buckets: 0/424 expose in fetched body, 1/424 expose only via extra fetch, 0/424 do not expose, 423/424 not checked / unknown.** The filed 6/424 figure could not be reproduced: this checkout contains no source-derived captured response fixtures or explicit prior-name field documentation to substantiate six sources. Lack of evidence is reported as unknown, not as does-not-expose.
 
 The one known extra-fetch case is Bluesky's PLC audit log. It is listed only to make the source boundary explicit; that separate fetch is existing #209 scope and was not changed or expanded here. No new outbound requests were added. For the other 423 rows, the audit does not claim that a source lacks former names; its captured shape was not evidenced here.
