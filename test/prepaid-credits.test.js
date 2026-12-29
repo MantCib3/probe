@@ -303,8 +303,7 @@ test('failed subdomain capture does not log the username or target hostname', as
     sourceId: subdomain.sourceId, username });
   assert.equal(result.body.error, 'capture_upstream_status');
   assert.equal(state.refunded, 1);
-  assert.match(logged.join('\n'), /refunded_but_billed/);
-  assert.match(logged.join('\n'), /source=subdomain-fixture/);
+  assert.deepEqual(logged, ['[billing:capture] ALERT refunded_but_billed; details withheld.']);
   assert.doesNotMatch(logged.join('\n'), /privatefixture|example\.com/);
 });
 
@@ -327,8 +326,10 @@ test('refund failure does not log the subdomain target', async t => {
   const result = await capture({ action: 'metadata', requestKey: randomUUID(),
     sourceId: subdomain.sourceId, username: 'privatefixture' });
   assert.equal(result.body.error, 'capture_upstream_status');
-  assert.match(logged.join('\n'), /capture_refund_failed source=subdomain-fixture/);
-  assert.match(logged.join('\n'), /refunded_but_billed source=subdomain-fixture/);
+  assert.deepEqual(logged, [
+    '[billing:capture] ALERT capture_refund_failed; details withheld.',
+    '[billing:capture] ALERT refunded_but_billed; details withheld.',
+  ]);
   assert.doesNotMatch(logged.join('\n'), /privatefixture|example\.com/);
 });
 

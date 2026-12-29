@@ -91,7 +91,7 @@ test('disabled and non-staging endpoints never initialize dependencies or spend'
   assert.throws(() => createStripe({ NODE_ENV: 'test', PROBE_ENVIRONMENT: 'staging', PROBE_STAGING: '1',
     STRIPE_SECRET_KEY: 'sk_live_fixture' }, RESOLVED_STAGING_IDENTITY), /sandbox_key/);
 });
-test('billing handler logs safe database diagnostics and returns a generic error', async t => {
+test('billing handler withholds database diagnostics and returns a generic error', async t => {
   const logs = [];
   t.mock.method(console, 'error', message => logs.push(message));
   const store = { async authenticate() {
@@ -101,7 +101,7 @@ test('billing handler logs safe database diagnostics and returns a generic error
   const response = await request('status', { headers: { cookie: `${COOKIE}=${'f'.repeat(43)}` } });
   assert.equal(response.status, 503);
   assert.deepEqual(response.body, { error: 'billing_unavailable' });
-  assert.deepEqual(logs, ['[billing] handler failed: Database authentication failed (28P01). Check the database password and exact session-pooler username from Supabase Connect.']);
+  assert.deepEqual(logs, ['[billing] handler failed; details withheld.']);
 });
 test('legacy paid jobs remain disabled even when postpaid and prepaid are enabled', async t => {
   const token = 'f'.repeat(43);
