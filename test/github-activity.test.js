@@ -157,7 +157,7 @@ test('caps results and fails closed on robots refusal, malformed feed, suppressi
       html_url: `https://github.com/a/b/issues/${index + 1}` } } })) });
   await assert.rejects(fetch(input), { code: 'ROBOTS_READY' });
   const result = await fetch(input);
-  assert.equal(requests.at(-1).url.searchParams.get('per_page'), '25');
+  assert.equal(requests.at(-1).url.searchParams.get('per_page'), '100');
   assert.equal(result.coverage.returned, 25);
   assert.equal(result.items.length, MAX_ITEMS);
   assert.ok(result.items.every(item => item.provenance.coverage.returned === 25));
@@ -220,6 +220,27 @@ test('authored event parser rejects malformed, private, mismatched and off-site 
   ]) assert.equal(authoredEvent(value, identity), null);
 });
 
+test('trimmed public event payloads still yield pull requests, reviews and review comments', () => {
+  const pull = { id: 7, number: 42, url: 'https://api.github.com/repos/a/b/pulls/42', base: {}, head: {} };
+  const opened = authoredEvent(event('PullRequestEvent', { payload: { action: 'opened', pull_request: pull } }), identity);
+  assert.equal(opened.permalink, 'https://github.com/a/b/pull/42');
+  assert.match(opened.context, /pull request #42 in a\/b/);
+  const review = { user: { ...identity }, body: 'Looks good',
+    html_url: 'https://github.com/a/b/pull/42#pullrequestreview-2' };
+  const reviewed = value => authoredEvent(event('PullRequestReviewEvent',
+    { payload: { action: 'created', pull_request: pull, review: { ...review, ...value } } }), identity);
+  assert.match(reviewed({}).context, /Review of pull request #42 in a\/b/);
+  assert.equal(reviewed({ minimized: { reason: 'spam' } }), null);
+  assert.equal(reviewed({ user: { ...identity, id: 999 } }), null);
+  for (const bad of [
+    { ...pull, url: 'https://api.github.com.evil.example/repos/a/b/pulls/42' },
+    { ...pull, url: 'https://api.github.com/repos/a/b/pulls/42?x=1' },
+    { ...pull, url: undefined },
+    { ...pull, user: { ...identity, id: 999 } },
+    { ...pull, user: null },
+  ]) assert.equal(authoredEvent(event('PullRequestEvent', { payload: { action: 'opened', pull_request: bad } }), identity), null);
+});
+
 test('explicit hidden, deleted, private, or nonpublic flags exclude events and authored records', () => {
   for (const [field, value] of [['hidden', true], ['deleted', true], ['private', true], ['public', false]]) {
     assert.equal(authoredEvent(event('IssuesEvent', { [field]: value }), identity), null);
@@ -253,7 +274,7 @@ test('each supported event uses its first-party content permalink and verified a
   }
 });
 
-test('activity route dispatches GitHub pins to its adapter and preserves retry handling', async () => {
+test('activity route dispatches GitHub pins to its adapter and continues once after caching the robots policy', async () => {
   const filename = path.resolve(__dirname, '../lib/routes/discourse-activity.js');
   const source = fs.readFileSync(filename, 'utf8');
   const moduleRequire = createRequire(filename);
@@ -261,7 +282,7 @@ test('activity route dispatches GitHub pins to its adapter and preserves retry h
   const adapters = {
     '../github-activity': { fetchGithubActivity: async (target, options) => {
       calls.push({ target, options });
-      if (calls.length === 2) throw Object.assign(new Error('retry'), { code: 'ROBOTS_READY' });
+      if ([2, 4, 5].includes(calls.length)) throw Object.assign(new Error('retry'), { code: 'ROBOTS_READY' });
       return { sourceId: target.sourceId };
     } },
     '../discourse-activity': { fetchDiscourseActivity: () => { throw new Error('wrong adapter'); } },
@@ -277,7 +298,8 @@ test('activity route dispatches GitHub pins to its adapter and preserves retry h
     reserve: () => ({ ok: true, release() {}, refund() {} }),
     verify: async () => true,
   };
-  for (const expected of [200, 409]) {
+  // The second request caches the policy, then succeeds; the third never gets past the policy step.
+  for (const [expected, totalCalls] of [[200, 1], [200, 3], [409, 5]]) {
     const req = { body: { ...input, cfToken: 'token' } };
     const res = {
       once() {},
@@ -286,6 +308,7 @@ test('activity route dispatches GitHub pins to its adapter and preserves retry h
     };
     await module.exports.handleDiscourseActivity(req, res, options);
     assert.equal(res.status, expected);
+    assert.equal(calls.length, totalCalls);
     assert.equal(res.headers['Cache-Control'], 'no-store');
     assert.deepEqual(calls.at(-1).target, input);
     assert.ok(calls.at(-1).options.signal instanceof AbortSignal);
