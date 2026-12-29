@@ -5,7 +5,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const test = require('node:test');
 const vm = require('node:vm');
-const { load } = require('cheerio');
+const { load } = require('../lib/html-query');
 
 const root = path.join(__dirname, '..');
 const profileFields = fs.readFileSync(path.join(root, 'client', 'profile-fields.js'), 'utf8');
