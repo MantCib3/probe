@@ -125,7 +125,6 @@ document.addEventListener('DOMContentLoaded', () => {
         unavailable: 'Gravatar is unavailable or the lookup was inconclusive. Try again later.',
       };
       line(messages[result.state] || messages.unavailable);
-      if (result.avatarState === 'unavailable') line('Avatar unavailable.');
       if (result.retryHint) line(result.retryHint);
       if (typeof result.avatar === 'string' && /^data:image\/(?:png|jpeg|gif|webp);base64,/.test(result.avatar)) {
         const image = document.createElement('img');
@@ -1153,6 +1152,7 @@ function acquireTurnstileToken(surface, containerId) {
 const $  = (id) => document.getElementById(id);
 const usernameInput     = $('usernameInput');
 const scanBtn           = $('scanBtn');
+const bulkScanStatus    = $('bulkScanStatus');
 const includeEngineSourcesToggle = $('includeEngineSources');
 const quickChecks       = $('quickChecks');
 const searchError       = $('searchError');
@@ -1188,8 +1188,65 @@ const hamburger         = $('hamburger');
 const navMenu           = $('navMenu');
 const researchToggle    = $('researchToggle');
 const researchBody      = $('researchBody');
+let bulkScan = null;
+
+function parseBulkUsernames(value) {
+  const usernames = [];
+  const seen = new Set();
+  const entries = String(value || '').split(',').map(username => username.trim()).filter(Boolean);
+  if (entries.length > 3) return { usernames: [], error: 'Up to 3 usernames at a time — remove one and scan again.' };
+  for (const username of entries) {
+    const key = username.toLowerCase();
+    if (!seen.has(key)) {
+      seen.add(key);
+      usernames.push(username);
+    }
+  }
+  if (!usernames.length) return { usernames: [], error: validateUsername('') };
+  const invalid = usernames.find(username => validateUsername(username));
+  if (invalid) return { usernames: [], error: `${invalid}: ${validateUsername(invalid)}` };
+  return { usernames, error: '' };
+}
+
+function finishBulkSearch() {
+  if (!bulkScan) return;
+  const completed = bulkScan;
+  bulkScan = null;
+  results = completed.batches.flatMap(batch => batch.results);
+  resultsGrid.replaceChildren();
+  let resultIndex = 0;
+  for (const batch of completed.batches) {
+    const heading = document.createElement('h3');
+    heading.className = 'bulk-result-heading';
+    heading.textContent = `@${batch.username}`;
+    resultsGrid.appendChild(heading);
+    for (const card of batch.cards) {
+      card.dataset.resultIndex = String(resultIndex++);
+      resultsGrid.appendChild(card);
+    }
+  }
+  const found = results.filter(result => result.status === 'found').length;
+  const total = completed.batches.reduce((sum, batch) => sum + batch.total, 0);
+  if (bulkScanStatus) {
+    bulkScanStatus.textContent = `Searched ${completed.batches.length} usernames; ${found} found across ${total} source checks.`;
+  }
+  updateStats(results.length, total);
+  populateManualPanel();
+}
+
+async function beginBulkSearch(usernames) {
+  if (scanActive || !usernames.length || usernames.length > 3) return;
+  bulkScan = { usernames, index: 0, batches: [] };
+  if (bulkScanStatus) bulkScanStatus.textContent = `Searching 1 of ${usernames.length}: @${usernames[0]}`;
+  scanBtn.disabled = true;
+  const token = await acquireTurnstileToken('scan', 'turnstileContainer');
+  scanBtn.disabled = false;
+  if (!bulkScan) return;
+  startScan(usernames[0], token);
+}
 
 function setResearchOpen(open) {
+  if (!researchToggle || !researchBody) return;
   researchToggle.setAttribute('aria-expanded', String(open));
   researchBody.classList.toggle('open', open);
   researchBody.inert = !open;
@@ -1212,7 +1269,7 @@ function categoryBadgeHtml(category = 'misc') {
 }
 
 function cardHeadingHtml(result) {
-  return `<div class="card-heading">${statusBadgeHtml(result.status)}<span class="card-verdict-text">${escHtml(statusText(result.status))}</span><div class="site-name" title="${escHtml(result.name)}">${escHtml(result.name)}</div></div>`;
+  return `<div class="card-heading">${statusBadgeHtml(result.status)}<div class="site-name" title="${escHtml(result.name)}">${escHtml(result.name)}</div></div>`;
 }
 
 function setScanAction(done) {
@@ -1389,6 +1446,10 @@ function updateDorkPanel(target) {
   lastScannedTarget = target || '';
   const tabs = $('dorkTabs');
   if (dorkSearchBtn) dorkSearchBtn.disabled = !lastScannedTarget;
+  if (!dorkStatus) {
+    renderPivotSources();
+    return;
+  }
   if (target) {
     if (tabs) tabs.querySelectorAll('.dork-tab').forEach(b => b.disabled = false);
     dorkStatus.textContent = `Ready to search ${target}. Click Search web to continue.`;
@@ -2092,23 +2153,30 @@ function renderDiscourseActivity() {
     ? `${activity.coverage.returned} returned items; total unknown (denominator unknown)`
     : `${activity.coverage.returned} returned items; site-reported total (endpoint total) ${activity.coverage.total}`;
   const originNotice = historicalOriginNotice(activity.items.map(item => item.clue?.provenance?.sourceUrl));
-  list.innerHTML = `<p class="np-analyst-note">${escHtml(displayCoverage(activity.coverage.label))} · ${escHtml(denominator)} · lookup observed ${escHtml(activity.observedAt)}</p>
+  const acquisition = {
+    'first-party': 'From the site itself (first-party)', indexed: 'Found through a search index (indexed)',
+    'public-archive': 'From a public archive (public-archive)',
+  };
+  const typeLabels = {
+    post: 'Post', topic: 'Topic', reply: 'Reply', comment: 'Comment', issue: 'Issue',
+    pull_request: 'Pull request', issue_comment: 'Comment', review: 'Code review',
+    review_comment: 'Code review comment', commit_comment: 'Commit comment',
+  };
+  list.innerHTML = `<p class="np-analyst-note">Recent public posts only, never all · ${escHtml(denominator)} · lookup observed ${escHtml(formatObservedAt(activity.observedAt))}</p>
+    ${activity.items.length ? `<p class="np-analyst-note">Supporting clues only (Tier B). They do not affect any verdict. ${escHtml(historicalPinState(pin))} ${HISTORICAL_LIVE_STATE}</p>` : ''}
     ${originNotice ? `<p class="np-analyst-note">${escHtml(originNotice)}</p>` : ''}
     ${activity.items.length ? activity.items.map(item => {
       const href = safeUrl(item.permalink);
       const provenance = historicalProvenance(item.provenance);
       const clueProvenance = historicalProvenance(item.clue?.provenance);
-      return `<article class="np-nextprobe-card">
-        <strong>Post date: ${escHtml(item.timestamp || 'unknown')} · ${escHtml(provenance.source || 'source unknown')}</strong>
-        <p>Public post by this account (authored activity) · ${escHtml(({ 'first-party': 'from the site itself (first-party)', indexed: 'found via search index (indexed)', 'public-archive': 'from a public archive (public-archive)' })[item.acquisitionClass] || item.acquisitionClass)} · supporting clue only (Tier B) · does not affect any verdict</p>
-        <p>Lookup observed: ${escHtml(provenance.observedAt || 'unknown')} · origin: ${escHtml(clueProvenance.sourceUrl || 'unavailable')} · ${escHtml(plainEpistemicState(provenance.epistemicState || 'unknown'))}</p>
-        <p>${escHtml(historicalPinState(pin))} ${HISTORICAL_LIVE_STATE}</p>
-        ${item.context ? `<p>${escHtml(item.context)}</p>` : ''}
-        ${item.excerpt ? `<p>${escHtml(item.excerpt)}</p>` : '<p>No excerpt was returned.</p>'}
-        <p>${escHtml(provenance.source || 'source unknown')} · ${escHtml(plainEpistemicState(provenance.epistemicState || 'unknown'))} · ${escHtml(provenance.url || 'unavailable')}</p>
-        ${href !== '#' ? `<a href="${escHtml(href)}" target="_blank" rel="noopener noreferrer">Open public post</a>` : ''}
+      const heading = item.context || item.excerpt || 'Public post';
+      return `<article class="np-activity-item">
+        <div class="np-activity-meta"><span>${escHtml(typeLabels[item.type] || 'Public post')}</span><time>Post date: ${escHtml(formatObservedAt(item.timestamp) || 'unknown')}</time></div>
+        ${href !== '#' ? `<a class="np-activity-title" href="${escHtml(href)}" target="_blank" rel="noopener noreferrer">${escHtml(heading)}</a>` : `<span class="np-activity-title">${escHtml(heading)}</span>`}
+        ${item.context && item.excerpt ? `<p>${escHtml(item.excerpt)}</p>` : ''}
+        <details><summary>Source</summary><p>${escHtml(acquisition[item.acquisitionClass] || item.acquisitionClass)} · ${escHtml(provenance.source || 'source unknown')} · ${escHtml(plainEpistemicState(provenance.epistemicState || 'unknown'))} · lookup observed: ${escHtml(formatObservedAt(provenance.observedAt) || 'unknown')} · origin: ${escHtml(clueProvenance.sourceUrl || 'unavailable')}</p></details>
       </article>`;
-    }).join('') : '<p class="np-empty">No public posts clearly attributed to this account were returned.</p>'}`;
+    }).join('') : '<p class="np-empty">The site answered, but returned no recent public posts clearly attributed to this account.</p>'}`;
 }
 
 async function loadDiscourseActivityConfig() {
@@ -2149,7 +2217,9 @@ async function fetchPinnedDiscourseActivity() {
     if (!activity) throw new Error(data?.error || 'Public activity could not be verified for this pin.');
     pin.authoredActivity = activity;
     await pinStore.putPin(pin);
-    status.textContent = `Saved ${activity.items.length} returned items (public-post clues) in this browser. They are not scored and do not affect any verdict.`;
+    status.textContent = activity.items.length
+      ? `Saved ${activity.items.length} public ${activity.items.length === 1 ? 'post' : 'posts'} with this pin.`
+      : 'The site answered, but there was nothing new to save.';
     renderDiscourseActivity();
   } catch (error) {
     status.textContent = error.message || 'Public activity is unavailable.';
@@ -2434,25 +2504,18 @@ function pinEvidenceActionsHtml(pin, index) {
   const archiveAvailable = !excluded && $('npArchiveSection')?.hidden === false && pin.url && safeCaseUrl(pin.url) !== '#' && validHandle;
   const activityAvailable = !excluded && $('npAuthoredActivity')?.hidden === false && isPinnedDiscourseProfile(pin);
   const profile = profileView(pin)?.profile;
-  const linkAvailable = !excluded && httpsUrl(pin.url) && profile &&
-    [...(profile.links || []), ...((profile.bio || '').match(/https:\/\/[^\s<>"']+/gi) || [])]
-      .some(url => httpsUrl(url.replace(/[).,;]+$/, '')));
   const avatarAvailable = !excluded && httpsUrl(pin.url) && httpsUrl(profile?.picture);
   const actions = [
     [activityAvailable, 'activity', 'See public posts/comments'],
     [archiveAvailable, 'archive', 'Look up archived captures'],
     [archiveAvailable, 'indexed', 'Search indexed mentions'],
-    [linkAvailable, 'links', 'Check linked profiles'],
     [avatarAvailable, 'avatars', 'Compare profile pictures'],
   ].filter(([available]) => available);
   return `<details class="np-pin-evidence"><summary>More evidence from this profile</summary>
-    <p class="np-analyst-note">These are optional clues, not proof of identity. Nothing is fetched until you confirm in the next section. Link and picture checks use all eligible saved profiles.</p>
+    <p class="np-analyst-note">Opens the matching tool below. Nothing is fetched until you confirm there. Clues only, not proof of identity.</p>
     ${excluded ? '<p class="np-analyst-note">Include this saved profile before using these shortcuts.</p>' : ''}
     ${actions.map(([, action, label]) => `<button type="button" data-pin-evidence="${action}" data-pin-idx="${index}">${label}</button>`).join('')}
-    ${!activityAvailable ? '<p class="np-analyst-note">Public posts are available only for eligible saved Discourse, Reddit, Hacker News or GitHub profiles when enabled.</p>' : ''}
-    ${!archiveAvailable ? '<p class="np-analyst-note">Archive and indexed lookups need an eligible profile URL, a simple username, and the feature enabled.</p>' : ''}
-    ${!linkAvailable ? '<p class="np-analyst-note">Linked-profile checks need an included profile with a public HTTPS link.</p>' : ''}
-    ${!avatarAvailable ? '<p class="np-analyst-note">Picture comparison needs an included profile with a public HTTPS picture.</p>' : ''}
+    ${!activityAvailable && !excluded ? '<p class="np-analyst-note">Public posts can only be fetched for GitHub, Hacker News, Reddit and Discourse profiles.</p>' : ''}
   </details>`;
 }
 
@@ -2462,14 +2525,13 @@ function openPinEvidenceAction(pin, action) {
     activity: $('npAuthoredActivity')?.hidden === false && isPinnedDiscourseProfile(pin),
     archive: $('npArchiveSection')?.hidden === false && pin.url && safeCaseUrl(pin.url) !== '#' && /^[A-Za-z0-9._-]{1,50}$/.test(pin.username || ''),
     indexed: $('npArchiveSection')?.hidden === false && pin.url && safeCaseUrl(pin.url) !== '#' && /^[A-Za-z0-9._-]{1,50}$/.test(pin.username || ''),
-    links: true,
     avatars: true,
   };
   if (!available[action]) return;
-  const sectionId = { activity: 'npAuthoredActivity', archive: 'npArchiveDetails', indexed: 'npArchiveDetails', links: 'npPivotLeads', avatars: 'npContentClues' }[action];
+  const sectionId = { activity: 'npAuthoredActivity', archive: 'npArchiveDetails', indexed: 'npArchiveDetails', avatars: 'npCompareSection' }[action];
   const section = $(sectionId);
   if (!section) return;
-  const group = $(action === 'avatars' ? 'npCompareGroup' : 'npEvidenceGroup');
+  const group = $('npEvidenceGroup');
   if (group) {
     group.open = true;
     group.querySelectorAll('details').forEach(details => { details.open = false; });
@@ -2486,7 +2548,7 @@ function openPinEvidenceAction(pin, action) {
     select.value = pin.localId;
     if ($('npArchiveHandle')) $('npArchiveHandle').value = pin.username;
   }
-  const target = $({ activity: 'npFetchDiscourseActivity', archive: 'npArchiveLookup', indexed: 'npIndexedLookup', links: 'npResolveLinks', avatars: 'npCompareAvatars' }[action]);
+  const target = $({ activity: 'npFetchDiscourseActivity', archive: 'npArchiveLookup', indexed: 'npIndexedLookup', avatars: 'npCompareAvatars' }[action]);
   target?.focus();
   target?.scrollIntoView({ block: 'nearest' });
 }
@@ -2932,7 +2994,8 @@ async function captureFreePin(idx, btn) {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ name: p.name, sourceId: p.sourceId, username: p.username }),
     });
-    const data = await res.json();
+    const data = await res.json().catch(() => null);
+    if (!data) throw new Error(`Free capture is unavailable (HTTP ${res.status}). Try again later.`);
     if (!res.ok) throw new Error(data.error === 'free_capture_automatic_sources_only'
       ? 'Free capture covers automatic catalogue sources only; use paid capture for this pin.'
       : (data.error || 'Free capture failed.'));
@@ -3913,20 +3976,6 @@ function exportMarkdown(mode = null) {
   const excludedSourceKeys = new Set((redacted
     ? pinnedItems.filter(pin => pin.analystHandling === 'local_only').map(analystSourceKey) : []));
   const safeRecommendations = recommendations.filter(item => !excludedSourceKeys.has(item.sourceKey));
-  if (typeof computePivotLeads === 'function') {
-    const pivots = computePivotLeads(exportPins, {
-      currentUsername: typeof lastScannedTarget !== 'undefined' ? lastScannedTarget : '',
-      reviews: analyst.pivotLeadReviews,
-    });
-    lines.push('## Pivot leads', '',
-      'Vetted means worth probing, not verified identity, existence, or same-person status. Rarity is a spelling-pattern heuristic, not measured frequency.', '');
-    for (const lead of pivots.leads) {
-      const rarity = lead.rarity ? `; ${lead.rarity.category}: ${lead.rarity.reasons.join(', ')}` : '';
-      lines.push(`- ${markdownText(lead.kind)} ${markdownText(lead.handle ? `@${lead.handle}` : lead.domain)}; ${markdownText(lead.vettingState)}${markdownText(rarity)}; sources: ${lead.sources.map(source => markdownText(source.pinLabel)).join(', ')}`);
-    }
-    if (!pivots.leads.length) lines.push('No current pivot leads.');
-    lines.push('');
-  }
   if (typeof computeContentClues === 'function') {
     const clues = computeContentClues(exportPins);
     lines.push('## Content & image clues', '',
@@ -4513,19 +4562,6 @@ function initPlatformsGrid(sites) {
   featured.forEach(site => frag.appendChild(makeChip(site, true)));
   track.appendChild(frag);
 
-  // Split active catalogue entries into automatic checks and manual-only links.
-  const manualCount = activeSites.filter(s => s.undetectable).length;
-  const automaticCount = activeSites.length - manualCount;
-  document.querySelectorAll('#heroCount, #siteCount, .step-count').forEach(el => {
-    el.textContent = automaticCount;
-  });
-  document.querySelectorAll('.manual-count').forEach(el => {
-    el.textContent = manualCount;
-  });
-
-  // Update search hint
-  const hint = $('searchHint');
-  if (hint) hint.innerHTML = `${automaticCount} automatic · ${manualCount} manual`;
 }
 
 /* ── Profile details (public page fields read during the scan) ───────── */
@@ -4614,31 +4650,45 @@ function compactCount(n) {
 
 function profileBlockHtml(profile, provenance = null, enrichment = null, isCurrentCapture = false, options = null) {
   options = options || {};
-  const extracted = field => provenance && provenance[field] && provenance[field].kind === 'extracted'
+  const extracted = field => !options.hideFieldProvenance && provenance && provenance[field] && provenance[field].kind === 'extracted'
     ? ` <small title="${escHtml(`Extracted from ${provenance[field].schema || 'page metadata'}; not verified`)}">extracted · unverified</small>` : '';
+  const linkedAccounts = Array.isArray(profile.linkedAccounts) ? profile.linkedAccounts : [];
+  const links = Array.isArray(profile.links) ? profile.links : [];
+  const handleHasLink = (service, hosts, handle) => {
+    const key = String(handle).toLowerCase();
+    if (linkedAccounts.some(account => String(account.site).toLowerCase().includes(service) &&
+        String(account.username).toLowerCase() === key)) return true;
+    return links.some(value => {
+      try {
+        const url = new URL(safeUrl(value));
+        return hosts.includes(url.hostname.toLowerCase().replace(/^www\./, '')) &&
+          url.pathname.split('/').filter(Boolean)[0]?.toLowerCase() === key;
+      } catch (_) { return false; }
+    });
+  };
   const facts = [];
   if (profile.verified) facts.push('<span class="profile-verified" title="The platform marks this account as verified">Verified</span>');
   if (profile.location) facts.push(`<span>${escHtml(profile.location)}${extracted('location')}</span>`);
   if (profile.joined) facts.push(`<span>Joined ${escHtml(profile.joined)}${extracted('joined')}</span>`);
   if (profile.lastActive) facts.push(`<span>Active ${escHtml(profile.lastActive)}</span>`);
-  if (profile.followers !== null) facts.push(`<span>${escHtml(compactCount(profile.followers))} followers</span>`);
-  if (profile.following !== null) facts.push(`<span>${escHtml(compactCount(profile.following))} following</span>`);
-  if (profile.posts !== null) facts.push(`<span>${escHtml(compactCount(profile.posts))} posts</span>`);
+  if (profile.followers > 0) facts.push(`<span>${escHtml(compactCount(profile.followers))} followers</span>`);
+  if (profile.following > 0) facts.push(`<span>${escHtml(compactCount(profile.following))} following</span>`);
+  if (profile.posts > 0) facts.push(`<span>${escHtml(compactCount(profile.posts))} posts</span>`);
   if (profile.accountId) facts.push(`<span>Account ID: ${escHtml(profile.accountId)}${extracted('accountId')}</span>`);
   if (profile.lastPosted) facts.push(`<span>Last posted ${escHtml(profile.lastPosted)}</span>`);
-  if (profile.trustLevel != null) facts.push(`<span>Trust level ${escHtml(profile.trustLevel)}</span>`);
-  if (profile.badgeCount != null) facts.push(`<span>${escHtml(compactCount(profile.badgeCount))} badges</span>`);
+  if (profile.trustLevel > 0) facts.push(`<span>Trust level ${escHtml(profile.trustLevel)}</span>`);
+  if (profile.badgeCount > 0) facts.push(`<span>${escHtml(compactCount(profile.badgeCount))} badges</span>`);
   if (profile.groups?.length) facts.push(`<span>Groups: ${escHtml(profile.groups.join(', '))}</span>`);
   if (profile.pronouns) facts.push(`<span>Pronouns: ${escHtml(profile.pronouns)}</span>`);
   if (profile.timezone) facts.push(`<span>Time zone: ${escHtml(profile.timezone)}</span>`);
   if (profile.title) facts.push(`<span>Title: ${escHtml(profile.title)}</span>`);
-  if (profile.profileViews != null) facts.push(`<span>${escHtml(compactCount(profile.profileViews))} profile views</span>`);
-  if (profile.timeRead != null) facts.push(`<span>${escHtml(compactCount(profile.timeRead))} seconds read</span>`);
+  if (profile.profileViews > 0) facts.push(`<span>${escHtml(compactCount(profile.profileViews))} profile views</span>`);
+  if (profile.timeRead > 0) facts.push(`<span>${escHtml(compactCount(profile.timeRead))} seconds read</span>`);
   if (profile.isAdmin != null) facts.push(`<span>Administrator: ${profile.isAdmin ? 'yes' : 'no'}</span>`);
   if (profile.isModerator != null) facts.push(`<span>Moderator: ${profile.isModerator ? 'yes' : 'no'}</span>`);
   if (profile.contactEmail) facts.push(`<span title="Shown publicly on the profile">${escHtml(profile.contactEmail)}</span>`);
-  if (profile.twitterUsername) facts.push(`<span>Twitter username: @${escHtml(profile.twitterUsername)}</span>`);
-  if (profile.githubUsername) facts.push(`<span>GitHub username: @${escHtml(profile.githubUsername)}</span>`);
+  if (profile.twitterUsername && !handleHasLink('twitter', ['x.com', 'twitter.com'], profile.twitterUsername)) facts.push(`<span>Twitter username: @${escHtml(profile.twitterUsername)}</span>`);
+  if (profile.githubUsername && !handleHasLink('github', ['github.com'], profile.githubUsername)) facts.push(`<span>GitHub username: @${escHtml(profile.githubUsername)}</span>`);
   if (profile.keybaseProofs?.length) {
     facts.push('<span>Keybase proofs (public claims) — clues only; a clue does not show that accounts belong to the same person.</span>');
     for (const proof of profile.keybaseProofs) {
@@ -4651,39 +4701,30 @@ function profileBlockHtml(profile, provenance = null, enrichment = null, isCurre
       .map(url => `<a href="${escHtml(url)}" target="_blank" rel="noopener noreferrer nofollow">${escHtml(url)}</a>`).join(', ');
     facts.push(`<span>${escHtml(item.name)}: ${escHtml(item.value)}${urls ? ` (field URLs: ${urls})` : ''}${item.verifiedAt ? ` (source-reported field verification at ${escHtml(item.verifiedAt)}; not identity verification)` : ''}</span>`);
   }
-  const linkedAccounts = Array.isArray(profile.linkedAccounts) ? profile.linkedAccounts : [];
-  const links = Array.isArray(profile.links) ? profile.links : [];
   const linked = new Set(linkedAccounts.map(account => safeUrl(account.url)).filter(url => url !== '#'));
-  linkedAccounts.forEach(account => {
-    const safe = safeUrl(account.url);
-    if (safe === '#') return;
-    facts.push(`<a href="${escHtml(safe)}" target="_blank" rel="noopener noreferrer nofollow" title="Linked from this profile">${escHtml(account.site)} @${escHtml(account.username)}</a>`);
-  });
-  const linkHtml = links.map(link => safeUrl(link)).filter(link => link !== '#' && !linked.has(link)).map(link => {
-    let host = link;
-    try { host = new URL(link).hostname.replace(/^www\./, ''); } catch (_) {}
-    return `<a href="${escHtml(link)}" target="_blank" rel="noopener noreferrer nofollow">${escHtml(host)}</a>`;
-  });
-  const visibleFacts = options.compact ? facts.slice(0, 4) : facts;
+  if (linkedAccounts.length) {
+    const linkedHtml = linkedAccounts.map(account => {
+      const safe = safeUrl(account.url);
+      return safe === '#' ? '' : `<a href="${escHtml(safe)}" target="_blank" rel="noopener noreferrer nofollow">${escHtml(account.site)} @${escHtml(account.username)}</a>`;
+    }).filter(Boolean).join(', ');
+    if (linkedHtml) facts.push(`<span>Profile links to usernames: ${linkedHtml}</span>`);
+  }
+  const linkHtml = links.map(link => safeUrl(link)).filter(link => link !== '#' && !linked.has(link))
+    .map(link => `<a href="${escHtml(link)}" target="_blank" rel="noopener noreferrer nofollow">${escHtml(link)}</a>`);
   return `
     <div class="profile-meta${profile.picture ? ' has-avatar' : ''}" title="Read from the public profile page during this scan. Stored on this device only if pinned, for 90 days. A match is a lead, not proof of identity.">
       <div class="profile-text">
         ${options.includeNameBio === false ? '' : `${profile.name ? `<div class="profile-name">${escHtml(profile.name)}${extracted('name')}</div>` : ''}
         ${profile.bio ? `<div class="profile-bio">${escHtml(profile.bio)}${extracted('bio')}</div>` : ''}`}
         ${profile.picture ? extracted('picture') : ''}
-        ${visibleFacts.length ? `<div class="profile-facts">${visibleFacts.join('')}</div>` : ''}
-        ${linkHtml.length ? `<div class="profile-facts">${linkHtml.slice(0, 2).join('')}${linkHtml.length > 2 ? `<details><summary>More links (${linkHtml.length - 2})</summary>${linkHtml.slice(2).join('')}</details>` : ''}${extracted('links')}</div>` : ''}
+        ${facts.length ? `<div class="profile-facts">${facts.join('')}</div>` : ''}
+        ${linkHtml.length ? `<div class="profile-facts">${linkHtml.join('')}${extracted('links')}</div>` : ''}
         ${options.includeProvenance === false ? '' : profileProvenanceHtml(profile, enrichment, isCurrentCapture)}
       </div>
     </div>`;
 }
 
-function xAvatarStatusHtml(result, profile) {
-  if (result.name !== 'X (Twitter)' || result.status !== 'found' || profile?.picture) return '';
-  return '<div class="reason-codes">Avatar unavailable: no X profile picture was captured. The configured X oEmbed check has no reviewed avatar extraction.</div>';
-}
-
-function attachProfileAvatar(card, picture, reportFailure = false) {
+function attachProfileAvatar(card, picture) {
   const block = card.querySelector('.profile-meta');
   if (!block) return;
   const img = document.createElement('img');
@@ -4697,12 +4738,6 @@ function attachProfileAvatar(card, picture, reportFailure = false) {
   img.addEventListener('error', () => {
     img.remove();
     block.classList.remove('has-avatar');
-    if (reportFailure) {
-      const notice = document.createElement('div');
-      notice.className = 'reason-codes';
-      notice.textContent = 'Avatar unavailable: the captured image could not be loaded by this browser.';
-      block.append(notice);
-    }
   }, { once: true });
   img.src = picture;
   block.prepend(img);
@@ -4710,35 +4745,20 @@ function attachProfileAvatar(card, picture, reportFailure = false) {
 
 /* ── Card creation ───────────────────────────────────────────────────── */
 function formerHandleCluesHtml(result) {
-  const empty = { warnings: '', dateLabels: '', content: '' };
-  if (result.status !== 'found' || !Array.isArray(result.clues)) return empty;
+  if (result.status !== 'found' || !Array.isArray(result.clues)) return '';
   const clues = result.clues.flatMap(clue => {
     const p = clue?.payload;
-    const provenance = clue?.provenance;
-    const firstSeen = p?.firstSeen || provenance?.validFrom;
-    const superseded = p?.superseded || provenance?.validTo;
+    const firstSeen = p?.firstSeen || clue?.provenance?.validFrom;
+    const superseded = p?.superseded || clue?.provenance?.validTo;
     if (clue?.kind !== 'former_username' || !p ||
-        typeof p.formerHandle !== 'string' || p.formerHandle.length > 253 ||
-        !(/^[A-Za-z0-9._-]{1,50}$/.test(p.formerHandle) ||
-          /^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z](?:[a-z0-9-]{0,61}[a-z0-9])?$/i.test(p.formerHandle)) ||
-        typeof firstSeen !== 'string' || typeof superseded !== 'string' ||
-        !/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$/.test(firstSeen) ||
-        !/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$/.test(superseded) ||
-        firstSeen > superseded || typeof safeTraceUrl !== 'function' || !safeTraceUrl(provenance?.sourceUrl)) return [];
-    const cids = [p.firstCid, p.supersededCid].filter(cid => typeof cid === 'string' && /^[a-zA-Z0-9]{1,128}$/.test(cid));
-    const formerSource = p.did && /^did:plc:[a-z2-7]{24}$/.test(p.did) ? `formerly used by account ${escHtml(p.did)}` : 'former handle lead';
-    const caveat = `May now belong to someone else — lead only, not identity proof. Handle reuse after deletion or rename is possible.${typeof p.caveat === 'string' ? ` ${p.caveat}` : ''}`;
-    return [{
-      warning: `<div class="reason-codes historical-warning">${escHtml(caveat)} ${HISTORICAL_LIVE_STATE}</div>`,
-      dateLabel: `<div class="historical-date-label">${escHtml(firstSeen)} to ${escHtml(superseded)} · Historical former-handle clue (old username)</div>`,
-      content: `<div class="reason-codes">Old username (former handle) — where this came from (provenance); a clue, not verdict evidence: ${escHtml(p.formerHandle)} — ${formerSource} between ${escHtml(firstSeen)} and ${escHtml(superseded)}. <a href="${escHtml(safeTraceUrl(provenance?.sourceUrl))}" target="_blank" rel="noopener noreferrer">Source record</a>${cids.length ? ` (record IDs (operation CIDs): ${escHtml(cids.join(', '))})` : ''}</div>`,
-    }];
+        typeof p.formerHandle !== 'string' || !/^[A-Za-z0-9._-]{1,50}$/.test(p.formerHandle)) return [];
+    const dateRange = typeof firstSeen === 'string' && typeof superseded === 'string' &&
+      /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$/.test(firstSeen) &&
+      /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$/.test(superseded) && firstSeen <= superseded
+      ? ` (${escHtml(firstSeen.slice(0, 10))}–${escHtml(superseded.slice(0, 10))})` : '';
+    return [`<span>Former handle: ${escHtml(p.formerHandle)}${dateRange}</span>`];
   });
-  return {
-    warnings: clues.map(clue => clue.warning).join(''),
-    dateLabels: clues.map(clue => clue.dateLabel).join(''),
-    content: clues.map(clue => clue.content).join(''),
-  };
+  return clues.join('');
 }
 
 function stableIdRecheckHtml(result, pins) {
@@ -4785,21 +4805,18 @@ function makeCard(r, animDelay = 0) {
 
   const urlAttr    = safeUrl(r.url || '');
   const urlDisplay = escHtml(r.url || '');
-  const duplicateStatus = typeof r.confidence === 'number' &&
-    ['Status-only signal', 'Expected-status signal'].includes(statusEvidenceStrength(r));
-  const scBadge    = r.statusCode && !duplicateStatus ? `<span class="sc-badge" title="HTTP status code">${r.statusCode}</span>` : '';
-  const browserBadge = r.resolvedBy === 'browser'
-    ? '<span class="sc-badge" title="Resolved by browser rendering" aria-label="Resolved by browser rendering">WEB</span>'
-    : '';
-  const verificationBadge = r.verificationLabel === 'not verified'
-    ? '<span class="sc-badge" title="Found-only engine signal; this is not independently verified" aria-label="Not verified">not verified</span>'
-    : '';
-
   const badgeHtml = (r.status === 'found' || r.status === 'deleted')
     ? `<a href="${escHtml(urlAttr)}" target="_blank" rel="noopener noreferrer" class="site-url">${urlDisplay}</a>`
     : r.status === 'auth_required'
     ? `<span class="site-url auth-req-note">🔒 open manually to check</span>`
     : `<span class="site-url">${urlDisplay}</span>`;
+
+  const statusCodeBadge = Number.isInteger(r.statusCode)
+    ? `<span class="sc-badge" title="Response code">${r.statusCode}</span>` : '';
+  const browserBadge = r.resolvedBy === 'browser'
+    ? '<span class="sc-badge" title="Checked by loading the page in a browser" aria-label="Checked by loading the page in a browser">WEB</span>' : '';
+  const verificationBadge = r.verificationLabel === 'not verified'
+    ? '<span class="sc-badge sc-badge-wide" title="One search signal only; not independently verified">not verified</span>' : '';
 
   const view = r.status === 'found' ? profileView(r) : null;
   const profile = view?.profile || null;
@@ -4809,31 +4826,22 @@ function makeCard(r, animDelay = 0) {
     ? `<div class="display-name">${escHtml(r.displayName)}</div>`
     : '';
   const profileHtml = profile
-    ? profileBlockHtml(profile, r.profileProvenance || {}, enrichment, isCurrentCapture, { includeProvenance: false }) : '';
+    ? profileBlockHtml(profile, r.profileProvenance || {}, enrichment, isCurrentCapture,
+      { includeProvenance: false, hideFieldProvenance: true }) : '';
 
-  const reasons = humanizeReasons(Array.isArray(r.reasonCodes) ? r.reasonCodes.slice(0, 2) : [], r.status);
-  if (r.formatReason) reasons.push(r.formatReason);
-  const reasonHtml = reasons.length
-    ? `<div class="reason-codes" title="Why PROBE reached this result (classification signals)">${escHtml(reasons.join(' · '))}</div>`
-    : '';
-  const confidenceHtml = typeof r.confidence === 'number'
-    ? `<div class="reason-codes status-confidence">Status evidence: ${escHtml(statusEvidenceStrength(r))}</div>`
-    : '';
-  const qualifierHtml = typeof r.confidence === 'number'
-    ? `<div class="reason-codes status-confidence-qualifier">${escHtml(STATUS_EVIDENCE_NOTE)}</div>`
-    : '';
-  const stableId = stableIdRecheckParts(r, pinnedItems);
   const formerHandles = formerHandleCluesHtml(r);
-  const detailContent = [
-    profile ? profileProvenanceHtml(profile, enrichment, isCurrentCapture) : '',
-    stableId.content,
-    formerHandles.content,
-    reasonHtml,
-    qualifierHtml,
-  ].filter(Boolean).join('');
-  const detailsHtml = detailContent
-    ? `<details class="result-details"><summary>Why this result</summary>${detailContent}</details>`
-    : '';
+  const statusOnlyReasons = new Set([
+    'site_expected_status', 'site_status_code_200', 'skip_body_check_enabled', 'adapter_head_expected_status',
+  ]);
+  const evidenceReasons = (Array.isArray(r.reasonCodes) ? r.reasonCodes : [])
+    .filter(code => !statusOnlyReasons.has(code));
+  const reason = humanizeReasons(evidenceReasons, r.status)[0] || '';
+  const evidenceLine = reason && !/status-only|expected[- ]status|http 200 matched/i.test(reason)
+    ? `<div class="card-evidence-line">${escHtml(reason)}</div>` : '';
+  const formerHandlesHtml = formerHandles ? `<div class="profile-facts">${formerHandles}</div>` : '';
+  let responseJson = '{}';
+  try { responseJson = JSON.stringify(r, null, 2) || '{}'; } catch (_) {}
+  const responseJsonHtml = `<details class="result-details"><summary>Response JSON</summary><pre><code>${escHtml(responseJson)}</code></pre></details>`;
 
   // auth_required: show a direct link so user can check manually
   const manualLink = r.status === 'auth_required'
@@ -4845,21 +4853,18 @@ function makeCard(r, animDelay = 0) {
   card.innerHTML = `
     <div class="card-top">
       ${cardHeadingHtml(r)}
-      <div class="card-top-right">${verificationBadge}${browserBadge}${scBadge}${categoryBadgeHtml(r.category)}<button class="pin-btn${isPinned ? ' pinned' : ''}" data-pin-key="${escHtml(pinKey)}" title="${isPinned ? 'Unpin' : 'Pin'}" aria-label="${isPinned ? 'Unpin' : 'Pin'}">📌 <span class="pin-label">${isPinned ? 'Unpin' : 'Pin'}</span></button><button class="report-btn" data-report-site="${escHtml(r.name)}" title="Report" aria-label="Report">⚑ <span>Report</span></button></div>
+      <div class="card-top-right">${statusCodeBadge}${browserBadge}${verificationBadge}${categoryBadgeHtml(r.category)}<button class="pin-btn${isPinned ? ' pinned' : ''}" data-pin-key="${escHtml(pinKey)}" title="${isPinned ? 'Unpin' : 'Pin'}" aria-label="${isPinned ? 'Unpin' : 'Pin'}">📌</button><button class="report-btn" data-report-site="${escHtml(r.name)}" title="Report" aria-label="Report">⚑</button></div>
     </div>
     ${displayNameHtml}
     ${profileHtml}
-    ${xAvatarStatusHtml(r, profile)}
-    ${confidenceHtml}
+    ${formerHandlesHtml}
+    ${evidenceLine}
     ${badgeHtml}
     ${manualLink}
-    ${stableId.warnings}
-    ${formerHandles.warnings}
-    ${formerHandles.dateLabels}
-    ${detailsHtml}
+    ${responseJsonHtml}
   `;
 
-  if (profile && profile.picture) attachProfileAvatar(card, profile.picture, r.name === 'X (Twitter)');
+  if (profile && profile.picture) attachProfileAvatar(card, profile.picture);
 
   // Store profile URL for archive.org fallback
   card.dataset.profileUrl = r.url || '';
@@ -4934,8 +4939,6 @@ function _applyVerdict(card, verdict, label) {
     statusEl.setAttribute('aria-label', statusEl.textContent);
     statusEl.title = statusEl.textContent;
   }
-  const verdictText = card.querySelector('.card-verdict-text');
-  if (verdictText) verdictText.textContent = label || statusText(verdict);
   const idx = results.findIndex(r => r.name === card.dataset.site);
   if (idx !== -1) results[idx].status = verdict;
   applyFilters();
@@ -5191,6 +5194,16 @@ function startScan(username, cfToken) {
       resultsSec.style.display = 'none';
       searchError.textContent = msg.error || 'Scan failed. Please try again.';
       searchError.style.display = 'block';
+      if (bulkScan) {
+        if (bulkScan.batches.length) {
+          if (resultsSec) resultsSec.style.display = 'block';
+          finishBulkSearch();
+          if (bulkScanStatus) bulkScanStatus.textContent += ` Later scan stopped at @${username}: ${msg.error || 'scan failed'}`;
+        } else {
+          bulkScan = null;
+          if (bulkScanStatus) bulkScanStatus.textContent = `Bulk search stopped at @${username}: ${msg.error || 'scan failed'}`;
+        }
+      }
       if (window.turnstile && _ts.scan.widgetId !== null) {
         try { window.turnstile.reset(_ts.scan.widgetId); } catch (_) {}
       }
@@ -5297,9 +5310,27 @@ function finishScan(username, done, total, { partial = false } = {}) {
   }
 
   const runCV = _cvQueue.length > 0 ? runClientVerifyQueue() : Promise.resolve();
-  runCV.then(() => {
+  runCV.then(async () => {
     const cvEl = document.getElementById('cvStatus');
     if (cvEl) cvEl.remove();
+    if (typeof bulkScan !== 'undefined' && bulkScan && bulkScan.usernames[bulkScan.index] === username) {
+      bulkScan.batches.push({
+        username,
+        results: [...results],
+        cards: [...resultsGrid.querySelectorAll('.result-card')],
+        total: Number(total) || results.length,
+      });
+      bulkScan.index++;
+      if (bulkScan.index < bulkScan.usernames.length) {
+        const nextUsername = bulkScan.usernames[bulkScan.index];
+        if (bulkScanStatus) bulkScanStatus.textContent = `Searching ${bulkScan.index + 1} of ${bulkScan.usernames.length}: @${nextUsername}`;
+        const token = await acquireTurnstileToken('scan', 'turnstileContainer');
+        if (bulkScan && bulkScan.usernames[bulkScan.index] === nextUsername) startScan(nextUsername, token);
+        return;
+      }
+      finishBulkSearch();
+      return;
+    }
     populateManualPanel();
     updateStats();
     if (!partial && recursiveGeneration !== null && typeof notifyRecursiveScanComplete === 'function') {
@@ -5363,6 +5394,16 @@ function finishDomainScan(domain, done, total) {
 }
 
 function cancelScan() {
+  if (bulkScan) {
+    if (bulkScan.batches.length) {
+      finishBulkSearch();
+      if (bulkScanStatus) bulkScanStatus.textContent += ' Remaining usernames were not searched.';
+    }
+    else {
+      bulkScan = null;
+      if (bulkScanStatus) bulkScanStatus.textContent = 'Bulk search stopped.';
+    }
+  }
   if (evtSource) { evtSource.close(); evtSource = null; }
   progressBarFill.parentElement.classList.remove('scanning');
   progressStatus.textContent = 'Scan cancelled.';
@@ -5584,8 +5625,10 @@ function initFadeIn() {
 function initEvents() {
   // Scan button
   scanBtn.addEventListener('click', async () => {
-    const val = usernameInput.value.trim();
-    const err = validateUsername(val);
+    if (bulkScanStatus) bulkScanStatus.textContent = '';
+    let val = usernameInput.value.trim();
+    const parsed = val.includes(',') ? parseBulkUsernames(val) : null;
+    const err = parsed ? parsed.error : validateUsername(val);
     if (err) {
       searchError.textContent = err;
       searchError.style.display = 'block';
@@ -5593,6 +5636,13 @@ function initEvents() {
       return;
     }
     searchError.style.display = 'none';
+    if (parsed) {
+      if (parsed.usernames.length > 1) {
+        beginBulkSearch(parsed.usernames);
+        return;
+      }
+      val = parsed.usernames[0];
+    }
 
     const hadToken = !!_ts.scan.token;
     const origText = scanBtn.textContent;
@@ -5739,7 +5789,7 @@ function initEvents() {
     }
   });
 
-  researchToggle.addEventListener('click', () => setResearchOpen(researchToggle.getAttribute('aria-expanded') !== 'true'));
+  researchToggle?.addEventListener('click', () => setResearchOpen(researchToggle.getAttribute('aria-expanded') !== 'true'));
 
   const mobileNavigation = window.matchMedia('(max-width: 900px)');
   function setMenuOpen(open) {
@@ -5975,15 +6025,7 @@ document.addEventListener('DOMContentLoaded', () => {
   // Load sites.json to populate platforms grid + update counts
   fetch('./sites.json').then(r => r.ok ? r.json() : Promise.reject(new Error('Sites request failed')))
     .then(sites => { buildLinkMatchers(sites); initPlatformsGrid(sites); })
-    .catch(() => {
-      // Fallback counts — update if the automatic/manual site totals change.
-      document.querySelectorAll('#heroCount, #siteCount, .step-count').forEach(el => {
-        el.textContent = '372';
-      });
-      document.querySelectorAll('.manual-count').forEach(el => {
-        el.textContent = '52';
-      });
-    });
+    .catch(() => {});
 
   initEvents();
   initFadeIn();
