@@ -5,7 +5,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const test = require('node:test');
 const vm = require('node:vm');
-const cheerio = require('cheerio');
+const cheerio = require('../lib/html-query');
 
 const script = fs.readFileSync(path.join(__dirname, '..', 'script.js'), 'utf8');
 const start = script.indexOf('function pinEvidenceActionsHtml(');

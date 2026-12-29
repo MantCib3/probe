@@ -46,6 +46,25 @@ test('script contents, rel tokens and scoped item properties retain their values
   assert.equal($(owned.toArray()).first().text(), 'A');
 });
 
+test('parents returns filtered ancestors in Cheerio order without duplicates', () => {
+  const $ = load('<main id="main"><section id="section"><div id="a"><i id="x"></i><i id="y"></i></div><div id="b"><i id="z"></i></div></section></main>');
+  const ids = nodes => nodes.toArray().map(node => node.attribs.id || node.name);
+  assert.deepEqual(ids($('#x').parents()), ['a', 'section', 'main', 'body', 'html']);
+  assert.deepEqual(ids($('#x').parents('section, main')), ['section', 'main']);
+  assert.deepEqual(ids($('#x, #y').parents()), ['a', 'section', 'main', 'body', 'html']);
+  assert.deepEqual(ids($('#x, #z').parents()), ['b', 'a', 'section', 'main', 'body', 'html']);
+  assert.deepEqual(ids($('#a, #x').parents('div, section')), ['a', 'section']);
+  assert.equal($('#missing').parents('details').length, 0);
+  assert.equal($('#x').parents('details').length, 0);
+});
+
+test('parents stops at template and XML document boundaries', () => {
+  const $ = load('<template><div><span id="inside"></span></div></template>');
+  assert.deepEqual($('#inside').parents().toArray().map(node => node.name), ['div']);
+  const xml = load('<root><group><item/></group></root>', { xmlMode: true });
+  assert.deepEqual(xml('item').parents().toArray().map(node => node.name), ['group', 'root']);
+});
+
 test('shipped dynamic hint selectors compile and match representative content', () => {
   const $ = load('<div class="author-header__stat"><span class="author-header__stat-label">Joined</span><span class="author-header__stat-value">2020</span></div>');
   assert.equal($(".author-header__stat:has(.author-header__stat-label:contains('Joined')) .author-header__stat-value").text(), '2020');
