@@ -165,6 +165,21 @@ test('Reddit activity failures retain distinct internal codes', async () => {
   await assert.rejects(upstream(input), { code: 'upstream_unavailable' });
 });
 
+test('Reddit HTML block pages are unavailable, never empty activity', async () => {
+  for (const blockedPath of ['about.json', 'overview.json']) {
+    const fetch = createRedditActivityFetcher({ sites: [site], request: async url => {
+      const pathname = new URL(url).pathname;
+      if (pathname === '/robots.txt') return robots;
+      if (pathname.endsWith(blockedPath)) {
+        return { statusCode: 200, contentType: 'text/html', body: '<html>Request blocked</html>' };
+      }
+      return accountResponse;
+    } });
+    await assert.rejects(fetch(input), { code: 'ROBOTS_READY' });
+    await assert.rejects(fetch(input), { code: 'malformed_body', message: 'Unavailable' });
+  }
+});
+
 test('rejects off-authority, malformed, and missing public permalinks', () => {
   const identity = profileIdentity({ data: { id: 'abc123', name: 'Alice_1' } }, 'Alice_1');
   for (const permalink of [

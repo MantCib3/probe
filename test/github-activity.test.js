@@ -179,6 +179,16 @@ test('caps results and fails closed on robots refusal, malformed feed, suppressi
   await assert.rejects(malformed(input), { code: 'malformed_body' });
 });
 
+test('an empty public events page is a successful lookup with zero returned', async () => {
+  const { fetch } = fixture({ events: [] });
+  await assert.rejects(fetch(input), { code: 'ROBOTS_READY' });
+  const result = await fetch(input);
+  assert.deepEqual(result.items, []);
+  assert.equal(result.coverage.returned, 0);
+  assert.equal(result.coverage.inspected, 0);
+  assert.equal(result.coverage.total, null);
+});
+
 test('invalid pins, identity mismatches, and upstream errors remain unavailable', async () => {
   const { fetch } = fixture();
   await assert.rejects(fetch({ ...input, username: '' }), { code: 'missing_identity' });
