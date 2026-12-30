@@ -3295,12 +3295,14 @@ function previewMeta(url) {
 
   // Add screenshot preview at top if available
   const previewMime = safeImageMime(c.mimeType);
-  if (c.screenshot && previewMime && validBase64(c.screenshot)) {
+  const hasScreenshot = c.screenshot && previewMime && validBase64(c.screenshot);
+  if (hasScreenshot) {
     body.insertAdjacentHTML('afterbegin',
       `<div class="meta-preview-screenshot">
         <img src="data:${previewMime};base64,${c.screenshot}" alt="Page screenshot" style="width:100%;border-radius:6px;margin-bottom:10px;">
        </div>`);
   }
+  if (!fields.length && !hasScreenshot) body.textContent = 'No captured metadata for this capture yet.';
 
   overlay.style.display = 'flex';
 }
@@ -3311,6 +3313,7 @@ document.addEventListener('DOMContentLoaded', () => {
   const closeBtn = document.getElementById('metaPreviewClose');
   if (overlay) {
     overlay.addEventListener('click', e => { if (e.target === overlay) overlay.style.display = 'none'; });
+    document.addEventListener('keydown', e => { if (e.key === 'Escape') overlay.style.display = 'none'; });
   }
   if (closeBtn) {
     closeBtn.addEventListener('click', () => { if (overlay) overlay.style.display = 'none'; });
