@@ -127,7 +127,9 @@ test('email search verifies exact public profile emails and never treats omissio
 
 test('phone output is format and prefix evidence, not proof of assignment', async () => {
   const results = await lookupPublicData('phone', '+12025550123');
-  assert.deepEqual(results.map(item => item.status), ['found', 'unknown', 'unknown']);
+  assert.deepEqual(results.map(item => item.status), ['unknown', 'unknown', 'unknown']);
+  assert.match(results[0].source, /local parsing/);
+  assert.match(results[0].reason, /Parsed locally by the staging service/);
   assert.deepEqual(results[0].data, { digits: 11, international: true });
   assert.equal((await lookupPublicData('phone', '+999123456789'))[1].status, 'unknown');
 });
@@ -150,7 +152,7 @@ test('valid POST returns no-store public results', async t => {
   assert.equal(res.statusCode, 200);
   assert.equal(res.headers['Cache-Control'], 'no-store');
   assert.equal(res.body.type, 'phone');
-  assert.equal(res.body.results[0].source, 'Phone Structure');
+  assert.equal(res.body.results[0].source, 'Phone Structure (local parsing)');
   assert.match(res.body.observedAt, /^\d{4}-\d\d-\d\dT/);
 });
 

@@ -61,6 +61,12 @@ function renderedText(node) {
   return node.textContent || '';
 }
 
+test('phone disclosure distinguishes server-local parsing from browser custody', () => {
+  const html = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
+  assert.match(html, /Phone lookups send the number to the staging service, which parses it locally without querying an external phone-data provider/);
+  assert.match(html, /format, assignment, and carrier are not verified/);
+});
+
 test('staging email lookup is explicit, POST-only, bounded, and renders meaning and provenance', async () => {
   const { elements, calls, turnstileCalls } = client({ publicDataEnabled: true }, {
     type: 'email',
