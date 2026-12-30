@@ -4,7 +4,7 @@ const crypto = require('node:crypto');
 const sites = require('../sites.json');
 const { requestPublic, statusRules } = require('../lib/engine-robots-fetch');
 const { parseRobotsTxt } = require('../lib/engine-robots');
-const { isStagingDeployment } = require('../lib/config');
+const { isStagingDeployment, renderServiceName } = require('../lib/config');
 
 const NAMES = ['Hashnode', 'Mixlr', 'Statuspage', 'CodeSandbox', 'Exercism',
   'Peerlist', 'Redbubble', 'Buy Me a Coffee'];
@@ -35,10 +35,17 @@ function target(name, username) {
 }
 
 function validateEntry(entry) {
-  definition(entry?.source);
+  const site = definition(entry?.source);
+  let termsUrl;
+  try { termsUrl = new URL(entry.terms?.reference); } catch (_) {}
+  const termsHosts = [new URL(site.url.replace('{}', 'example')).hostname,
+    new URL(site.urlMain).hostname].map(host => host.replace(/^www\./, ''));
+  if (entry.source === 'Statuspage') termsHosts.push('atlassian.com');
   if (!entry.terms || entry.terms.publicAutomationPermitted !== true ||
-      typeof entry.terms.reference !== 'string' || !entry.terms.reference.startsWith('https://') ||
+      !termsUrl || termsUrl.protocol !== 'https:' || termsUrl.username || termsUrl.password || termsUrl.port ||
+      !termsHosts.includes(termsUrl.hostname.replace(/^www\./, '')) ||
       typeof entry.terms.reviewedAt !== 'string' || !Number.isFinite(Date.parse(entry.terms.reviewedAt)) ||
+      Date.parse(entry.terms.reviewedAt) > Date.now() ||
       !Array.isArray(entry.controls) || entry.controls.length !== 4) {
     throw new Error('Reviewed public API/page terms and four independent controls are required.');
   }
@@ -110,7 +117,8 @@ function pairedResults(rows) {
 
 function createEvaluator({ budget, env = process.env, request = requestPublic,
   sleep = ms => new Promise(resolve => setTimeout(resolve, ms)) } = {}) {
-  if (!isStagingDeployment(env) || env.RENDER !== 'true' || env.RENDER_SERVICE_NAME !== 'probe-staging' ||
+  if (!isStagingDeployment(env) || env.RENDER !== 'true' || renderServiceName(env) !== 'probe-staging' ||
+      !env.RENDER_SERVICE_ID || !env.RENDER_INSTANCE_ID ||
       env.PROBE_TIER1_LIVE !== '1') throw new Error('Opt-in Render staging egress only; sandbox is unmeasured.');
   if (!budget || typeof budget.reserve !== 'function') throw new Error('A durable request budget is required.');
   const policies = new Map();
@@ -132,13 +140,18 @@ function createEvaluator({ budget, env = process.env, request = requestPublic,
     const targetUrl = new URL(url);
     let policy = policies.get(targetUrl.origin);
     if (!policy) {
-      const response = await send(new URL('/robots.txt', targetUrl.origin).href);
-      statusRules(response, new Date().toISOString());
-      policy = { statusCode: response.statusCode, body: response.body, sha256: digest(response.body) };
+      let response;
+      try { response = await send(new URL('/robots.txt', targetUrl.origin).href); } catch (_) {
+        return { url, robotsStatus: 0, allowed: false, available: false, reason: 'robots_transport_unavailable' };
+      }
+      let available = true;
+      try { statusRules(response, new Date().toISOString()); } catch (_) { available = false; }
+      policy = { statusCode: response.statusCode, body: response.body, sha256: digest(response.body), available };
       policies.set(targetUrl.origin, policy);
     }
-    return { url, robotsStatus: policy.statusCode, robotsSha256: policy.sha256, allowed: [404, 410].includes(policy.statusCode) ||
-      parseRobotsTxt(policy.body, 'PROBE').allows(targetUrl.pathname + targetUrl.search) };
+    return { url, robotsStatus: policy.statusCode, robotsSha256: policy.sha256, available: policy.available,
+      allowed: policy.available && ([404, 410].includes(policy.statusCode) ||
+        parseRobotsTxt(policy.body, 'PROBE').allows(targetUrl.pathname + targetUrl.search)) };
   }
   return async entry => {
     validateEntry(entry);
@@ -156,6 +169,12 @@ function createEvaluator({ budget, env = process.env, request = requestPublic,
           const apiPolicy = await robots(url);
           const profilePolicy = profileUrl === url ? apiPolicy : await robots(profileUrl);
           checks.push({ username: control.username, api: apiPolicy, profile: profilePolicy });
+          if (!apiPolicy.available || !profilePolicy.available) {
+            rows.push({ ...control, status: [apiPolicy, profilePolicy].some(policy =>
+              [401, 403, 429].includes(policy.robotsStatus)) ? 'blocked' : 'unknown',
+            marker: 'robots_unavailable', statusCode: 0 });
+            break;
+          }
           if (!apiPolicy.allowed || !profilePolicy.allowed) {
             rows.push({ ...control, status: 'blocked', marker: 'robots_disallowed', statusCode: 0 });
             break;
@@ -171,7 +190,8 @@ function createEvaluator({ budget, env = process.env, request = requestPublic,
         }
       }
       return { source: entry.source, current: definition(entry.source), testUrl: target(entry.source, '{}'),
-        terms: entry.terms, robots: checks, egress: 'Render probe-staging', ...pairedResults(rows) };
+        terms: entry.terms, robots: checks, egress: { attestation: 'Render probe-staging',
+          serviceId: env.RENDER_SERVICE_ID, instanceId: env.RENDER_INSTANCE_ID }, ...pairedResults(rows) };
     } finally {
       busy = false;
     }

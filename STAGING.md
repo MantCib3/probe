@@ -719,7 +719,8 @@ are unchanged: **424 total / 368 automatic / 56 manual**.
 
 Run only on the actual Render `probe-staging` service, with `RENDER=true`,
 `RENDER_SERVICE_NAME=probe-staging`, `PROBE_STAGING=1` and
-`PROBE_TIER1_LIVE=1`:
+`PROBE_TIER1_LIVE=1`, plus Render-injected `RENDER_SERVICE_ID` and
+`RENDER_INSTANCE_ID`:
 
 ```sh
 PROBE_TIER1_MANIFEST=/absolute/private/controls.json \
@@ -734,6 +735,8 @@ Redbubble, Buy Me a Coffee. Each entry supplies `source`, `terms` and
 `reference`, and an ISO `reviewedAt`; the operator must review the applicable
 public page/API terms and rate limits, not merely set the flag. If terms
 prohibit probing or are unreviewed, do not run that manifest; report it held.
+References must be on the source's own profile/main host (Atlassian legal
+terms are also accepted for Statuspage); future review dates are rejected.
 Controls require two independently verified existing handles and two
 independently verified made-up handles, each with `username`,
 `expected: "found" | "not_found"` and `independentlyVerified: true`.
@@ -762,7 +765,11 @@ availability endpoint. Statuspage tests its current public status API.
 
 Diagnostics record the current definitions, reviewed terms, exact API/profile
 robots decisions and hashes, response hashes/byte counts, status codes and
-candidate markers. No raw profile bodies are retained. Candidate JSON identity
+candidate markers, including unavailable/blocked robots evidence. No raw
+profile bodies are retained. Environment identity is an operator attestation,
+not cryptographic proof of egress: retain the Render execution logs with the
+recorded service/instance IDs. Never export fake Render identity variables in
+a sandbox and call it staging evidence. Candidate JSON identity
 shapes in the fixtures are explicitly **unmeasured**; Redbubble/Buy Me a Coffee
 HTML and Statuspage org responses deliberately stay Unknown. A null/explicit
 absence candidate becomes Not found only after all four controls separate.

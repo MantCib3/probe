@@ -8,7 +8,8 @@ const { NAMES, MAX_BYTES, GAP_MS, definition, target, observation,
   pairedResults, createEvaluator, validateEntry } = require('../tools/tier1-manual-workarounds');
 
 const supported = ['Hashnode', 'Mixlr', 'CodeSandbox', 'Exercism', 'Peerlist'];
-const env = { PROBE_STAGING: '1', RENDER: 'true', RENDER_SERVICE_NAME: 'probe-staging', PROBE_TIER1_LIVE: '1' };
+const env = { PROBE_STAGING: '1', RENDER: 'true', RENDER_SERVICE_NAME: 'probe-staging',
+  RENDER_SERVICE_ID: 'synthetic-service', RENDER_INSTANCE_ID: 'synthetic-instance', PROBE_TIER1_LIVE: '1' };
 const budget = { reserve: () => ({ reservedAt: Date.now(), sendBy: Date.now() + 5000 }) };
 const controls = [
   { username: 'alice', expected: 'found', independentlyVerified: true },
@@ -17,7 +18,7 @@ const controls = [
   { username: 'probe_fake_2', expected: 'not_found', independentlyVerified: true },
 ];
 const entry = source => ({ source, controls,
-  terms: { publicAutomationPermitted: true, reference: 'https://example.org/terms', reviewedAt: '2026-12-30' } });
+  terms: { publicAutomationPermitted: true, reference: `${definition(source).urlMain}/terms`, reviewedAt: '2026-12-30' } });
 
 for (const fixture of fixtures.sources) {
   test(`${fixture.name}: synthetic paired candidates never promote the catalogue`, () => {
@@ -71,11 +72,15 @@ test('scope and targets explicitly distinguish public liveness, GraphQL and org 
 
 test('live runner refuses sandbox, production, missing opt-in, unreviewed terms and invalid controls', () => {
   for (const overrides of [{ RENDER: '' }, { PROBE_STAGING: '' }, { PROBE_TIER1_LIVE: '' },
-    { RENDER_SERVICE_NAME: 'probe' }]) {
+    { RENDER_SERVICE_NAME: 'probe' }, { RENDER_SERVICE_ID: '' }, { RENDER_INSTANCE_ID: '' }]) {
     assert.throws(() => createEvaluator({ budget, env: { ...env, ...overrides } }), /staging egress only/);
   }
   assert.throws(() => createEvaluator({ env }), /durable/);
   assert.throws(() => validateEntry({ ...entry('Hashnode'), terms: {} }), /terms/);
+  assert.throws(() => validateEntry({ ...entry('Hashnode'), terms: {
+    ...entry('Hashnode').terms, reference: 'https://example.org/terms' } }), /terms/);
+  assert.throws(() => validateEntry({ ...entry('Hashnode'), terms: {
+    ...entry('Hashnode').terms, reviewedAt: '2999-01-01' } }), /terms/);
   assert.throws(() => validateEntry({ ...entry('Hashnode'), controls: [controls[0], ...controls.slice(0, 3)] }), /control/);
   assert.throws(() => validateEntry({ ...entry('Hashnode'), controls: controls.map(row => ({ ...row, username: 'a.b' })) }), /control/);
 });
@@ -115,8 +120,25 @@ test('unavailable robots or transport, redirects, and blocked known controls can
     const result = await run(entry('Hashnode'));
     assert.equal(result.separated, false);
     assert.ok(result.controls.every(row => ['unknown', 'blocked'].includes(row.status)));
+    if (failure === 'robots') {
+      assert.equal(result.robots[0].api.available, false);
+      assert.equal(result.robots[0].api.robotsStatus, 0);
+    }
     assert.ok(calls <= 6);
   }
+});
+
+test('robots HTTP challenges retain status and hash evidence without probing profiles', async () => {
+  const seen = [];
+  const run = createEvaluator({ env, budget, sleep: async () => {}, request: async url => {
+    seen.push(url);
+    return { statusCode: 403, headers: {}, body: 'Cloudflare challenge' };
+  } });
+  const result = await run(entry('Peerlist'));
+  assert.deepEqual(seen, ['https://peerlist.io/robots.txt']);
+  assert.equal(result.robots[0].api.robotsStatus, 403);
+  assert.match(result.robots[0].api.robotsSha256, /^[a-f0-9]{64}$/);
+  assert.equal(result.controls[0].status, 'blocked');
 });
 
 test('strict Hashnode pairing gates null absence and records response evidence', async () => {
