@@ -1358,6 +1358,7 @@
     "category": "social",
     "checkMethod": "message",
     "undetectable": true,
+    "caveat": "Manual check: no paired account-present and account-missing markers have been measured. The last catalogue diagnostic was held because the robots policy disallows the profile path.",
     "positiveMsg": "- Profile | Pinterest",
     "errorMsg": "id=\"home-main-title\"",
     "expectedStatus": 200,
@@ -1497,6 +1498,7 @@
   },
   {
     "name": "Discord (User)",
+    "caveat": "Retired: the unauthenticated username-attempt endpoint is not confirmed as public or documented, its effect on the account holder and its taken, free and invalid replies are unmeasured, and a taken name would not show a reachable profile.",
     "url": "https://discord.com/api/v9/unique-username/username-attempt-unauthed",
     "urlMain": "https://discord.com",
     "category": "social",
@@ -6557,13 +6559,25 @@
     "expectedStatus": 200
   },
   {
+    "name": "Tumblr",
+    "url": "https://www.tumblr.com/{}",
+    "urlMain": "https://www.tumblr.com",
+    "category": "social",
+    "checkMethod": "message",
+    "undetectable": true,
+    "caveat": "Manual check: no paired account-present and account-missing markers have been measured, so no automatic rule is configured."
+  },
+  {
     "name": "StackOverflow",
-    "url": "https://api.stackexchange.com/2.3/users?order=desc&sort=name&inname={}&site=stackoverflow",
-    "urlMain": "https://api.stackexchange.com",
+    "url": "https://stackoverflow.com/users?filter={}",
+    "urlMain": "https://stackoverflow.com",
     "category": "developer",
     "checkMethod": "message",
-    "errorMsg": "\"items\":[]",
+    "apiUrl": "https://api.stackexchange.com/2.3/users?pagesize=100&order=desc&sort=reputation&inname={}&site=stackoverflow",
+    "identityList": "stackexchange-users",
     "undetectable": true,
+    "stagingAutomatic": true,
+    "caveat": "Automatic on staging only until measured live. Matches a whole display name, which is not a unique handle; several exact matches stay Unknown.",
     "expectedStatus": 200
   },
   {

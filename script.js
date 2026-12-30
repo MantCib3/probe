@@ -704,6 +704,13 @@ const REASON_LABEL = {
   adapter_head_without_body_evidence: 'Header-only reply gave no evidence about the account',
   adapter_head_expected_status: 'Header-only reply matched the verified status for this site',
   adapter_head_status_unexpected: 'Header-only reply did not match the verified status for this site',
+  stackexchange_exact_display_name: 'One user has exactly this display name (display names are not unique handles)',
+  stackexchange_no_exact_display_name: 'No user has exactly this display name',
+  stackexchange_multiple_exact_matches: 'Several users have exactly this display name, so none is picked',
+  stackexchange_results_truncated: 'Too many partial matches to check them all',
+  stackexchange_quota_exceeded: 'Stack Exchange API quota or rate limit reached',
+  stackexchange_api_error: 'Stack Exchange API did not give a usable answer',
+  stackexchange_response_invalid: 'Stack Exchange API reply was incomplete or invalid',
   invalid_source_request: 'Source request configuration could not be used',
   site_expected_status: 'Expected status matched; no missing or blocked pattern was reported',
   site_status_code_200: 'HTTP 200 matched; no missing or blocked pattern was reported',
@@ -4838,6 +4845,10 @@ function makeCard(r, animDelay = 0) {
   const reason = humanizeReasons(evidenceReasons, r.status)[0] || '';
   const evidenceLine = reason && !/status-only|expected[- ]status|http 200 matched/i.test(reason)
     ? `<div class="card-evidence-line">${escHtml(reason)}</div>` : '';
+  const candidatesHtml = Array.isArray(r.candidates) && r.candidates.length
+    ? `<div class="profile-facts">Exact-name candidates: ${r.candidates.map(c =>
+      `<a href="${escHtml(safeUrl(c.url))}" target="_blank" rel="noopener noreferrer">${escHtml(c.url.replace('https://', ''))}</a>`).join(' ')}</div>`
+    : '';
   const formerHandlesHtml = formerHandles ? `<div class="profile-facts">${formerHandles}</div>` : '';
   let responseJson = '{}';
   try { responseJson = JSON.stringify(r, null, 2) || '{}'; } catch (_) {}
@@ -4859,6 +4870,7 @@ function makeCard(r, animDelay = 0) {
     ${profileHtml}
     ${formerHandlesHtml}
     ${evidenceLine}
+    ${candidatesHtml}
     ${badgeHtml}
     ${manualLink}
     ${responseJsonHtml}
@@ -5122,6 +5134,7 @@ function scanResultFromMessage(msg) {
     status      : msg.status || 'unknown',
     statusCode  : msg.statusCode || null,
     reasonCodes : Array.isArray(msg.reasonCodes) ? msg.reasonCodes : [],
+    candidates  : Array.isArray(msg.candidates) ? msg.candidates : [],
     formatReason: msg.formatReason || null,
     detectionMethod: msg.detectionMethod || null,
     confidence  : typeof msg.confidence === 'number' ? msg.confidence : null,
