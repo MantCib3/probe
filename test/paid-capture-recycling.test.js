@@ -16,7 +16,8 @@ const fs = require('node:fs');
 const fsp = require('node:fs/promises');
 const path = require('node:path');
 const { randomUUID, createHash } = require('node:crypto');
-const { loadPrepaidConfig, PREPAID_CONSENT_VERSION } = require('../lib/billing/config');
+const { loadPrepaidConfig, PREPAID_CONSENT_VERSION,
+  PREPAID_CONSENT_TEXT } = require('../lib/billing/config');
 const { createBillingHandler, COOKIE, csrfFor, hash } = require('../lib/routes/billing');
 const { CaptureBudget, DuplicateGuard, evaluateCapture, validateScreenshot,
   httpHop, extractMetadata } = require('../lib/credit-capture');
@@ -42,6 +43,7 @@ test('capture metadata extraction skips malformed repeated openings', () => {
 const JPEG = Buffer.concat([Buffer.from([0xff, 0xd8]), Buffer.alloc(4092, 7),
   Buffer.from([0xff, 0xd9])]).toString('base64');
 const basePrepaid = { enabled: true, consentVersion: PREPAID_CONSENT_VERSION,
+  consentText: PREPAID_CONSENT_TEXT,
   creditsPerPack: 100, packPriceCents: 500, capCents: 1200, capMode: 'balance',
   newGuestMaxPacks24h: 2, origin: 'https://staging.example.test', rates: [],
   identity: TEST_IDENTITY, ...TEST_PREPAID_SWITCHES };

@@ -4,7 +4,7 @@ const assert = require('node:assert/strict');
 const { test } = require('node:test');
 const http = require('node:http');
 const path = require('node:path');
-const { spawn } = require('node:child_process');
+const { spawn, spawnSync } = require('node:child_process');
 const { checkEnvironment } = require('../scripts/env-check');
 const { deploymentIdentity, resolvePaidIdentity } = require('../lib/deployment-identity');
 const { publicConfig } = require('../server');
@@ -50,6 +50,50 @@ test('public config exposes only the configured sitekey or production fallback',
     recursiveExpansionEnabled: false, authoredActivityEnabled: false });
   assert.equal(publicConfig({ PROBE_STAGING: '1' }).authoredActivityEnabled, true);
   assert.equal(publicConfig({ PROBE_STAGING: '1' }).archiveTraceEnabled, true);
+});
+
+test('public config rejects secret-shaped, secret-equal and malformed sitekeys without logging values', () => {
+  const fallback = publicConfig({}).turnstileSitekey;
+  const valid = 'v'.repeat(24);
+  assert.equal(publicConfig({ TURNSTILE_SITEKEY: valid }).turnstileSitekey, valid);
+  assert.equal(publicConfig({ TURNSTILE_SITEKEY: 'x'.repeat(29) }).turnstileSitekey, 'x'.repeat(29));
+  assert.equal(publicConfig({ TURNSTILE_SITEKEY: '  ' }).turnstileSitekey, fallback);
+  const warnings = [];
+  const warn = console.warn;
+  console.warn = message => warnings.push(message);
+  try {
+    for (const [sitekey, secret] of [
+      ['s'.repeat(35), 'other'], ['short-fixture', '  short-fixture  '],
+      ['internal space', 'other'], ['control\x00value', 'other'], ['x'.repeat(30), 'other'],
+    ]) {
+      assert.equal(publicConfig({ TURNSTILE_SITEKEY: ` ${sitekey} `, TURNSTILE_SECRET: secret }).turnstileSitekey, fallback);
+      assert.doesNotMatch(warnings.at(-1), new RegExp(sitekey.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')));
+      assert.match(warnings.at(-1), /TURNSTILE_SITEKEY/);
+    }
+    assert.equal(warnings.length, 5);
+  } finally {
+    console.warn = warn;
+  }
+});
+
+test('environment checklist detects swapped Turnstile keys without printing values', () => {
+  const env = {
+    NODE_ENV: 'production', NODE_VERSION: '24', TRUST_PROXY: '1', TURNSTILE_SECRET: 'other-fixture',
+    RESEND_API_KEY: 'fixture', RESEND_FROM: 'fixture', RESEND_TO: 'fixture',
+  };
+  for (const [sitekey, secret, status] of [
+    ['s'.repeat(35), 'other-fixture', 1], ['short-fixture', 'short-fixture', 1],
+    ['v'.repeat(24), 'other-fixture', 0],
+  ]) {
+    const result = spawnSync(process.execPath, [path.join(__dirname, '../scripts/env-check.js'), 'production'], {
+      env: { ...env, TURNSTILE_SITEKEY: sitekey, TURNSTILE_SECRET: secret }, encoding: 'utf8',
+    });
+    assert.equal(result.status, status);
+    const output = result.stdout + result.stderr;
+    assert.ok(!output.includes(sitekey));
+    assert.ok(!output.includes(secret));
+    if (status) assert.match(output, /TURNSTILE_SITEKEY.*secret key/);
+  }
 });
 
 test('free public config is unchanged for valid or invalid production paid identity', () => {

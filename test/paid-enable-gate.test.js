@@ -12,7 +12,8 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { randomUUID } = require('node:crypto');
 const { loadPrepaidConfig, PREPAID_CONSENT_VERSION, CONSENT_VERSION,
-  APPROVED_SOURCE_IDS } = require('../lib/billing/config');
+  APPROVED_SOURCE_IDS,
+  PREPAID_TERMS_REVISION } = require('../lib/billing/config');
 const { createBillingHandler, COOKIE, csrfFor, hash, webhookEventClass } =
   require('../lib/routes/billing');
 const { resolvePaidIdentity } = require('../lib/deployment-identity');
@@ -204,7 +205,8 @@ test('rollback switches stop purchases and capture while preserving status, reco
   prepaid.admissionEnabled = false;
   prepaid.checkoutEnabled = false;
   const pack = await request('/api/paid/pack', { method: 'POST', headers,
-    body: { consent: true, consentVersion: PREPAID_CONSENT_VERSION, cfToken: 'fixture' } });
+    body: { consent: true, consentVersion: PREPAID_CONSENT_VERSION,
+      termsRevision: PREPAID_TERMS_REVISION, cfToken: 'fixture' } });
   assert.equal(pack.body.error, 'checkout_disabled');
   prepaid.captureEnabled = false;
   prepaid.zyteEnabled = false;
@@ -302,7 +304,8 @@ test('pack purchase requires a fresh paid-action Turnstile token before Checkout
   }));
   const headers = { origin: ORIGIN, cookie: `${COOKIE}=${token}`,
     'content-type': 'application/json', 'x-probe-csrf': csrfFor(token) };
-  const consent = { consent: true, consentVersion: PREPAID_CONSENT_VERSION };
+  const consent = { consent: true, consentVersion: PREPAID_CONSENT_VERSION,
+    termsRevision: PREPAID_TERMS_REVISION };
   const missing = await request('/api/paid/pack', { method: 'POST', headers, body: consent });
   assert.equal(missing.status, 403);
   assert.equal(missing.body.error, 'security_check_failed');

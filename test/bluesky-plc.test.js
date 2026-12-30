@@ -5,15 +5,15 @@ const { test, mock } = require('node:test');
 const { EventEmitter } = require('node:events');
 const https = require('node:https');
 const { MAX_BODY } = require('../lib/config');
-const { auditUrl, parseAuditLog, fetchAudit, formerHandleClues } = require('../lib/bluesky-plc');
-const { withProfile, withBlueskyPlcClues } = require('../lib/probe-engine');
+const { normalizeHandle, auditUrl, parseAuditLog, fetchAudit, formerHandleClues } = require('../lib/bluesky-plc');
+const { withProfile, withBlueskyPlcClues, probe } = require('../lib/probe-engine');
 const { classify } = require('../lib/classifier');
 const sites = require('../sites.json');
 
 const did = `did:plc:${'a'.repeat(24)}`;
 const username = 'fixture209';
 const site = sites.find(source => source.name === 'Bluesky');
-const url = site.checkUrl.replace('{}', username);
+const url = site.checkUrl.replace('{}', `${username}.bsky.social`);
 const day = n => `2024-01-0${n}T00:00:00.000Z`;
 const op = (n, handles, cid = `cid${n}`) => ({
   did, createdAt: day(n), cid, nullified: false,
@@ -22,10 +22,87 @@ const op = (n, handles, cid = `cid${n}`) => ({
 const verdict = result => JSON.stringify({
   status: result.status, confidence: result.confidence, reasonCodes: result.reasonCodes, evidence: result.evidence,
 });
-function capture(body = JSON.stringify({ did, handle: `${username}.bsky.social`, displayName: 'Fixture' }), source = site, fetched = url) {
-  const result = classify(source, username, fetched, 200, {}, body, 'http', false, 0);
-  return { result, captured: withProfile(result, source, username, body, 'application/json', fetched) };
+function capture(body = JSON.stringify({ did, handle: `${username}.bsky.social`, displayName: 'Fixture' }), source = site, fetched = url, handle = username) {
+  const result = classify(source, handle, fetched, 200, {}, body, 'http', false, 0);
+  return { result, captured: withProfile(result, source, handle, body, 'application/json', fetched) };
 }
+
+test('Bluesky normalizes short handles and accepts valid custom-domain handles', () => {
+  assert.equal(normalizeHandle('Fixture209'), 'fixture209.bsky.social');
+  assert.equal(normalizeHandle('Person.Example.COM'), 'person.example.com');
+  for (const invalid of ['', '@person.example', 'bad..example', 'person.example-']) {
+    assert.equal(normalizeHandle(invalid), null);
+  }
+});
+
+test('Bluesky requires an exact returned handle and scopes HTTP 400 absence to ActorNotFound', () => {
+  const classifyBluesky = (handle, status, body) =>
+    classify(site, handle, site.checkUrl.replace('{}', encodeURIComponent(handle)), status, {}, body);
+  for (const [requested, returned] of [
+    ['fixture209', 'fixture209.bsky.social'],
+    ['Person.Example.COM', 'person.example.com'],
+  ]) {
+    const body = JSON.stringify({ did, handle: returned });
+    assert.equal(classifyBluesky(requested, 200, body).status, 'found');
+    assert.equal(classifyBluesky(requested, 200, JSON.stringify({ did, handle: 'other.example' })).status, 'unknown');
+  }
+  assert.equal(classifyBluesky('fixture209', 400, JSON.stringify({ error: 'ActorNotFound' })).status, 'not_found');
+  assert.equal(classifyBluesky('fixture..209', 400, JSON.stringify({ error: 'ActorNotFound' })).status, 'unknown');
+  for (const body of [
+    JSON.stringify({ error: 'InvalidRequest', message: 'bad query' }),
+    JSON.stringify({ message: 'not found' }),
+    'not json',
+  ]) {
+    assert.equal(classifyBluesky('fixture209', 400, body).status, 'unknown');
+  }
+  const exactBody = JSON.stringify({ did, handle: 'fixture209.bsky.social' });
+  assert.equal(classify(site, 'fixture209', url, 200,
+    { 'x-amzn-waf-action': 'challenge' }, exactBody).status, 'blocked');
+  assert.equal(classify(site, 'fixture209', url, 200, {},
+    JSON.stringify({ did, handle: 'fixture209.bsky.social', error: 'aws-waf challenge.js' })).status, 'blocked');
+});
+
+test('Bluesky probes normalized default and custom-domain actors', async () => {
+  const requests = [];
+  const get = mock.method(https, 'request', (options, callback) => {
+    requests.push(options.path);
+    const req = new EventEmitter();
+    req.end = () => queueMicrotask(() => {
+      const handle = new URL(`https://public.api.bsky.app${options.path}`).searchParams.get('actor');
+      const res = new EventEmitter();
+      res.statusCode = 200;
+      res.headers = { 'content-type': 'application/json' };
+      res.complete = true;
+      res.setEncoding = () => {};
+      res.destroy = () => {};
+      callback(res);
+      res.emit('data', JSON.stringify({ did, handle }));
+      res.emit('end');
+      res.emit('close');
+    });
+    req.destroy = () => {};
+    return req;
+  });
+  try {
+    const short = await probe(site, 'Fixture209');
+    const custom = await probe(site, 'Person.Example.COM');
+    assert.equal(short.status, 'found');
+    assert.equal(short.url, 'https://bsky.app/profile/fixture209.bsky.social');
+    assert.equal(custom.status, 'found');
+    assert.equal(custom.url, 'https://bsky.app/profile/person.example.com');
+    assert.deepEqual(requests, [
+      '/xrpc/app.bsky.actor.getProfile?actor=fixture209.bsky.social',
+      '/xrpc/app.bsky.actor.getProfile?actor=person.example.com',
+    ]);
+  } finally {
+    get.mock.restore();
+  }
+  const controller = new AbortController();
+  controller.abort();
+  const timedOut = await probe(site, 'Fixture209', controller.signal);
+  assert.equal(timedOut.status, 'timeout');
+  assert.equal(timedOut.url, 'https://bsky.app/profile/fixture209.bsky.social');
+});
 
 test('genesis and rotations preserve current handle without former entries', () => {
   const genesis = op(1, ['current.example']);
@@ -95,6 +172,19 @@ test('offline replay emits dated unscored clues without changing the verdict', a
   assert.equal(enriched.clues[0].provenance.sourceUrl, auditUrl(did));
 });
 
+test('custom-domain profile identity retains PLC-only provenance', async () => {
+  const handle = 'person.example.com';
+  const fetched = site.checkUrl.replace('{}', handle);
+  const { captured } = capture(JSON.stringify({ did, handle }), site, fetched, handle);
+  const enriched = await withBlueskyPlcClues(captured, site, handle, null, async target => {
+    assert.equal(target, auditUrl(did));
+    return [op(1, ['former.example']), op(2, [handle])];
+  });
+  assert.equal(enriched.clues.length, 1);
+  assert.equal(enriched.clues[0].payload.did, did);
+  assert.equal(enriched.clues[0].payload.formerHandle, 'former.example');
+});
+
 test('missing, unsupported or mismatched captured identity and suppressed sources do not fetch', async () => {
   let calls = 0;
   const fetch = async () => { calls++; return []; };
@@ -105,7 +195,7 @@ test('missing, unsupported or mismatched captured identity and suppressed source
     const { captured } = capture(body);
     assert.equal(await withBlueskyPlcClues(captured, site, username, null, fetch), captured);
   }
-  const mismatchedTemplate = { ...site, url: 'https://bsky.app/profile/{}' };
+  const mismatchedTemplate = { ...site, url: 'https://bsky.app/profile/{}/other' };
   const { captured: mismatched } = capture(undefined, mismatchedTemplate);
   assert.equal(await withBlueskyPlcClues(mismatched, mismatchedTemplate, username, null, fetch), mismatched);
   const suppressed = sites.find(source => source.name === 'forum.breastcancernow.org forum');
