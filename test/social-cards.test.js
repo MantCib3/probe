@@ -5,7 +5,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { createHash } = require('node:crypto');
 const test = require('node:test');
-const cheerio = require('cheerio');
+const cheerio = require('../lib/html-query');
 const { cards, template, STYLE, BRAND, originalBrand } = require('../social/render-cards');
 const png = require('../social/png-pixels');
 
