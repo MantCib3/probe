@@ -531,16 +531,16 @@
               <label>Exact username (handle) <input id="npArchiveHandle" maxlength="50" autocomplete="off"></label>
               <label><input type="checkbox" id="npArchiveOverride"> Show this sensitive site anyway, for this session only (explicit override)</label>
               <button type="button" id="npArchiveLookup">Look up old saved copies</button>
-              <p id="npArchiveStatus" aria-live="polite"></p>
+              <p id="npArchiveStatus" aria-live="polite">Archive not checked.</p>
               <div id="npArchiveList"></div>
               <div id="npIndexedStatus" aria-live="polite"></div>
               <button type="button" id="npIndexedLookup">Search public pages found by search engines (indexed public activity) · 8 requests maximum</button>
               <div id="npIndexedList"></div>
-              <p class="np-analyst-note">Search one Bing index page for a Found X or Instagram profile. Snippets are index-only, incomplete clues, not first-party activity or proof of authorship. Results are unscored Tier B, with unknown total; they stay with the local pin. A robots policy check and security check are required.</p>
+              <p class="np-analyst-note">Search one permitted search API for a Found X or Instagram profile, when configured. Snippets are index-only, incomplete clues, not first-party activity or proof of authorship. Results are unscored Tier B, with unknown total; they stay with the local pin. A security check is required.</p>
               <label for="npSelectedIndexedPin">Found X or Instagram pin</label>
               <select id="npSelectedIndexedPin"></select>
               <button type="button" id="npSelectedIndexedLookup">Search one indexed page</button>
-              <p id="npSelectedIndexedStatus" aria-live="polite"></p>
+              <p id="npSelectedIndexedStatus" aria-live="polite">Indexed lookup not checked; a configured search API is required.</p>
             </details>
           </section>
           <section class="np-analyst-section">
@@ -605,6 +605,6 @@
     </div>
   </div>
 
-  <script src="script.min.js?v=76" defer></script>
+  <script src="script.min.js?v=77" defer></script>
 </body>
 </html>
