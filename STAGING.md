@@ -59,7 +59,8 @@ Before any staging-to-main merge:
    names with the dashboard if a shell is unavailable. The checker only checks
    names, not values; `NODE_VERSION` is required even if platform-injected.
    Record pass/fail without values. Missing `NODE_ENV` is configuration drift,
-   not a fail-open. Missing `TRUST_PROXY` can make visitors share one IP limit.
+   not a fail-open. An incorrectly configured proxy trust mode can make visitors
+   share one IP limit or allow spoofing.
 5. After the changes are deployed with operator approval, verify production and
    staging scans separately, including the real staging Turnstile widget and
    the `aux` action, and confirm staging contact delivery. These real-provider
@@ -93,12 +94,26 @@ any of them:
   decision; they are never a flag flip.
 
 Railway's documented commit variable is `RAILWAY_GIT_COMMIT_SHA`:
-[Railway variables](https://docs.railway.com/reference/variables). Before
-production cutover, verify its proxy chain from two networks, including a
-spoofed `X-Forwarded-For`, and confirm the rightmost trusted hop is the actual
-client before setting `TRUST_PROXY=1`. Keep `CF_FRONTED` unset unless Cloudflare
-actually fronts it. Railway is not considered proven until 14 days including a
-restore and a rollback.
+[Railway variables](https://docs.railway.com/reference/variables). On Railway,
+set `TRUST_X_REAL_IP=1`: its edge overwrites `X-Real-IP` with the client IP.
+Do not set `CF_FRONTED`, since the directly reachable origin makes
+`CF-Connecting-IP` spoofable. `TRUST_PROXY` is not required on Railway.
+Railway is not considered proven until 14 days including a restore and a
+rollback.
+
+| Deployment | Client IP trust flags |
+| --- | --- |
+| Render behind Cloudflare | `CF_FRONTED=1` and `TRUST_PROXY=1` |
+| Render without Cloudflare | `TRUST_PROXY=1` only |
+| Railway | `TRUST_X_REAL_IP=1` only; never `CF_FRONTED` |
+| Direct/local | None of the three |
+
+Use the Cloudflare mode only when requests cannot bypass Cloudflare and supply
+their own `CF-Connecting-IP`. Header precedence is `CF-Connecting-IP`, then
+`X-Real-IP`, then the rightmost `X-Forwarded-For` entry, then the socket
+address. Each header is considered only when its flag is enabled.
+Changing actual Render or Railway environment values is a separate operator
+action after this code and documentation land; this change does not modify them.
 
 ### Guarded dispatch and private conversion
 
