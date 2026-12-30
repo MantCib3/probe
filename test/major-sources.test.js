@@ -8,6 +8,7 @@ const test = require('node:test');
 const zlib = require('node:zlib');
 const sites = require('../sites.json');
 const { classify } = require('../lib/classifier');
+const { presentResult } = require('../lib/evidence-grade');
 const { probeWithDeadline } = require('../lib/probe-engine');
 const { setTestHostAllowlist } = require('../lib/net-guard');
 const { getQuickSites } = require('../lib/routes/scan');
@@ -38,6 +39,20 @@ test('StackOverflow: several exact names list candidates and truncated lists abs
     const truncated = check(reply(items, { has_more: true }));
     assert.equal(truncated.status, 'unknown');
     assert.deepEqual(truncated.reasonCodes, ['stackexchange_results_truncated']);
+  }
+});
+
+test('StackOverflow: evidence grades describe display-name results without numeric confidence', () => {
+  for (const [result, bucket, reason] of [
+    [check(reply([user('alice', 1)])), 'weak', /display name.*not unique/],
+    [check(reply([])), 'weak', /no exact display-name match/],
+    [check(reply([user('alice', 1), user('Alice', 2)])), 'none', /Several exact display-name matches/],
+  ]) {
+    const presented = presentResult(result);
+    assert.equal(presented.evidenceStrengthBucket, bucket);
+    assert.match(presented.evidenceStrengthReason, reason);
+    assert.equal(Object.hasOwn(presented, 'confidence'), false);
+    assert.equal(presented.status, result.status);
   }
 });
 
