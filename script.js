@@ -1349,10 +1349,12 @@ function renderEvidenceForResult(index) {
   const lines = [
     `Source: ${r.name}`,
     `Result (status): ${r.status}`,
-    ...(typeof r.confidence === 'number' ? [
+    ...(typeof r.confidence === 'number' || r.evidenceStrengthBucket ? [
       `Status evidence: ${statusEvidenceStrength(r)}`,
       STATUS_EVIDENCE_NOTE,
     ] : []),
+    ...(r.evidenceStrengthBucket ? [`Evidence strength: ${r.evidenceStrengthBucket} — ${r.evidenceStrengthReason}`] : []),
+    ...(r.calibration ? [`Nightly control checks: ${r.calibration.sentence}`] : []),
     `URL: ${r.url || ''}`,
     `Why (reasons): ${reasons.join(' | ') || 'n/a'}`,
     `Checked: ${r.evidence && r.evidence.checkedAt ? r.evidence.checkedAt : 'n/a'}`,
@@ -1536,8 +1538,9 @@ function togglePin(r, btn) {
     const pin = { name: r.name, url: r.url || '', status: r.status, category: r.category || '',
       sourceId: r.sourceId || null,
       profile, evidence: r.evidence || null, provenance: pinProvenance,
-      caseId: pinCaseId, captureId: r.captureId || null, confidence: r.confidence,
-      confidenceKind: typeof r.confidence === 'number' ? 'uncalibrated_evidence_strength_bucket' : undefined,
+      caseId: pinCaseId, captureId: r.captureId || null,
+      evidenceStrengthBucket: r.evidenceStrengthBucket, evidenceStrengthReason: r.evidenceStrengthReason,
+      calibration: r.calibration,
       enrichment: r.enrichment || null,
       profileProvenance: r.profileProvenance || null,
       reasonCodes: r.reasonCodes, statusCode: r.statusCode, detectionMethod: r.detectionMethod,
@@ -2622,7 +2625,9 @@ function updateNotepad() {
       </div>
       ${profile ? profileBlockHtml(profile, p.profileProvenance || {}, enrichment, Object.prototype.hasOwnProperty.call(p, 'enrichment')) : ''}
       ${pinEvidenceActionsHtml(p, i)}
-      ${typeof p.confidence === 'number' ? `<div class="np-pin-meta"><strong>Status evidence:</strong> ${escHtml(statusEvidenceStrength(p))}. ${escHtml(STATUS_EVIDENCE_NOTE)}</div>` : ''}
+      ${typeof p.confidence === 'number' || p.evidenceStrengthBucket ? `<div class="np-pin-meta"><strong>Status evidence:</strong> ${escHtml(statusEvidenceStrength(p))}. ${escHtml(STATUS_EVIDENCE_NOTE)}</div>` : ''}
+      ${p.evidenceStrengthBucket ? `<div class="np-pin-meta"><strong>Evidence strength:</strong> ${escHtml(p.evidenceStrengthBucket)} — ${escHtml(p.evidenceStrengthReason || '')}</div>` : ''}
+      ${typeof exportCalibration === 'function' && exportCalibration(p.calibration, p.status) ? `<div class="np-pin-meta">${escHtml(p.calibration.sentence)}</div>` : ''}
       ${evidenceParts.length ? `<div class="np-pin-meta">${evidenceParts.map(escHtml).join(' · ')}</div>` : ''}
       ${disposition !== 'unreviewed' ? `<div class="np-analyst-note">Your decision on this item (analyst disposition): ${escHtml(displayValue(disposition))}</div>` : ''}
       ${effectiveHandling ? `<span class="np-handling-badge${effectiveHandling === 'local_only' ? ' is-local-only' : ''}">${escHtml(handlingLabel)}</span>` : ''}
@@ -3752,7 +3757,7 @@ function exportMarkdown(mode = null) {
     }
     lines.push('');
   }
-  if (exportPins.some(pin => typeof pin.confidence === 'number')) {
+  if (exportPins.some(pin => typeof pin.confidence === 'number' || pin.evidenceStrengthBucket)) {
     lines.push(STATUS_EVIDENCE_NOTE, '');
   }
   const analyst = exportAnalyst || { requirement: null, ach: null, actions: [], clusters: [],
@@ -3922,7 +3927,10 @@ function exportMarkdown(mode = null) {
           }
         }
       }
-      if (typeof p.confidence === 'number') lines.push(`  - Status evidence: ${markdownText(statusEvidenceStrength(p))}`);
+      if (typeof p.confidence === 'number' || p.evidenceStrengthBucket) lines.push(`  - Status evidence: ${markdownText(statusEvidenceStrength(p))}`);
+      if (p.evidenceStrengthBucket) lines.push(`  - Evidence strength: ${markdownText(`${p.evidenceStrengthBucket} — ${p.evidenceStrengthReason || ''}`)}`);
+      const calibration = typeof exportCalibration === 'function' ? exportCalibration(p.calibration, p.status) : null;
+      if (calibration) lines.push(`  - Calibration: ${markdownText(JSON.stringify(calibration))}`, `  - ${markdownText(calibration.sentence)}`);
       if (Array.isArray(p.reasonCodes) && p.reasonCodes.length) lines.push(`  - Reasons: ${markdownText(p.reasonCodes.join(', '))}`);
       if (p.evidence) {
         if (p.evidence.checkedAt) lines.push(`  - Checked: ${markdownText(p.evidence.checkedAt)}`);
@@ -4839,8 +4847,20 @@ function makeCard(r, animDelay = 0) {
   const evidenceLine = reason && !/status-only|expected[- ]status|http 200 matched/i.test(reason)
     ? `<div class="card-evidence-line">${escHtml(reason)}</div>` : '';
   const formerHandlesHtml = formerHandles ? `<div class="profile-facts">${formerHandles}</div>` : '';
+  const gradeHtml = r.evidenceStrengthBucket
+    ? `<div class="card-evidence-line">Evidence strength: ${escHtml(r.evidenceStrengthBucket)} — ${escHtml(r.evidenceStrengthReason || '')}</div>` : '';
+  const calibrationHtml = r.calibration?.sentence
+    ? `<div class="card-evidence-line">${escHtml(r.calibration.sentence)}</div>` : '';
   let responseJson = '{}';
-  try { responseJson = JSON.stringify(r, null, 2) || '{}'; } catch (_) {}
+  try {
+    // The frozen evidence-v2 bucket stays in stored provenance but is not displayed.
+    const { confidence: _confidence, confidenceKind: _kind, ...shown } = r;
+    if (shown.provenance?.decision) {
+      const { confidence: _decided, confidenceKind: _decidedKind, ...decision } = shown.provenance.decision;
+      shown.provenance = { ...shown.provenance, decision };
+    }
+    responseJson = JSON.stringify(shown, null, 2) || '{}';
+  } catch (_) {}
   const responseJsonHtml = `<details class="result-details"><summary>Response JSON</summary><pre><code>${escHtml(responseJson)}</code></pre></details>`;
 
   // auth_required: show a direct link so user can check manually
@@ -4859,6 +4879,8 @@ function makeCard(r, animDelay = 0) {
     ${profileHtml}
     ${formerHandlesHtml}
     ${evidenceLine}
+    ${gradeHtml}
+    ${calibrationHtml}
     ${badgeHtml}
     ${manualLink}
     ${responseJsonHtml}
@@ -5124,8 +5146,9 @@ function scanResultFromMessage(msg) {
     reasonCodes : Array.isArray(msg.reasonCodes) ? msg.reasonCodes : [],
     formatReason: msg.formatReason || null,
     detectionMethod: msg.detectionMethod || null,
-    confidence  : typeof msg.confidence === 'number' ? msg.confidence : null,
-    confidenceKind: msg.confidenceKind || (typeof msg.confidence === 'number' ? 'uncalibrated_evidence_strength_bucket' : null),
+    ...(msg.evidenceStrengthBucket ? { evidenceStrengthBucket: msg.evidenceStrengthBucket,
+      evidenceStrengthReason: msg.evidenceStrengthReason || '' } : {}),
+    ...(msg.calibration ? { calibration: msg.calibration } : {}),
     evidence    : msg.evidence || null,
     provenance  : msg.provenance || null,
     displayName : msg.displayName || null,
@@ -5454,7 +5477,7 @@ function csvCell(value) {
 }
 
 function buildCsvRows(subset) {
-  const header = 'Name,Category,Status,Status evidence,Uncalibrated evidence-strength bucket (not a probability),Reasons,URL,Profile name,Bio,Picture,Location,Joined,Followers,Links,Format rule,Method,Following,Posts,Verified,Last active,Public email,Linked accounts,Evidence hash,Classifier version,Catalogue hash,Checked at,Enrichment fetched,Field provenance,Last posted,Trust level,Badge count,Groups,Pronouns,Timezone,Title,Profile views,Time read,Admin,Moderator,Twitter username,GitHub username,Mastodon profile fields';
+  const header = 'Name,Category,Status,Status evidence,Evidence strength,Reasons,URL,Profile name,Bio,Picture,Location,Joined,Followers,Links,Format rule,Method,Following,Posts,Verified,Last active,Public email,Linked accounts,Evidence hash,Classifier version,Catalogue hash,Checked at,Enrichment fetched,Field provenance,Last posted,Trust level,Badge count,Groups,Pronouns,Timezone,Title,Profile views,Time read,Admin,Moderator,Twitter username,GitHub username,Mastodon profile fields,Evidence strength reason,Calibration (nightly controls)';
   const rows = subset.map(r => {
     const view = r.status === 'found' ? profileView(r) : null;
     const profile = view?.profile || null;
@@ -5472,8 +5495,8 @@ function buildCsvRows(subset) {
           (entry.provenance.fetchedUrl ? ':url=' + entry.provenance.fetchedUrl : '')).join('|')
       : '';
     return [r.name, r.category, r.status,
-     typeof r.confidence === 'number' ? statusEvidenceStrength(r) : '',
-     typeof r.confidence === 'number' ? r.confidence : '',
+     typeof r.confidence === 'number' || r.evidenceStrengthBucket ? statusEvidenceStrength(r) : '',
+     r.evidenceStrengthBucket || '',
      Array.isArray(r.reasonCodes) ? r.reasonCodes.join('|') : '',
      (safeCaseUrl(r.url) === '#' ? '' : safeCaseUrl(r.url)),
      p.name || '', p.bio || '', (safeCaseUrl(p.picture) === '#' ? '' : safeCaseUrl(p.picture)), p.location || '', p.joined || '',
@@ -5487,7 +5510,10 @@ function buildCsvRows(subset) {
      Array.isArray(p.groups) ? p.groups.join('|') : '', p.pronouns || '', p.timezone || '', p.title || '',
      p.profileViews ?? '', p.timeRead ?? '', p.isAdmin === true ? 'yes' : p.isAdmin === false ? 'no' : '',
      p.isModerator === true ? 'yes' : p.isModerator === false ? 'no' : '', p.twitterUsername || '', p.githubUsername || '',
-     p.mastodonFields ? JSON.stringify(p.mastodonFields) : '']
+     p.mastodonFields ? JSON.stringify(p.mastodonFields) : '',
+     r.evidenceStrengthReason || '',
+     r.calibration && typeof exportCalibration === 'function' && exportCalibration(r.calibration, r.status)
+       ? JSON.stringify(exportCalibration(r.calibration, r.status)) : '']
       .map(csvCell)
       .join(',');
   });

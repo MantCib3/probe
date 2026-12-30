@@ -85,14 +85,12 @@
   },
   {
     "name": "Bluesky",
-    "url": "https://bsky.app/profile/{}.bsky.social",
+    "url": "https://bsky.app/profile/{}",
     "urlMain": "https://bsky.app",
     "category": "social",
     "checkMethod": "status_code",
     "cors": true,
-    "checkUrl": "https://public.api.bsky.app/xrpc/app.bsky.actor.getProfile?actor={}.bsky.social",
-    "notFoundStatus": 400,
-    "caveat": "Only detects accounts on the default bsky.social domain, not custom handles"
+    "checkUrl": "https://public.api.bsky.app/xrpc/app.bsky.actor.getProfile?actor={}"
   },
   {
     "name": "Threads",
@@ -534,7 +532,9 @@
     "needsBrowser": true,
     "errorMsg": "n In Ã°Å¸â€¡ÂºÃ°Å¸â€¡Â¸ Account Not Found Sorry, no account with that name was f",
     "expectedStatus": 200,
-    "notFoundStatus": 404
+    "notFoundStatus": 404,
+    "undetectable": true,
+    "caveat": "Manual check: profile requests redirect to login; no public automatic signal has been verified."
   },
   {
     "name": "Newgrounds",
@@ -3002,7 +3002,9 @@
       "headers": {
         "User-Agent": "PROBE/1.0 (+https://usernameprobe.com)"
       }
-    }
+    },
+    "undetectable": true,
+    "caveat": "Manual check pending verification: robots.txt disallows the configured API path, and the public profile path has not yet been verified."
   },
   {
     "name": "Carbonmade",
@@ -5338,7 +5340,9 @@
     "checkMethod": "message",
     "errorMsg": "User Not Found",
     "expectedStatus": 200,
-    "notFoundStatus": 404
+    "notFoundStatus": 404,
+    "undetectable": true,
+    "caveat": "Manual check: the community profile endpoint returns 403 and no alternative public signal is verified."
   },
   {
     "name": "MyLot",
@@ -6658,7 +6662,9 @@
     "checkMethod": "message",
     "errorMsg": "Push Space-key",
     "expectedStatus": 200,
-    "notFoundStatus": 404
+    "notFoundStatus": 404,
+    "undetectable": true,
+    "caveat": "Manual check: the public profile is protected by an AWS WAF challenge."
   },
   {
     "name": "szmer.info",

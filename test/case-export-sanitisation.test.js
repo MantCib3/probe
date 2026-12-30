@@ -421,8 +421,8 @@ test('case bundle builder and parser use the exact v1 shape and preserve closed 
   assert.equal(parsed.pins[0].evidence.schemaVersion, 1);
   assert.equal(parsed.pins[0].evidence.classifierVersion, '1.0.0');
   assert.equal(parsed.pins[0].evidence.statusCode, 200);
-  assert.equal(parsed.pins[0].confidence, 0.75);
-  assert.equal(parsed.pins[0].confidenceKind, 'uncalibrated_evidence_strength_bucket');
+  assert.equal('confidence' in parsed.pins[0], false);
+  assert.equal('confidenceKind' in parsed.pins[0], false);
   assert.equal(parsed.pins[1].status, 'not_found');
   assert.deepEqual(Array.from(parsed.pins[1].reasonCodes), ['fixture_not_found']);
   assert.equal(parsed.pins[1].evidence.checkedAt, '2026-12-25T08:05:00.000Z');
