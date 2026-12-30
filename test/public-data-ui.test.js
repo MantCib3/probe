@@ -5,6 +5,9 @@ const fs = require('node:fs');
 const path = require('node:path');
 const test = require('node:test');
 const vm = require('node:vm');
+const { parseDocument } = require('htmlparser2');
+const { selectOne } = require('css-select');
+const { textContent } = require('domutils');
 
 function element(id = '') {
   const node = {
@@ -26,6 +29,8 @@ function client(config, lookupResponse) {
     'publicDataSection', 'publicDataForm', 'publicDataType', 'publicDataValue',
     'publicDataSubmit', 'publicDataStatus', 'publicDataResults', 'publicDataRaw',
     'publicDataRawJson', 'publicDataEmailConsentRow', 'publicDataEmailConsent',
+    'domainLookupForm', 'domainLookupValue', 'domainLookupSubmit', 'domainLookupStatus',
+    'domainLookupResults', 'domainLookupRaw', 'domainLookupRawJson',
   ];
   const elements = Object.fromEntries(ids.map(id => [id, element(id)]));
   elements.publicDataType.value = 'email';
@@ -65,6 +70,85 @@ test('phone disclosure distinguishes server-local parsing from browser custody',
   const html = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
   assert.match(html, /Phone lookups send the number to the staging service, which parses it locally without querying an external phone-data provider/);
   assert.match(html, /format, assignment, and carrier are not verified/);
+});
+
+test('domain lookup has a visible headed form, not just a select option, inside the staging section', () => {
+  const document = parseDocument(fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8'));
+  const section = selectOne('#publicDataSection[hidden]', document);
+  const domain = selectOne('.public-data-domain', section);
+  assert.equal(textContent(selectOne('h3#domainLookupHeading', domain)), 'Domain lookup');
+  const form = selectOne('form#domainLookupForm[aria-labelledby="domainLookupHeading"]', domain);
+  assert.ok(selectOne('label[for="domainLookupValue"]', form));
+  assert.ok(selectOne('input#domainLookupValue[name="value"][placeholder="example.com"]', form));
+  assert.equal(textContent(selectOne('button#domainLookupSubmit[type="submit"]', form)), 'Check domain');
+  for (let node = form; node !== section; node = node.parent) {
+    assert.ok(node);
+    assert.equal(Object.hasOwn(node.attribs || {}, 'hidden'), false);
+    assert.notEqual(node.name, 'details');
+    assert.notEqual(node.name, 'select');
+  }
+  assert.match(textContent(selectOne('#domainLookupDisclosure', domain)),
+    /DNS resolvers.*authoritative nameservers.*crt\.sh.*Verisign RDAP.*Internet Archive/);
+  assert.ok(selectOne('#domainLookupResults', domain));
+  assert.equal(textContent(selectOne('#domainLookupRaw summary', domain)), 'View raw domain JSON');
+  assert.ok(selectOne('#publicDataType option[value="phone"]', section));
+  assert.ok(selectOne('#gravatarForm input[type="email"]', section));
+});
+
+test('dedicated domain form uses the domain POST lane, its own Turnstile, and local result area', async () => {
+  const { elements, calls, turnstileCalls } = client({ publicDataEnabled: true }, {
+    type: 'domain', results: [{
+      source: 'DNS', status: 'found',
+      data: { a: ['192.0.2.1'], aaaa: [], mx: null, ns: ['ns.example.test'] },
+    }, {
+      source: 'Internet Archive', status: 'found',
+      data: { earliestSnapshots: ['20200102112233'], urls: ['https://web.archive.org/web/20200102112233/https://example.test/'],
+        unsafe: 'javascript:alert(1)', markup: '<img src=x onerror=alert(1)>' },
+    }],
+  });
+  await settleConfig();
+  elements.domainLookupValue.value = ' Example.TEST ';
+  await elements.domainLookupForm.events.submit({ preventDefault() {} });
+  const request = calls.find(call => call.url === '/api/domain-check');
+  assert.equal(request.options.method, 'POST');
+  assert.equal(request.options.cache, 'no-store');
+  assert.deepEqual(JSON.parse(request.options.body), { value: 'example.test', cfToken: 'fixture-token' });
+  assert.deepEqual(turnstileCalls, [['domainData', 'domainLookupTurnstile']]);
+  assert.equal(elements.publicDataType.value, 'email', 'does not change the original select');
+  assert.equal(elements.publicDataResults.children.length, 0);
+  const text = renderedText(elements.domainLookupResults);
+  assert.match(text, /192\.0\.2\.1/);
+  assert.match(text, /aaaa: No entries returned/);
+  assert.match(text, /mx: Unavailable/);
+  assert.match(text, /ns\.example\.test/);
+  assert.match(text, /2020-01-02/);
+  assert.doesNotMatch(text, /\bnull\b/);
+  const descendants = node => [node, ...node.children.flatMap(descendants)];
+  const links = descendants(elements.domainLookupResults).filter(node => node.tagName === 'a');
+  assert.deepEqual(links.map(node => node.href), ['https://web.archive.org/web/20200102112233/https://example.test/']);
+  assert.equal(links[0].rel, 'noopener noreferrer');
+  assert.equal(descendants(elements.domainLookupResults).some(node => node.tagName === 'img'), false);
+  assert.equal(elements.domainLookupRaw.hidden, false);
+  assert.match(elements.domainLookupRawJson.textContent, /"type": "domain"/);
+  elements.domainLookupForm.events.reset();
+  assert.equal(elements.domainLookupResults.children.length, 0);
+  assert.equal(elements.domainLookupRaw.hidden, true);
+});
+
+test('dedicated domain form rejects blank input and missing Turnstile and explains empty results', async () => {
+  const { context, elements, calls } = client({ publicDataEnabled: true }, { type: 'domain', results: [] });
+  await settleConfig();
+  await elements.domainLookupForm.events.submit({ preventDefault() {} });
+  assert.match(elements.domainLookupStatus.textContent, /Enter a value/);
+  elements.domainLookupValue.value = 'example.test';
+  context.acquireTurnstileToken = async () => null;
+  await elements.domainLookupForm.events.submit({ preventDefault() {} });
+  assert.equal(calls.some(call => call.url === '/api/domain-check'), false);
+  assert.match(elements.domainLookupStatus.textContent, /Unknown:.*Security check failed/);
+  context.acquireTurnstileToken = async () => 'fixture-token';
+  await elements.domainLookupForm.events.submit({ preventDefault() {} });
+  assert.match(elements.domainLookupStatus.textContent, /Unknown: no source results/);
+  assert.match(renderedText(elements.domainLookupResults), /not evidence that the target is absent/);
 });
 
 test('staging email lookup is explicit, POST-only, bounded, and renders meaning and provenance', async () => {
@@ -191,13 +275,18 @@ test('unavailable maps to Unknown, domain input is normalized and raw JSON stays
   assert.match(elements.publicDataStatus.textContent, / · Request limits:.* · Lookup observed:/);
 });
 
-test('production or missing config fails closed and never calls lookup endpoints', async () => {
-  const { context, elements, calls } = client({ publicDataEnabled: false }, { results: [] });
-  await settleConfig();
-  assert.equal(elements.publicDataSection.hidden, true);
-  elements.publicDataValue.value = 'example.test';
-  elements.publicDataType.value = 'domain';
-  await elements.publicDataForm.events.submit({ preventDefault() {} });
-  assert.equal(calls.some(call => /\/api\/(email|phone|domain)-check$/.test(call.url)), false);
-  assert.equal(vm.runInContext('publicDataFeatureEnabled', context), false);
+test('production or missing config fails closed for both forms and never calls lookup endpoints', async () => {
+  for (const config of [{ publicDataEnabled: false }, {}, null]) {
+    const { context, elements, calls, turnstileCalls } = client(config, { results: [] });
+    await settleConfig();
+    assert.equal(elements.publicDataSection.hidden, true);
+    elements.publicDataValue.value = 'example.test';
+    elements.publicDataType.value = 'domain';
+    elements.domainLookupValue.value = 'example.test';
+    await elements.publicDataForm.events.submit({ preventDefault() {} });
+    await elements.domainLookupForm.events.submit({ preventDefault() {} });
+    assert.equal(calls.some(call => /\/api\/(email|phone|domain)-check$/.test(call.url)), false);
+    assert.equal(turnstileCalls.length, 0);
+    assert.equal(vm.runInContext('publicDataFeatureEnabled', context), false);
+  }
 });

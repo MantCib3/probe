@@ -1029,7 +1029,7 @@ let activeStatusFilter = null; // null = no filter, else a status string
 
 /* ── Turnstile state ─────────────────────────────────────────────────── */
 const TURNSTILE_SITEKEY = '0x4AAAAAADFTcr011fUWBkXS';
-const TURNSTILE_ACTIONS = { scan: 'scan', contact: 'contact', report: 'report', paid: 'paid', paidSession: 'paid', aux: 'aux', publicData: 'aux' };
+const TURNSTILE_ACTIONS = { scan: 'scan', contact: 'contact', report: 'report', paid: 'paid', paidSession: 'paid', aux: 'aux', publicData: 'aux', domainData: 'aux' };
 let turnstileSitekeyPromise;
 
 function loadTurnstileSitekey() {
@@ -1062,6 +1062,7 @@ const _ts = {
   paidSession: { token: null, widgetId: null, rendered: false, error: false, inFlight: null },
   aux    : { token: null, widgetId: null, rendered: false, error: false, inFlight: null },
   publicData: { token: null, widgetId: null, rendered: false, error: false, inFlight: null },
+  domainData: { token: null, widgetId: null, rendered: false, error: false, inFlight: null },
 };
 
 // Mounts the widget for `surface` into
@@ -4162,6 +4163,27 @@ function publicDataReadableSummary(type, source, data) {
   return 'Structured source data is shown below; it does not establish identity or ownership.';
 }
 
+function renderPublicDataFields(parent, value) {
+  if (value && typeof value === 'object' && Object.keys(value).length) {
+    const list = document.createElement('ul');
+    for (const [key, field] of Object.entries(value)) {
+      const row = publicDataLine(list, `${key}: `, 'li');
+      renderPublicDataFields(row, field);
+    }
+    parent.appendChild(list);
+    return;
+  }
+  const link = typeof value === 'string' ? publicDataSourceLink(value) : null;
+  const field = publicDataLine(parent, value === null || value === undefined ? 'Unavailable'
+    : typeof value === 'object' ? 'No entries returned'
+    : value === '' ? 'Not reported' : String(value), link ? 'a' : 'span');
+  if (link) {
+    field.href = link;
+    field.target = '_blank';
+    field.rel = 'noopener noreferrer';
+  }
+}
+
 function renderPublicDataResults(type, payload, status, results, rawDisclosure, rawJson) {
   results.replaceChildren();
   const items = Array.isArray(payload?.results) ? payload.results : [];
@@ -4226,11 +4248,16 @@ function renderPublicDataResults(type, payload, status, results, rawDisclosure, 
     }
     if (item?.data && typeof item.data === 'object') {
       publicDataLine(card, publicDataReadableSummary(type, source, item.data), 'p', 'public-data-summary');
-      const data = document.createElement('pre');
-      data.className = 'public-data-card-json';
-      try { data.textContent = JSON.stringify(item.data, null, 2); }
-      catch (_) { data.textContent = 'Source data unavailable.'; }
+      const data = document.createElement(type === 'domain' ? 'div' : 'pre');
+      data.className = type === 'domain' ? 'public-data-fields' : 'public-data-card-json';
+      if (type === 'domain') renderPublicDataFields(data, item.data);
+      else {
+        try { data.textContent = JSON.stringify(item.data, null, 2); }
+        catch (_) { data.textContent = 'Source data unavailable.'; }
+      }
       card.appendChild(data);
+    } else if (type === 'domain') {
+      publicDataLine(card, 'Source data unavailable.', 'p', 'public-data-summary');
     }
     results.appendChild(card);
   }
@@ -4259,24 +4286,23 @@ function renderPublicDataResults(type, payload, status, results, rawDisclosure, 
 
 let publicDataFeatureEnabled = null;
 
-function initPublicDataLookup() {
-  const section = $('publicDataSection');
-  const form = $('publicDataForm');
-  const typeInput = $('publicDataType');
-  const valueInput = $('publicDataValue');
-  const submit = $('publicDataSubmit');
-  const status = $('publicDataStatus');
-  const results = $('publicDataResults');
-  const rawDisclosure = $('publicDataRaw');
-  const rawJson = $('publicDataRawJson');
-  const consentRow = $('publicDataEmailConsentRow');
-  const emailConsent = $('publicDataEmailConsent');
-  if (!section || !form || !typeInput || !valueInput || !submit || !status || !results ||
-    !rawDisclosure || !rawJson || !consentRow || !emailConsent) return;
+function bindPublicDataForm(prefix, fixedType = null, surface = 'publicData') {
+  const form = $(`${prefix}Form`);
+  const typeInput = $(`${prefix}Type`);
+  const valueInput = $(`${prefix}Value`);
+  const submit = $(`${prefix}Submit`);
+  const status = $(`${prefix}Status`);
+  const results = $(`${prefix}Results`);
+  const rawDisclosure = $(`${prefix}Raw`);
+  const rawJson = $(`${prefix}RawJson`);
+  const consentRow = $(`${prefix}EmailConsentRow`);
+  const emailConsent = $(`${prefix}EmailConsent`);
+  if (!form || !valueInput || !submit || !status || !results || !rawDisclosure || !rawJson ||
+    (!fixedType && (!typeInput || !consentRow || !emailConsent))) return;
+  const lookupType = () => fixedType || typeInput.value;
   let generation = 0;
   let pending = null;
-  section.hidden = true;
-  consentRow.hidden = typeInput.value !== 'email';
+  if (consentRow) consentRow.hidden = lookupType() !== 'email';
   const clearResults = () => {
     generation++;
     pending?.abort();
@@ -4287,20 +4313,20 @@ function initPublicDataLookup() {
     rawJson.textContent = '';
     submit.disabled = false;
   };
-  typeInput.addEventListener('change', () => {
+  typeInput?.addEventListener('change', () => {
     consentRow.hidden = typeInput.value !== 'email';
     emailConsent.checked = false;
     clearResults();
   });
-  valueInput.addEventListener('input', () => { emailConsent.checked = false; });
+  valueInput.addEventListener('input', () => { if (emailConsent) emailConsent.checked = false; });
   form.addEventListener('reset', () => {
     clearResults();
-    setTimeout(() => { consentRow.hidden = typeInput.value !== 'email'; }, 0);
+    if (consentRow) setTimeout(() => { consentRow.hidden = lookupType() !== 'email'; }, 0);
   });
   form.addEventListener('submit', async event => {
     event.preventDefault();
     if (!publicDataFeatureEnabled) return;
-    const type = typeInput.value;
+    const type = lookupType();
     if (!['email', 'phone', 'domain'].includes(type)) return;
     if (type === 'email' && !emailConsent.checked) {
       status.textContent = 'Confirm the email lookup disclosure before sending an email address.';
@@ -4322,7 +4348,7 @@ function initPublicDataLookup() {
     rawJson.textContent = '';
     status.textContent = 'Complete the security check for one limited public-data lookup.';
     try {
-    const cfToken = await acquireTurnstileToken('publicData', 'publicDataTurnstile');
+      const cfToken = await acquireTurnstileToken(surface, `${prefix}Turnstile`);
       if (!cfToken) throw new Error('Security check failed or timed out.');
       if (current !== generation) return;
       status.textContent = 'Requesting public source data…';
@@ -4357,6 +4383,14 @@ function initPublicDataLookup() {
       }
     }
   });
+}
+
+function initPublicDataLookup() {
+  const section = $('publicDataSection');
+  if (!section) return;
+  section.hidden = true;
+  bindPublicDataForm('publicData');
+  bindPublicDataForm('domainLookup', 'domain', 'domainData');
   fetch('/api/public-config', { cache: 'no-store', signal: AbortSignal.timeout(2500) })
     .then(response => response.ok ? response.json() : null)
     .then(config => {

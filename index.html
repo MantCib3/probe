@@ -50,7 +50,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=Outfit:wght@400;500;600;700&family=Bebas+Neue&display=swap">
-  <link rel="stylesheet" href="styles.min.css?v=39">
+  <link rel="stylesheet" href="styles.min.css?v=40">
   <!-- Cloudflare Turnstile — replace data-sitekey with your own key from dash.cloudflare.com -->
   <script src="https://challenges.cloudflare.com/turnstile/v0/api.js" defer></script>
 </head>
@@ -219,6 +219,23 @@
         <summary>View raw domain JSON</summary>
         <pre id="publicDataRawJson"></pre>
       </details>
+      <div class="public-data-domain" aria-labelledby="domainLookupHeading">
+        <h3 id="domainLookupHeading">Domain lookup</h3>
+        <p id="domainLookupDisclosure" class="public-data-privacy">Staging-only: sends the domain to this service, DNS resolvers (queries may be visible to resolvers and authoritative nameservers), crt.sh, Verisign RDAP for .com/.net, and Internet Archive; does not contact the target website. Unavailable sources are not negative findings. Request limits and a separate security check apply.</p>
+        <form id="domainLookupForm" class="public-data-form" aria-labelledby="domainLookupHeading" aria-describedby="domainLookupDisclosure">
+          <label for="domainLookupValue">Domain</label>
+          <input id="domainLookupValue" name="value" type="text" placeholder="example.com" maxlength="253" autocomplete="off" spellcheck="false" required>
+          <button type="submit" class="btn btn-primary" id="domainLookupSubmit">Check domain</button>
+          <button type="reset" class="btn">Clear</button>
+        </form>
+        <div id="domainLookupTurnstile" class="public-data-turnstile"></div>
+        <p id="domainLookupStatus" class="public-data-status" role="status" aria-live="polite"></p>
+        <div id="domainLookupResults" class="public-data-results" aria-live="polite"></div>
+        <details id="domainLookupRaw" class="public-data-raw" hidden>
+          <summary>View raw domain JSON</summary>
+          <pre id="domainLookupRawJson"></pre>
+        </details>
+      </div>
       <div class="public-data-gravatar">
         <h3>Gravatar profile (browser-local hash)</h3>
         <form id="gravatarForm" class="public-data-form">
@@ -605,6 +622,6 @@
     </div>
   </div>
 
-  <script src="script.min.js?v=78" defer></script>
+  <script src="script.min.js?v=79" defer></script>
 </body>
 </html>

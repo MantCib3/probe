@@ -1267,6 +1267,9 @@ a.site-url::after { content: ' ↗'; font-size: 0.7rem; opacity: 0.6; }
 .public-data-card-title { margin: 0 0 0.45rem; font-size: 0.95rem; }
 .public-data-card p { margin: 0.4rem 0; font-size: 0.82rem; line-height: 1.45; }
 .public-data-card a { display: inline-block; margin: 0.25rem 0; }
+.public-data-fields { overflow-wrap: anywhere; }
+.public-data-fields ul { padding-left: 1.2rem; }
+.public-data-fields li { margin: 0.4rem 0; font-size: 0.82rem; line-height: 1.45; }
 .public-data-card-json,
 .public-data-raw pre {
   max-height: 18rem;
@@ -1281,19 +1284,19 @@ a.site-url::after { content: ' ↗'; font-size: 0.7rem; opacity: 0.6; }
 }
 .public-data-raw { margin-top: 0.75rem; }
 .public-data-raw summary { cursor: pointer; font-weight: 600; }
-.public-data-gravatar {
+:is(.public-data-domain, .public-data-gravatar) {
   max-width: 58rem;
   margin-top: 1.4rem;
   padding-top: 1rem;
   border-top: 1px solid var(--border);
 }
-.public-data-gravatar h3 { margin: 0 0 0.5rem; font-size: 0.95rem; }
-.public-data-gravatar .public-data-form {
+:is(.public-data-domain, .public-data-gravatar) h3 { margin: 0 0 0.5rem; font-size: 0.95rem; }
+:is(.public-data-domain, .public-data-gravatar) .public-data-form {
   grid-template-columns: minmax(12rem, 1fr) auto auto;
 }
-.public-data-gravatar .public-data-form label { grid-column: 1; }
-.public-data-gravatar .public-data-form input { grid-column: 1; }
-.public-data-gravatar .public-data-form button { grid-row: 2; }
+:is(.public-data-domain, .public-data-gravatar) .public-data-form label { grid-column: 1; }
+:is(.public-data-domain, .public-data-gravatar) .public-data-form input { grid-column: 1; }
+:is(.public-data-domain, .public-data-gravatar) .public-data-form button { grid-row: 2; }
 
 .research-toggle {
   display: flex;
@@ -1510,7 +1513,7 @@ a.site-url::after { content: ' ↗'; font-size: 0.7rem; opacity: 0.6; }
   }
   @media (max-width: 650px) {
     .public-data-form,
-    .public-data-gravatar .public-data-form {
+    :is(.public-data-domain, .public-data-gravatar) .public-data-form {
       grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
     }
     .public-data-form label { grid-column: 1 / -1 !important; }
@@ -1524,9 +1527,9 @@ a.site-url::after { content: ' ↗'; font-size: 0.7rem; opacity: 0.6; }
       width: 100%;
       white-space: normal;
     }
-    .public-data-gravatar .public-data-form label { grid-row: 1; }
-    .public-data-gravatar .public-data-form input { grid-row: 2; }
-    .public-data-gravatar .public-data-form button {
+    :is(.public-data-domain, .public-data-gravatar) .public-data-form label { grid-row: 1; }
+    :is(.public-data-domain, .public-data-gravatar) .public-data-form input { grid-row: 2; }
+    :is(.public-data-domain, .public-data-gravatar) .public-data-form button {
       grid-row: auto;
       grid-column: 1 / -1;
     }
