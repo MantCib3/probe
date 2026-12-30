@@ -21,6 +21,23 @@ test('environment checklist detects missing, typo and forbidden names only', () 
   assert.throws(() => checkEnvironment('unknown', names), /production-paid/);
 });
 
+test('each environment profile accepts either proxy trust name', () => {
+  const common = ['NODE_ENV', 'TRUST_X_REAL_IP', 'TURNSTILE_SECRET', 'RESEND_API_KEY', 'RESEND_FROM', 'RESEND_TO'];
+  const profiles = {
+    production: ['NODE_VERSION'],
+    staging: ['PROBE_ENVIRONMENT', 'PROBE_STAGING', 'STAGING_PROBE_KEY', 'LAB_VIEW_PASSWORD'],
+    'production-paid': ['NODE_VERSION', 'PROBE_ENVIRONMENT', 'PAID_ORIGIN', 'PAID_PREPAID_ENABLED',
+      'PAID_ADMISSION_ENABLED', 'PAID_CHECKOUT_ENABLED', 'PAID_CAPTURE_ENABLED', 'PAID_ZYTE_ENABLED',
+      'PAID_BETA_ALLOWLIST_REQUIRED', 'PAID_BETA_INVITE_HASHES', 'PAID_BETA_MAX_PACKS_PER_GUEST',
+      'PAID_BETA_MAX_PACKS_TOTAL', 'STRIPE_SECRET_KEY', 'STRIPE_WEBHOOK_SECRET', 'ZYTE_API_KEY', 'DATABASE_URL'],
+  };
+  for (const [profile, extra] of Object.entries(profiles)) {
+    const names = [...common, ...extra];
+    assert.deepEqual(checkEnvironment(profile, names).missing, []);
+    assert.deepEqual(checkEnvironment(profile, names.filter(name => name !== 'TRUST_X_REAL_IP')).missing, ['TRUST_PROXY']);
+  }
+});
+
 test('production-paid checklist checks names only and forbids staging controls', () => {
   const names = ['NODE_ENV', 'NODE_VERSION', 'TRUST_PROXY', 'TURNSTILE_SECRET', 'RESEND_API_KEY',
     'RESEND_FROM', 'RESEND_TO', 'PROBE_ENVIRONMENT', 'PAID_ORIGIN', 'PAID_PREPAID_ENABLED',

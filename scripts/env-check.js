@@ -21,7 +21,8 @@ function checkEnvironment(profile, names) {
   if (!Object.hasOwn(REQUIRED, profile)) throw new Error('Expected production, production-paid or staging profile');
   const present = new Set(names);
   return {
-    missing: REQUIRED[profile].filter(name => !present.has(name)),
+    missing: REQUIRED[profile].filter(name => !present.has(name) &&
+      !(name === 'TRUST_PROXY' && present.has('TRUST_X_REAL_IP'))),
     typos: TYPOS.filter(name => present.has(name)),
     forbidden: profile === 'production'
       ? [...present].filter(name => PRODUCTION_FORBIDDEN.includes(name) || name.startsWith('PAID_')).sort()
