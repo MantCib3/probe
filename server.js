@@ -29,6 +29,7 @@ const {
 } = require('./lib/scan-scheduler');
 const { getClientIp } = require('./lib/request');
 const { deploymentIdentity } = require('./lib/deployment-identity');
+const { invalidTurnstileSitekey } = require('./lib/turnstile-config');
 const {
   setSecurityHeaders, LEGACY_PAGE_REDIRECTS, serveStatic, handleHead, serveRequestPath,
 } = require('./lib/static');
@@ -47,7 +48,9 @@ const { recursiveExpansionEnabled, handleRecursiveExpansion } = require('./lib/r
 const handleBilling = createBillingHandler();
 
 function publicConfig(env = process.env) {
-  return { turnstileSitekey: env.TURNSTILE_SITEKEY || '0x4AAAAAADFTcr011fUWBkXS',
+  const invalidSitekey = invalidTurnstileSitekey(env);
+  if (invalidSitekey) console.warn('[turnstile] Invalid TURNSTILE_SITEKEY; using the public sitekey fallback. Check for a swapped paste.');
+  return { turnstileSitekey: (!invalidSitekey && env.TURNSTILE_SITEKEY?.trim()) || '0x4AAAAAADFTcr011fUWBkXS',
     recursiveExpansionEnabled: recursiveExpansionEnabled(env),
     authoredActivityEnabled: env.PROBE_STAGING === '1',
     ...(env.PROBE_STAGING === '1' ? { archiveTraceEnabled: true } : {}) };
