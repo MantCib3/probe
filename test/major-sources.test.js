@@ -98,8 +98,8 @@ test('StackOverflow is automatic on staging only', () => {
   assert.equal(read({ PROBE_STAGING: '1', PROBE_SERVICE_NAME: 'probe-staging' }), 'false');
 });
 
-test('unmeasured majors stay manual or retired with a recorded reason', async () => {
-  for (const name of ['Tumblr', 'Pinterest']) {
+test('unmeasured majors and Spotify stay manual or retired with a recorded reason', async () => {
+  for (const name of ['Tumblr', 'Pinterest', 'Spotify']) {
     const site = byName(name);
     assert.equal(site.undetectable, true, name);
     assert.match(site.caveat, /Manual check/, name);
@@ -114,4 +114,32 @@ test('unmeasured majors stay manual or retired with a recorded reason', async ()
 
 test('quick check includes X under its catalogue name', () => {
   assert.ok(getQuickSites().some(site => site.name === 'X (Twitter)'));
+});
+
+test('StackOverflow serializes checks and honors compressed API backoff without retrying', async t => {
+  setTestHostAllowlist(['127.0.0.1']);
+  let requests = 0;
+  const upstream = http.createServer((req, res) => {
+    requests++;
+    assert.equal(req.headers['user-agent'], 'PROBE/1.0 (+https://usernameprobe.com)');
+    res.writeHead(429, { 'Content-Encoding': 'gzip', 'Content-Type': 'application/json' });
+    setTimeout(() => res.end(zlib.gzipSync(JSON.stringify({ error_id: 502, backoff: 1 }))), 100);
+  });
+  await new Promise(resolve => upstream.listen(0, '127.0.0.1', resolve));
+  t.after(() => {
+    setTestHostAllowlist([]);
+    return new Promise(resolve => upstream.close(resolve));
+  });
+  const fixture = { ...stackOverflow, apiUrl: `http://127.0.0.1:${upstream.address().port}/{}` };
+  const first = probeWithDeadline(fixture, 'alice', 3000).promise;
+  const concurrent = await probeWithDeadline(fixture, 'bob', 3000).promise;
+  assert.equal(concurrent.status, 'blocked');
+  assert.equal((await first).status, 'blocked');
+  const duringBackoff = await probeWithDeadline(fixture, 'carol', 3000).promise;
+  assert.equal(duringBackoff.status, 'blocked');
+  assert.deepEqual(duringBackoff.reasonCodes, ['stackexchange_backoff']);
+  assert.equal(requests, 1);
+  await new Promise(resolve => setTimeout(resolve, 1100));
+  assert.equal((await probeWithDeadline(fixture, 'dave', 3000).promise).status, 'blocked');
+  assert.equal(requests, 2);
 });
