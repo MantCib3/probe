@@ -202,7 +202,8 @@ for (const filename of ['script.js', 'script.min.js']) {
     const csv = vm.runInContext(`buildCsvRows(${JSON.stringify(fixtures)})`, context);
     const [note, header, ...rows] = csv.split('\r\n');
     assert.match(note, /^# This export records what a page showed at the time of the check;/);
-    assert.match(header, /Uncalibrated evidence-strength bucket \(not a probability\)/);
+    assert.match(header, /,Evidence strength,/);
+    assert.doesNotMatch(header, /confidence|bucket/i);
     assert.match(note, /uncalibrated evidence-strength buckets, not probabilities/);
     assert.doesNotMatch(csv, /Status confidence:\s*\d+%/);
     assert.equal(rows.length, fixtures.length);
@@ -220,8 +221,8 @@ for (const filename of ['script.js', 'script.min.js']) {
     assert.match(download.statusConfidenceNote, /Evidence concerns this source's status only/);
     assert.match(download.statusConfidenceNote, /uncalibrated evidence-strength buckets, not probabilities/);
     assert.deepEqual(download.results.map(({ status, confidence, confidenceKind, reasonCodes, evidence }) =>
-      ({ status, confidence, confidenceKind, reasonCodes, evidence })), fixtures.map(({ status, confidence, reasonCodes, evidence }) =>
-      ({ status, confidence, confidenceKind: 'uncalibrated_evidence_strength_bucket', reasonCodes, evidence })));
+      ({ status, confidence, confidenceKind, reasonCodes, evidence })), fixtures.map(({ status, reasonCodes, evidence }) =>
+      ({ status, confidence: undefined, confidenceKind: undefined, reasonCodes, evidence })));
     function assertNumericConfidenceIsLabeled(value, path = '$') {
       if (Array.isArray(value)) value.forEach((item, index) => assertNumericConfidenceIsLabeled(item, `${path}[${index}]`));
       else if (value && typeof value === 'object') {

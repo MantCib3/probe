@@ -2821,11 +2821,36 @@ function sanitiseArchiveClues(value, pinUrl) {
   return sanitiseTraceClues(value, pinUrl).filter(clue => clue.kind === 'archived_snapshot');
 }
 
+// Only a complete, current, internally consistent calibration object survives
+// pins, exports and imports; anything else leaves the plain grade alone.
+function exportCalibration(value, status, now = Date.now()) {
+  if (!['found', 'not_found'].includes(status) || !value || typeof value !== 'object' ||
+      value.basis !== 'nightly_controls' || !['source_reason', 'reason_pooled'].includes(value.scope)) return null;
+  const [minN, maxWidth] = value.scope === 'source_reason' ? [30, 0.25] : [100, 0.2];
+  const { correct, n, intervalLow, intervalHigh, sentence } = value;
+  const prefix = `This kind of ${status === 'found' ? 'Found' : 'Not found'} was right in ${correct} of ${n} nightly control checks` +
+    `${value.scope === 'reason_pooled' ? ' pooled across sources for this evidence type, not this source' : ''} (95% interval `;
+  if (!Number.isSafeInteger(n) || !Number.isSafeInteger(correct) || n < minN || correct < 0 || correct > n ||
+      ![value.value, intervalLow, intervalHigh].every(Number.isFinite) ||
+      !(Math.abs(value.value - correct / n) <= 0.0001) ||
+      !(intervalLow >= 0 && intervalLow <= value.value && value.value <= intervalHigh && intervalHigh <= 1) ||
+      !(intervalHigh - intervalLow <= maxWidth + 0.0001) ||
+      ![value.windowStart, value.windowEnd, value.expiresAt].every(date => isIsoTimestamp(date)) ||
+      !(now <= Date.parse(value.expiresAt)) || typeof value.classifierVersion !== 'string' ||
+      typeof sentence !== 'string' || !sentence.startsWith(prefix) ||
+      !/^\d{1,3}–\d{1,3}%\), measured to \d{4}-\d{2}-\d{2}\.$/.test(sentence.slice(prefix.length))) return null;
+  return {
+    value: value.value, intervalLow, intervalHigh, correct, n, scope: value.scope,
+    windowStart: value.windowStart, windowEnd: value.windowEnd, expiresAt: value.expiresAt,
+    classifierVersion: stripControls(value.classifierVersion, 100), basis: 'nightly_controls', sentence,
+  };
+}
+
 function exportResult(result) {
   if (!result || typeof result !== 'object' || Array.isArray(result)) return null;
   const out = {};
-  for (const key of ['name', 'category', 'sourceId', 'status', 'statusCode', 'confidence',
-    'reasonCodes', 'username', 'detectionMethod', 'localId', 'captureId']) {
+  for (const key of ['name', 'category', 'sourceId', 'status', 'statusCode',
+    'evidenceStrengthBucket', 'evidenceStrengthReason', 'reasonCodes', 'username', 'detectionMethod', 'localId', 'captureId']) {
     if (!Object.prototype.hasOwnProperty.call(result, key)) continue;
     const value = result[key];
     if (typeof value === 'string') out[key] = stripControls(value, key === 'name' ? 300 : 1000);
@@ -2834,9 +2859,9 @@ function exportResult(result) {
       out.reasonCodes = value.filter(v => typeof v === 'string').slice(0, 200).map(v => stripControls(v, 500));
     }
   }
-  if (typeof result.confidence === 'number') {
-    out.confidenceKind = 'uncalibrated_evidence_strength_bucket';
-  }
+  const calibration = typeof exportCalibration === 'function'
+    ? exportCalibration(result.calibration, result.status) : null;
+  if (calibration) out.calibration = calibration;
   out.url = typeof result.url === 'string' && safeCaseUrl(result.url) !== '#' ? stripControls(result.url, 2000) : null;
   const archiveClues = typeof sanitiseArchiveClues === 'function' ? sanitiseArchiveClues(result.archiveClues, out.url) : [];
   if (archiveClues.length) out.archiveClues = archiveClues;

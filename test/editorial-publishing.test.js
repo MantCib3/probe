@@ -6,7 +6,7 @@ const path = require('node:path');
 const { spawn } = require('node:child_process');
 const { once } = require('node:events');
 const test = require('node:test');
-const cheerio = require('cheerio');
+const cheerio = require('../lib/html-query');
 
 const root = path.join(__dirname, '..');
 const slugs = [
