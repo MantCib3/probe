@@ -29,6 +29,13 @@ test('accuracy stays unlinked and noindex with both rates and honest pending res
   }
   assert.match($('body').text(), /Unknown and Blocked are excluded/);
   assert.match($('body').text(), /Degraded or partial runs.*excluded/);
+  assert.match($('body').text(), /Competitor comparison — draft/);
+  assert.match($('body').text(), /pending the reliable-Found fix/);
+  assert.match($('body').text(), /Unknown, Blocked and other abstentions remain separate/);
+  for (const name of ['Maigret', 'Sherlock', 'user-scanner']) {
+    assert.match($('body').text(), new RegExp(name));
+  }
+  assert.match($('body').text(), /Logging and retention unverified/);
   assert.doesNotMatch($('body').text(), /\d+(?:\.\d+)?%/);
   for (const file of ['sitemap.xml', 'index.html', 'llms.txt', 'blog/index.html']) {
     assert.doesNotMatch(read(file), /(?:href=["']\/accuracy(?:\.html)?["']|https:\/\/usernameprobe\.com\/accuracy)/, file);
