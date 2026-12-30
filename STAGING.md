@@ -708,3 +708,71 @@ Responses are SSE `data:` JSON events:
 Validation, verification, rate and capacity failures return JSON errors before
 streaming. Disconnecting cancels in-flight probes. No searches or results are
 persisted by this endpoint.
+
+## Tier 1 manual workaround controls (#343)
+
+All eight sources remain manual. The opt-in evaluator is separate from the
+server and does not enable automatic detection. Synthetic fixtures are not
+staging evidence. **0/8 measured from staging egress** in this change;
+**26 missing, not in scope, denominator incomplete**. Active catalogue counts
+are unchanged: **424 total / 368 automatic / 56 manual**.
+
+Run only on the actual Render `probe-staging` service, with `RENDER=true`,
+`RENDER_SERVICE_NAME=probe-staging`, `PROBE_STAGING=1` and
+`PROBE_TIER1_LIVE=1`, plus Render-injected `RENDER_SERVICE_ID` and
+`RENDER_INSTANCE_ID`:
+
+```sh
+PROBE_TIER1_MANIFEST=/absolute/private/controls.json \
+PROBE_TIER1_BUDGET=/absolute/private/budget.sqlite \
+node --test test/tier1-manual-workarounds.live.js
+```
+
+The manifest is `{schemaVersion: 1, sources: [...]}` with exactly these eight
+source names: Hashnode, Mixlr, Statuspage, CodeSandbox, Exercism, Peerlist,
+Redbubble, Buy Me a Coffee. Each entry supplies `source`, `terms` and
+`controls`. Terms require `publicAutomationPermitted: true`, an HTTPS
+`reference`, and an ISO `reviewedAt`; the operator must review the applicable
+public page/API terms and rate limits, not merely set the flag. If terms
+prohibit probing or are unreviewed, do not run that manifest; report it held.
+References must be on the source's own profile/main host (Atlassian legal
+terms are also accepted for Statuspage); future review dates are rejected.
+Controls require two independently verified existing handles and two
+independently verified made-up handles, each with `username`,
+`expected: "found" | "not_found"` and `independentlyVerified: true`.
+Do not invent known controls. Statuspage handles denote organization
+subdomains, **not people**, and cannot provide a per-user Found verdict.
+
+Use an existing private durable budget from `tools/guarded-census-budget.js`,
+or initialize one once with `initializeBudget(absolutePath, 48)` in a private,
+service-owned directory. Never delete/reset it to retry a held run. The
+evaluator additionally caps each process at 48 requests including robots,
+spaces requests by two seconds, caps bodies at 256 KiB and requests at ten
+seconds (plus the transport's three-second deadline grace), and uses the
+existing public-DNS-pinned PROBE transport. It does not follow redirects,
+retry, log in, use proxies/paid paths, bypass WAFs, or change the catalogue.
+Robots unavailability/disallow, quota and transport failures stop that source;
+the durable budget also enforces six requests per host per hour.
+
+Hashnode tests a public GraphQL **GET** user-by-username query at
+`gql.hashnode.com`; unsupported GET is Unknown, not a reason to bypass with
+another transport. Exercism tests `/api/v2/profiles/{handle}` and records
+the API robots result explicitly, separately from `/profiles/{handle}`.
+Both must permit probing. Mixlr, CodeSandbox and Peerlist test their current
+catalogue APIs. Redbubble tests the public shop path without WAF bypass.
+Buy Me a Coffee tests public-profile liveness first, not its username
+availability endpoint. Statuspage tests its current public status API.
+
+Diagnostics record the current definitions, reviewed terms, exact API/profile
+robots decisions and hashes, response hashes/byte counts, status codes and
+candidate markers, including unavailable/blocked robots evidence. No raw
+profile bodies are retained. Environment identity is an operator attestation,
+not cryptographic proof of egress: retain the Render execution logs with the
+recorded service/instance IDs. Never export fake Render identity variables in
+a sandbox and call it staging evidence. Candidate JSON identity
+shapes in the fixtures are explicitly **unmeasured**; Redbubble/Buy Me a Coffee
+HTML and Statuspage org responses deliberately stay Unknown. A null/explicit
+absence candidate becomes Not found only after all four controls separate.
+Even a separated pair remains manual pending evidence and independent review;
+there is no promotion executor. Report actual completed sources as **n/8**,
+including holds and missing controls, rather than claiming Tier 1 completeness.
