@@ -94,11 +94,24 @@ deployment, migration, live charge, or supplier request.
   window. Separately approve the production source/rate card: the Quora
   fixture is not a production approval. Verify limits, recovery, test-mode
   flows and an incident/rollback owner before requesting enablement.
-- Consent traceability: prepaid purchases record `prepaid-credits-v4` and the
-  account's consent timestamp; the existing tests pin that version's text.
-  Purchases do not store a hash of the consent text or the published Terms
-  page. Reconcile and approve those surfaces and their traceability in #267
-  before enablement; a version record alone is not proof of the Terms revision.
+- **Consent traceability (#300):** migration
+  `019-purchase-consent-evidence.sql` adds `consent_hash`, `terms_revision`
+  and `consented_at` to `credit_purchases`, written atomically with each new
+  purchase. The server derives the hash from the consent version and text,
+  the Terms revision and the pinned SHA-256 of the `<main>` content of
+  `terms.html`; client-supplied digests are not used. The pack route rejects
+  a missing or stale consent version or Terms revision before Checkout.
+  A saved purchase keeps its original evidence. An open purchase with missing
+  or superseded evidence is not reused and needs operator review. Changing
+  the Terms content requires a new revision (the effective date) and digest
+  in `lib/billing/config.js`.
+  - Apply 019 before attesting `PAID_PREPAID_MIGRATIONS_VERIFIED=1`; without
+    it, new purchases fail. It has not been applied to any live database.
+  - Operator decisions still open: legal approval of consent wording and
+    Terms revision `2026-12-18`, and treatment of rows that predate 019
+    (they stay NULL; nothing is backfilled).
+  - Numbering: #282 owns 017 (and the legacy 018 name); #247's proposed 016
+    conflicts and needs renumbering.
 - Immediately stop admission and checkout, then capture and Zyte as needed,
   for invite bypass or reuse, a double grant or debit, checkout created with
   its switch off, unexpected charges, supplier spend, refund failures, webhook mode or
@@ -112,6 +125,36 @@ deployment, migration, live charge, or supplier request.
   The production blueprint declares paid switch names, so its environment
   cannot pass the intentionally strict free/dark profile while those names
   are present; use the paid profile when preparing a paid deployment.
+
+## Offline history verification — 29 December 2026
+
+PR #303 re-ran this at head `eb521fe`, which contains `staging` `910b098`.
+The full history was fetched: 224 branch refs and 219 pull refs (443 advertised
+refs, no tags). Gitleaks v8.30.1 used its default rules without a baseline or
+repository ignore file. Git scan options were
+`--all --root -m --full-history --no-renames --no-ext-diff --no-textconv -- . :(exclude,glob).github/agents/**`.
+Reports were fully redacted; no online credential validation was performed.
+
+Of 985 reachable commits, Gitleaks processed the 866 that add text outside the
+excluded path (about 178.45 MB, 0 errors). It returned **2 unverified
+`generic-api-key` detections**, both for one distinct historical Disqus
+key-like value in `metadata-hints.json` (historical line 9500). **Operator
+rotation remains required**; removing a value from the current tree does not
+revoke it. No secret values are included in this report.
+
+A supplementary `gitleaks dir` scan covered 3,974 distinct historical blobs,
+each written once under one of its historical paths (about 185.69 MB). It
+returned **6 unverified `generic-api-key` detections** in 6 blobs, all in
+`metadata-hints.json`, at lines 9471, 9500 (two blobs), 9542, 9548 and 9574.
+An earlier run attributed these lines to Disqus metadata. They must not be
+treated as six distinct credentials or added to the history count as
+deduplicated findings. Sensitivity and validity remain unverified.
+
+Archive contents, binary patch contents, the excluded path, deleted or
+unadvertised refs, unreachable objects, external forks, service logs,
+artifacts and deployed secret stores were not scanned. Gitleaks' built-in
+path/regex allowlists and inline exclusions apply. These results are not a
+guarantee that history contains no other secrets.
 
 # Historical paid billing setup — PAID-ENABLE-GATE (staging, test mode only)
 
@@ -1128,7 +1171,8 @@ exempt. Webhooks are signed-buffer exempt, not browser-authorized.
   queued reservations. Already leased attempts are in flight and incurred
   debt remains collectible.
 - `POST /api/paid/webhook`: raw, signed Stripe snapshot events, max 256 KiB.
-- `POST /api/paid/pack`: prepaid only; explicit prepaid consent plus a
+- `POST /api/paid/pack`: prepaid only; explicit prepaid consent
+  (`consentVersion` and `termsRevision`) plus a
   fresh `cfToken` Turnstile token for the `paid` action; returns a
   validated Stripe-hosted Checkout URL for the USD 5 / 100-credit pack.
 - `POST /api/paid/capture`: prepaid only; catalogue pin

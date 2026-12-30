@@ -5,7 +5,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const test = require('node:test');
 const vm = require('node:vm');
-const { load } = require('cheerio');
+const { load } = require('../lib/html-query');
 
 const root = path.join(__dirname, '..');
 const profileFields = fs.readFileSync(path.join(root, 'client', 'profile-fields.js'), 'utf8');
@@ -238,17 +238,17 @@ test('rendering escapes hostile clues and offers no network or action elements',
 });
 
 test('HTML includes the opt-in comparison and cache-busted script', () => {
-  assert.match(html, /<details id="npContentClues">/);
-  assert.match(html, /Same picture reference ≠ same image content ≠ same person/);
-  assert.match(html, /images are fetched only when you click Compare profile pictures \(avatar images\)/);
-  assert.match(html, /not face recognition/);
+  assert.match(html, /Matching words and pictures \(content &amp; image clues\)/);
+  assert.match(html, /Derived from captured profile text and pictures/);
+  assert.match(html, /Similar text or pictures are observations, not identity claims/);
+  assert.doesNotMatch(html, /<details id="npContentClues">/);
   assert.match(html, /id="npCompareAvatarsStatus" aria-live="polite"/);
-  assert.match(html, /script\.min\.js\?v=72/);
+  assert.match(html, /script\.min\.js\?v=80/);
 });
 
-test('notepad scrolls and both opt-in controls remain inside the panel and wired', () => {
+test('notepad scrolls and the picture comparison control remains inside the panel and wired', () => {
   const $ = load(html);
-  for (const [id, handler] of [['npResolveLinks', 'resolvePivotLinks'], ['npCompareAvatars', 'compareAvatars']]) {
+  for (const [id, handler] of [['npCompareAvatars', 'compareAvatars']]) {
     assert.equal($(`#caseNotepad #notepadBody details button[type="button"]#${id}`).length, 1);
     assert.match(script, new RegExp(`\\$\\('${id}'\\)\\?\\.addEventListener\\('click', ${handler}\\)`));
   }

@@ -15,7 +15,7 @@
     "billing:pack-sweep": "node scripts/billing-pack-sweep.js",
     "build:assets": "node build-assets.js",
     "social:render": "node social/render-cards.js",
-    "check": "node --check server.js && node --check client/profile-fields.js && node --check client/profile-model.js && node --check client/analyst-core.js && node --check client/username-variants.js && node --check client/recursive-expansion-ui.js && node --check script.js && node --check recover.js && node --check build-assets.js && node --check username-rules.js && node --check source-request-adapter.js && node tools/check-lib.js && node tools/check-staging-gate.js",
+    "check": "node --check server.js && node --check client/profile-fields.js && node --check client/profile-model.js && node --check client/analyst-core.js && node --check client/recursive-expansion-ui.js && node --check script.js && node --check recover.js && node --check build-assets.js && node --check username-rules.js && node --check source-request-adapter.js && node tools/check-lib.js && node tools/check-staging-gate.js",
     "test": "node --test test/*.test.js"
   },
   "engines": {
@@ -28,8 +28,14 @@
     "terser": "^5.51.2"
   },
   "dependencies": {
-    "cheerio": "1.2.0",
+    "css-select": "^7.0.0",
+    "css-what": "^8.1.0",
+    "domhandler": "^6.0.1",
+    "domutils": "^4.1.2",
+    "htmlparser2": "^12.0.0",
     "jpeg-js": "0.4.4",
+    "parse5": "^8.1.1",
+    "parse5-htmlparser2-tree-adapter": "^8.0.2",
     "pg": "^8.16.3",
     "pngjs": "7.0.0",
     "stripe": "^23.1.0"

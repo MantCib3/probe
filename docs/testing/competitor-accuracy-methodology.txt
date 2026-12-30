@@ -1,0 +1,99 @@
+COMPETITOR ACCURACY — LAB PROTOCOL, NOT A PUBLISHED RESULT
+
+Status: unmeasured. Do not run or publish a campaign until the reliable-Found
+fix lands and its absence-Found weakness is rechecked. Coordinate with #212
+(accuracy) and #323 (calibration); calibration is not a comparison result.
+Owner approval is required for copy, production publication and any subsequent
+advertising. This lane authorizes no contact, production changes, paid services,
+or spend.
+
+Controls and execution
+----------------------
+In the private probe-lab, pre-register the sampling frame, source mapping and
+selection, a held-out control-set version, and review protocol. Select public
+profiles and independently verified absent accounts per source; verify truth
+without using any candidate tool's verdict. Retain dated evidence and an
+independent second review; adjudicate disputes before scoring. Exclude unknown
+truth, log its count and reason, and do not substitute a tool outcome for truth.
+Keep handles, URLs, individual outcomes, raw logs, and evidence in the lab.
+Do not include login-only, private, archived, breached or suppressed data.
+Respect source terms, robots, rate limits and access controls; never evade blocks.
+
+Compare the same account/source pairs, same day and recorded network conditions.
+Randomize order, avoid inter-tool contamination, and record timestamps, egress,
+failures, environmental changes and all retries. Run each competitor locally,
+not vendored, and record immutable versions/commits, commands, list snapshots,
+settings and dependencies. Report Maigret default top-500 separately from its
+full-list mode; likewise record and separate default and full-list modes for
+other tools where available. Do not call a configuration "default" if modified.
+If safe execution requires modified settings, label and report it separately.
+Mark out-of-scope, unrun, unsupported or unreported checks Abstained; missing
+output is never Not found. Preserve explicit Unknown and Blocked independently.
+No same-person inference or score is permitted.
+
+Safety gate: tools/compare-accuracy.js is an offline aggregator, NOT a network
+runner, rate limiter, proxy or sandbox. The existing PROBE guarded-control
+runner has a 500-request campaign budget and 65-minute per-host spacing but
+has a restricted source/control scope and does not constrain competitor tools.
+No competitor execution harness enforcing a shared hard request cap, per-host
+rate limits, public-pages-only access and fail-closed egress is supplied here.
+Until such controls are independently implemented and verified in the lab,
+competitor runs are blocked. A tool's own flags or a verbal operator promise
+are not evidence that these protections are enforced. Stop on any block or
+budget/policy breach; do not retry around it.
+
+Licensing
+---------
+Run separately installed tools; do not copy their code or data into this repo.
+Verify pinned versions' licence files and attribution requirements:
+https://github.com/soxoj/maigret/blob/main/LICENSE
+https://github.com/sherlock-project/sherlock/blob/master/LICENSE
+https://github.com/kaifcodec/user-scanner/blob/main/LICENSE
+WhatsMyName data is CC BY-SA: exclude its data and derived lists from this
+comparison until provenance and share-alike obligations are reviewed and met.
+Record exclusions and licensing of each pinned tool's bundled source data;
+if a tool cannot exclude unreviewed data, block that run.
+
+Offline aggregate format
+------------------------
+Invoke explicitly: node tools/compare-accuracy.js --aggregate /private/lab/input.json
+Redirect output only to the private lab for disclosure review. Input is a JSON
+object with exactly "tools" and "controls". Tools is a unique array including
+"probe" and any of "maigret-default", "maigret-full", "sherlock-default",
+"sherlock-full", "user-scanner-default", "user-scanner-full". Each control
+has exactly "id" (unique opaque lab ID), "source" (current PROBE source name),
+"truth" ("present" or "absent"), "reviewed" (true), and "outcomes" (one
+explicit outcome for every selected tool: "Found", "Not found", "Unknown",
+"Blocked" or "Abstained"). Each row is a reviewed account/source pair; duplicate
+pairs must be detected in the private lab before IDs are assigned. The tool
+requires explicit paired outcomes, rejects unknown fields and verdicts, caps
+input at 500 controls and 1 MiB, and emits counts only, without IDs or truth
+records. It cannot verify truth, identity of controls, actual tool configuration,
+run quality, licensing, or whether the operator's lab file contains private
+data in inappropriate fields. Independently review inputs and outputs, including
+small-cell disclosure risks, before sharing aggregate output.
+
+Reproducibility pack and calculations
+-------------------------------------
+For every run publish only reviewed aggregate tables, campaign ID, dates/window,
+control-set version, source inclusion/exclusion counts, tool version/commit,
+configuration and network conditions, plus the PROBE classifierVersion,
+catalogueHash, classifierSha256 and harness version. Commands must have handles,
+private paths and secrets removed. Keep the private manifest and evidence in
+probe-lab. Empty or unavailable data is "not measured", not a zero result.
+Report clean runs separately; label degraded/partial runs and do not mix them.
+Report all source counts, or state suppression and its rationale if disclosure
+review prevents publication; never reconstruct individual data from small cells.
+
+Each tool/configuration and each PROBE source gets raw trueFound, falseFound,
+trueNotFound, falseNotFound, unknown, blocked, abstained and reviewed counts,
+including undecidedByTruth. Decided = trueFound + falseFound + trueNotFound +
+falseNotFound. Coverage = decided / reviewed. False-found = falseFound /
+(falseFound + trueNotFound); false-not-found = falseNotFound /
+(falseNotFound + trueFound). Show unknown, blocked and abstained counts by
+truth and their combined share of reviewed controls. All percentages must be
+accompanied by the exact n/N, with denominators independently re-derivable from
+the raw counts. A zero denominator is "not measured". Label small samples.
+Different source mixes and unavailable configurations are limitations, not
+proof that one product is better. The staging accuracy draft contains only
+pending rows until reviewed campaign aggregates and custody evidence exist.

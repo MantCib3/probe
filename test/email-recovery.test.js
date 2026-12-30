@@ -8,7 +8,8 @@ const path = require('node:path');
 const { randomUUID, createHash } = require('node:crypto');
 const { PGlite } = require('@electric-sql/pglite');
 const { Store } = require('../lib/billing/store');
-const { PREPAID_CONSENT_VERSION } = require('../lib/billing/config');
+const { PREPAID_CONSENT_VERSION,
+  PREPAID_CONSENT_TEXT } = require('../lib/billing/config');
 const { emailTokenHash } = require('../lib/billing/email-recovery');
 const { createBillingHandler, COOKIE, csrfFor, hash, recoveryHash, normaliseEmail } =
   require('../lib/routes/billing');
@@ -20,7 +21,7 @@ const TEST_PREPAID_SWITCHES = {
   admissionEnabled: true, checkoutEnabled: true, captureEnabled: true, zyteEnabled: true,
 };
 const prepaid = { enabled: true, identity: TEST_IDENTITY, ...TEST_PREPAID_SWITCHES,
-  consentVersion: PREPAID_CONSENT_VERSION, creditsPerPack: 50,
+  consentVersion: PREPAID_CONSENT_VERSION, consentText: PREPAID_CONSENT_TEXT, creditsPerPack: 50,
   packPriceCents: 500, capCents: 1200, capMode: 'balance', newGuestMaxPacks24h: 2,
   origin: 'https://staging.example.test' };
 
