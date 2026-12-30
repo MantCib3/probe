@@ -1,0 +1,88 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex, nofollow">
+  <title>Advertising infrastructure evidence | PROBE staging</title>
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/styles.min.css">
+  <style>
+    body { font-family: system-ui, sans-serif; }
+    .ad-page { max-width: 72rem; margin: 0 auto; padding: 2rem 1rem 4rem; }
+    .ad-page section { opacity: 1; }
+    .ad-top { display: flex; justify-content: space-between; gap: 1rem; align-items: baseline; flex-wrap: wrap; }
+    .ad-top a { color: inherit; }
+    .ad-kicker { font-size: .8rem; font-weight: 700; text-transform: uppercase; letter-spacing: .08em; }
+    .ad-page h1 { font-size: clamp(2rem, 6vw, 3.5rem); line-height: 1.1; margin: .5rem 0 1rem; }
+    .ad-page h2 { font-size: 1.25rem; margin-bottom: .6rem; }
+    .ad-intro { max-width: 48rem; margin-bottom: 1.5rem; }
+    .ad-panel { background: #fff; border: 1px solid #ccc; border-radius: 6px; padding: 1.25rem; margin-top: 1rem; min-width: 0; }
+    .ad-form { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr)); gap: 1rem; align-items: end; }
+    .ad-field label { display: block; font-weight: 700; margin-bottom: .3rem; }
+    .ad-field input { width: 100%; padding: .7rem; border: 1px solid #777; border-radius: 4px; background: #fff; color: #111; font-size: 1rem; }
+    .ad-page button { padding: .7rem 1rem; border: 1px solid #111; border-radius: 4px; color: #fff; background: #111; font: inherit; font-weight: 700; cursor: pointer; }
+    .ad-page button:disabled { opacity: .6; cursor: wait; }
+    .ad-page :focus-visible { outline: 3px solid #1763b3; outline-offset: 3px; }
+    .ad-status { margin-top: .75rem; min-height: 1.6em; }
+    .ad-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 20rem), 1fr)); gap: 0 1rem; }
+    .ad-value { overflow-wrap: anywhere; }
+    .ad-value ul { padding-left: 1.25rem; }
+    .ad-value li { margin: .25rem 0; }
+    .ad-value a { color: #0756a3; }
+    .ad-page pre { overflow: auto; max-height: 32rem; padding: 1rem; margin-top: .75rem; background: #f3f3f0; white-space: pre-wrap; overflow-wrap: anywhere; }
+    .ad-note { margin-top: 1rem; border-left: 4px solid #222; padding-left: .75rem; }
+  </style>
+  <script src="/advertising-infrastructure.js" defer></script>
+</head>
+<body>
+  <main class="ad-page">
+    <header>
+      <div class="ad-top"><span class="ad-kicker">PROBE / staging</span><a href="/">Back to PROBE</a></div>
+      <h1>Advertising infrastructure evidence</h1>
+      <p class="ad-intro">Inspect evidence returned for a domain. This is a staging tool; evidence and coverage may be incomplete and do not constitute a verdict.</p>
+    </header>
+    <section class="ad-panel" aria-labelledby="search-heading">
+      <h2 id="search-heading">Request evidence</h2>
+      <form id="advertising-form" class="ad-form">
+        <div class="ad-field">
+          <label for="domain">Domain</label>
+          <input id="domain" name="domain" type="text" autocomplete="url" required>
+        </div>
+        <div class="ad-field">
+          <label for="developer-domain">Developer domain <span>(optional)</span></label>
+          <input id="developer-domain" name="developerDomain" type="text" autocomplete="url">
+        </div>
+        <div><button id="submit-evidence" type="submit">Request evidence</button></div>
+      </form>
+      <p id="request-status" class="ad-status" role="status" aria-live="polite"></p>
+    </section>
+    <p class="ad-note"><strong>Red line:</strong> shared sellers, resellers or agency tag managers do not prove common ownership. No device identifiers, device tracking or device-level attribution.</p>
+    <section class="ad-panel" aria-labelledby="meaning-heading">
+      <h2 id="meaning-heading">Evidence level meanings</h2>
+      <ul>
+        <li><strong>L1 Observed:</strong> an artefact or signal was observed in a source.</li>
+        <li><strong>L2 Associated:</strong> a shared signal links observations, with alternative explanations.</li>
+        <li><strong>L3 Common control:</strong> requires two independent signal types; alternatives still need consideration.</li>
+        <li><strong>L4 Attributed:</strong> reserved for human-reviewed authoritative evidence; never automatic.</li>
+      </ul>
+      <p>Homepage inspection is static only; it does not execute page scripts. Unavailable is not a negative finding.</p>
+    </section>
+    <div id="results" hidden>
+      <div class="ad-grid">
+        <section class="ad-panel" aria-labelledby="denominator-heading"><h2 id="denominator-heading">Denominator</h2><div class="ad-value" id="denominator"></div></section>
+        <section class="ad-panel" aria-labelledby="artefacts-heading"><h2 id="artefacts-heading">Artefact states</h2><div class="ad-value" id="artefacts"></div></section>
+        <section class="ad-panel" aria-labelledby="evidence-heading"><h2 id="evidence-heading">Evidence levels</h2><div class="ad-value" id="evidence-levels"></div></section>
+        <section class="ad-panel" aria-labelledby="unresolved-heading"><h2 id="unresolved-heading">Unresolved</h2><div class="ad-value" id="unresolved"></div></section>
+        <section class="ad-panel" aria-labelledby="limits-heading"><h2 id="limits-heading">Request limits</h2><div class="ad-value" id="limits"></div></section>
+        <section class="ad-panel" aria-labelledby="coverage-heading"><h2 id="coverage-heading">Platform coverage and caveats</h2><p>Meta, Google, TikTok and LinkedIn coverage is limited to what the response describes.</p><div class="ad-value" id="coverage"></div></section>
+      </div>
+      <section class="ad-panel" aria-labelledby="response-heading">
+        <h2 id="response-heading">Full response</h2>
+        <p>As returned by the server, without another request.</p>
+        <pre id="response-json" tabindex="0"></pre>
+      </section>
+    </div>
+  </main>
+</body>
+</html>

@@ -57,6 +57,31 @@ remain migration history and do not enter public counts.
 - Public responses must retain evidence-aware abstention and not promote
   ambiguous or blocked data into a match.
 
+## Staging advertising evidence
+
+The staging-only `/advertising-infrastructure` page inspects public ads.txt,
+app-ads.txt, sellers.json and static homepage tags. It does not execute page
+scripts, fetch subresources, scrape ad libraries, or collect device data.
+Shared sellers and agency-managed tags do not establish common ownership.
+Unavailable files are not negative findings. Library links have limited coverage.
+
+Each lookup is limited to 25 distinct seller systems, 512 KiB per response,
+4 MiB total and 15 seconds. Seller files may be cached in memory for 10 minutes.
+The response retains fetch provenance and unresolved records; it does not change
+source counts or verdicts. L4 is reserved for human-reviewed authoritative
+evidence and is never asserted automatically.
+
+The small synthetic fixture set in `test/fixtures/advertising/precision.json`
+is not an independent or representative ground-truth sample. The pre-set bar
+is L3 precision of at least 95% and zero serious pooled-ID false merges; these
+fixtures cannot establish that bar for live use. Extend the fixture with
+independently verified labelled pairs, hard negatives, provenance and baseline
+observations before making a precision claim. No live coverage is measured by
+the fixture evaluator. In this synthetic set, L3 scores 1/1 with zero false
+merges and one missed positive; the baseline stub scores 1/4 with three false
+merges. The L3 signal inputs in the fixture are hand-authored; the lookup does
+not collect those external ownership signals or automatically assert L3.
+
 ## Registers
 
 - [Staging runbook](STAGING.md)

@@ -44,7 +44,9 @@ const { handleTraceArchive } = require('./lib/routes/trace-archive');
 const { handleStaging, handleLabView } = require('./lib/routes/staging');
 const { createBillingHandler } = require('./lib/routes/billing');
 const { recursiveExpansionEnabled, handleRecursiveExpansion } = require('./lib/routes/recursive-expansion');
+const { createAdvertisingHandler, handleAdvertisingAsset } = require('./lib/routes/advertising');
 const handleBilling = createBillingHandler();
+const handleAdvertising = createAdvertisingHandler();
 
 function publicConfig(env = process.env) {
   return { turnstileSitekey: env.TURNSTILE_SITEKEY || '0x4AAAAAADFTcr011fUWBkXS',
@@ -70,6 +72,24 @@ const server = http.createServer((req, res) => {
   const pathname = urlObj.pathname;
   setSecurityHeaders(res, pathname);
 
+  if (pathname === '/api/staging-advertising') {
+    handleAdvertising(req, res, urlObj).catch(() => {
+      if (!res.destroyed && !res.writableEnded) {
+        res.writeHead(500, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
+        res.end(JSON.stringify({ error: 'Service unavailable.' }));
+      }
+    });
+    return;
+  }
+  if (['/advertising-infrastructure', '/advertising-infrastructure.html',
+    '/advertising-infrastructure.js'].includes(pathname)) {
+    handleAdvertisingAsset(req, res, pathname).catch(() => {
+      if (!res.destroyed && !res.writableEnded) {
+        res.writeHead(500, { 'Cache-Control': 'no-store' }); res.end();
+      }
+    });
+    return;
+  }
   if (pathname === '/api/recursive-expansion') {
     void handleRecursiveExpansion(req, res);
     return;
