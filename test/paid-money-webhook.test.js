@@ -13,7 +13,8 @@ const path = require('node:path');
 const { randomUUID, createHash, createHmac } = require('node:crypto');
 const { PGlite } = require('@electric-sql/pglite');
 const { Store } = require('../lib/billing/store');
-const { PREPAID_CONSENT_VERSION, loadPrepaidConfig } = require('../lib/billing/config');
+const { PREPAID_CONSENT_VERSION, loadPrepaidConfig,
+  PREPAID_CONSENT_TEXT, PREPAID_TERMS_REVISION } = require('../lib/billing/config');
 const { processWebhook, startPackPurchase } = require('../lib/billing/stripe');
 const { createBillingHandler, COOKIE, csrfFor, hash } = require('../lib/routes/billing');
 const { sweepPacks } = require('../scripts/billing-pack-sweep');
@@ -25,7 +26,7 @@ const TEST_PREPAID_SWITCHES = {
   admissionEnabled: true, checkoutEnabled: true, captureEnabled: true, zyteEnabled: true,
 };
 const prepaid = { enabled: true, identity: TEST_IDENTITY, ...TEST_PREPAID_SWITCHES,
-  consentVersion: PREPAID_CONSENT_VERSION, creditsPerPack: 50,
+  consentVersion: PREPAID_CONSENT_VERSION, consentText: PREPAID_CONSENT_TEXT, creditsPerPack: 50,
   packPriceCents: 500, capCents: 1200, capMode: 'balance', newGuestMaxPacks24h: 2,
   origin: 'https://staging.example.test' };
 
@@ -591,7 +592,8 @@ test('pack purchase refuses unless operator mail is configured', async t => {
   };
   const config = { staging: true, identity: TEST_IDENTITY, enabled: false,
     origin: prepaid.origin, rates: [], prepaid };
-  const body = { consent: true, consentVersion: PREPAID_CONSENT_VERSION, cfToken: 'fixture' };
+  const body = { consent: true, consentVersion: PREPAID_CONSENT_VERSION,
+    termsRevision: PREPAID_TERMS_REVISION, cfToken: 'fixture' };
   const headers = { Origin: prepaid.origin, Cookie: `${COOKIE}=${token}`,
     'X-Probe-CSRF': csrfFor(token) };
 
