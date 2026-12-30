@@ -1964,7 +1964,9 @@ async function lookupArchiveClues() {
     if (!pinnedItems.includes(pin) || pin.url !== profileUrl) return;
     pin.archiveClues = sanitiseArchiveClues(data.clues, profileUrl);
     await pinStore.putPin(pin);
-    status.textContent = `${pin.archiveClues.length} returned items (old saved copies); total unknown (denominator unknown).`;
+    status.textContent = data.reason === 'checked_empty'
+      ? 'Archive checked: 0 returned items (old saved copies); total unknown (denominator unknown).'
+      : `Archive checked: ${pin.archiveClues.length} returned items (old saved copies); total unknown (denominator unknown).`;
     renderArchiveClues();
   } catch (error) {
     status.textContent = error.message || 'Archive lookup unavailable.';
@@ -2048,7 +2050,7 @@ async function lookupSelectedIndexedTraces() {
     return;
   }
   button.disabled = true;
-  status.textContent = 'Complete the security check for one Bing index page; a robots policy check may also be required.';
+  status.textContent = 'Complete the security check for one permitted indexed search API request.';
   try {
     const cfToken = await acquireTurnstileToken('aux', 'turnstileContainerAux');
     if (!cfToken || !pinnedItems.includes(pin) || JSON.stringify(indexedPinTarget(pin)) !== JSON.stringify(target)) {
@@ -2058,7 +2060,8 @@ async function lookupSelectedIndexedTraces() {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ ...target, cfToken }), signal: AbortSignal.timeout(15000), cache: 'no-store' });
     const data = await response.json();
-    if (!response.ok || !data.ok || data.site !== target.site || !Array.isArray(data.clues)) throw new Error('Indexed lookup unavailable.');
+    if (!response.ok || !data.ok) throw new Error(data.error || 'Indexed lookup unavailable.');
+    if (data.site !== target.site || !Array.isArray(data.clues)) throw new Error('Indexed lookup unavailable.');
     if (!pinnedItems.includes(pin) || JSON.stringify(indexedPinTarget(pin)) !== JSON.stringify(target)) return;
     pin.traceClues = typeof sanitiseTraceClues === 'function'
       ? sanitiseTraceClues((pin.traceClues || []).concat(data.clues)) : [];
