@@ -5,7 +5,8 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { test } = require('node:test');
-const { getScanSites } = require('../lib/config');
+const { ENGINE_CATALOG, getScanSites } = require('../lib/config');
+const { BATTERY_SCRIPT_SHA256, BATTERY_SPEC_SHA256, toProbeSite } = require('../lib/engine-catalog');
 const {
   engineWaveRequested,
   filterNormalSources,
@@ -13,6 +14,7 @@ const {
   planScanWaves,
   resolveEngineSites,
   runScanWaves,
+  selectMeasuredEngineSites,
 } = require('../lib/scan-waves');
 
 function source(name, overrides = {}) {
@@ -33,14 +35,47 @@ test('default scan plan excludes engine sources but keeps regular forum sources'
   assert.deepEqual(plan.normal.queue, [regularForum]);
 });
 
-test('engine wave is gated off for UI searches until billing exists', () => {
+test('engine wave requires staging, both flags, and an explicit request', () => {
   const on = new URLSearchParams('include-engines=1');
   const off = new URLSearchParams('');
+  const staging = { PROBE_STAGING: '1', PROBE_SERVICE_NAME: 'probe-staging',
+    PROBE_ENGINE_UI_ENABLED: '1', PROBE_ENGINE_EGRESS_ENABLED: '1' };
   assert.equal(engineWaveRequested(on, {}), false);
-  assert.equal(engineWaveRequested(on, { PROBE_ENGINE_UI_ENABLED: '0' }), false);
-  assert.equal(engineWaveRequested(off, { PROBE_ENGINE_UI_ENABLED: '1' }), false);
-  // Operator local testing path only.
-  assert.equal(engineWaveRequested(on, { PROBE_ENGINE_UI_ENABLED: '1' }), true);
+  assert.equal(engineWaveRequested(on, { ...staging, PROBE_STAGING: '0' }), false);
+  assert.equal(engineWaveRequested(on, { ...staging, PROBE_SERVICE_NAME: 'probe' }), false);
+  assert.equal(engineWaveRequested(on, { ...staging, PROBE_ENGINE_UI_ENABLED: '0' }), false);
+  assert.equal(engineWaveRequested(on, { ...staging, PROBE_ENGINE_EGRESS_ENABLED: '0' }), false);
+  assert.equal(engineWaveRequested(off, staging), false);
+  assert.equal(engineWaveRequested(on, staging), true);
+});
+
+test('selected engine sites require current full battery evidence, not bulk admission', () => {
+  const now = Date.parse('2026-12-06T12:00:00Z');
+  const instance = {
+    id: 'measured', engineId: 'xenforo', state: 'admitted', approved: true, automatic: true,
+    egressPath: 'free', admission: {
+      status: 'passed', batteryVersion: 'v1.0', batterySpecSha256: BATTERY_SPEC_SHA256,
+      batteryScriptSha256: BATTERY_SCRIPT_SHA256, mode: 'full', knownPositiveCount: 5,
+      independentlyVerifiedPositiveCount: 2, negativeCount: 3, finalPositiveRechecks: 3,
+      roundsAt: ['2026-12-06T09:00:00Z', '2026-12-06T10:00:00Z', '2026-12-06T11:00:00Z'],
+      lastFullPassedAt: '2026-12-06T11:00:00Z', lastLightPassedAt: '2026-12-06T12:00:00Z',
+      fixtureEvidence: {
+        sourceDerivedSoft404: { sourceDerived: true, sanitized: true, sha256: 'a'.repeat(64),
+          statusCode: 200, status: 'unknown', capturedAt: '2026-12-06T10:00:00Z' },
+        identityMarkerByteOffset: 128, readLimitBytes: 32768,
+      },
+    },
+  };
+  const catalog = { templates: { xenforo: { enabled: true, mode: 'full' } }, instances: [instance] };
+  const site = source('measured', { engineId: 'xenforo', engineInstanceId: 'measured' });
+  assert.deepEqual(selectMeasuredEngineSites([site], catalog, [], now), []);
+  assert.deepEqual(selectMeasuredEngineSites([site], catalog, ['measured'], now), [site]);
+  assert.deepEqual(selectMeasuredEngineSites([site], catalog, ['measured'], now + 8 * 86400000), []);
+  assert.deepEqual(selectMeasuredEngineSites([{ ...site, engineProvenance: {} }], catalog, ['measured'], now), []);
+  const bulk = ENGINE_CATALOG.instances[0];
+  const bulkSite = toProbeSite(bulk, ENGINE_CATALOG.templates[bulk.engineId]);
+  assert.deepEqual(selectMeasuredEngineSites([bulkSite], ENGINE_CATALOG, [bulk.id], now), []);
+  assert.deepEqual(selectMeasuredEngineSites([bulkSite], ENGINE_CATALOG), []);
 });
 
 test('engine wave resolves fresh policies by id each time without a restart', t => {
