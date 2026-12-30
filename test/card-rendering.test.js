@@ -402,6 +402,28 @@ for (const filename of ['script.js', 'script.min.js']) {
     assert.equal(vm.runInContext('scanResult.captureMetadata', context), null);
     assert.equal(vm.runInContext('scanResult.profileProvenance', context), null);
   });
+
+  test(`${filename}: cards and response JSON disclose control outcomes without changing verdicts`, () => {
+    for (const [outcome, status, wording] of [
+      ['control_not_found', 'found', 'The control username was not found'],
+      ['control_found', 'unknown', 'The control username also appeared found'],
+      ['control_inconclusive', 'found', 'The control check was inconclusive'],
+      ['control_unavailable', 'found', 'A control check was unavailable'],
+      ['cap_reached', 'found', 'The control check limit was reached'],
+    ]) {
+      const message = { name: 'Example', category: 'social', status,
+        reasonCodes: ['site_expected_status'], controlProbe: { eligible: true, outcome, demoted: status === 'unknown' } };
+      context.message = message;
+      const result = vm.runInContext('scanResultFromMessage(message)', context);
+      assert.equal(result.status, status);
+      assert.equal(result.controlProbe.outcome, outcome);
+      const html = vm.runInContext('makeCard(scanResultFromMessage(message)).innerHTML', context);
+      assert.ok(html.includes(wording));
+      assert.ok(html.includes(`&quot;outcome&quot;: &quot;${outcome}&quot;`));
+    }
+    context.message = { name: 'Other', status: 'found' };
+    assert.equal(vm.runInContext("Object.hasOwn(scanResultFromMessage(message), 'controlProbe')", context), false);
+  });
 }
 
 test('script.js: same-name results with distinct source URLs pin independently', () => {
