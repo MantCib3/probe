@@ -15,7 +15,7 @@ function loadAsset(filename, context) {
   vm.runInContext(fs.readFileSync(path.join(__dirname, '..', filename), 'utf8'), context);
 }
 
-function tokenWaitFixture(filename) {
+function tokenWaitFixture(filename, elements = {}) {
   const fixture = { elapsed: 0, renders: 0, resets: 0, errors: [], active: false, scrolls: 0 };
   const container = { classList: {
     add: () => { fixture.active = true; },
@@ -39,10 +39,10 @@ function tokenWaitFixture(filename) {
       },
       reset: () => { fixture.resets++; },
     } },
-    document: { getElementById: () => null, addEventListener: () => {} },
+    document: { getElementById: id => elements[id] || null, addEventListener: () => {} },
   });
   loadAsset(filename, context);
-  context.document.getElementById = () => container;
+  context.document.getElementById = id => elements[id] || container;
   vm.runInContext("turnstileSitekeyPromise = Promise.resolve('fixture-sitekey')", context);
   fixture.acquire = surface => vm.runInContext(`acquireTurnstileToken('${surface}', 'fixture')`, context);
   fixture.actions = vm.runInContext('TURNSTILE_ACTIONS', context);
@@ -98,6 +98,39 @@ for (const filename of ['script.js', 'script.min.js']) {
     assert.equal(await fixture.acquire('paid'), 'retry-token');
     assert.equal(fixture.elapsed, 200);
     assert.equal(fixture.resets, 2);
+  });
+
+  test(`${filename} scan widget errors show a load message and allow retry`, async () => {
+    const fixture = tokenWaitFixture(filename);
+    const container = fixture.context.document.getElementById();
+    const error = { textContent: '', style: { display: 'none' } };
+    fixture.context.document.getElementById = id => id === 'searchError' ? error : container;
+    fixture.onPoll = () => fixture.options['error-callback']('fixture-error');
+    assert.equal(await fixture.acquire('scan'), '');
+    assert.equal(fixture.elapsed, 100);
+    assert.match(error.textContent, /security check could not load.*retry or refresh/i);
+    assert.equal(error.style.display, 'block');
+    assert.equal(vm.runInContext('_ts.scan.loadFailed', fixture.context), true);
+    fixture.onPoll = () => fixture.options.callback('retry-token');
+    assert.equal(await fixture.acquire('scan'), 'retry-token');
+    assert.equal(vm.runInContext('_ts.scan.loadFailed', fixture.context), false);
+  });
+
+  test(`${filename} bulk scan stops on widget error and can retry`, async () => {
+    const scanBtn = { disabled: false };
+    const bulkScanStatus = { textContent: '' };
+    const error = { textContent: '', style: {} };
+    const fixture = tokenWaitFixture(filename, { scanBtn, bulkScanStatus, searchError: error });
+    vm.runInContext('startScan = (username, token) => { globalThis.started = [username, token]; }', fixture.context);
+    fixture.onPoll = () => fixture.options['error-callback']('fixture-error');
+    await vm.runInContext("beginBulkSearch(['alice', 'bob'])", fixture.context);
+    assert.equal(fixture.context.started, undefined);
+    assert.equal(scanBtn.disabled, false);
+    assert.equal(bulkScanStatus.textContent, '');
+    assert.match(error.textContent, /could not load/i);
+    fixture.onPoll = () => fixture.options.callback('retry-token');
+    await vm.runInContext("beginBulkSearch(['alice', 'bob'])", fixture.context);
+    assert.deepEqual(Array.from(fixture.context.started), ['alice', 'retry-token']);
   });
 
   test(`${filename} an error during render requires no polling`, async () => {
