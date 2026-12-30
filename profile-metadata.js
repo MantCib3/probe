@@ -18,7 +18,7 @@ const path = require('path');
 const { FIELD_REGISTRY, FIELDS, COUNT_FIELDS, SCHEMA_EPISTEMIC_STATE, validHttpsUrl, validIso, accountIdProvenance, cleanKeybaseProofs } = require('./lib/enrichment');
 
 let cheerio = null;
-const loadCheerio = () => (cheerio = cheerio || require('cheerio'));
+const loadCheerio = () => (cheerio = cheerio || require('./lib/html-query'));
 
 const DATE_FIELDS = new Set(['joined', 'lastActive', 'lastPosted']);
 const HEAD_SCHEMAS = new Set(['open_graph', 'twitter_card', 'meta', 'html_title']);
