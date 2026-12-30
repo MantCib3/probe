@@ -112,7 +112,14 @@ async function fixtureServer(t) {
         const username = url.searchParams.get('username');
         sse(response, { type: 'start', username, total: 2 });
         sse(response, { ...originalResult, url: `https://bsky.app/profile/${username}`, done: 1, total: 2 });
-        await new Promise(resolve => setTimeout(resolve, 200));
+        if (requests.holdUsername === username) {
+          await new Promise(resolve => {
+            requests.releaseScan = resolve;
+            response.once('close', resolve);
+          });
+        } else {
+          await new Promise(resolve => setTimeout(resolve, 200));
+        }
         sse(response, { type: 'result', name: 'Manual Fixture', category: 'social',
           url: `https://manual.example/${username}`, status: 'unknown', done: 2, total: 2 });
         sse(response, { type: 'done', done: 2, total: 2 });
@@ -237,6 +244,7 @@ test('main search submits single and comma-separated usernames without truncatin
   assert.equal(await page.locator('.bulk-result-heading').count(), 0);
 
   fixture.requests.bulkFixtures = true;
+  fixture.requests.holdUsername = 'bob';
   await input.fill(' alice, bob,, carol, ');
   await page.locator('#scanBtn').click();
   await page.waitForFunction(() => document.getElementById('statChecked').textContent === '3');
@@ -244,6 +252,8 @@ test('main search submits single and comma-separated usernames without truncatin
   assert.deepEqual(await page.locator('.bulk-result-heading').allTextContents(), ['@alice', '@bob']);
   assert.equal(await page.locator('.result-card').count(), 3);
   assert.doesNotMatch(await page.locator('#progressStatus').innerText(), /complete/i);
+  fixture.requests.holdUsername = null;
+  fixture.requests.releaseScan();
   await page.waitForFunction(() => document.getElementById('bulkScanStatus').textContent.startsWith('Searched 3 usernames'));
   assert.deepEqual(fixture.requests.scanTargets, ['Alice', 'alice', 'bob', 'carol']);
   assert.deepEqual(await page.locator('.bulk-result-heading').allTextContents(), ['@alice', '@bob', '@carol']);
@@ -262,6 +272,7 @@ test('main search submits single and comma-separated usernames without truncatin
   assert.match(await page.locator('#searchError').innerText(), /up to 3 usernames/i);
   assert.equal(fixture.requests.scan, 4);
 
+  fixture.requests.holdUsername = 'bob';
   await input.fill('alice, bob, carol');
   await input.press('Enter');
   await page.waitForFunction(() => document.getElementById('statChecked').textContent === '3');
