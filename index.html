@@ -50,7 +50,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=Outfit:wght@400;500;600;700&family=Bebas+Neue&display=swap">
-  <link rel="stylesheet" href="styles.min.css?v=36">
+  <link rel="stylesheet" href="styles.min.css?v=38">
   <!-- Cloudflare Turnstile — replace data-sitekey with your own key from dash.cloudflare.com -->
   <script src="https://challenges.cloudflare.com/turnstile/v0/api.js" defer></script>
 </head>
@@ -188,6 +188,47 @@
       </details>
       <!-- Turnstile security widget (invisible mode — only shows UI if challenge needed) -->
       <div id="turnstileContainer" style="margin-top:0.25rem;"></div>
+    </div>
+  </section>
+
+  <section id="publicDataSection" class="public-data-section" hidden aria-labelledby="publicDataHeading">
+    <div class="container">
+      <h2 class="section-heading sm" id="publicDataHeading">Public data lookup</h2>
+      <p class="section-intro">Staging-only, limited lookups across public sources. Results are source-specific clues, not identity matches. Domain lookups may send the domain to DNS resolvers (queries may be visible to resolvers and authoritative nameservers), crt.sh, Verisign RDAP for .com/.net, and Internet Archive; they do not contact the target website. Email lookups send the address to this staging service and GitHub's public user search for exact public-email matches. No breach data or email deliverability checks are performed. Request limits apply.</p>
+      <form id="publicDataForm" class="public-data-form">
+        <label for="publicDataType">Lookup type</label>
+        <select id="publicDataType" name="type">
+          <option value="email">Email</option>
+          <option value="phone">Phone</option>
+          <option value="domain">Domain</option>
+        </select>
+        <label for="publicDataValue">Value</label>
+        <input id="publicDataValue" name="value" type="text" maxlength="254" autocomplete="off" spellcheck="false">
+        <button type="submit" class="btn btn-primary" id="publicDataSubmit">Look up public data</button>
+        <button type="reset" class="btn" id="publicDataClear">Clear</button>
+      </form>
+      <p class="public-data-privacy">For email lookups, the staging service receives the entered address and sends the raw email to GitHub's public user-search API; DNS checks receive only the email domain. The separate Gravatar check below hashes its email in this browser and sends only the hash; the raw email is never sent to the Gravatar endpoint.</p>
+      <label id="publicDataEmailConsentRow" class="public-data-consent" hidden>
+        <input type="checkbox" id="publicDataEmailConsent">
+        I understand the staging service receives this email and sends its raw address to GitHub's public user-search API; DNS checks receive only its domain. This is separate from the browser-local Gravatar hash check.
+      </label>
+      <div id="publicDataTurnstile" class="public-data-turnstile"></div>
+      <p id="publicDataStatus" class="public-data-status" role="status" aria-live="polite"></p>
+      <div id="publicDataResults" class="public-data-results" aria-live="polite"></div>
+      <details id="publicDataRaw" class="public-data-raw" hidden>
+        <summary>View raw domain JSON</summary>
+        <pre id="publicDataRawJson"></pre>
+      </details>
+      <div class="public-data-gravatar">
+        <h3>Gravatar profile (browser-local hash)</h3>
+        <form id="gravatarForm" class="public-data-form">
+          <label for="gravatarEmail">Email to hash locally</label>
+          <input type="email" id="gravatarEmail" maxlength="254" autocomplete="off" spellcheck="false">
+          <button type="submit" class="btn" id="gravatarSubmit">Check Gravatar</button>
+          <button type="button" class="btn" id="gravatarClear">Clear</button>
+        </form>
+        <div id="gravatarResult" class="public-data-results" role="status" aria-live="polite"></div>
+      </div>
     </div>
   </section>
 
@@ -564,6 +605,6 @@
     </div>
   </div>
 
-  <script src="script.min.js?v=74" defer></script>
+  <script src="script.min.js?v=75" defer></script>
 </body>
 </html>
