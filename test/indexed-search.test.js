@@ -9,6 +9,7 @@ const vm = require('node:vm');
 const { indexedTarget, createIndexedSearch, requestIndex, MAX_BYTES, HOST_LIMIT } = require('../lib/indexed-search');
 const { extractBingEntries, isUpstreamFailureBody, handleDorkSearch, handleSelectedIndexedSearch } = require('../lib/routes/dork-search');
 const { verdictProjection } = require('../lib/evidence-envelope');
+const { parseRobotsTxt } = require('../lib/engine-robots');
 
 const xParams = { target: 'Alice', sourceId: 'X (Twitter)', site: 'x.com',
   profileUrl: 'https://x.com/Alice', pinStatus: 'found' };
@@ -16,16 +17,18 @@ const igParams = { target: 'Alice', sourceId: 'Instagram', site: 'instagram.com'
   profileUrl: 'https://www.instagram.com/Alice/', pinStatus: 'found' };
 const target = params => indexedTarget(new URLSearchParams(params));
 const link = (url, title, snippet) => `<li class="b_algo"><h2><a href="${url}">${title}</a></h2><div class="b_caption"><p>${snippet}</p></div></li>`;
-const page = body => ({ status: 200, contentType: 'text/html', body });
-const robots = { status: 200, contentType: 'text/plain', body: 'User-agent: *\nAllow: /search' };
+const robots = 'User-agent: *\nDisallow: /search\nDisallow: /Search\n';
+const configured = () => ({ enabled: true, provider: 'brave', braveKey: 'fixture' });
+const page = body => ({ status: 200, body: JSON.stringify({ web: { results: extractBingEntries(body).map(row =>
+  ({ url: row.url, title: row.title, description: row.snippet })) } }) });
 
-function harness({ rows, suppress = () => false, response = robots, now = () => 1000 } = {}) {
+function harness({ rows, suppress = () => false, response, now = () => 1000 } = {}) {
   const calls = [];
-  const search = createIndexedSearch({ extract: extractBingEntries, failureBody: isUpstreamFailureBody,
+  const search = createIndexedSearch({ config: configured,
     suppression: suppress, now, request: async (url, options) => {
       calls.push(url);
       options.check();
-      return url.endsWith('/robots.txt') ? response : page(rows || '');
+      return response || page(rows || '');
     } });
   return { search, calls };
 }
@@ -61,60 +64,64 @@ test('only exact snippet usernames and attributable matching post links yield in
     assert.equal(clues[0].tier, 'B');
     assert.equal(clues[0].acquisitionClass, 'indexed');
     assert.equal(clues[0].provenance.extractionMethod, 'public_index');
-    assert.match(clues[0].provenance.sourceUrl, /^https:\/\/www\.bing\.com\/search\?/);
+    assert.equal(clues[0].provenance.sourceUrl, 'https://api.search.brave.com/res/v1/web/search');
     assert.match(clues[0].payload.label, /index-only, incomplete/);
     assert.match(clues[0].payload.coverage, /denominator unknown/);
     const verdict = { status: 'found', confidence: 0.5 };
     assert.deepEqual(verdictProjection({ ...verdict, clues }), verdictProjection(verdict));
-    assert.equal(calls.length, 2);
-    assert.equal(calls[0], 'https://www.bing.com/robots.txt');
-    assert.equal(new URL(calls[1]).hostname, 'www.bing.com');
+    assert.equal(calls.length, 1);
+    assert.equal(new URL(calls[0]).hostname, 'api.search.brave.com');
   }
 });
 
-test('robots, suppression, host limits, and concurrency fail closed', async () => {
-  const denied = harness({ response: { ...robots, body: 'User-agent: *\nDisallow: /search' } });
-  await assert.rejects(denied.search(target(xParams)));
-  assert.equal(denied.calls.length, 1);
-  const bad = harness({ response: { ...robots, status: 503 } });
+test('real Bing robots deny search; disabled API, suppression, limits, and concurrency fail closed', async () => {
+  assert.equal(parseRobotsTxt(robots, 'PROBE').allows('/search?q=alice'), false);
+  let requests = 0;
+  const disabled = createIndexedSearch({ suppression: () => false, config: () => ({}), request: async () => { requests++; } });
+  await assert.rejects(disabled(target(xParams)), { code: 'not_configured' });
+  assert.equal(requests, 0);
+  const bad = harness({ response: { status: 503 } });
   await assert.rejects(bad.search(target(xParams)));
+  const quota = harness({ response: { status: 429 } });
+  await assert.rejects(quota.search(target(xParams)), { code: 'quota' });
+  assert.deepEqual(await harness().search(target(xParams)), []);
   const suppressed = harness({ suppress: () => true });
   await assert.rejects(suppressed.search(target(xParams)));
   assert.equal(suppressed.calls.length, 0);
   let checks = 0;
-  const changed = harness({ suppress: () => ++checks === 4 });
+  const changed = harness({ suppress: () => ++checks === 3 });
   await assert.rejects(changed.search(target(xParams)));
   assert.equal(changed.calls.length, 1);
   let blocked = false;
-  const afterFetch = createIndexedSearch({ extract: extractBingEntries, failureBody: isUpstreamFailureBody,
+  const afterFetch = createIndexedSearch({ config: configured,
     suppression: () => blocked,
     request: async url => {
-      if (url.endsWith('/robots.txt')) return robots;
       blocked = true;
       return page(link('https://x.com/Alice/status/123', 'Alice', 'Posted by @Alice'));
     } });
   await assert.rejects(afterFetch(target(xParams)));
   const limited = harness({ rows: '<p>No results found</p>' });
-  for (let i = 0; i < HOST_LIMIT - 1; i++) await limited.search(target(xParams));
+  for (let i = 0; i < HOST_LIMIT; i++) await limited.search(target(xParams));
   await assert.rejects(limited.search(target(xParams)));
   assert.equal(limited.calls.length, HOST_LIMIT);
   let release;
-  const search = createIndexedSearch({ extract: extractBingEntries, failureBody: isUpstreamFailureBody,
+  const search = createIndexedSearch({ config: configured,
     suppression: () => false, request: () => new Promise(resolve => { release = resolve; }) });
   const first = search(target(xParams));
   await assert.rejects(search(target(xParams)));
-  release({ ...robots, body: 'User-agent: *\nDisallow: /search' });
-  await assert.rejects(first);
+  release(page(''));
+  await first;
 });
 
 test('network reader rejects redirects, oversized and suppressed responses', async t => {
   let scenario = 'redirect';
-  t.mock.method(https, 'get', (url, options, callback) => {
-    assert.equal(url.origin, 'https://www.bing.com');
+  t.mock.method(https, 'request', (url, options, callback) => {
+    assert.equal(url.origin, 'https://api.search.brave.com');
     assert.equal(typeof options.lookup, 'function');
     assert.equal(options.agent, false);
     const req = new EventEmitter();
     req.destroy = () => {};
+    req.end = () => {};
     queueMicrotask(() => {
       const res = new EventEmitter();
       res.statusCode = scenario === 'redirect' ? 302 : 200;
@@ -127,12 +134,29 @@ test('network reader rejects redirects, oversized and suppressed responses', asy
     });
     return req;
   });
-  await assert.rejects(requestIndex('https://www.bing.com/search', { check() {} }));
+  const options = { provider: 'brave', key: 'fixture', check() {} };
+  await assert.rejects(requestIndex('https://api.search.brave.com/res/v1/web/search', options));
   scenario = 'large';
-  await assert.rejects(requestIndex('https://www.bing.com/search', { check() {} }));
+  await assert.rejects(requestIndex('https://api.search.brave.com/res/v1/web/search', options));
   scenario = 'suppressed';
-  await assert.rejects(requestIndex('https://www.bing.com/search', { check() { throw new Error('suppressed'); } }));
-  await assert.rejects(requestIndex('https://evil.example/search', { check() {} }));
+  await assert.rejects(requestIndex('https://api.search.brave.com/res/v1/web/search', { ...options, check() { throw new Error('suppressed'); } }));
+  await assert.rejects(requestIndex('https://evil.example/search', options));
+});
+
+test('Exa adapter is explicit and returns only attributable snippet observations', async () => {
+  const search = createIndexedSearch({ suppression: () => false,
+    config: () => ({ enabled: true, provider: 'exa', exaKey: 'fixture' }),
+    request: async (url, options) => {
+      assert.equal(url, 'https://api.exa.ai/search');
+      assert.equal(options.provider, 'exa');
+      return { status: 200, body: JSON.stringify({ results: [
+        { url: 'https://x.com/Alice/status/123', highlights: ['Posted by @Alice'] },
+      ] }) };
+    } });
+  const clues = await search(target(xParams));
+  assert.equal(clues.length, 1);
+  assert.equal(clues[0].tier, 'B');
+  assert.equal(clues[0].verdictContribution, 'none');
 });
 
 test('indexed route remains closed outside staging and uses no-store', async t => {
