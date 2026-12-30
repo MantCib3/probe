@@ -9,7 +9,7 @@ const http = require('http');
 const path = require('path');
 const { URL } = require('url');
 const { handleFreeCapture } = require('./lib/routes/free-capture');
-const { SITES, PORT, LAB_RUNTIME_FINGERPRINT, IS_PRODUCTION, getCataloguedCount, getScanSites } = require('./lib/config');
+const { SITES, PORT, LAB_RUNTIME_FINGERPRINT, IS_PRODUCTION, isStagingDeployment, getCataloguedCount, getScanSites } = require('./lib/config');
 const { isEngineSource, resolveEngineSites } = require('./lib/scan-waves');
 const { isPrivateHost } = require('./lib/net-guard');
 const {
@@ -35,7 +35,7 @@ const {
 } = require('./lib/static');
 const { handlePostEndpoint } = require('./lib/routes/contact');
 const { handleLabProbe, handleScan, handleQuickCheck } = require('./lib/routes/scan');
-const { handleEmailCheck, handlePhoneCheck, handleDomainCheck, handleLinkGraph, handleAvatarHash, handleGravatar } = require('./lib/routes/intel');
+const { handleEmailCheck, handlePhoneCheck, handleDomainCheck, handleLinkGraph, handleAvatarHash, handleGravatar, handlePublicIntel } = require('./lib/routes/intel');
 const { handleDiscourseActivity } = require('./lib/routes/discourse-activity');
 const {
   handleLinkPreview, handleVerify, handleOgImage, handleFetchPage, handleSnapshot,
@@ -53,6 +53,7 @@ function publicConfig(env = process.env) {
   return { turnstileSitekey: (!invalidSitekey && env.TURNSTILE_SITEKEY?.trim()) || '0x4AAAAAADFTcr011fUWBkXS',
     recursiveExpansionEnabled: recursiveExpansionEnabled(env),
     authoredActivityEnabled: env.PROBE_STAGING === '1',
+    ...(isStagingDeployment(env) ? { publicDataEnabled: true } : {}),
     ...(env.PROBE_STAGING === '1' ? { archiveTraceEnabled: true } : {}) };
 }
 
@@ -166,6 +167,15 @@ const server = http.createServer((req, res) => {
 
   // Route POST requests to dedicated handlers
   if (req.method === 'POST') {
+    if (['/api/email-check', '/api/phone-check', '/api/domain-check'].includes(pathname)) {
+      handlePublicIntel(req, res, pathname).catch(() => {
+        if (!res.writableEnded && !res.destroyed) {
+          res.writeHead(500, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
+          res.end(JSON.stringify({ error: 'Public lookup unavailable.' }));
+        }
+      });
+      return;
+    }
     if (pathname === '/api/dork-search' && urlObj.searchParams.get('mode') === 'selected-indexed') {
       handleSelectedIndexedSearch(req, res).catch(() => {
         if (!res.writableEnded && !res.destroyed) {
