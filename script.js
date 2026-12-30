@@ -1221,6 +1221,19 @@ function finishBulkSearch() {
   populateManualPanel(completed.batches);
 }
 
+function retainPartialBulkBatch() {
+  if (!bulkScan || bulkScan.startIndex === undefined || bulkScan.index >= bulkScan.usernames.length) return;
+  const partial = results.slice(bulkScan.startIndex);
+  if (partial.length) {
+    bulkScan.batches.push({
+      username: bulkScan.usernames[bulkScan.index],
+      results: partial,
+      done: partial.length,
+      total: scanTotal || partial.length,
+    });
+  }
+}
+
 async function beginBulkSearch(usernames) {
   if (scanActive || !usernames.length || usernames.length > 3) return;
   bulkScan = { usernames, index: 0, batches: [] };
@@ -4926,8 +4939,8 @@ function _applyVerdict(card, verdict, label) {
     statusEl.setAttribute('aria-label', statusEl.textContent);
     statusEl.title = statusEl.textContent;
   }
-  const idx = results.findIndex(r => r.name === card.dataset.site);
-  if (idx !== -1) results[idx].status = verdict;
+  const idx = Number(card.dataset.resultIndex);
+  if (Number.isInteger(idx) && results[idx]) results[idx].status = verdict;
   applyFilters();
 }
 
@@ -5136,6 +5149,7 @@ function startScan(username, cfToken) {
   setResearchOpen(true);
 
   if (!bulkScan || bulkScan.index === 0) resetScanState();
+  scanTotal = 0;
   if (bulkScan) {
     bulkScan.startIndex = results.length;
     const heading = document.createElement('h3');
@@ -5160,7 +5174,7 @@ function startScan(username, cfToken) {
   scanBtn.textContent = 'SCANNING…';
   searchError.style.display = 'none';
   filterCategories.style.display = '';
-  resultsSec.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  if (!bulkScan || bulkScan.index === 0) resultsSec.scrollIntoView({ behavior: 'smooth', block: 'start' });
 
   if (!bulkScan || bulkScan.index === 0) updateStats(0, 0);
   progressStatus.innerHTML = `Scanning <strong>${escHtml(username)}</strong>…`;
@@ -5197,6 +5211,7 @@ function startScan(username, cfToken) {
       searchError.textContent = msg.error || 'Scan failed. Please try again.';
       searchError.style.display = 'block';
       if (bulkScan) {
+        retainPartialBulkBatch();
         if (bulkScan.batches.length) {
           if (resultsSec) resultsSec.style.display = 'block';
           finishBulkSearch();
@@ -5336,6 +5351,7 @@ function finishScan(username, done, total, { partial = false } = {}) {
         done: Number(done) || 0,
         total: Number(total) || 0,
       });
+      bulkScan.startIndex = undefined;
       bulkScan.index++;
       if (!partial && bulkScan.index < bulkScan.usernames.length) {
         const nextUsername = bulkScan.usernames[bulkScan.index];
@@ -5447,6 +5463,7 @@ function finishDomainScan(domain, done, total) {
 
 function cancelScan() {
   if (bulkScan) {
+    retainPartialBulkBatch();
     if (bulkScan.batches.length) {
       finishBulkSearch();
       if (bulkScanStatus) bulkScanStatus.textContent += ' Remaining usernames were not searched.';
@@ -5739,7 +5756,7 @@ function initEvents() {
 
   // Cancel / Done button — same element, dual behaviour
   cancelBtn.addEventListener('click', () => {
-    if (scanActive) {
+    if (scanActive || bulkScan) {
       cancelScan();
     } else {
       // "Done" clicked — scroll back to search

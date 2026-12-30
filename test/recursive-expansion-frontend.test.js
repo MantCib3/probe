@@ -254,11 +254,23 @@ test('main search submits single and comma-separated usernames without truncatin
   assert.deepEqual(await page.locator('.manual-usernames a').allTextContents(), ['alice', 'bob', 'carol']);
   assert.deepEqual(await page.locator('.manual-usernames a').evaluateAll(links => links.map(link => link.href)),
     ['https://manual.example/alice', 'https://manual.example/bob', 'https://manual.example/carol']);
+  await page.setViewportSize({ width: 390, height: 844 });
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
 
   await input.fill('a, b, c, d');
   await input.press('Enter');
   assert.match(await page.locator('#searchError').innerText(), /up to 3 usernames/i);
   assert.equal(fixture.requests.scan, 4);
+
+  await input.fill('alice, bob, carol');
+  await input.press('Enter');
+  await page.waitForFunction(() => document.getElementById('statChecked').textContent === '3');
+  await page.locator('#cancelBtn').click();
+  assert.equal(await page.locator('#statChecked').innerText(), '3');
+  assert.equal(await page.locator('#statTotal').innerText(), '4');
+  assert.equal(await page.locator('.result-card').count(), 3);
+  assert.match(await page.locator('#progressStatus').innerText(), /cancelled/i);
+  assert.deepEqual(await page.locator('.manual-usernames a').allTextContents(), ['alice']);
 });
 
 test('captured cross-references are individual unprobed leads with field provenance', async () => {

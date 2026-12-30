@@ -1471,7 +1471,7 @@ a.site-url::after { content: ' ↗'; font-size: 0.7rem; opacity: 0.6; }
 .mli-arrow { color: var(--muted); font-size: 0.85rem; flex-shrink: 0; transition: color 0.15s; }
 .manual-bulk-item { flex-wrap: wrap; min-width: 0; }
 .manual-usernames { display: flex; flex-wrap: wrap; gap: 0.35rem; min-width: 0; }
-.manual-usernames a { border: 1px solid var(--border); border-radius: 4px; padding: 0.2rem 0.4rem; overflow-wrap: anywhere; }
+.manual-usernames a { border: 1px solid var(--border); border-radius: var(--radius); padding: 0.2rem 0.4rem; color: inherit; text-decoration: none; overflow-wrap: anywhere; }
 
 .completion-bar {
   margin-top: 2.5rem;
