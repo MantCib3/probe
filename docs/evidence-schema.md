@@ -48,6 +48,24 @@ Missing decision status/status confidence become `null`; missing decision reason
 become an empty array. An explicit context classifier version can identify a
 replay; ordinary normalization uses the exported current version.
 
+## Response-time grade and calibration
+
+Result events, pins and exports omit the top-level `confidence`. They carry
+`evidenceStrengthBucket` (`strong`, `moderate`, `weak` or `none`),
+`evidenceStrengthReason` and, only for a measured Found or Not found, a
+`calibration` object with `value`, `intervalLow`, `intervalHigh`, `correct`,
+`n`, `scope`, `windowStart`, `windowEnd`, `expiresAt`, `classifierVersion`,
+`basis` and `sentence`. These sit at result level, outside `evidence` and
+`provenance`, and are not hash inputs. The frozen
+`provenance.decision.confidence` is still transmitted and exported unchanged
+(cards do not display it) until a schema decision replaces it.
+
+Calibration is read from `lib/calibration-snapshot.json` (schema version 1,
+aggregate counts only). `lib/calibration.js` tries `source_reason`, then
+`reason_pooled`, and requires `sufficient`, `n` of at least 30 / 100, interval
+width of at most 0.25 / 0.20, an unexpired entry and the current classifier
+version. The committed snapshot is empty, so every result shows the grade only.
+
 ## Hash inputs and exclusions
 
 Exactly these keys are hashed: `status`, `confidence`, `reasonCodes`, `method`,

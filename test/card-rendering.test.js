@@ -197,7 +197,8 @@ for (const filename of ['script.js', 'script.min.js']) {
     const csv = vm.runInContext(`buildCsvRows(${JSON.stringify(fixtures)})`, context);
     const [note, header, ...rows] = csv.split('\r\n');
     assert.match(note, /^# This export records what a page showed at the time of the check;/);
-    assert.match(header, /Uncalibrated evidence-strength bucket \(not a probability\)/);
+    assert.match(header, /,Evidence strength,/);
+    assert.doesNotMatch(header, /confidence|bucket/i);
     assert.match(note, /uncalibrated evidence-strength buckets, not probabilities/);
     assert.doesNotMatch(csv, /Status confidence:\s*\d+%/);
     assert.equal(rows.length, fixtures.length);
@@ -215,8 +216,8 @@ for (const filename of ['script.js', 'script.min.js']) {
     assert.match(download.statusConfidenceNote, /Evidence concerns this source's status only/);
     assert.match(download.statusConfidenceNote, /uncalibrated evidence-strength buckets, not probabilities/);
     assert.deepEqual(download.results.map(({ status, confidence, confidenceKind, reasonCodes, evidence }) =>
-      ({ status, confidence, confidenceKind, reasonCodes, evidence })), fixtures.map(({ status, confidence, reasonCodes, evidence }) =>
-      ({ status, confidence, confidenceKind: 'uncalibrated_evidence_strength_bucket', reasonCodes, evidence })));
+      ({ status, confidence, confidenceKind, reasonCodes, evidence })), fixtures.map(({ status, reasonCodes, evidence }) =>
+      ({ status, confidence: undefined, confidenceKind: undefined, reasonCodes, evidence })));
     function assertNumericConfidenceIsLabeled(value, path = '$') {
       if (Array.isArray(value)) value.forEach((item, index) => assertNumericConfidenceIsLabeled(item, `${path}[${index}]`));
       else if (value && typeof value === 'object') {
@@ -412,7 +413,10 @@ for (const filename of ['script.js', 'script.min.js']) {
       ['cap_reached', 'found', 'The control check limit was reached'],
     ]) {
       const message = { name: 'Example', category: 'social', status,
-        reasonCodes: ['site_expected_status'], controlProbe: { eligible: true, outcome, demoted: status === 'unknown' } };
+        reasonCodes: ['site_expected_status'], controlProbe: { eligible: true, outcome, demoted: status === 'unknown' },
+        evidenceStrengthBucket: 'weak', evidenceStrengthReason: 'Only status evidence was available',
+        calibration: { sentence: 'This result was right in 98 of 100 nightly checks.' },
+        confidence: 0.9, provenance: { decision: { confidence: 0.9 } } };
       context.message = message;
       const result = vm.runInContext('scanResultFromMessage(message)', context);
       assert.equal(result.status, status);
@@ -420,6 +424,9 @@ for (const filename of ['script.js', 'script.min.js']) {
       const html = vm.runInContext('makeCard(scanResultFromMessage(message)).innerHTML', context);
       assert.ok(html.includes(wording));
       assert.ok(html.includes(`&quot;outcome&quot;: &quot;${outcome}&quot;`));
+      assert.match(html, /Evidence strength: weak — Only status evidence was available/);
+      assert.match(html, /This result was right in 98 of 100 nightly checks/);
+      assert.doesNotMatch(html, /confidence|0\.9/i);
     }
     context.message = { name: 'Other', status: 'found' };
     assert.equal(vm.runInContext("Object.hasOwn(scanResultFromMessage(message), 'controlProbe')", context), false);
