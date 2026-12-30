@@ -31,6 +31,20 @@ test('public lookup UI is advertised only for a valid staging deployment', () =>
   assert.equal(publicConfig({}).publicDataEnabled, undefined);
 });
 
+test('invalid Turnstile sitekey falls back without exposing it or disabling staging lookups', t => {
+  const logs = [];
+  t.mock.method(console, 'warn', (...args) => logs.push(args.join(' ')));
+  const invalid = 'x'.repeat(35);
+  const config = publicConfig({
+    PROBE_STAGING: '1', PROBE_SERVICE_NAME: 'probe-staging',
+    TURNSTILE_SITEKEY: invalid, TURNSTILE_SECRET: invalid,
+  });
+  assert.equal(config.publicDataEnabled, true);
+  assert.equal(config.turnstileSitekey, publicConfig({}).turnstileSitekey);
+  assert.ok(logs.length > 0);
+  assert.ok(logs.every(line => !line.includes(invalid)));
+});
+
 test('public lookup POSTs dispatch without logging submitted identifiers', async t => {
   const logs = [];
   t.mock.method(console, 'warn', (...args) => logs.push(args.join(' ')));

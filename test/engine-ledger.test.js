@@ -7,6 +7,7 @@ const path = require('node:path');
 const { test } = require('node:test');
 const { spawn } = require('node:child_process');
 const {
+  EngineSpacingError,
   PENDING_ATTEMPT_MAX_AGE_MS,
   createLedger,
   initializeLedger,
@@ -26,6 +27,43 @@ function tempLedger(t) {
   });
   return { directory, file };
 }
+
+test('spacing refusals report the remaining delay across both instance and hostname limits', t => {
+  const { file } = tempLedger(t);
+  initializeLedger(file);
+  let time = Date.parse('2026-12-06T12:00:00Z');
+  const ledger = createLedger(file, { now: () => time });
+  const request = {
+    runId: 'spacing', instanceId: 'one', engineId: 'xenforo',
+    operation: 'search', round: 0, controlSlot: 0, hostKey: opaqueHostKey('one.example.test'),
+  };
+  const record = fields => {
+    const attemptId = ledger.startAttempt(fields);
+    ledger.finishAttempt({ ...fields, attemptId, statusClass: '2xx', statusCode: 200 });
+  };
+  record(request);
+  time += 200;
+  const otherHostKey = opaqueHostKey('two.example.test');
+  record({ ...request, instanceId: 'two', hostKey: otherHostKey });
+  time += 400;
+  assert.throws(() => ledger.startAttempt({ ...request, hostKey: otherHostKey }), error => {
+    assert.ok(error instanceof EngineSpacingError);
+    assert.match(error.message, /Engine host spacing limit \(1000 ms\) not met/);
+    assert.equal(error.retryAfterMs, 600);
+    return true;
+  });
+  assert.throws(() => ledger.startAttempt({ ...request, instanceId: 'three', hostKey: otherHostKey }), error => {
+    assert.ok(error instanceof EngineSpacingError);
+    assert.match(error.message, /Engine hostname spacing limit \(1000 ms\) not met/);
+    assert.equal(error.retryAfterMs, 600);
+    return true;
+  });
+  time += 599;
+  assert.throws(() => ledger.startAttempt({ ...request, hostKey: otherHostKey }), EngineSpacingError);
+  time++;
+  record({ ...request, hostKey: otherHostKey });
+  assert.equal(readLedger(file).length, 6);
+});
 
 test('engine egress fails closed when a provisioned ledger is missing', t => {
   const { file } = tempLedger(t);

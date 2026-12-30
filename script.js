@@ -1102,6 +1102,7 @@ function acquireTurnstileToken(surface, containerId) {
   const state = _ts[surface];
   if (state.inFlight) return state.inFlight;
   state.error = false;
+  state.loadFailed = false;
   const container = document.getElementById(containerId);
   state.inFlight = (async () => {
     let polls = 0;
@@ -1133,6 +1134,14 @@ function acquireTurnstileToken(surface, containerId) {
     console.error(`[turnstile] unable to mount or reset widget on "${surface}":`, error);
     return '';
   }).then(token => {
+    state.loadFailed = state.error;
+    if (surface === 'scan' && state.loadFailed) {
+      const error = document.getElementById('searchError');
+      if (error) {
+        error.textContent = 'The security check could not load. Please retry or refresh the page.';
+        error.style.display = 'block';
+      }
+    }
     if (!token && state.rendered && state.widgetId !== null) {
       try { window.turnstile?.reset(state.widgetId); } catch (_) {
         try { window.turnstile?.remove(state.widgetId); } catch (_) {}
@@ -1243,6 +1252,11 @@ async function beginBulkSearch(usernames) {
   const token = await acquireTurnstileToken('scan', 'turnstileContainer');
   scanBtn.disabled = false;
   if (!bulkScan) return;
+  if (_ts.scan.loadFailed) {
+    bulkScan = null;
+    if (bulkScanStatus) bulkScanStatus.textContent = '';
+    return;
+  }
   startScan(usernames[0], token);
 }
 
@@ -5647,7 +5661,12 @@ function finishScan(username, done, total, { partial = false } = {}) {
         const nextUsername = bulkScan.usernames[bulkScan.index];
         if (bulkScanStatus) bulkScanStatus.textContent = `Searching ${bulkScan.index + 1} of ${bulkScan.usernames.length}: @${nextUsername}`;
         const token = await acquireTurnstileToken('scan', 'turnstileContainer');
-        if (bulkScan && bulkScan.usernames[bulkScan.index] === nextUsername) startScan(nextUsername, token);
+        if (bulkScan && bulkScan.usernames[bulkScan.index] === nextUsername) {
+          if (_ts.scan.loadFailed) {
+            finishBulkSearch();
+            if (bulkScanStatus) bulkScanStatus.textContent += ` Later scan stopped at @${nextUsername}.`;
+          } else startScan(nextUsername, token);
+        }
         return;
       }
       finishBulkSearch();
@@ -5981,7 +6000,7 @@ function initEvents() {
       scanBtn.textContent = origText;
     }
 
-    startScan(val, token);
+    if (!_ts.scan.loadFailed) startScan(val, token);
   });
 
   // Enter key in input
