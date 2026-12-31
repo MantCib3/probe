@@ -2,6 +2,8 @@
 
 process.env.NODE_ENV = 'test';
 process.env.PROBE_STAGING = '1';
+process.env.PROBE_PUBLIC_ACMA_ENABLED = '0';
+process.env.PROBE_PUBLIC_NANPA_ENABLED = '0';
 process.env.TURNSTILE_SECRET = 'fixture-secret';
 process.env.TURNSTILE_HOSTNAMES = 'fixture.example';
 
@@ -75,12 +77,14 @@ function stubHttp(t, handler) {
       response.statusCode = fixture.status || 200;
       response.headers = fixture.headers || {};
       response.complete = true;
-      response.setEncoding = () => {};
+      let encoding;
+      response.setEncoding = value => { encoding = value; };
       response.resume = () => {};
       response.destroy = () => {};
       callback(response);
-      if (fixture.raw !== undefined) response.emit('data', fixture.raw);
-      else if (fixture.body !== undefined) response.emit('data', JSON.stringify(fixture.body));
+      const body = fixture.raw !== undefined ? fixture.raw
+        : fixture.body !== undefined ? JSON.stringify(fixture.body) : undefined;
+      if (body !== undefined) response.emit('data', encoding ? Buffer.from(body).toString(encoding) : Buffer.from(body));
       response.emit('end');
     });
     return request;
@@ -245,6 +249,7 @@ test('cold fixed-source cache reports unknown RDAP provenance without blocking o
   assert.match(results[4].reason, /not cached yet/);
   assert.equal(results[4].provenance, undefined);
   assert.equal(results[1].source, 'Mail Delivery and Security Settings');
+  await assert.rejects(refreshFixedSource('iana-rdap'), /unusable data/);
 });
 
 test('phone output is format and prefix evidence, not proof of assignment', async () => {
@@ -303,7 +308,7 @@ test('phone POST accepts only supported selector countries and rejects impossibl
   }, 'phone-length-invalid')).statusCode, 400);
 });
 
-test('disconnect retains the reservation until bounded upstream work settles', async t => {
+test('disconnect retains the reservation until bounded upstream work settles', { timeout: 10000 }, async t => {
   await seedRdapBootstrap();
   stubTurnstile(t);
   let resolveDns;
