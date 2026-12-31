@@ -85,13 +85,13 @@ const server = http.createServer((req, res) => {
 
   res.on('finish', () => {
     if (res.statusCode < 400) return;
-    const ray = String(req.headers['cf-ray'] || '').split('-', 1)[0].slice(0, 32);
-    console.warn(`[http] ${req.method} ${pathname} ${res.statusCode}${ray ? ` cf-ray=${ray}` : ''}`);
+    const method = ['GET', 'HEAD', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'].includes(req.method) ? req.method : 'OTHER';
+    console.warn(`[http] ${method} ${res.statusCode}`);
   });
 
   if (['/api/staging-probe', '/api/staging-health', '/api/staging-source-benchmark', '/api/staging-body-retention', '/api/staging-billing-health', '/api/staging-billing-accounting', '/api/staging-billing-recovery', '/api/staging-billing-stripe-health', '/api/staging-billing-stripe-setup', '/api/staging-billing-supplier-trial', '/api/staging-billing-supplier-acceptance'].includes(pathname)) {
     handleStaging(pathname, req, res).catch(error => {
-      console.error(`[staging-probe] handler failed (${error.code || error.name || 'Error'})`);
+      console.error('[staging-probe] handler failed; details withheld.');
       if (!res.destroyed && !res.writableEnded) {
         res.writeHead(500, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
         res.end(JSON.stringify({ ok: false, error: 'Staging handler failed.' }));
@@ -103,7 +103,7 @@ const server = http.createServer((req, res) => {
   if (pathname === '/lab' || pathname.startsWith('/lab/') ||
       ['/api/staging-lab-report', '/api/staging-lab-review-sync', '/api/staging-lab-review-export'].includes(pathname)) {
     handleLabView(pathname, req, res).catch(error => {
-      console.error(`[lab-view] handler failed (${error.code || error.name || 'Error'})`);
+      console.error('[lab-view] handler failed; details withheld.');
       if (!res.destroyed && !res.writableEnded) {
         res.writeHead(500, { 'Content-Type': 'text/plain', 'Cache-Control': 'no-store' });
         res.end('Lab view failed.');
@@ -257,7 +257,7 @@ const server = http.createServer((req, res) => {
       })
       .catch(error => {
         reservation.refund();
-        console.error(`[aux] handler failed (${error.code || error.name || 'Error'})`);
+        console.error('[aux] handler failed; details withheld.');
         if (!res.destroyed && !res.writableEnded) {
           res.writeHead(500, { 'Content-Type': 'application/json' });
           res.end(JSON.stringify({ ok: false, error: 'Auxiliary request failed.' }));
@@ -299,7 +299,7 @@ const server = http.createServer((req, res) => {
       activeSites = current.filter(site => !isEngineSource(site))
         .concat(resolveEngineSites(current.filter(isEngineSource), 'probe'));
     } catch (error) {
-      console.error(`[version] Cannot resolve engine policies: ${error.message}`);
+      console.error('[version] Cannot resolve engine policies; details withheld.');
       res.writeHead(503, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
       return res.end(JSON.stringify({ error: 'Engine policy cache unavailable' }));
     }
