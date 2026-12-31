@@ -5550,7 +5550,14 @@ function makeCard(r, animDelay = 0) {
   ]);
   const evidenceReasons = (Array.isArray(r.reasonCodes) ? r.reasonCodes : [])
     .filter(code => !statusOnlyReasons.has(code));
-  const reason = humanizeReasons(evidenceReasons, r.status)[0] || '';
+  const controlReasons = {
+    control_not_found: 'The control username was not found',
+    control_found: 'The control username also appeared found, so this result is unknown',
+    control_inconclusive: 'The control check was inconclusive',
+    control_unavailable: 'A control check was unavailable',
+    cap_reached: 'The control check limit was reached',
+  };
+  const reason = controlReasons[r.controlProbe?.outcome] || humanizeReasons(evidenceReasons, r.status)[0] || '';
   const evidenceLine = reason && !/status-only|expected[- ]status|http 200 matched/i.test(reason)
     ? `<div class="card-evidence-line">${escHtml(reason)}</div>` : '';
   const candidatesHtml = Array.isArray(r.candidates) && r.candidates.length
@@ -5864,6 +5871,7 @@ function scanResultFromMessage(msg) {
     ...(msg.calibration ? { calibration: msg.calibration } : {}),
     evidence    : msg.evidence || null,
     provenance  : msg.provenance || null,
+    ...(msg.controlProbe ? { controlProbe: msg.controlProbe } : {}),
     displayName : msg.displayName || null,
     profile     : found ? (view?.profile || normaliseProfile(msg.profile)) : null,
     profileProvenance: found ? msg.profileProvenance || null : null,
