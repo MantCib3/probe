@@ -36,6 +36,7 @@ const {
 const { handlePostEndpoint } = require('./lib/routes/contact');
 const { handleLabProbe, handleScan, handleQuickCheck } = require('./lib/routes/scan');
 const { handleEmailCheck, handlePhoneCheck, handleDomainCheck, handleLinkGraph, handleAvatarHash, handleGravatar, handlePublicIntel } = require('./lib/routes/intel');
+const { handleEmailRegistration } = require('./lib/routes/email-registration');
 const { handleDiscourseActivity } = require('./lib/routes/discourse-activity');
 const {
   handleLinkPreview, handleVerify, handleOgImage, handleFetchPage, handleSnapshot,
@@ -77,6 +78,8 @@ const server = http.createServer((req, res) => {
 
   const pathname = urlObj.pathname;
   setSecurityHeaders(res, pathname);
+
+  if (pathname === '/api/email-registration') return handleEmailRegistration(req, res, urlObj);
 
   if (pathname === '/api/recursive-expansion') {
     void handleRecursiveExpansion(req, res);
