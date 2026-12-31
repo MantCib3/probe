@@ -343,7 +343,7 @@ test('OpenPGP lookup is opt-in and distinguishes verified keys, 404, and rate li
   });
   const notOptedIn = (await lookupPublicData('email', 'no-optin@example.test')).at(-1);
   assert.equal(notOptedIn.status, 'not_wired');
-  assert.equal(calls.some(url => url.includes('keys.openpgp.org')), false);
+  assert.equal(calls.some(value => new URL(value).hostname === 'keys.openpgp.org'), false);
 
   const notFound = (await lookupPublicData('email', 'missing-key@example.test', { pgpOptIn: true })).at(-1);
   assert.equal(notFound.status, 'not_found');
