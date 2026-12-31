@@ -4086,13 +4086,20 @@ function normalizePivotQuery(value) {
   return String(value || '').trim().toLowerCase();
 }
 
-const PUBLIC_DATA_STATUSES = new Set(['found', 'not_found', 'unknown', 'blocked', 'not_wired']);
+const PUBLIC_DATA_STATUSES = new Set([
+  'found', 'not_found', 'unknown', 'blocked', 'not_wired',
+  'allocated', 'unassigned', 'reserved', 'fictional',
+]);
 const PUBLIC_DATA_STATUS_LABELS = {
   found: 'Found',
   not_found: 'Not found',
   unknown: 'Unknown',
   blocked: 'Blocked',
   not_wired: 'Not wired',
+  allocated: 'Allocated',
+  unassigned: 'Unassigned',
+  reserved: 'Reserved',
+  fictional: 'Fictional',
 };
 const PUBLIC_DATA_RESULT_LIMIT = 20;
 
@@ -4114,12 +4121,12 @@ function publicDataSourceLink(value) {
   }
 }
 
-function publicDataReadableSummary(type, source, data) {
+function publicDataReadableSummary(type, source, data, sourceStatus) {
   const name = source.toLowerCase();
   const count = value => Number.isFinite(value) ? String(value)
     : Array.isArray(value) ? String(value.length) : value === null ? 'unavailable' : 'unknown';
-  const bool = value => value === true ? 'detected' : value === false ? 'not detected' : 'unavailable';
-  if (typeof data.meaning === 'string' && data.meaning.trim()) return data.meaning;
+  if (typeof data.meaning === 'string' && data.meaning.trim()
+    && !name.includes('number allocation')) return data.meaning;
   if (name.includes('phone number details')) {
     const validity = data.valid === true ? 'The number matches a valid numbering pattern'
       : data.possible === true ? 'The number has a possible length, but its exact pattern is not verified'
@@ -4140,7 +4147,20 @@ function publicDataReadableSummary(type, source, data) {
     return `${validity} for ${country}; the numbering plan classifies it as a ${numberType}; ${sourceLabel}. This does not show whether it is active or who uses it.`;
   }
   if (name.includes('original carrier')) {
-    return 'Original carrier, numbering area, and time zone data are not wired in this deployment; current carrier and device location are unknown.';
+    const values = {
+      originalCarrier: typeof data.originalCarrier === 'string' && data.originalCarrier.trim()
+        ? data.originalCarrier.trim() : null,
+      area: typeof data.area === 'string' && data.area.trim() ? data.area.trim() : null,
+      timeZones: Array.isArray(data.timeZones)
+        ? data.timeZones.filter(value => typeof value === 'string' && value.trim()).map(value => value.trim()) : [],
+    };
+    const fields = data.fields && typeof data.fields === 'object' ? data.fields : {};
+    const fieldText = (key, value) => {
+      if (value !== null && value !== undefined && value !== '') return String(value);
+      const state = fields[key]?.status || (sourceStatus === 'not_wired' ? 'not_wired' : 'unknown');
+      return state === 'not_wired' ? 'not available (not wired)' : 'unknown';
+    };
+    return `Original carrier: ${fieldText('originalCarrier', values.originalCarrier)}; numbering area: ${fieldText('area', values.area)}; time zone(s): ${fieldText('timeZones', values.timeZones.length ? values.timeZones.join(', ') : null)}. Carrier describes original number allocation, not the current carrier; area and time-zone data do not establish device location.`;
   }
   if (name.includes('dns') && type === 'domain') {
     const hasA = Array.isArray(data.a);
@@ -4152,8 +4172,82 @@ function publicDataReadableSummary(type, source, data) {
       : 'This lookup returned no web-address records; that does not prove the domain has no website.';
   }
   if (name.includes('email domain dns')) {
-    const mx = Array.isArray(data.mx) ? data.mx.length : 0;
-    return `${mx ? `The email domain lists ${mx} mail server${mx === 1 ? '' : 's'}` : 'No mail servers were confirmed'}. Sender-policy records: ${bool(data.spf)}; anti-spoofing policy: ${bool(data.dmarc)}. This does not prove a specific mailbox exists.`;
+    const mx = Array.isArray(data.mx) ? data.mx : null;
+    const txt = Array.isArray(data.txt) ? data.txt : null;
+    const dmarcTxt = Array.isArray(data.dmarc) ? data.dmarc : null;
+    const spfRecords = txt?.filter(record => typeof record === 'string' && /^v=spf1(?:\s|;|$)/i.test(record)) || [];
+    const dmarcRecords = dmarcTxt?.filter(record => typeof record === 'string' && /^v=dmarc1(?:\s|;|$)/i.test(record)) || [];
+    const providerPatterns = [
+      ['Google Workspace', /(?:^|\.)google(?:mail)?\.(?:com|net|org)\.?$/],
+      ['Microsoft 365', /(?:^|\.)(?:outlook\.com|protection\.outlook\.com|onmicrosoft\.com|microsoft\.com)\.?$/],
+      ['Proton', /(?:^|\.)(?:proton\.me|protonmail\.(?:com|ch))\.?$/],
+      ['Fastmail', /(?:^|\.)(?:fastmail\.com|messagingengine\.com)\.?$/],
+      ['Zoho', /(?:^|\.)(?:zoho\.(?:com|eu|in)|zohomail\.com)\.?$/],
+      ['Migadu', /(?:^|\.)migadu\.com\.?$/],
+    ];
+    const mxHosts = (mx || []).map(record => typeof record === 'string' ? record
+      : typeof record?.exchange === 'string' ? record.exchange : '')
+      .map(host => host.toLowerCase().replace(/\.$/, '')).filter(Boolean);
+    const spfMechanisms = spfRecords.flatMap(record =>
+      [...record.matchAll(/(?:^|\s)([+\-~?]?include\s*:\s*|redirect\s*=\s*)([^\s;]+)/gi)]
+        .map(match => ({
+          mechanism: /^redirect/i.test(match[1]) ? 'redirect' : 'include',
+          target: match[2].toLowerCase().replace(/\.$/, ''),
+        })));
+    const spfTargets = spfMechanisms.map(({ target }) => target);
+    const providerFrom = hosts => providerPatterns.find(([, pattern]) =>
+      hosts.some(host => pattern.test(host)))?.[0] || null;
+    const mxProvider = providerFrom(mxHosts);
+    const spfProvider = providerFrom(spfTargets);
+    const provider = mxProvider || spfProvider || (mx?.length ? 'a self-hosted or unknown provider' : null);
+    const mxSummary = mx === null ? 'Mail-server results are unavailable'
+      : mx.length ? `Mail for this domain appears to be handled by ${provider || 'an unknown provider'}${mx.length ? ` (${mx.length} mail server${mx.length === 1 ? '' : 's'} listed)` : ''}`
+        : 'No mail servers were confirmed';
+    const spfRouting = spfMechanisms.map(({ mechanism, target }) =>
+      mechanism === 'redirect' ? `redirects SPF evaluation to ${target}` : `includes SPF rules from ${target}`);
+    const spfSummary = txt === null
+      ? 'Sender rules (SPF) are unavailable because DNS did not return usable TXT records.'
+      : spfRecords.length
+        ? `Sender rules (SPF) are published${spfRouting.length ? ` and ${spfRouting.join('; ')}` : ''}${spfProvider ? ` (${spfProvider} sender-policy infrastructure)` : ''}. The listed SPF mechanism determines how sender checks use these rules; a target alone does not establish that it authorizes a particular message.`
+        : 'Sender rules (SPF) were not detected.';
+    const policyOf = (record, key) => {
+      const part = record.split(';').map(value => value.trim())
+        .find(value => new RegExp(`^${key}\\s*=`, 'i').test(value));
+      return part ? part.slice(part.indexOf('=') + 1).trim().toLowerCase() || null : null;
+    };
+    const policyMeaning = policy => ({
+      none: 'asks receivers to monitor failures rather than quarantine or reject mail',
+      quarantine: 'asks receivers to treat failing mail as suspicious, often moving it to spam',
+      reject: 'asks receivers to reject failing mail',
+    })[policy] || 'has a policy that could not be interpreted';
+    let dmarcSummary;
+    if (dmarcTxt === null) {
+      dmarcSummary = 'An anti-spoofing policy (DMARC) is unavailable because DNS did not return usable records.';
+    } else if (!dmarcRecords.length) {
+      dmarcSummary = 'An anti-spoofing policy (DMARC) was not detected.';
+    } else {
+      const policy = policyOf(dmarcRecords[0], 'p');
+      const subdomainPolicy = policyOf(dmarcRecords[0], 'sp');
+      dmarcSummary = `An anti-spoofing policy (DMARC) is published${policy
+        ? ` with policy ${policy} for the domain, which ${policyMeaning(policy)}` : ' but its domain policy is not reported'}${subdomainPolicy
+        ? `; subdomains use policy ${subdomainPolicy}, which ${policyMeaning(subdomainPolicy)}` : ''}.`;
+    }
+    return `${mxSummary}. ${spfSummary} ${dmarcSummary} This does not prove a specific mailbox exists.`;
+  }
+  if (name.includes('number allocation')) {
+    const details = [];
+    if (typeof data.holder === 'string' && data.holder.trim()) details.push(`listed holder: ${data.holder.trim()}`);
+    if (typeof data.serviceType === 'string' && data.serviceType.trim()) details.push(`service type: ${data.serviceType.trim()}`);
+    if (typeof data.allocatedAt === 'string' && data.allocatedAt.trim()) details.push(`allocation date: ${data.allocatedAt.trim()}`);
+    if (Number.isFinite(data.prefixLength)) details.push(`matched prefix length: ${data.prefixLength} digits`);
+    if (typeof data.ocn === 'string' && data.ocn.trim()) details.push(`OCN: ${data.ocn.trim()}`);
+    if (typeof data.rateCenter === 'string' && data.rateCenter.trim()) details.push(`rate center: ${data.rateCenter.trim()}`);
+    const allocationStatus = ['allocated', 'unassigned', 'reserved', 'fictional'].includes(data.allocationStatus)
+      ? data.allocationStatus
+      : ['allocated', 'unassigned', 'reserved', 'fictional'].includes(sourceStatus) ? sourceStatus : null;
+    const status = allocationStatus
+      ? `The number block is listed as ${allocationStatus}` : 'The number block allocation status is unknown';
+    return `${status}${details.length ? ` (${details.join('; ')})` : ''}. This describes a number block, not whether a number is in service or who currently uses it.`;
   }
   if (name.includes('certificate transparency')) {
     const first = typeof data.firstSeen === 'string' ? data.firstSeen : 'date unavailable';
@@ -4282,15 +4376,19 @@ function renderPublicDataResults(type, payload, status, results, rawDisclosure, 
       unknown: 'This source could not provide a reliable conclusion. Unknown is not a negative result.',
       blocked: 'This source blocked or limited the lookup. No conclusion can be drawn.',
       not_wired: 'This source is not enabled. Its information is unknown and is not inferred from other sources.',
+      allocated: 'This number block is listed as allocated; that does not show whether a number is in service or who currently uses it.',
+      unassigned: 'This number block is listed as unassigned; that does not identify a subscriber or establish number availability.',
+      reserved: 'This number block is listed as reserved; that does not identify a subscriber or establish number availability.',
+      fictional: 'This number block is listed as fictional; that does not identify a subscriber.',
     }[statusValue];
     const hasDataFields = item?.data && typeof item.data === 'object'
       && Object.keys(item.data).some(key => key !== 'meaning');
     const plainWords = item?.meaning || item?.data?.meaning
       || (hasDataFields
-        ? publicDataReadableSummary(type, source, item.data) : '');
+        ? publicDataReadableSummary(type, source, item.data, statusValue) : '');
     publicDataLine(card, plainWords || meaning, 'p', 'public-data-meaning');
     if (hasDataFields) {
-      const sourceSummary = publicDataReadableSummary(type, source, item.data);
+      const sourceSummary = publicDataReadableSummary(type, source, item.data, statusValue);
       if (sourceSummary && sourceSummary !== plainWords) publicDataLine(card, sourceSummary, 'p', 'public-data-summary');
     }
     if (item?.coverage && typeof item.coverage === 'object') {
