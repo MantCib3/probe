@@ -237,6 +237,26 @@ test('RDAP result explains no listed service and TLD coverage before raw fields'
   assert.match(text, /does not mean the domain is unregistered/);
 });
 
+test('not-wired sources with no data show only their plain-language status and reason', async () => {
+  const { elements } = client({ publicDataEnabled: true }, {
+    type: 'email',
+    results: [{
+      source: 'Disposable Address List',
+      status: 'not_wired',
+      reason: 'The pinned list data is not wired.',
+      data: {},
+    }],
+  });
+  await settleConfig();
+  elements.publicDataValue.value = 'fixture@example.test';
+  elements.publicDataEmailConsent.checked = true;
+  await elements.publicDataForm.events.submit({ preventDefault() {} });
+  const text = renderedText(elements.publicDataResults);
+  assert.match(text, /This source is not enabled/);
+  assert.match(text, /The pinned list data is not wired/);
+  assert.doesNotMatch(text, /Structured source data|\{\}/);
+});
+
 test('OpenPGP lookup requires a separate opt-in and is reset when the address changes', async () => {
   const { elements, calls } = client({ publicDataEnabled: true }, { type: 'email', results: [] });
   await settleConfig();

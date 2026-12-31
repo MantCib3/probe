@@ -4289,7 +4289,7 @@ function renderPublicDataResults(type, payload, status, results, rawDisclosure, 
       || (hasDataFields
         ? publicDataReadableSummary(type, source, item.data) : '');
     publicDataLine(card, plainWords || meaning, 'p', 'public-data-meaning');
-    if (item?.data && typeof item.data === 'object') {
+    if (hasDataFields) {
       const sourceSummary = publicDataReadableSummary(type, source, item.data);
       if (sourceSummary && sourceSummary !== plainWords) publicDataLine(card, sourceSummary, 'p', 'public-data-summary');
     }
@@ -4338,7 +4338,7 @@ function renderPublicDataResults(type, payload, status, results, rawDisclosure, 
       }
       publicDataLine(card, limitText, 'p', 'public-data-limit');
     }
-    if (item?.data && typeof item.data === 'object') {
+    if (hasDataFields) {
       const data = document.createElement(type === 'domain' ? 'div' : 'pre');
       data.className = type === 'domain' ? 'public-data-fields' : 'public-data-card-json';
       if (type === 'domain') renderPublicDataFields(data, item.data);
