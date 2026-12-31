@@ -59,7 +59,9 @@ test('pivot endpoints return only manual links without outbound requests', t => 
   const payload = JSON.parse(quick.body);
   assert.equal(quick.statusCode, 200);
   assert.ok(payload.results.length > 0);
-  assert.ok(payload.results.every(item => ['link', 'skipped'].includes(item.status)));
+  assert.ok(payload.results.every(item => ['link', 'skipped', 'manual'].includes(item.status)));
+  assert.ok(payload.results.filter(item => item.status === 'manual')
+    .every(item => item.url && item.sourceStatus === null));
   assert.ok(payload.results.every(item => item.sourceStatus === null));
 });
 

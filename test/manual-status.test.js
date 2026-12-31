@@ -5,7 +5,7 @@ const http = require('node:http');
 const { test } = require('node:test');
 const { normalizeResult } = require('../lib/classifier');
 const { presentResult } = require('../lib/evidence-grade');
-const { probeWithDeadline } = require('../lib/probe-engine');
+const { planUsernameScan, probeWithDeadline } = require('../lib/probe-engine');
 const { buildPartnerEnvelope } = require('../lib/partner-verdict');
 const { probeFailureResult } = require('../lib/routes/scan');
 const netGuard = require('../lib/net-guard');
@@ -36,6 +36,11 @@ test('manual-only source stays distinct while automatic fixture verdicts are pre
   assert.deepEqual(manual.reasonCodes, ['manual_check_required']);
   assert.equal(manual.url, `${baseUrl}/profile/not%20a%20valid%20handle`);
   assert.equal(requests, 0, 'manual-only sources must not be probed');
+  const manualPlan = planUsernameScan([{
+    name: 'Manual fixture', category: 'test', undetectable: true, url: `${baseUrl}/profile/{}`,
+  }], 'not a valid handle');
+  assert.equal(manualPlan.queue.length, 1, 'manual-only sources bypass username preflight');
+  assert.equal(manualPlan.skipped.length, 0);
 
   const projected = presentResult(normalizeResult(manual));
   assert.equal(projected.status, 'manual');

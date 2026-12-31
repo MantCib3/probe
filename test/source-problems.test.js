@@ -18,8 +18,9 @@ test('manual-only sources never request their configured endpoints', async t => 
     for (const username of ['alice', 'missing']) {
       const fixture = { ...site, apiUrl: `http://127.0.0.1:${server.address().port}/{}` };
       const result = await probeWithDeadline(fixture, username, 3000).promise;
-      assert.equal(result.status, 'unknown', name);
+      assert.equal(result.status, 'manual', name);
       assert.equal(result.statusCode, 0, name);
+      assert.deepEqual(result.reasonCodes, ['manual_check_required'], name);
     }
   }
   assert.equal(requests, 0);
