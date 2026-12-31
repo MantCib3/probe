@@ -4086,12 +4086,13 @@ function normalizePivotQuery(value) {
   return String(value || '').trim().toLowerCase();
 }
 
-const PUBLIC_DATA_STATUSES = new Set(['found', 'not_found', 'unknown', 'blocked']);
+const PUBLIC_DATA_STATUSES = new Set(['found', 'not_found', 'unknown', 'blocked', 'not_wired']);
 const PUBLIC_DATA_STATUS_LABELS = {
   found: 'Found',
   not_found: 'Not found',
   unknown: 'Unknown',
   blocked: 'Blocked',
+  not_wired: 'Not wired',
 };
 const PUBLIC_DATA_RESULT_LIMIT = 20;
 
@@ -4117,16 +4118,37 @@ function publicDataReadableSummary(type, source, data) {
   const name = source.toLowerCase();
   const count = value => Array.isArray(value) ? String(value.length) : value === null ? 'unavailable' : 'unknown';
   const bool = value => value === true ? 'detected' : value === false ? 'not detected' : 'unavailable';
+  if (typeof data.meaning === 'string' && data.meaning.trim()) return data.meaning;
+  if (name.includes('phone number details')) {
+    const validity = data.valid === true ? 'The number matches a valid numbering pattern'
+      : data.possible === true ? 'The number has a possible length, but its exact pattern is not verified'
+        : 'The number format could not be verified';
+    const country = typeof data.country === 'string' ? data.country : 'country unknown';
+    const sourceLabel = data.countrySource === 'selector-asserted'
+      ? 'the selected country is an assumption because this calling code is shared'
+      : 'the country follows from the number format';
+    return `${validity} for ${country}; ${sourceLabel}. This does not show whether it is active or who uses it.`;
+  }
+  if (name.includes('original carrier')) {
+    return 'Original carrier, numbering area, and time zone data are not wired in this deployment; current carrier and device location are unknown.';
+  }
   if (name.includes('dns') && type === 'domain') {
-    return `DNS records: A ${count(data.a)}, AAAA ${count(data.aaaa)}, MX ${count(data.mx)}, NS ${count(data.ns)}.`;
+    const hasA = Array.isArray(data.a);
+    const hasAaaa = Array.isArray(data.aaaa);
+    if (!hasA && !hasAaaa) return 'The domain web-address lookup failed; we do not know where it points.';
+    const addresses = (hasA ? data.a.length : 0) + (hasAaaa ? data.aaaa.length : 0);
+    return addresses
+      ? `The domain's directory returned ${addresses} web address${addresses === 1 ? '' : 'es'}; this does not prove which server serves its website.`
+      : 'This lookup returned no web-address records; that does not prove the domain has no website.';
   }
   if (name.includes('email domain dns')) {
-    return `Email domain DNS: MX ${count(data.mx)}, SPF ${bool(data.spf)}, DMARC ${bool(data.dmarc)}.`;
+    const mx = Array.isArray(data.mx) ? data.mx.length : 0;
+    return `${mx ? `The email domain lists ${mx} mail server${mx === 1 ? '' : 's'}` : 'No mail servers were confirmed'}. Sender-policy records: ${bool(data.spf)}; anti-spoofing policy: ${bool(data.dmarc)}. This does not prove a specific mailbox exists.`;
   }
   if (name.includes('certificate transparency')) {
     const first = typeof data.firstSeen === 'string' ? data.firstSeen : 'date unavailable';
     const last = typeof data.lastSeen === 'string' ? data.lastSeen : 'date unavailable';
-    return `Certificate Transparency: ${Number.isFinite(data.count) ? data.count : 'unknown'} certificate records; first seen ${first}; last seen ${last}.`;
+    return `Public certificate logs returned ${Number.isFinite(data.count) ? data.count : 'an unknown number of'} certificate records; earliest seen ${first}, latest seen ${last}. A logged certificate does not show that a host is live.`;
   }
   if (name.includes('rdap')) {
     const events = Array.isArray(data.events) ? data.events : [];
@@ -4134,7 +4156,7 @@ function publicDataReadableSummary(type, source, data) {
       `${typeof event?.action === 'string' ? event.action : 'event'} ${typeof event?.date === 'string' ? event.date : '(date unavailable)'}`);
     const statuses = Array.isArray(data.status) && data.status.length
       ? data.status.slice(0, 8).join(', ') : 'not reported';
-    return `RDAP: ${eventSummary.length ? eventSummary.join('; ') : 'no registration events reported'}; domain status: ${statuses}.`;
+    return `The registration lookup reported ${eventSummary.length ? eventSummary.join('; ') : 'no registration dates'}; listed domain status: ${statuses}. This does not establish who currently controls it.`;
   }
   if (name.includes('internet archive')) {
     const snapshots = Array.isArray(data.earliestSnapshots) ? data.earliestSnapshots : [];
@@ -4142,7 +4164,7 @@ function publicDataReadableSummary(type, source, data) {
       if (typeof value !== 'string' || !/^\d{14}$/.test(value)) return 'date unavailable';
       return `${value.slice(0, 4)}-${value.slice(4, 6)}-${value.slice(6, 8)}`;
     });
-    return `Internet Archive: ${dates.length ? `earliest indexed homepage captures: ${dates.join(', ')}` : 'no earliest homepage captures returned'}.`;
+    return `The public archive returned ${dates.length ? `saved homepage copies from ${dates.join(', ')}` : 'no capture dates'}; this index may be incomplete and does not show the current site.`;
   }
   if (name.includes('numbering plan')) {
     const hint = typeof data.regionHint === 'string' && data.regionHint ? data.regionHint : 'no region hint';
@@ -4210,8 +4232,26 @@ function renderPublicDataResults(type, payload, status, results, rawDisclosure, 
       not_found: 'This source returned no matching data. It does not prove the target is absent elsewhere.',
       unknown: 'This source could not provide a reliable conclusion. Unknown is not a negative result.',
       blocked: 'This source blocked or limited the lookup. No conclusion can be drawn.',
+      not_wired: 'This source is not enabled. Its information is unknown and is not inferred from other sources.',
     }[statusValue];
-    publicDataLine(card, meaning, 'p', 'public-data-meaning');
+    const plainWords = item?.meaning || item?.data?.meaning
+      || (item?.data && typeof item.data === 'object'
+        ? publicDataReadableSummary(type, source, item.data) : '');
+    publicDataLine(card, plainWords || meaning, 'p', 'public-data-meaning');
+    if (item?.data && typeof item.data === 'object') {
+      const sourceSummary = publicDataReadableSummary(type, source, item.data);
+      if (sourceSummary && sourceSummary !== plainWords) publicDataLine(card, sourceSummary, 'p', 'public-data-summary');
+    }
+    if (item?.coverage && typeof item.coverage === 'object') {
+      const coverage = item.coverage;
+      publicDataLine(card,
+        `Sources: ${coverage.sources?.attempted ?? 0} attempted, ${coverage.sources?.completed ?? 0} completed, ${coverage.sources?.failed ?? 0} failed, ${coverage.sources?.notWired ?? 0} not wired. Fields populated: ${coverage.fields?.populated ?? 0}/${coverage.fields?.attempted ?? 0}.`,
+        'p', 'public-data-provenance');
+      if (coverage.records) {
+        publicDataLine(card, `Records shown: ${coverage.records.shown}/${coverage.records.total}${coverage.records.truncated ? ' (truncated)' : ''}.`,
+          'p', 'public-data-limit');
+      }
+    }
     publicDataLine(card, `Observed: ${typeof item?.observedAt === 'string' ? item.observedAt : 'date unavailable'}`,
       'p', 'public-data-provenance');
     const sourceUrl = publicDataSourceLink(item?.sourceUrl);
@@ -4248,7 +4288,6 @@ function renderPublicDataResults(type, payload, status, results, rawDisclosure, 
       publicDataLine(card, limitText, 'p', 'public-data-limit');
     }
     if (item?.data && typeof item.data === 'object') {
-      publicDataLine(card, publicDataReadableSummary(type, source, item.data), 'p', 'public-data-summary');
       const data = document.createElement(type === 'domain' ? 'div' : 'pre');
       data.className = type === 'domain' ? 'public-data-fields' : 'public-data-card-json';
       if (type === 'domain') renderPublicDataFields(data, item.data);
@@ -4285,6 +4324,97 @@ function renderPublicDataResults(type, payload, status, results, rawDisclosure, 
   }
 }
 
+function phoneCountryLabel(country, displayNames) {
+  const callingCode = globalThis.libphonenumber.getCountryCallingCode(country);
+  return `${displayNames.of(country) || country} (+${callingCode})`;
+}
+
+function populatePhoneCountrySelect(select) {
+  if (!select || !globalThis.libphonenumber) return;
+  const displayNames = new Intl.DisplayNames(['en'], { type: 'region' });
+  const countries = globalThis.libphonenumber.getCountries()
+    .map(country => ({ country, label: phoneCountryLabel(country, displayNames) }))
+    .sort((a, b) => a.label.localeCompare(b.label));
+  select.replaceChildren();
+  for (const { country, label } of countries) {
+    const option = document.createElement('option');
+    option.value = country;
+    option.defaultSelected = country === 'AU';
+    option.textContent = label;
+    select.appendChild(option);
+  }
+  select.value = 'AU';
+}
+
+function parsePhoneInput(value, country, select) {
+  const raw = String(value || '').trim();
+  if (!raw) return { error: 'Enter a phone number to preview it.' };
+  if (!/^[+0-9\s().#-]+(?:(?:ext\.?|x|#)\s*\d+)?$/i.test(raw)) {
+    return { error: 'Use digits, spaces, brackets, an optional + or 00 country code, and an optional extension.' };
+  }
+  const international = raw.startsWith('+') || raw.startsWith('00');
+  const normalized = raw.startsWith('00') ? `+${raw.slice(2)}` : raw;
+  const parse = globalThis.libphonenumber?.parsePhoneNumberFromString;
+  if (!parse) return { error: 'Phone format checking is temporarily unavailable.' };
+  const phone = parse(normalized, international ? undefined : country);
+  if (!phone || !phone.isPossible()) {
+    return { error: `This number length does not fit ${phoneCountryLabel(country, new Intl.DisplayNames(['en'], { type: 'region' }))}. No lookup was sent.` };
+  }
+  const codes = new Map();
+  for (const code of globalThis.libphonenumber.getCountries()) {
+    const callingCode = globalThis.libphonenumber.getCountryCallingCode(code);
+    if (!codes.has(callingCode)) codes.set(callingCode, []);
+    codes.get(callingCode).push(code);
+  }
+  const sharedCountries = codes.get(phone.countryCallingCode) || [];
+  if (international && sharedCountries.length === 1 && select && select.value !== sharedCountries[0]) {
+    select.value = sharedCountries[0];
+    return parsePhoneInput(raw, select.value, select);
+  }
+  const selectedCallingCode = globalThis.libphonenumber.getCountryCallingCode(country);
+  if (international && sharedCountries.length > 1 && selectedCallingCode !== phone.countryCallingCode) {
+    return { error: `This country code is shared. Select a country that uses +${phone.countryCallingCode} to state the numbering-plan assumption.` };
+  }
+  return {
+    phone,
+    e164: phone.number,
+    internationalFormat: phone.formatInternational(),
+    country,
+    sharedCallingCode: sharedCountries.length > 1,
+    international,
+  };
+}
+
+function updatePublicPhoneControls(typeInput, valueInput, controls, countryInput, hint, preview, error) {
+  const isPhone = typeInput.value === 'phone';
+  controls.hidden = !isPhone;
+  if (!isPhone) {
+    valueInput.placeholder = typeInput.value === 'domain' ? 'example.com' : 'name@example.com';
+    valueInput.maxLength = typeInput.value === 'domain' ? 253 : 254;
+    hint.textContent = '';
+    preview.textContent = '';
+    error.hidden = true;
+    return null;
+  }
+  valueInput.placeholder = '04xx xxx xxx';
+  valueInput.maxLength = 64;
+  const displayNames = new Intl.DisplayNames(['en'], { type: 'region' });
+  const label = phoneCountryLabel(countryInput.value || 'AU', displayNames);
+  hint.textContent = `Type the number without the country code — we add +${globalThis.libphonenumber.getCountryCallingCode(countryInput.value || 'AU')}.`;
+  const parsed = parsePhoneInput(valueInput.value, countryInput.value || 'AU', countryInput);
+  if (parsed.error) {
+    preview.textContent = 'The number preview is unavailable until the format is corrected.';
+    error.textContent = parsed.error;
+    error.hidden = !valueInput.value.trim();
+    return null;
+  }
+  error.textContent = '';
+  error.hidden = true;
+  const assumption = parsed.sharedCallingCode ? ` (${label}; country chosen in selector)` : ` (${label})`;
+  preview.textContent = `Will check: ${parsed.internationalFormat}${parsed.phone.ext ? ` ext. ${parsed.phone.ext}` : ''}${assumption}.`;
+  return parsed;
+}
+
 let publicDataFeatureEnabled = null;
 
 function bindPublicDataForm(prefix, fixedType = null, surface = 'publicData') {
@@ -4296,10 +4426,19 @@ function bindPublicDataForm(prefix, fixedType = null, surface = 'publicData') {
   const results = $(`${prefix}Results`);
   const rawDisclosure = $(`${prefix}Raw`);
   const rawJson = $(`${prefix}RawJson`);
+  const phoneControls = $('publicPhoneControls');
+  const phoneCountry = $('publicPhoneCountry');
+  const phoneHint = $('publicPhoneHint');
+  const phonePreview = $('publicPhonePreview');
+  const phoneError = $('publicPhoneError');
   const consentRow = $(`${prefix}EmailConsentRow`);
   const emailConsent = $(`${prefix}EmailConsent`);
   if (!form || !valueInput || !submit || !status || !results || !rawDisclosure || !rawJson ||
     (!fixedType && (!typeInput || !consentRow || !emailConsent))) return;
+  if (!fixedType && phoneControls && phoneCountry && phoneHint && phonePreview && phoneError) {
+    populatePhoneCountrySelect(phoneCountry);
+    updatePublicPhoneControls(typeInput, valueInput, phoneControls, phoneCountry, phoneHint, phonePreview, phoneError);
+  }
   const lookupType = () => fixedType || typeInput.value;
   let generation = 0;
   let pending = null;
@@ -4317,9 +4456,19 @@ function bindPublicDataForm(prefix, fixedType = null, surface = 'publicData') {
   typeInput?.addEventListener('change', () => {
     consentRow.hidden = typeInput.value !== 'email';
     emailConsent.checked = false;
+    if (phoneControls && phoneCountry && phoneHint && phonePreview && phoneError) {
+      updatePublicPhoneControls(typeInput, valueInput, phoneControls, phoneCountry, phoneHint, phonePreview, phoneError);
+    }
     clearResults();
   });
-  valueInput.addEventListener('input', () => { if (emailConsent) emailConsent.checked = false; });
+  const updatePhonePreview = () => {
+    if (emailConsent) emailConsent.checked = false;
+    if (typeInput && phoneControls && phoneCountry && phoneHint && phonePreview && phoneError) {
+      updatePublicPhoneControls(typeInput, valueInput, phoneControls, phoneCountry, phoneHint, phonePreview, phoneError);
+    }
+  };
+  valueInput.addEventListener('input', updatePhonePreview);
+  phoneCountry?.addEventListener('change', updatePhonePreview);
   form.addEventListener('reset', () => {
     clearResults();
     if (consentRow) setTimeout(() => { consentRow.hidden = lookupType() !== 'email'; }, 0);
@@ -4338,6 +4487,15 @@ function bindPublicDataForm(prefix, fixedType = null, surface = 'publicData') {
       status.textContent = 'Enter a value for this public-data lookup.';
       return;
     }
+    let phoneState = null;
+    if (type === 'phone') {
+      phoneState = updatePublicPhoneControls(typeInput, valueInput, phoneControls, phoneCountry, phoneHint, phonePreview, phoneError);
+      if (!phoneState) {
+        status.textContent = 'Correct the phone number format before lookup; no request was sent.';
+        return;
+      }
+      value = `${phoneState.e164}${phoneState.phone.ext ? ` ext. ${phoneState.phone.ext}` : ''}`;
+    }
     if (type === 'domain') value = value.toLowerCase();
     const current = ++generation;
     pending?.abort();
@@ -4353,10 +4511,12 @@ function bindPublicDataForm(prefix, fixedType = null, surface = 'publicData') {
       if (!cfToken) throw new Error('Security check failed or timed out.');
       if (current !== generation) return;
       status.textContent = 'Requesting public source data…';
+      const requestBody = { value, cfToken };
+      if (type === 'phone') requestBody.country = phoneCountry.value || 'AU';
       const response = await fetch(`/api/${type}-check`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ value, cfToken }),
+        body: JSON.stringify(requestBody),
         cache: 'no-store',
         signal: controller.signal,
       });
@@ -4391,7 +4551,6 @@ function initPublicDataLookup() {
   if (!section) return;
   section.hidden = true;
   bindPublicDataForm('publicData');
-  bindPublicDataForm('domainLookup', 'domain', 'domainData');
   fetch('/api/public-config', { cache: 'no-store', signal: AbortSignal.timeout(2500) })
     .then(response => response.ok ? response.json() : null)
     .then(config => {

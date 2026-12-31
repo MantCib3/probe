@@ -14,6 +14,18 @@ const { Readable } = require('node:stream');
 const { lookupPublicData, publicDomain } = require('../lib/intel-probes');
 const { handlePublicIntel } = require('../lib/routes/intel');
 const { reservePublicAux } = require('../lib/scan-scheduler');
+const { clearFixedSourceCache, refreshFixedSource } = require('../lib/public-data-runtime');
+
+async function seedRdapBootstrap() {
+  clearFixedSourceCache();
+  const fixture = Buffer.from(JSON.stringify({
+    services: [[['com', 'net', 'au'], ['https://rdap.verisign.com/v1/']]],
+  }));
+  await refreshFixedSource('iana-rdap', {
+    fetcher: async () => fixture,
+    now: Date.now(),
+  });
+}
 
 function stubDns(t, answers = {}) {
   for (const method of ['resolve4', 'resolve6', 'resolveMx', 'resolveNs', 'resolveTxt']) {
@@ -80,6 +92,7 @@ async function request(path, body, ip = 'route-fixture') {
 }
 
 test('domain lookup uses only fixed sources, preserves partial failures, and never follows redirects', async t => {
+  await seedRdapBootstrap();
   const failure = Object.assign(new Error('timeout'), { code: 'ETIMEOUT' });
   stubDns(t, { 'resolve4:example.com': ['8.8.8.8'], 'resolve6:example.com': failure });
   const calls = stubHttp(t, url => {
@@ -172,6 +185,7 @@ test('phone POST accepts only supported selector countries and rejects impossibl
 });
 
 test('disconnect retains the reservation until bounded upstream work settles', async t => {
+  await seedRdapBootstrap();
   stubTurnstile(t);
   let resolveDns;
   let started;
@@ -201,6 +215,7 @@ test('disconnect retains the reservation until bounded upstream work settles', a
 });
 
 test('malformed public sources and unsupported registries stay unknown', async t => {
+  await seedRdapBootstrap();
   stubDns(t);
   const calls = stubHttp(t, url => {
     if (url.hostname === 'crt.sh') return { body: [{ unexpected: true }] };
@@ -213,6 +228,7 @@ test('malformed public sources and unsupported registries stay unknown', async t
 });
 
 test('public services distinguish explicit 403 and 429 blocks from other failures', async t => {
+  await seedRdapBootstrap();
   stubDns(t);
   let status = 403;
   stubHttp(t, () => ({ status }));
