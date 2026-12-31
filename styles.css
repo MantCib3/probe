@@ -1150,7 +1150,7 @@ button.stat-item.stat-pill.active .dot { color: #fff !important; }
   overflow-wrap: anywhere;
 }
 #bulkScanStatus { min-height: 1.3em; font-size: 0.75rem; }
-.bulk-result-heading { grid-column: 1 / -1; margin: 0.5rem 0 0; font-size: 0.9rem; }
+.bulk-result-heading { grid-column: 1 / -1; margin: 0.5rem 0 0; padding-top: 1rem; border-top: 1px solid var(--border); font-size: 0.9rem; overflow-wrap: anywhere; }
 .profile-provenance {
   font-size: 0.68rem;
   color: #6b7280;
@@ -1588,7 +1588,7 @@ a.site-url::after { content: ' ↗'; font-size: 0.7rem; opacity: 0.6; }
 .manual-check-body.open { display: block; }
 .manual-links-list {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 220px), 1fr));
 }
 .manual-link-item {
   display: flex;
@@ -1606,6 +1606,9 @@ a.site-url::after { content: ' ↗'; font-size: 0.7rem; opacity: 0.6; }
 .mli-name { font-weight: 500; flex: 1; }
 .mli-cat { font-size: 0.72rem; color: var(--muted); text-transform: uppercase; letter-spacing: 0.04em; }
 .mli-arrow { color: var(--muted); font-size: 0.85rem; flex-shrink: 0; transition: color 0.15s; }
+.manual-bulk-item { flex-wrap: wrap; min-width: 0; }
+.manual-usernames { display: flex; flex-wrap: wrap; gap: 0.35rem; min-width: 0; }
+.manual-usernames a { border: 1px solid var(--border); border-radius: var(--radius); padding: 0.2rem 0.4rem; color: inherit; text-decoration: none; overflow-wrap: anywhere; }
 
 .completion-bar {
   margin-top: 2.5rem;
