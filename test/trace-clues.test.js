@@ -116,6 +116,29 @@ test('CDX requests have exact authority, bounded results and reject redirects', 
   await assert.rejects(fetchCdx(url.href, new AbortController().signal));
 });
 
+test('CDX empty bodies are checked empty and timeout remains distinct', async t => {
+  let mode = 'empty';
+  t.mock.method(https, 'get', (target, options, callback) => {
+    assert.equal(options.headers['User-Agent'], 'PROBE (+https://usernameprobe.com)');
+    const request = new EventEmitter();
+    request.destroy = () => {};
+    if (mode === 'empty') queueMicrotask(() => {
+      const response = new EventEmitter();
+      Object.assign(response, { statusCode: 200, complete: true, destroy() {} });
+      callback(response);
+      response.emit('data', Buffer.from(' \n'));
+      response.emit('end');
+    });
+    return request;
+  });
+  assert.deepEqual(await fetchCdx(cdxUrl(context.profileUrl), new AbortController().signal), []);
+  mode = 'timeout';
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const pending = fetchCdx(cdxUrl(context.profileUrl), new AbortController().signal);
+  t.mock.timers.tick(5000);
+  await assert.rejects(pending, { code: 'timeout' });
+});
+
 test('archive clues round-trip through the case allowlist, rejecting substituted links', () => {
   const source = fs.readFileSync(require.resolve('../client/analyst-core.js'), 'utf8');
   const start = source.indexOf('function safeTraceUrl(');

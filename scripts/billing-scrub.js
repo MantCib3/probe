@@ -1,6 +1,5 @@
 'use strict';
 
-const { safeDatabaseError } = require('./billing-check');
 const { resolvePaidIdentity } = require('../lib/deployment-identity');
 
 async function runScrub(env = process.env) {
@@ -36,7 +35,7 @@ function startScheduledScrub(env = process.env) {
   }
   const run = async () => {
     try { await runScrub(env); }
-    catch (error) { console.error(`[billing:scrub] scheduled pass failed: ${safeDatabaseError(error)}`); }
+    catch (_) { console.error('[billing:scrub] scheduled pass failed; details withheld.'); }
     const timer = setTimeout(run, 24 * 60 * 60 * 1000);
     timer.unref();
   };
