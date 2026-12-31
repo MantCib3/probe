@@ -2,12 +2,15 @@
 
 process.env.NODE_ENV = 'test';
 process.env.PROBE_STAGING = '1';
+process.env.PROBE_PUBLIC_ACMA_ENABLED = '0';
+process.env.PROBE_PUBLIC_NANPA_ENABLED = '0';
 process.env.TURNSTILE_SECRET = 'fixture-secret';
 process.env.TURNSTILE_HOSTNAMES = 'fixture.example';
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const dns = require('node:dns').promises;
+const crypto = require('node:crypto');
 const https = require('node:https');
 const { EventEmitter } = require('node:events');
 const { Readable } = require('node:stream');
@@ -16,6 +19,18 @@ const { lookupPublicData, publicDomain } = require('../lib/intel-probes');
 const { handlePublicIntel } = require('../lib/routes/intel');
 const { reservePublicAux } = require('../lib/scan-scheduler');
 const { clearFixedSourceCache, refreshFixedSource } = require('../lib/public-data-runtime');
+const { createDatasetService, googlePhoneData } = require('../lib/google-phone-data');
+
+test.before(async () => {
+  const fixtures = {
+    'carrier-1': '1202|Example Carrier', 'area-1': '1202|Example Area',
+    'carrier-61': '61|Example Carrier', 'area-61': '61|Example Area',
+    timeZones: '1|Example/Zone\n61|Example/Zone',
+  };
+  const service = createDatasetService({ fetcher: async key => Buffer.from(fixtures[key]) });
+  await Promise.all(Object.keys(fixtures).map(key => service.refresh(key)));
+  test.mock.method(googlePhoneData, 'lookup', phone => service.lookup(phone));
+});
 
 async function seedRdapBootstrap() {
   clearFixedSourceCache();
@@ -62,12 +77,14 @@ function stubHttp(t, handler) {
       response.statusCode = fixture.status || 200;
       response.headers = fixture.headers || {};
       response.complete = true;
-      response.setEncoding = () => {};
+      let encoding;
+      response.setEncoding = value => { encoding = value; };
       response.resume = () => {};
       response.destroy = () => {};
       callback(response);
-      if (fixture.raw !== undefined) response.emit('data', fixture.raw);
-      else if (fixture.body !== undefined) response.emit('data', JSON.stringify(fixture.body));
+      const body = fixture.raw !== undefined ? fixture.raw
+        : fixture.body !== undefined ? JSON.stringify(fixture.body) : undefined;
+      if (body !== undefined) response.emit('data', encoding ? Buffer.from(body).toString(encoding) : Buffer.from(body));
       response.emit('end');
     });
     return request;
@@ -105,7 +122,11 @@ async function request(path, body, ip = 'route-fixture') {
 test('domain lookup uses only fixed sources, preserves partial failures, and never follows redirects', async t => {
   await seedRdapBootstrap();
   const failure = Object.assign(new Error('timeout'), { code: 'ETIMEOUT' });
-  stubDns(t, { 'resolve4:example.com': ['8.8.8.8'], 'resolve6:example.com': failure });
+  stubDns(t, {
+    'resolve4:example.com': ['8.8.8.8'],
+    'resolve6:example.com': failure,
+    'resolveSoa:example.com': { ns: 'ns.example.com', hostmaster: 'hostmaster.example.com', serial: 123 },
+  });
   const calls = stubHttp(t, url => {
     if (url.hostname === 'dns.google') return { body: { Status: 0, Answer: [] } };
     if (url.hostname === 'crt.sh') return { status: 302, headers: { location: 'https://example.com/alert' } };
@@ -127,6 +148,9 @@ test('domain lookup uses only fixed sources, preserves partial failures, and nev
   assert.deepEqual(results.map(item => item.status), ['unknown', 'unknown', 'unknown', 'found', 'found', 'found', 'found', 'found']);
   assert.deepEqual(results[0].data.a, ['8.8.8.8']);
   assert.equal(results[0].data.aaaa, null);
+  assert.deepEqual(results[0].data.soa, [
+    { ns: 'ns.example.com', hostmaster: 'hostmaster.example.com', serial: 123 },
+  ]);
   assert.equal(results[0].sourceUrl, null);
   assert.equal(results[4].data.events[0].action, 'registration');
   assert.equal(results[4].data.tldCoverage.wired, 1);
@@ -182,9 +206,55 @@ test('email search verifies exact public profile emails and never treats omissio
   await assert.rejects(lookupPublicData('email', 'x"@example.com'));
 });
 
+test('one unexpectedly throwing email source stays isolated from other source results', async t => {
+  await seedRdapBootstrap();
+  stubDns(t);
+  const calls = stubHttp(t, url => {
+    if (url.hostname === 'rdap.verisign.com') return { body: { objectClassName: 'domain', events: [], status: ['active'] } };
+    if (url.hostname === 'api.github.com') return {
+      body: { incomplete_results: false, total_count: 0, items: [] },
+    };
+    throw new Error('unexpected source');
+  });
+  t.mock.method(crypto, 'createHash', () => { throw new Error('synthetic source failure'); });
+
+  const results = await lookupPublicData('email', 'person@example.com', { pgpOptIn: true });
+
+  assert.equal(results.length, 11);
+  assert.equal(results[3].source, 'RDAP');
+  assert.equal(results[3].status, 'found');
+  assert.equal(results[4].source, 'GitHub');
+  assert.equal(results[10].source, 'OpenPGP Verified Email Keys');
+  assert.equal(results[10].status, 'unknown');
+  assert.match(results[10].reason, /failed unexpectedly/);
+  assert.doesNotMatch(results[10].reason, /synthetic source failure/);
+  assert.equal(calls.some(value => new URL(value).hostname === 'keys.openpgp.org'), false);
+});
+
+test('cold fixed-source cache reports unknown RDAP provenance without blocking other domain sources', async t => {
+  clearFixedSourceCache();
+  stubDns(t);
+  stubHttp(t, url => {
+    if (url.hostname === 'dns.google') return { body: { Status: 0, Answer: [] } };
+    if (url.hostname === 'crt.sh') return { body: [] };
+    return { body: {} };
+  });
+
+  const results = await lookupPublicData('domain', 'example.com');
+
+  assert.equal(results.length, 8);
+  assert.equal(results[0].status, 'not_found');
+  assert.equal(results[4].source, 'RDAP');
+  assert.equal(results[4].status, 'unknown');
+  assert.match(results[4].reason, /not cached yet/);
+  assert.equal(results[4].provenance, undefined);
+  assert.equal(results[1].source, 'Mail Delivery and Security Settings');
+  await assert.rejects(refreshFixedSource('iana-rdap'), /unusable data/);
+});
+
 test('phone output is format and prefix evidence, not proof of assignment', async () => {
   const results = await lookupPublicData('phone', '+12025550123');
-  assert.deepEqual(results.map(item => item.status), ['found', 'not_wired', 'not_wired']);
+  assert.deepEqual(results.map(item => item.status), ['found', 'not_wired', 'found']);
   assert.match(results[0].source, /Phone Number Details/);
   assert.match(results[0].reason, /parsed locally using libphonenumber-js\/max/i);
   assert.equal(results[0].data.digits, 11);
@@ -192,7 +262,10 @@ test('phone output is format and prefix evidence, not proof of assignment', asyn
   assert.equal(results[0].provenance.name, 'libphonenumber-js/max');
   assert.ok(results[0].provenance.version);
   assert.equal(results[1].status, 'not_wired');
-  assert.equal(results[2].status, 'not_wired');
+  assert.equal(results[2].data.originalCarrier, 'Example Carrier');
+  assert.equal(results[2].data.area, 'Example Area');
+  assert.deepEqual(results[2].data.timeZones, ['Example/Zone']);
+  assert.equal(results[2].provenance.area.license, 'Apache-2.0');
   assert.equal(results[0].provenance.rowCount, require('libphonenumber-js/max').getCountries().length);
   assert.equal(results[1].provenance.enabled, false);
   assert.match(results[2].reason, /porting can change the current carrier/i);
@@ -235,7 +308,7 @@ test('phone POST accepts only supported selector countries and rejects impossibl
   }, 'phone-length-invalid')).statusCode, 400);
 });
 
-test('disconnect retains the reservation until bounded upstream work settles', async t => {
+test('disconnect retains the reservation until bounded upstream work settles', { timeout: 10000 }, async t => {
   await seedRdapBootstrap();
   stubTurnstile(t);
   let resolveDns;

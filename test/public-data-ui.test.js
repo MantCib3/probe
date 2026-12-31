@@ -68,11 +68,33 @@ function renderedText(node) {
   return node.textContent || '';
 }
 
+function readableSummaryText(node) {
+  return node.children.flatMap(card => card.children || [])
+    .filter(child => ['public-data-meaning', 'public-data-summary'].includes(child.className))
+    .map(child => child.textContent).join(' ');
+}
+
+async function lookup(type, response, value) {
+  const result = client({ publicDataEnabled: true }, response);
+  await settleConfig();
+  result.elements.publicDataType.value = type;
+  result.elements.publicDataType.events.change();
+  result.elements.publicDataValue.value = value;
+  if (type === 'email') result.elements.publicDataEmailConsent.checked = true;
+  await result.elements.publicDataForm.events.submit({ preventDefault() {} });
+  return result;
+}
+
 test('phone disclosure distinguishes server-local parsing from browser custody', () => {
   const html = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
   assert.match(html, /Phone lookups send the normalized number and selected country/);
   assert.match(html, /allocation is shown only when a fresh enabled data table is available/);
   assert.match(html, /id="publicPhoneCountry"/);
+});
+
+test('rebuilt frontend bundle uses the bumped index cache key', () => {
+  const html = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
+  assert.match(html, /script\.min\.js\?v=84/);
 });
 
 test('domain is available only through the lookup-type selector; no separate domain form remains', () => {
@@ -85,6 +107,173 @@ test('domain is available only through the lookup-type selector; no separate dom
   assert.doesNotMatch(textContent(section), /Check domain/);
   assert.ok(selectOne('#publicDataType option[value="phone"]', section));
   assert.ok(selectOne('#gravatarForm input[type="email"]', section));
+});
+
+test('email-domain DNS summary derives Google SPF and DMARC policy from the pinned TXT arrays', async () => {
+  const { elements } = await lookup('email', {
+    type: 'email',
+    results: [{
+      source: 'Email Domain DNS',
+      status: 'found',
+      data: {
+        mx: [
+          { exchange: 'aspmx.l.google.com', priority: 1 },
+          { exchange: 'alt1.aspmx.l.google.com', priority: 5 },
+          { exchange: 'alt2.aspmx.l.google.com', priority: 5 },
+          { exchange: 'alt3.aspmx.l.google.com', priority: 10 },
+          { exchange: 'alt4.aspmx.l.google.com', priority: 10 },
+        ],
+        txt: ['v=spf1 redirect=_spf.google.com'],
+        dmarc: ['v=DMARC1; p=none; sp=quarantine; rua=mailto:dmarc@fixture-mail.example.test'],
+      },
+    }],
+  }, 'mailbox@fixture-mail.example.test');
+  const text = readableSummaryText(elements.publicDataResults);
+  assert.match(text, /Mail for this domain appears to be handled by Google Workspace \(5 mail servers listed\)/);
+  assert.match(text, /Sender rules \(SPF\) are published and redirects SPF evaluation to _spf\.google\.com \(Google Workspace sender-policy infrastructure\)/);
+  assert.match(text, /a target alone does not establish that it authorizes a particular message/);
+  assert.doesNotMatch(text, /Google Workspace is listed as an authorised sender/);
+  assert.match(text, /policy none for the domain, which asks receivers to monitor failures rather than quarantine or reject mail/);
+  assert.match(text, /subdomains use policy quarantine, which asks receivers to treat failing mail as suspicious/);
+  assert.doesNotMatch(text, /SPF: unavailable|DMARC: unavailable/);
+  assert.doesNotMatch(text, /dmarc@fixture-mail\.example\.test/);
+});
+
+test('email-domain DNS distinguishes absent TXT records from unavailable TXT lookups', async () => {
+  const empty = await lookup('email', {
+    type: 'email',
+    results: [{
+      source: 'Email Domain DNS', status: 'found',
+      data: { mx: [], txt: [], dmarc: [] },
+    }],
+  }, 'mailbox@empty-fixture.example.test');
+  const emptyText = readableSummaryText(empty.elements.publicDataResults);
+  assert.match(emptyText, /Sender rules \(SPF\) were not detected/);
+  assert.match(emptyText, /anti-spoofing policy \(DMARC\) was not detected/);
+  assert.doesNotMatch(emptyText, /unavailable/i);
+
+  const unavailable = await lookup('email', {
+    type: 'email',
+    results: [{
+      source: 'Email Domain DNS', status: 'unknown',
+      data: { mx: null, txt: null, dmarc: null },
+    }],
+  }, 'mailbox@unknown-fixture.example.test');
+  const unavailableText = readableSummaryText(unavailable.elements.publicDataResults);
+  assert.match(unavailableText, /Sender rules \(SPF\) are unavailable/);
+  assert.match(unavailableText, /anti-spoofing policy \(DMARC\) is unavailable/);
+  assert.doesNotMatch(unavailableText, /SPF\) were not detected|DMARC\) was not detected/);
+});
+
+test('email-domain DNS names a non-Google provider from MX and SPF targets', async () => {
+  const { elements } = await lookup('email', {
+    type: 'email',
+    results: [{
+      source: 'Email Domain DNS', status: 'found',
+      data: {
+        mx: [{ exchange: 'fixture-mail.protection.outlook.com', priority: 0 }],
+        txt: ['v=spf1 include:spf.protection.outlook.com -all'],
+        dmarc: [],
+      },
+    }],
+  }, 'mailbox@m365-fixture.example.test');
+  const text = readableSummaryText(elements.publicDataResults);
+  assert.match(text, /Microsoft 365/);
+  assert.match(text, /Sender rules \(SPF\) are published and includes SPF rules from spf\.protection\.outlook\.com \(Microsoft 365 sender-policy infrastructure\)/);
+
+  const deceptive = await lookup('email', {
+    type: 'email',
+    results: [{
+      source: 'Email Domain DNS', status: 'found',
+      data: {
+        mx: [{ exchange: 'mx.evilgoogle.example.test', priority: 10 }],
+        txt: ['v=spf1 -all'],
+        dmarc: [],
+      },
+    }],
+  }, 'mailbox@boundary-fixture.example.test');
+  assert.match(readableSummaryText(deceptive.elements.publicDataResults), /self-hosted or unknown provider/);
+  assert.doesNotMatch(readableSummaryText(deceptive.elements.publicDataResults), /Google/);
+});
+
+test('carrier, area, time-zone and allocation summaries use available runtime fields', async () => {
+  const phone = await lookup('phone', {
+    type: 'phone',
+    results: [
+      {
+        source: 'Original Carrier, Area, and Time Zone',
+        status: 'found',
+        data: {
+          originalCarrier: 'Fixture Telecom',
+          area: 'Example Region',
+          timeZones: ['Etc/UTC'],
+          fields: {
+            originalCarrier: { status: 'found', reason: 'Invented fixture match.' },
+            area: { status: 'found', reason: 'Invented fixture match.' },
+            timeZones: { status: 'found', reason: 'Invented fixture match.' },
+          },
+        },
+        provenance: {
+          originalCarrier: { name: 'Fixture carrier table', version: 'test-1', rowCount: 2 },
+          area: { name: 'Fixture area table', version: 'test-1', rowCount: 2 },
+          timeZones: { name: 'Fixture time-zone table', version: 'test-1', rowCount: 2 },
+        },
+      },
+      {
+        source: 'Original Carrier, Area, and Time Zone',
+        status: 'unknown',
+        data: {
+          originalCarrier: null,
+          area: null,
+          timeZones: ['Etc/UTC'],
+          fields: {
+            originalCarrier: { status: 'unknown', reason: 'No matching fixture row.' },
+            area: { status: 'unknown', reason: 'No matching fixture row.' },
+            timeZones: { status: 'found', reason: 'Fixture time-zone match.' },
+          },
+        },
+      },
+      {
+        source: 'Original Carrier, Area, and Time Zone',
+        status: 'not_wired',
+        data: {
+          originalCarrier: null,
+          area: null,
+          timeZones: [],
+          fields: {
+            originalCarrier: { status: 'not_wired', reason: 'Fixture source disabled.' },
+            area: { status: 'not_wired', reason: 'Fixture source disabled.' },
+            timeZones: { status: 'not_wired', reason: 'Fixture source disabled.' },
+          },
+        },
+      },
+      {
+        source: 'Number Allocation',
+        status: 'found',
+        meaning: 'A fixture number-block allocation was returned.',
+        data: {
+          allocationStatus: 'allocated',
+          holder: 'Fixture Telecom',
+          serviceType: 'mobile',
+          allocatedAt: '2026-01-02',
+          prefixLength: 7,
+          ocn: '00000',
+          rateCenter: 'Example Central',
+        },
+        provenance: { name: 'Fixture allocation table', version: 'test-1', rowCount: 3 },
+      },
+    ],
+  }, '+61412345678');
+  const text = readableSummaryText(phone.elements.publicDataResults);
+  const fullText = renderedText(phone.elements.publicDataResults);
+  assert.match(text, /Original carrier: Fixture Telecom; numbering area: Example Region; time zone\(s\): Etc\/UTC/);
+  assert.match(text, /Carrier describes original number allocation, not the current carrier/);
+  assert.match(fullText, /Provenance: \{"originalCarrier":/);
+  assert.match(text, /Original carrier: unknown; numbering area: unknown; time zone\(s\): Etc\/UTC/);
+  assert.match(text, /Original carrier: not available \(not wired\); numbering area: not available \(not wired\)/);
+  assert.match(fullText, /Number Allocation — Found/);
+  assert.match(text, /number block is listed as allocated \(listed holder: Fixture Telecom; service type: mobile; allocation date: 2026-01-02; matched prefix length: 7 digits; OCN: 00000; rate center: Example Central\)/);
+  assert.match(fullText, /Provenance: \{"name":"Fixture allocation table"/);
 });
 
 test('selecting Domain routes through the shared form and shows the shared domain result panel', async () => {
