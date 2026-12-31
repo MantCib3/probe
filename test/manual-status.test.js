@@ -7,6 +7,7 @@ const { normalizeResult } = require('../lib/classifier');
 const { presentResult } = require('../lib/evidence-grade');
 const { probeWithDeadline } = require('../lib/probe-engine');
 const { buildPartnerEnvelope } = require('../lib/partner-verdict');
+const { probeFailureResult } = require('../lib/routes/scan');
 const netGuard = require('../lib/net-guard');
 
 test('manual-only source stays distinct while automatic fixture verdicts are preserved', async t => {
@@ -27,12 +28,13 @@ test('manual-only source stays distinct while automatic fixture verdicts are pre
   t.after(() => netGuard.setTestHostAllowlist([]));
   const baseUrl = `http://127.0.0.1:${upstream.address().port}`;
   const manual = await probeWithDeadline({
-    name: 'Manual fixture', category: 'test', undetectable: true,
+    name: 'Manual fixture', category: 'test', undetectable: true, requiresAuth: true,
     url: `${baseUrl}/profile/{}`, checkUrl: `${baseUrl}/profile/{}`,
-  }, 'alice').promise;
+  }, 'not a valid handle').promise;
   assert.equal(manual.status, 'manual');
   assert.equal(manual.statusCode, 0);
   assert.deepEqual(manual.reasonCodes, ['manual_check_required']);
+  assert.equal(manual.url, `${baseUrl}/profile/not%20a%20valid%20handle`);
   assert.equal(requests, 0, 'manual-only sources must not be probed');
 
   const projected = presentResult(normalizeResult(manual));
@@ -44,6 +46,21 @@ test('manual-only source stays distinct while automatic fixture verdicts are pre
   assert.equal(partner.results[0].state, 'manual');
   assert.equal(partner.counts.manual, 1);
   assert.equal(partner.counts.unknown, 0);
+
+  const manualLichess = await probeWithDeadline({
+    name: 'Lichess', category: 'test', undetectable: true,
+    url: 'https://lichess.org/@/{}', checkUrl: 'https://lichess.org/api/user/{}',
+  }, 'alice').promise;
+  assert.equal(manualLichess.status, 'manual', 'manual-only sources bypass limiter fallback statuses');
+
+  assert.equal(probeFailureResult({
+    name: 'Manual fixture', category: 'test', undetectable: true, url: `${baseUrl}/profile/{}`,
+  }, 'alice').status, 'manual');
+  const automaticFailure = probeFailureResult({
+    name: 'Automatic fixture', category: 'test', url: `${baseUrl}/profile/{}`,
+  }, 'alice');
+  assert.equal(automaticFailure.status, 'unknown');
+  assert.deepEqual(automaticFailure.reasonCodes, ['probe_rejected']);
 
   const automatic = { name: 'Automatic fixture', category: 'test', url: `${baseUrl}/profile/{}` };
   const found = await probeWithDeadline(automatic, 'alice').promise;
