@@ -4743,11 +4743,97 @@ function bindPublicDataForm(prefix, fixedType = null, surface = 'publicData') {
   });
 }
 
+function initEmailRegistration() {
+  const section = $('emailRegistration');
+  const type = $('publicDataType');
+  const input = $('publicDataValue');
+  const show = $('emailRegistrationShow');
+  const lead = $('emailRegistrationLead');
+  const variant = $('emailRegistrationVariant');
+  const useVariant = $('emailRegistrationUseVariant');
+  const status = $('emailRegistrationStatus');
+  const results = $('emailRegistrationResults');
+  if (!section || !type || !input || !show || !lead || !variant || !useVariant || !status || !results) return;
+  let stream = null;
+  let canonical = '';
+  const update = () => {
+    section.hidden = type.value !== 'email';
+    const parts = input.value.trim().split('@');
+    const local = parts.length === 2 ? parts[0] : '';
+    lead.hidden = !/^[A-Za-z0-9._-]{1,50}$/.test(local);
+    canonical = '';
+    if (parts.length === 2 && /^(gmail\.com|googlemail\.com)$/i.test(parts[1])) {
+      const base = local.split('+')[0].replace(/\./g, '').toLowerCase();
+      if (base && /^[a-z0-9]+$/.test(base)) canonical = `${base}@gmail.com`;
+    }
+    if (canonical && canonical !== input.value.trim().toLowerCase()) {
+      variant.textContent = `Gmail ignores dots and plus tags for delivery. A possible delivery equivalent is ${canonical}. Other services may treat addresses differently.`;
+      useVariant.hidden = false;
+    } else {
+      variant.textContent = '';
+      useVariant.hidden = true;
+    }
+  };
+  type.addEventListener('change', () => {
+    stream?.close();
+    stream = null;
+    status.textContent = '';
+    results.replaceChildren();
+    update();
+  });
+  input.addEventListener('input', update);
+  $('publicDataForm')?.addEventListener('reset', () => setTimeout(update, 0));
+  lead.addEventListener('click', () => {
+    const local = input.value.trim().split('@')[0];
+    probePivotHandle(local);
+  });
+  useVariant.addEventListener('click', () => {
+    if (!canonical) return;
+    input.value = canonical;
+    const consent = $('publicDataEmailConsent');
+    const pgpConsent = $('publicDataPgpConsent');
+    if (consent) consent.checked = false;
+    if (pgpConsent) pgpConsent.checked = false;
+    update();
+    status.textContent = 'Variant selected. Confirm the disclosure and submit a separate lookup to search it.';
+  });
+  show.addEventListener('click', () => {
+    stream?.close();
+    results.replaceChildren();
+    status.textContent = 'Loading service coverage…';
+    const source = new EventSource('/api/email-registration');
+    stream = source;
+    source.onmessage = event => {
+      let item;
+      try { item = JSON.parse(event.data); } catch (_) { return; }
+      if (item.type === 'coverage') {
+        status.textContent = `${item.registered} registered; ${item.enabled} enabled; ${item.verified} verified; ${item.attempted} attempted; ${item.completed} completed; ${item.blocked} blocked; ${item.notWired} not wired.`;
+      } else if (item.type === 'module') {
+        const card = document.createElement('article');
+        card.className = 'public-data-card';
+        publicDataLine(card, `${item.service} could not be checked — no verified silent method is wired.`, 'p', 'public-data-meaning');
+        publicDataLine(card, 'Not checked; method not selected; silence untested.', 'p', 'public-data-provenance');
+        results.appendChild(card);
+      } else if (item.type === 'done') {
+        source.close();
+        if (stream === source) stream = null;
+      }
+    };
+    source.onerror = () => {
+      source.close();
+      if (stream === source) stream = null;
+      status.textContent += ' Coverage stream interrupted; displayed cards are preserved.';
+    };
+  });
+  update();
+}
+
 function initPublicDataLookup() {
   const section = $('publicDataSection');
   if (!section) return;
   section.hidden = true;
   bindPublicDataForm('publicData');
+  initEmailRegistration();
   fetch('/api/public-config', { cache: 'no-store', signal: AbortSignal.timeout(2500) })
     .then(response => response.ok ? response.json() : null)
     .then(config => {

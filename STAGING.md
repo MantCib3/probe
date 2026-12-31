@@ -837,3 +837,24 @@ absence candidate becomes Not found only after all four controls separate.
 Even a separated pair remains manual pending evidence and independent review;
 there is no promotion executor. Report actual completed sources as **n/8**,
 including holds and missing controls, rather than claiming Tier 1 completeness.
+
+## Email registration coverage
+
+The staging-only registration coverage registry currently lists 33 services,
+with **0 enabled, 0 verified and 33 not wired**. It does not check an address.
+Existing email, GitHub, OpenPGP and browser-hashed Gravatar lookups remain
+separate; their results do not prove registration on other services.
+
+For each registry entry, the canary design is currently untested: first select
+and review a permitted candidate method without completing signup, logging in,
+requesting a reset or sending a login code. With operator-controlled mailboxes,
+independently establish a known registered address and an unused control, then
+observe both mailboxes for alerts before, during and after a bounded check.
+Repeat the paired checks and record the method, time window, response
+classification and whether any messages arrived without retaining addresses or
+message contents. Include a no-request baseline and allow for delayed mail.
+Mailbox observation alone cannot prove that no alert was sent or that the
+method will remain silent; review service behavior and terms independently.
+Any alert, unverified silence, ambiguous response, rate limit or block holds the
+module disabled. No candidate method has completed this process for any of the
+33 entries. Do not treat synthetic fixtures as live verification.

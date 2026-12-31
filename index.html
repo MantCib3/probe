@@ -226,6 +226,16 @@
       <div id="publicDataTurnstile" class="public-data-turnstile"></div>
       <p id="publicDataStatus" class="public-data-status" role="status" aria-live="polite"></p>
       <div id="publicDataResults" class="public-data-results" aria-live="polite"></div>
+      <section id="emailRegistration" hidden aria-labelledby="emailRegistrationHeading">
+        <h3 id="emailRegistrationHeading">Email registration coverage</h3>
+        <p>No registration checks are enabled yet. A missing check does not mean an account is absent. Showing coverage does not send the email address.</p>
+        <button type="button" class="btn" id="emailRegistrationShow">Show service coverage</button>
+        <button type="button" class="btn" id="emailRegistrationLead" hidden>Scan the email's local part as a username lead</button>
+        <p id="emailRegistrationVariant"></p>
+        <button type="button" class="btn" id="emailRegistrationUseVariant" hidden>Use this Gmail variant for a separate lookup</button>
+        <p id="emailRegistrationStatus" role="status" aria-live="polite"></p>
+        <div id="emailRegistrationResults" class="public-data-results" aria-live="polite"></div>
+      </section>
       <details id="publicDataRaw" class="public-data-raw" hidden>
         <summary>View raw domain JSON</summary>
         <pre id="publicDataRawJson"></pre>
@@ -617,6 +627,6 @@
     </div>
   </div>
 
-  <script src="script.min.js?v=84" defer></script>
+  <script src="script.min.js?v=85" defer></script>
 </body>
 </html>
