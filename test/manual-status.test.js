@@ -1,0 +1,54 @@
+'use strict';
+
+const assert = require('node:assert/strict');
+const http = require('node:http');
+const { test } = require('node:test');
+const { normalizeResult } = require('../lib/classifier');
+const { presentResult } = require('../lib/evidence-grade');
+const { probeWithDeadline } = require('../lib/probe-engine');
+const { buildPartnerEnvelope } = require('../lib/partner-verdict');
+const netGuard = require('../lib/net-guard');
+
+test('manual-only source stays distinct while automatic fixture verdicts are preserved', async t => {
+  let requests = 0;
+  const upstream = http.createServer((req, res) => {
+    requests++;
+    if (req.url === '/missing/alice') {
+      res.writeHead(404);
+      return res.end();
+    }
+    res.writeHead(200, { 'Content-Type': 'text/html' });
+    res.end('<html><body>Profile for alice</body></html>');
+  });
+  await new Promise(resolve => upstream.listen(0, '127.0.0.1', resolve));
+  t.after(() => new Promise(resolve => upstream.close(resolve)));
+
+  netGuard.setTestHostAllowlist(['127.0.0.1']);
+  t.after(() => netGuard.setTestHostAllowlist([]));
+  const baseUrl = `http://127.0.0.1:${upstream.address().port}`;
+  const manual = await probeWithDeadline({
+    name: 'Manual fixture', category: 'test', undetectable: true,
+    url: `${baseUrl}/profile/{}`, checkUrl: `${baseUrl}/profile/{}`,
+  }, 'alice').promise;
+  assert.equal(manual.status, 'manual');
+  assert.equal(manual.statusCode, 0);
+  assert.deepEqual(manual.reasonCodes, ['manual_check_required']);
+  assert.equal(requests, 0, 'manual-only sources must not be probed');
+
+  const projected = presentResult(normalizeResult(manual));
+  assert.equal(projected.status, 'manual');
+  assert.equal(projected.evidenceStrengthBucket, 'none');
+  assert.match(projected.evidenceStrengthReason, /check it manually/);
+  const partner = buildPartnerEnvelope({ results: [projected] });
+  assert.equal(partner.results[0].verdict, 'manual');
+  assert.equal(partner.results[0].state, 'manual');
+  assert.equal(partner.counts.manual, 1);
+  assert.equal(partner.counts.unknown, 0);
+
+  const automatic = { name: 'Automatic fixture', category: 'test', url: `${baseUrl}/profile/{}` };
+  const found = await probeWithDeadline(automatic, 'alice').promise;
+  const missing = await probeWithDeadline({ ...automatic, url: `${baseUrl}/missing/{}` }, 'alice').promise;
+  assert.equal(found.status, 'found');
+  assert.equal(missing.status, 'not_found');
+  assert.equal(requests, 2, 'automatic sources still use their normal probe path');
+});
