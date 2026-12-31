@@ -275,7 +275,8 @@ Run `node --test test/staging-probe.test.js` for harness regressions.
 ### Public auxiliary endpoints
 
 The public phone data panel can additionally consult Google libphonenumber
-prefix datasets. It is enabled automatically by `PROBE_STAGING=1`, or
+prefix datasets. It is enabled automatically for a verified staging deployment
+(`PROBE_STAGING=1` with a matching staging service identity in production), or
 explicitly by `PROBE_GOOGLE_PHONE_ENABLED=1`. Only calling codes **+1 and +61**
 are currently allowlisted; other codes report not wired. No phone number is
 sent upstream: the server fetches fixed, commit-pinned English carrier and

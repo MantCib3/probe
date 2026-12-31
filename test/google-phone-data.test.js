@@ -13,6 +13,9 @@ const fixtures = {
 
 function enable() {
   process.env.PROBE_STAGING = '1';
+  process.env.NODE_ENV = 'test';
+  delete process.env.RENDER_SERVICE_NAME;
+  delete process.env.PROBE_SERVICE_NAME;
   delete process.env.PROBE_GOOGLE_PHONE_ENABLED;
 }
 
@@ -25,9 +28,18 @@ test('gating and allowlist prevent requests, including outside staging', async (
     process.env.PROBE_STAGING = '0';
     assert.equal(service.lookup(phone).status, 'not_wired');
     assert.equal(service.lookup({ e164: '+999123456789', countryCallingCode: '+999' }).status, 'not_wired');
+    process.env.PROBE_STAGING = '1';
+    process.env.NODE_ENV = 'production';
+    delete process.env.PROBE_DEV;
+    assert.equal(service.lookup(phone).status, 'not_wired');
+    process.env.PROBE_SERVICE_NAME = 'production';
+    assert.equal(service.lookup(phone).status, 'not_wired');
     await new Promise(resolve => setImmediate(resolve));
     assert.equal(requests, 0);
     process.env.PROBE_GOOGLE_PHONE_ENABLED = '1';
+    assert.equal(service.lookup(phone).status, 'unknown');
+    delete process.env.PROBE_GOOGLE_PHONE_ENABLED;
+    process.env.PROBE_SERVICE_NAME = 'probe-staging';
     assert.equal(service.lookup(phone).status, 'unknown');
   } finally { process.env = saved; }
 });
