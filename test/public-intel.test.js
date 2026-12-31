@@ -127,11 +127,13 @@ test('email search verifies exact public profile emails and never treats omissio
 
 test('phone output is format and prefix evidence, not proof of assignment', async () => {
   const results = await lookupPublicData('phone', '+12025550123');
-  assert.deepEqual(results.map(item => item.status), ['unknown', 'unknown', 'unknown']);
-  assert.match(results[0].source, /local parsing/);
-  assert.match(results[0].reason, /Parsed locally by the staging service/);
-  assert.deepEqual(results[0].data, { digits: 11, international: true });
-  assert.equal((await lookupPublicData('phone', '+999123456789'))[1].status, 'unknown');
+  assert.deepEqual(results.map(item => item.status), ['found', 'not_wired', 'not_wired']);
+  assert.match(results[0].source, /Phone Number Details/);
+  assert.match(results[0].reason, /parsed locally using libphonenumber-js\/max/i);
+  assert.equal(results[0].data.digits, 11);
+  assert.equal(results[0].data.e164, '+12025550123');
+  assert.equal(results[1].data.meaning.includes('not wired yet'), true);
+  await assert.rejects(lookupPublicData('phone', '+999123456789'));
 });
 
 test('POST is staging-only, validates input and Turnstile, and rejects query identifiers', async t => {
@@ -152,8 +154,21 @@ test('valid POST returns no-store public results', async t => {
   assert.equal(res.statusCode, 200);
   assert.equal(res.headers['Cache-Control'], 'no-store');
   assert.equal(res.body.type, 'phone');
-  assert.equal(res.body.results[0].source, 'Phone Structure (local parsing)');
+  assert.equal(res.body.results[0].source, 'Phone Number Details');
   assert.match(res.body.observedAt, /^\d{4}-\d\d-\d\dT/);
+});
+
+test('phone POST accepts only supported selector countries and rejects impossible lengths', async t => {
+  stubTurnstile(t);
+  assert.equal((await request('/api/phone-check', {
+    value: '0412 345 678', country: 'AU', cfToken: 'token',
+  }, 'phone-country-valid')).statusCode, 200);
+  assert.equal((await request('/api/phone-check', {
+    value: '0412 345 678', country: 'XX', cfToken: 'token',
+  }, 'phone-country-invalid')).statusCode, 400);
+  assert.equal((await request('/api/phone-check', {
+    value: '123', country: 'AU', cfToken: 'token',
+  }, 'phone-length-invalid')).statusCode, 400);
 });
 
 test('disconnect retains the reservation until bounded upstream work settles', async t => {
