@@ -194,7 +194,7 @@
   <section id="publicDataSection" class="public-data-section" hidden aria-labelledby="publicDataHeading">
     <div class="container">
       <h2 class="section-heading sm" id="publicDataHeading">Public data lookup</h2>
-      <p class="section-intro">Staging-only, limited lookups across public sources. Results are source-specific clues, not identity matches. Domain lookups may send the domain to DNS resolvers (queries may be visible to resolvers and authoritative nameservers), crt.sh, Verisign RDAP for .com/.net, and Internet Archive; they do not contact the target website. Email lookups send the address to this staging service and GitHub's public user search for exact public-email matches. No breach data or email deliverability checks are performed. Request limits apply.</p>
+      <p class="section-intro">Staging-only, limited lookups across public sources. Results are source-specific clues, not identity matches. Domain lookups query DNS and fixed public registration, certificate, and archive services; they do not fetch the submitted domain or contact its website. Email lookups use DNS and public GitHub search; the optional OpenPGP lookup runs only with separate consent. Phone format checks use local numbering metadata; allocation and carrier sources may be unavailable. No form probes, messaging checks, or breach data are used. Request limits apply.</p>
       <form id="publicDataForm" class="public-data-form">
         <label for="publicDataType">Lookup type</label>
         <select id="publicDataType" name="type">
@@ -204,13 +204,24 @@
         </select>
         <label for="publicDataValue">Value</label>
         <input id="publicDataValue" name="value" type="text" maxlength="254" autocomplete="off" spellcheck="false">
+        <div id="publicPhoneControls" class="public-phone-controls" hidden>
+          <label for="publicPhoneCountry">Country or numbering plan</label>
+          <select id="publicPhoneCountry"></select>
+          <p id="publicPhoneHint" class="public-data-privacy">Type the number as written at home; the country calling code is added locally.</p>
+          <p id="publicPhonePreview" class="public-data-meaning" aria-live="polite">Enter a number to preview what will be checked.</p>
+          <p id="publicPhoneError" class="public-data-error" role="alert" hidden></p>
+        </div>
         <button type="submit" class="btn btn-primary" id="publicDataSubmit">Look up public data</button>
         <button type="reset" class="btn" id="publicDataClear">Clear</button>
       </form>
-      <p class="public-data-privacy">For email lookups, the staging service receives the entered address and sends the raw email to GitHub's public user-search API; DNS checks receive only the email domain. Phone lookups send the number to the staging service, which parses it locally without querying an external phone-data provider; format, assignment, and carrier are not verified. The security check is separate. The separate Gravatar check below hashes its email in this browser and sends only the hash; the raw email is never sent to the Gravatar endpoint.</p>
+      <p class="public-data-privacy">For email lookups, this staging service receives the address and sends it only to explicitly named public sources; DNS checks receive only the email domain. Phone lookups send the normalized number and selected country to this service; format parsing is local and allocation is shown only when a fresh enabled data table is available. The country choice is an assumption when a calling code is shared. The separate Gravatar check below hashes its email in this browser and sends only the hash; the raw email is never sent to the Gravatar endpoint.</p>
       <label id="publicDataEmailConsentRow" class="public-data-consent" hidden>
         <input type="checkbox" id="publicDataEmailConsent">
         I understand the staging service receives this email and sends its raw address to GitHub's public user-search API; DNS checks receive only its domain. This is separate from the browser-local Gravatar hash check.
+      </label>
+      <label id="publicDataPgpConsentRow" class="public-data-consent" hidden>
+        <input type="checkbox" id="publicDataPgpConsent">
+        Also check keys.openpgp.org for a verified public key for this exact email address (optional).
       </label>
       <div id="publicDataTurnstile" class="public-data-turnstile"></div>
       <p id="publicDataStatus" class="public-data-status" role="status" aria-live="polite"></p>
@@ -219,23 +230,6 @@
         <summary>View raw domain JSON</summary>
         <pre id="publicDataRawJson"></pre>
       </details>
-      <div class="public-data-domain" aria-labelledby="domainLookupHeading">
-        <h3 id="domainLookupHeading">Domain lookup</h3>
-        <p id="domainLookupDisclosure" class="public-data-privacy">Staging-only: sends the domain to this service, DNS resolvers (queries may be visible to resolvers and authoritative nameservers), crt.sh, Verisign RDAP for .com/.net, and Internet Archive; does not contact the target website. Unavailable sources are not negative findings. Request limits and a separate security check apply.</p>
-        <form id="domainLookupForm" class="public-data-form" aria-labelledby="domainLookupHeading" aria-describedby="domainLookupDisclosure">
-          <label for="domainLookupValue">Domain</label>
-          <input id="domainLookupValue" name="value" type="text" placeholder="example.com" maxlength="253" autocomplete="off" spellcheck="false" required>
-          <button type="submit" class="btn btn-primary" id="domainLookupSubmit">Check domain</button>
-          <button type="reset" class="btn">Clear</button>
-        </form>
-        <div id="domainLookupTurnstile" class="public-data-turnstile"></div>
-        <p id="domainLookupStatus" class="public-data-status" role="status" aria-live="polite"></p>
-        <div id="domainLookupResults" class="public-data-results" aria-live="polite"></div>
-        <details id="domainLookupRaw" class="public-data-raw" hidden>
-          <summary>View raw domain JSON</summary>
-          <pre id="domainLookupRawJson"></pre>
-        </details>
-      </div>
       <div class="public-data-gravatar">
         <h3>Gravatar profile (browser-local hash)</h3>
         <form id="gravatarForm" class="public-data-form">
@@ -622,6 +616,6 @@
     </div>
   </div>
 
-  <script src="script.min.js?v=82" defer></script>
+  <script src="script.min.js?v=84" defer></script>
 </body>
 </html>
