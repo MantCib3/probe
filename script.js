@@ -6371,7 +6371,7 @@ function exportJson() {
     generatedAt: new Date().toISOString(),
     totals: {
       processed: results.length,
-      checked: results.filter(r => r.status !== 'manual' && r.status !== 'skipped').length,
+      checked: results.filter(r => !['manual', 'skipped', 'auth_required'].includes(r.status)).length,
       automatic: results.filter(r => r.status !== 'manual').length,
       manual: results.filter(r => r.status === 'manual').length,
       found: results.filter(r => r.status === 'found').length,
