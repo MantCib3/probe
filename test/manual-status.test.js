@@ -35,6 +35,7 @@ test('manual-only source stays distinct while automatic fixture verdicts are pre
   assert.equal(manual.statusCode, 0);
   assert.deepEqual(manual.reasonCodes, ['manual_check_required']);
   assert.equal(manual.url, `${baseUrl}/profile/not%20a%20valid%20handle`);
+  assert.equal(manual.detectionMethod, null);
   assert.equal(requests, 0, 'manual-only sources must not be probed');
   const manualPlan = planUsernameScan([{
     name: 'Manual fixture', category: 'test', undetectable: true, url: `${baseUrl}/profile/{}`,
@@ -42,13 +43,18 @@ test('manual-only source stays distinct while automatic fixture verdicts are pre
   assert.equal(manualPlan.queue.length, 1, 'manual-only sources bypass username preflight');
   assert.equal(manualPlan.skipped.length, 0);
 
-  const projected = presentResult(normalizeResult(manual));
+  const normalizedManual = normalizeResult(manual, { observedAt: '2026-01-01T00:00:00Z' });
+  assert.equal(normalizedManual.evidence.method, null);
+  assert.equal(normalizedManual.evidence.checkedAt, undefined);
+  assert.equal(normalizedManual.provenance.observedAt, null);
+  const projected = presentResult(normalizedManual);
   assert.equal(projected.status, 'manual');
   assert.equal(projected.evidenceStrengthBucket, 'none');
   assert.match(projected.evidenceStrengthReason, /check it manually/);
-  const partner = buildPartnerEnvelope({ results: [projected] });
+  const partner = buildPartnerEnvelope({ checkedAt: '2026-01-01T00:00:00Z', results: [projected] });
   assert.equal(partner.results[0].verdict, 'manual');
   assert.equal(partner.results[0].state, 'manual');
+  assert.equal(partner.results[0].checkedAt, null);
   assert.equal(partner.counts.manual, 1);
   assert.equal(partner.counts.unknown, 0);
 
@@ -72,5 +78,8 @@ test('manual-only source stays distinct while automatic fixture verdicts are pre
   const missing = await probeWithDeadline({ ...automatic, url: `${baseUrl}/missing/{}` }, 'alice').promise;
   assert.equal(found.status, 'found');
   assert.equal(missing.status, 'not_found');
+  assert.equal(found.detectionMethod, 'http');
+  assert.equal(found.evidence.method, 'http');
+  assert.ok(found.evidence.checkedAt);
   assert.equal(requests, 2, 'automatic sources still use their normal probe path');
 });
