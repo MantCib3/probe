@@ -1952,7 +1952,7 @@ function renderArchiveClues() {
         <p>${escHtml(pin.name || 'Saved item')} · ${escHtml(p.label)}</p><p>${escHtml(displayCoverage(p.coverage))} · ${escHtml(plainEpistemicState(clue.epistemicState))} · lookup observed: ${escHtml(provenance.observedAt || 'unknown')}</p>
         <p>Index origin: ${escHtml(sourceUrl || 'unavailable')}</p><p>${escHtml(historicalPinState(pin))} ${HISTORICAL_LIVE_STATE}</p>
         ${p.excerpt ? `<blockquote>${escHtml(p.excerpt)}</blockquote>` : ''}
-        <a href="${escHtml(p.url)}" target="_blank" rel="noopener noreferrer">Public page found by search engine (indexed result)</a>
+        <a href="${escHtml(p.url)}" target="_blank" rel="noopener noreferrer">${escHtml(p.url)}</a>
         ${sourceUrl ? ` · <a href="${escHtml(sourceUrl)}" target="_blank" rel="noopener noreferrer">Search that found this (index query provenance)</a>` : ''}</article>`;
     }).join('')}`;
 }
@@ -2032,17 +2032,20 @@ async function lookupIndexedTraces() {
   } finally { button.disabled = false; }
 }
 
+let indexedSearchConfigured = null;
+
 function indexedPinTarget(pin) {
   if (!pin || pin.status !== 'found' || ['excluded', 'rejected'].includes(pin.analystDisposition) ||
       typeof pin.username !== 'string') return null;
   const sourceId = pin.sourceId || pin.name;
   const spec = sourceId === 'X (Twitter)' ? { site: 'x.com', host: 'x.com', re: /^[A-Za-z0-9_]{1,15}$/ }
-    : sourceId === 'Instagram' ? { site: 'instagram.com', host: 'www.instagram.com', re: /^[A-Za-z0-9._]{1,30}$/ } : null;
+    : sourceId === 'Instagram' ? { site: 'instagram.com', host: 'instagram.com', re: /^[A-Za-z0-9._]{1,30}$/ } : null;
   if (!spec || !spec.re.test(pin.username)) return null;
   try {
     const url = new URL(pin.url);
-    if (url.protocol !== 'https:' || url.hostname !== spec.host || url.username || url.password || url.port ||
-        url.search || url.hash || ![`/${pin.username}`.toLowerCase(), `/${pin.username}/`.toLowerCase()].includes(url.pathname.toLowerCase())) return null;
+    if (url.protocol !== 'https:' || ![spec.host, `www.${spec.host}`].includes(url.hostname) || url.username || url.password || url.port ||
+        /[?#]/.test(pin.url) || ![`/${pin.username}`.toLowerCase(), `/${pin.username}/`.toLowerCase()].includes(url.pathname.toLowerCase())) return null;
+    url.hostname = sourceId === 'Instagram' ? 'www.instagram.com' : 'x.com';
     return { target: pin.username, sourceId, profileUrl: url.href, site: spec.site, pinStatus: 'found' };
   } catch (_) { return null; }
 }
@@ -2068,6 +2071,7 @@ async function lookupSelectedIndexedTraces() {
   }
   button.disabled = true;
   status.textContent = 'Complete the security check for one permitted indexed search API request.';
+  let search = null;
   try {
     const cfToken = await acquireTurnstileToken('aux', 'turnstileContainerAux');
     if (!cfToken || !pinnedItems.includes(pin) || JSON.stringify(indexedPinTarget(pin)) !== JSON.stringify(target)) {
@@ -2077,6 +2081,7 @@ async function lookupSelectedIndexedTraces() {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ ...target, cfToken }), signal: AbortSignal.timeout(15000), cache: 'no-store' });
     const data = await response.json();
+    search = data.search;
     if (!response.ok || !data.ok) throw new Error(data.error || 'Indexed lookup unavailable.');
     if (data.site !== target.site || !Array.isArray(data.clues)) throw new Error('Indexed lookup unavailable.');
     if (!pinnedItems.includes(pin) || JSON.stringify(indexedPinTarget(pin)) !== JSON.stringify(target)) return;
@@ -2084,10 +2089,12 @@ async function lookupSelectedIndexedTraces() {
       ? sanitiseTraceClues((pin.traceClues || []).concat(data.clues)) : [];
     pin.indexedHandle = target.target;
     await pinStore.putPin(pin);
-    status.textContent = `${data.clues.length} index-only clues returned; incomplete, denominator unknown. These are not first-party activity or proof of authorship.`;
+    const counts = search ? ` ${search.engine || 'Search'} requests: attempted ${search.attempted}, completed ${search.completed}, failed ${search.failed}.` : '';
+    status.textContent = `${data.clues.length} index-only clues returned; incomplete, activity denominator unknown.${counts} These are not first-party activity or proof of authorship.`;
     renderArchiveClues();
   } catch (error) {
-    status.textContent = `${error.message || 'Indexed lookup unavailable.'} Unavailable does not mean no activity.`;
+    const counts = search ? ` Requests: attempted ${search.attempted}, completed ${search.completed}, failed ${search.failed}.` : '';
+    status.textContent = `${error.message || 'Indexed lookup unavailable.'}${counts} Unavailable does not mean no activity.`;
   } finally { button.disabled = false; }
 }
 
@@ -2136,7 +2143,15 @@ function isPinnedDiscourseProfile(pin) {
     if ((pin.sourceId || pin.name) === 'Hacker News') {
       return parsed.href === `https://news.ycombinator.com/user?id=${encodeURIComponent(pin.username)}`;
     }
+    if ((pin.sourceId || pin.name) === 'StackOverflow') {
+      if (parsed.href === `https://api.stackexchange.com/2.3/users?order=desc&sort=name&inname=${encodeURIComponent(pin.username)}&site=stackoverflow`) return true;
+    }
     if (parsed.search || parsed.hash) return false;
+    if (['Stack Overflow', 'StackOverflow'].includes(pin.sourceId || pin.name)) {
+      return parsed.origin === 'https://stackoverflow.com' && !parsed.username && !parsed.password &&
+        (parsed.pathname === `/users/${encodeURIComponent(pin.username)}` ||
+          /^\/users\/[1-9]\d*(?:\/[A-Za-z0-9_-]+)?\/?$/.test(parsed.pathname));
+    }
     if ((pin.sourceId || pin.name) === 'GitHub') {
       return parsed.origin === 'https://github.com' &&
         parsed.pathname === `/${encodeURIComponent(pin.username)}`;
@@ -2175,6 +2190,8 @@ function renderDiscourseActivity() {
   const denominator = activity.coverage.total === null
     ? `${activity.coverage.returned} returned items; total unknown (denominator unknown)`
     : `${activity.coverage.returned} returned items; site-reported total (endpoint total) ${activity.coverage.total}`;
+  const stackCoverage = ['Stack Overflow', 'StackOverflow'].includes(activity.sourceId)
+    ? ` · users attempted ${activity.coverage.usersAttempted ?? 'unknown'}, matched ${activity.coverage.usersMatched ?? 'unknown'} · items scanned ${activity.coverage.scanned ?? 'unknown'}, shown ${activity.coverage.shown ?? 'unknown'}, truncated ${activity.coverage.truncated === true ? 'yes' : activity.coverage.truncated === false ? 'no' : 'unknown'} · keyless API quota remaining ${activity.quota?.remaining ?? 'unknown'}, state ${activity.quota?.state || 'unknown'}${activity.quota?.backoffUntil ? ` until ${activity.quota.backoffUntil}` : ''}` : '';
   const originNotice = historicalOriginNotice(activity.items.map(item => item.clue?.provenance?.sourceUrl));
   const acquisition = {
     'first-party': 'From the site itself (first-party)', indexed: 'Found through a search index (indexed)',
@@ -2185,7 +2202,7 @@ function renderDiscourseActivity() {
     pull_request: 'Pull request', issue_comment: 'Comment', review: 'Code review',
     review_comment: 'Code review comment', commit_comment: 'Commit comment',
   };
-  list.innerHTML = `<p class="np-analyst-note">Recent public posts only, never all · ${escHtml(denominator)} · lookup observed ${escHtml(formatObservedAt(activity.observedAt))}</p>
+  list.innerHTML = `<p class="np-analyst-note">Recent public posts only, never all · ${escHtml(denominator + stackCoverage)} · lookup observed ${escHtml(formatObservedAt(activity.observedAt))}</p>
     ${activity.items.length ? `<p class="np-analyst-note">Supporting clues only (Tier B). They do not affect any verdict. ${escHtml(historicalPinState(pin))} ${HISTORICAL_LIVE_STATE}</p>` : ''}
     ${originNotice ? `<p class="np-analyst-note">${escHtml(originNotice)}</p>` : ''}
     ${activity.items.length ? activity.items.map(item => {
@@ -2194,7 +2211,7 @@ function renderDiscourseActivity() {
       const clueProvenance = historicalProvenance(item.clue?.provenance);
       const heading = item.context || item.excerpt || 'Public post';
       return `<article class="np-activity-item">
-        <div class="np-activity-meta"><span>${escHtml(typeLabels[item.type] || 'Public post')}</span><time>Post date: ${escHtml(formatObservedAt(item.timestamp) || 'unknown')}</time></div>
+        <div class="np-activity-meta"><span>${escHtml(typeLabels[item.type] || 'Public post')}</span><time>Post date: ${escHtml(formatObservedAt(item.timestamp) || 'unknown')}</time>${Number.isSafeInteger(item.score) ? `<span>Public score: ${escHtml(item.score)}</span>` : ''}</div>
         ${href !== '#' ? `<a class="np-activity-title" href="${escHtml(href)}" target="_blank" rel="noopener noreferrer">${escHtml(heading)}</a>` : `<span class="np-activity-title">${escHtml(heading)}</span>`}
         ${item.context && item.excerpt ? `<p>${escHtml(item.excerpt)}</p>` : ''}
         <details><summary>Source</summary><p>${escHtml(acquisition[item.acquisitionClass] || item.acquisitionClass)} · ${escHtml(provenance.source || 'source unknown')} · ${escHtml(plainEpistemicState(provenance.epistemicState || 'unknown'))} · lookup observed: ${escHtml(formatObservedAt(provenance.observedAt) || 'unknown')} · origin: ${escHtml(clueProvenance.sourceUrl || 'unavailable')}</p></details>
@@ -2211,6 +2228,10 @@ async function loadDiscourseActivityConfig() {
     });
     const config = response.ok ? await response.json() : null;
     section.hidden = config?.authoredActivityEnabled !== true;
+    indexedSearchConfigured = typeof config?.indexedSearchConfigured === 'boolean' ? config.indexedSearchConfigured : null;
+    if ($('npSelectedIndexedStatus') && indexedSearchConfigured === false) {
+      $('npSelectedIndexedStatus').textContent = 'Indexed comments unavailable because the search backend is not configured. This does not mean there is no activity.';
+    }
   } catch (_) {
     section.hidden = true;
   }
@@ -2235,6 +2256,10 @@ async function fetchPinnedDiscourseActivity() {
       body: JSON.stringify({ sourceId: pin.sourceId || pin.name, username: pin.username, profileUrl: pin.url, cfToken }),
     });
     const data = await readApiResponse(response);
+    if (response.ok && data?.status === 'unknown') {
+      status.textContent = 'Unknown: the account or public activity could not be uniquely verified or is unavailable. Users attempted: unknown; users matched: unknown; items scanned: unknown. This does not mean there is no activity.';
+      return;
+    }
     const activity = response.ok && typeof sanitiseAuthoredActivity === 'function'
       ? sanitiseAuthoredActivity(data, pin) : null;
     if (!activity) throw new Error(data?.error || 'Public activity could not be verified for this pin.');
@@ -2526,19 +2551,22 @@ function pinEvidenceActionsHtml(pin, index) {
   const excluded = ['excluded', 'rejected'].includes(pin.analystDisposition);
   const archiveAvailable = !excluded && $('npArchiveSection')?.hidden === false && pin.url && safeCaseUrl(pin.url) !== '#' && validHandle;
   const activityAvailable = !excluded && $('npAuthoredActivity')?.hidden === false && isPinnedDiscourseProfile(pin);
+  const selectedIndexedAvailable = !excluded && $('npArchiveSection')?.hidden === false && Boolean(indexedPinTarget(pin));
   const profile = profileView(pin)?.profile;
   const avatarAvailable = !excluded && httpsUrl(pin.url) && httpsUrl(profile?.picture);
   const actions = [
     [activityAvailable, 'activity', 'See public posts/comments'],
     [archiveAvailable, 'archive', 'Look up archived captures'],
     [archiveAvailable, 'indexed', 'Search indexed mentions'],
+    [selectedIndexedAvailable, 'selectedIndexed', 'Search indexed comments for this profile'],
     [avatarAvailable, 'avatars', 'Compare profile pictures'],
   ].filter(([available]) => available);
   return `<details class="np-pin-evidence"><summary>More evidence from this profile</summary>
     <p class="np-analyst-note">Opens the matching tool below. Nothing is fetched until you confirm there. Clues only, not proof of identity.</p>
     ${excluded ? '<p class="np-analyst-note">Include this saved profile before using these shortcuts.</p>' : ''}
     ${actions.map(([, action, label]) => `<button type="button" data-pin-evidence="${action}" data-pin-idx="${index}">${label}</button>`).join('')}
-    ${!activityAvailable && !excluded ? '<p class="np-analyst-note">Public posts can only be fetched for GitHub, Hacker News, Reddit and Discourse profiles.</p>' : ''}
+    ${selectedIndexedAvailable && indexedSearchConfigured === false ? '<p class="np-analyst-note">Indexed comments unavailable because the search backend is not configured. This does not mean there is no activity.</p>' : ''}
+    ${!activityAvailable && !excluded ? '<p class="np-analyst-note">Public posts can only be fetched for GitHub, Hacker News, Reddit, Stack Overflow and Discourse profiles.</p>' : ''}
   </details>`;
 }
 
@@ -2548,10 +2576,11 @@ function openPinEvidenceAction(pin, action) {
     activity: $('npAuthoredActivity')?.hidden === false && isPinnedDiscourseProfile(pin),
     archive: $('npArchiveSection')?.hidden === false && pin.url && safeCaseUrl(pin.url) !== '#' && /^[A-Za-z0-9._-]{1,50}$/.test(pin.username || ''),
     indexed: $('npArchiveSection')?.hidden === false && pin.url && safeCaseUrl(pin.url) !== '#' && /^[A-Za-z0-9._-]{1,50}$/.test(pin.username || ''),
+    selectedIndexed: $('npArchiveSection')?.hidden === false && Boolean(indexedPinTarget(pin)),
     avatars: true,
   };
   if (!available[action]) return;
-  const sectionId = { activity: 'npAuthoredActivity', archive: 'npArchiveDetails', indexed: 'npArchiveDetails', avatars: 'npCompareSection' }[action];
+  const sectionId = { activity: 'npAuthoredActivity', archive: 'npArchiveDetails', indexed: 'npArchiveDetails', selectedIndexed: 'npArchiveDetails', avatars: 'npCompareSection' }[action];
   const section = $(sectionId);
   if (!section) return;
   const group = $('npEvidenceGroup');
@@ -2570,8 +2599,12 @@ function openPinEvidenceAction(pin, action) {
     if (!select || ![...select.options].some(option => option.value === pin.localId)) return;
     select.value = pin.localId;
     if ($('npArchiveHandle')) $('npArchiveHandle').value = pin.username;
+  } else if (action === 'selectedIndexed') {
+    const select = $('npSelectedIndexedPin');
+    if (!select || ![...select.options].some(option => option.value === pin.localId)) return;
+    select.value = pin.localId;
   }
-  const target = $({ activity: 'npFetchDiscourseActivity', archive: 'npArchiveLookup', indexed: 'npIndexedLookup', avatars: 'npCompareAvatars' }[action]);
+  const target = $({ activity: 'npFetchDiscourseActivity', archive: 'npArchiveLookup', indexed: 'npIndexedLookup', selectedIndexed: 'npSelectedIndexedLookup', avatars: 'npCompareAvatars' }[action]);
   target?.focus();
   target?.scrollIntoView({ block: 'nearest' });
 }

@@ -2710,7 +2710,9 @@ function sanitiseAuthoredActivity(value, pin = null) {
         !isIsoTimestamp(provenance.observedAt) ||
         !(['discourse_user_actions', 'reddit_public_overview'].includes(provenance.extractionMethod) ||
           (value.sourceId === 'GitHub' && provenance.extractionMethod === 'github_public_events') ||
-          (value.sourceId === 'Hacker News' && provenance.extractionMethod === 'hacker_news_firebase_submitted_item')) ||
+          (value.sourceId === 'Hacker News' && provenance.extractionMethod === 'hacker_news_firebase_submitted_item') ||
+          (['Stack Overflow', 'StackOverflow'].includes(value.sourceId) &&
+            ['stack_exchange_user_posts', 'stack_exchange_user_comments'].includes(provenance.extractionMethod))) ||
         acquisitionClass !== 'first-party' ||
         typeof item.source !== 'string' || !item.source.trim() ||
         !timestamp || !isIsoTimestamp(item.timestamp) || item.timestamp !== timestamp ||
@@ -2730,6 +2732,7 @@ function sanitiseAuthoredActivity(value, pin = null) {
           classifierVersion: null, catalogueHash: null, validFrom: null, validTo: null },
       },
       ...(ACTIVITY_TYPES.includes(item.type) ? { type: item.type } : {}),
+      ...(Number.isSafeInteger(item.score) ? { score: item.score } : {}),
       tier: 'B', source: stripControls(item.source, 120), permalink, acquisitionClass,
       context: typeof item.context === 'string' ? stripControls(item.context, 160) : '',
       excerpt: typeof item.excerpt === 'string' ? stripControls(item.excerpt, 280) : '',
@@ -2741,7 +2744,13 @@ function sanitiseAuthoredActivity(value, pin = null) {
     });
   }
   return { schemaVersion: 1, sourceId: value.sourceId, handle: value.handle,
-    observedAt: value.observedAt, coverage: { ...value.coverage }, items };
+    observedAt: value.observedAt, coverage: { ...value.coverage },
+    ...(['Stack Overflow', 'StackOverflow'].includes(value.sourceId) && value.quota && typeof value.quota === 'object'
+      ? { quota: {
+        remaining: Number.isSafeInteger(value.quota.remaining) && value.quota.remaining >= 0 ? value.quota.remaining : null,
+        state: ['available', 'backoff', 'exhausted', 'unknown'].includes(value.quota.state) ? value.quota.state : 'unknown',
+        backoffUntil: isIsoTimestamp(value.quota.backoffUntil) ? value.quota.backoffUntil : null,
+      } } : {}), items };
 }
 
 function safeTraceUrl(value) {

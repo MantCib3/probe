@@ -70,18 +70,29 @@ reason would reveal by its absence which accounts are suppressed. Internal
 codes are not returned.
 
 For a pinned Found X or Instagram profile, a separate staging-only action
-requests one Bing index page and reuses the dork lane's indexed clue
+requests one configured Brave or Exa index page and reuses indexed clue
 provenance. Only snippets explicitly naming the handle and attributing the
 result to it are retained. They are labelled indexed, incomplete, Tier B and
 unscored, not first-party activity or proof of authorship. The action checks
-robots and suppression, uses the shared auxiliary security check and rate
+suppression, uses the shared auxiliary security check and rate
 limit, and fails unavailable rather than treating a blocked index as empty.
 The indexed action also requires the staging deployment identity when running
 in production mode. The existing multi-platform dork search remains separate.
 
-Other requested platforms remain unavailable in this lane: the catalogued
-Stack Overflow lookup is a display-name search rather than a unique Found
-account; credential-free, attributable YouTube, Disqus and WordPress activity
+The Stack Exchange adapter accepts a captured numeric Stack Overflow profile
+or the exact catalogued display-name search. Name search must return one exact
+match on a complete first page; ambiguous or incomplete searches are unknown.
+It uses the public keyless API and checks the owner ID on each item. It scans
+one page each of up to 25 posts and 25 comments and shows at most 25 clues,
+with dates, permalinks and public scores when available. Coverage includes
+users attempted/matched, items scanned/shown/truncated, and keyless quota and
+backoff state. The total activity denominator is unknown. A cold robots policy
+check is separate from the three API requests; requests are bounded and
+backoff and exhausted quota stop further requests. Failures including
+suppression and ambiguity share an unknown response with unknown counts to
+avoid revealing suppression. This adapter has fixture coverage only.
+
+Credential-free, attributable YouTube, Disqus and WordPress activity
 retrieval has not been verified. This is not proof that those platforms have
 no public activity. The GitHub adapter was checked against live public accounts
 on 29 December 2026. Hacker News, Reddit and Discourse could not be reached from
