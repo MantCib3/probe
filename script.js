@@ -1224,26 +1224,26 @@ function finishBulkSearch() {
   if (!bulkScan) return;
   const completed = bulkScan;
   bulkScan = null;
-  results = completed.batches.flatMap(batch => batch.results);
-  resultsGrid.replaceChildren();
-  let resultIndex = 0;
-  for (const batch of completed.batches) {
-    const heading = document.createElement('h3');
-    heading.className = 'bulk-result-heading';
-    heading.textContent = `@${batch.username}`;
-    resultsGrid.appendChild(heading);
-    for (const card of batch.cards) {
-      card.dataset.resultIndex = String(resultIndex++);
-      resultsGrid.appendChild(card);
-    }
-  }
   const found = results.filter(result => result.status === 'found').length;
   const total = completed.batches.reduce((sum, batch) => sum + batch.total, 0);
   if (bulkScanStatus) {
     bulkScanStatus.textContent = `Searched ${completed.batches.length} usernames; ${found} found across ${total} source checks.`;
   }
-  updateStats(results.length, total);
-  populateManualPanel();
+  updateStats(completed.batches.reduce((sum, batch) => sum + batch.done, 0), total);
+  populateManualPanel(completed.batches);
+}
+
+function retainPartialBulkBatch() {
+  if (!bulkScan || bulkScan.startIndex === undefined || bulkScan.index >= bulkScan.usernames.length) return;
+  const partial = results.slice(bulkScan.startIndex);
+  if (partial.length) {
+    bulkScan.batches.push({
+      username: bulkScan.usernames[bulkScan.index],
+      results: partial,
+      done: partial.length,
+      total: scanTotal || partial.length,
+    });
+  }
 }
 
 async function beginBulkSearch(usernames) {
@@ -1516,7 +1516,7 @@ function setPinButtonLabel(btn, pinned) {
   btn.title = text;
 }
 
-function togglePin(r, btn) {
+function togglePin(r, btn, scanUsername = '') {
   const updateLabel = pinned => {
     const label = btn.querySelector?.('.pin-label');
     if (label) label.textContent = pinned ? 'Unpin' : 'Pin';
@@ -1563,7 +1563,7 @@ function togglePin(r, btn) {
       reasonCodes: r.reasonCodes, statusCode: r.statusCode, detectionMethod: r.detectionMethod,
       displayName: r.displayName, resolvedBy: r.resolvedBy, verificationLabel: r.verificationLabel,
       scanMetadata,
-      username: r.username || lastScannedTarget || (usernameInput ? usernameInput.value.trim() : ''),
+      username: r.username || scanUsername || lastScannedTarget || (usernameInput ? usernameInput.value.trim() : ''),
       analystCluster: null, analystHandling: null, analystHandlingNote: '' };
     if (typeof ensurePinId === 'function') ensurePinId(pin);
     else if (!pin.localId) pin.localId = `pin-${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
@@ -5309,8 +5309,8 @@ function _applyVerdict(card, verdict, label) {
     statusEl.setAttribute('aria-label', statusEl.textContent);
     statusEl.title = statusEl.textContent;
   }
-  const idx = results.findIndex(r => r.name === card.dataset.site);
-  if (idx !== -1) results[idx].status = verdict;
+  const idx = Number(card.dataset.resultIndex);
+  if (Number.isInteger(idx) && results[idx]) results[idx].status = verdict;
   applyFilters();
 }
 
@@ -5519,7 +5519,15 @@ function startScan(username, cfToken) {
   document.body.classList.add('scan-running');
   setResearchOpen(true);
 
-  resetScanState();
+  if (!bulkScan || bulkScan.index === 0) resetScanState();
+  scanTotal = 0;
+  if (bulkScan) {
+    bulkScan.startIndex = results.length;
+    const heading = document.createElement('h3');
+    heading.className = 'bulk-result-heading';
+    heading.textContent = `@${username}`;
+    resultsGrid.appendChild(heading);
+  }
   renderQuickChecks([]);
   dorkSearchGeneration++;
   dorkResultsCache.clear();
@@ -5537,9 +5545,9 @@ function startScan(username, cfToken) {
   scanBtn.textContent = 'SCANNING…';
   searchError.style.display = 'none';
   filterCategories.style.display = '';
-  resultsSec.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  if (!bulkScan || bulkScan.index === 0) resultsSec.scrollIntoView({ behavior: 'smooth', block: 'start' });
 
-  updateStats(0, 0);
+  if (!bulkScan || bulkScan.index === 0) updateStats(0, 0);
   progressStatus.innerHTML = `Scanning <strong>${escHtml(username)}</strong>…`;
 
   if (evtSource) { evtSource.close(); evtSource = null; }
@@ -5550,7 +5558,15 @@ function startScan(username, cfToken) {
   evtSource.onmessage = (ev) => {
     let msg;
     try { msg = JSON.parse(ev.data); } catch (_) { return; }
-    if (Number.isFinite(Number(msg.total)) && Number(msg.total) > 0) scanTotal = Number(msg.total);
+    if (Number.isFinite(Number(msg.total)) && Number(msg.total) > 0) {
+      scanTotal = Number(msg.total);
+      if (bulkScan) {
+        const done = bulkScan.batches.reduce((sum, batch) => sum + batch.done, 0);
+        const total = bulkScan.batches.reduce((sum, batch) => sum + batch.total, 0)
+          + scanTotal * (bulkScan.usernames.length - bulkScan.index);
+        if (msg.type !== 'result') updateStats(done + (Number(msg.done) || 0), total);
+      }
+    }
 
     // Rate-limit or Turnstile failure from server
     if (msg.type === 'error') {
@@ -5566,6 +5582,7 @@ function startScan(username, cfToken) {
       searchError.textContent = msg.error || 'Scan failed. Please try again.';
       searchError.style.display = 'block';
       if (bulkScan) {
+        retainPartialBulkBatch();
         if (bulkScan.batches.length) {
           if (resultsSec) resultsSec.style.display = 'block';
           finishBulkSearch();
@@ -5601,8 +5618,14 @@ function startScan(username, cfToken) {
       results.push(result);
       const card = makeCard(result, 0);
       card.dataset.resultIndex = String(results.length - 1);
+      if (bulkScan) card.dataset.scanUsername = username;
       resultsGrid.appendChild(card);
-      updateStats(msg.done, msg.total);
+      if (bulkScan) {
+        const done = bulkScan.batches.reduce((sum, batch) => sum + batch.done, 0);
+        const total = bulkScan.batches.reduce((sum, batch) => sum + batch.total, 0)
+          + scanTotal * (bulkScan.usernames.length - bulkScan.index);
+        updateStats(done + (Number(msg.done) || 0), total);
+      } else updateStats(msg.done, msg.total);
       applyFilters();
       return;
     }
@@ -5615,7 +5638,8 @@ function startScan(username, cfToken) {
   evtSource.onerror = () => {
     if (!scanActive) return; // already finished/cancelled — ignore trailing error after close()
     if (evtSource) { evtSource.close(); evtSource = null; }
-    finishScan(username, results.length, scanTotal || results.length, { partial: true });
+    const received = bulkScan ? results.length - bulkScan.startIndex : results.length;
+    finishScan(username, received, scanTotal || received, { partial: true });
   };
 }
 
@@ -5654,23 +5678,30 @@ function finishScan(username, done, total, { partial = false } = {}) {
   const recursiveGeneration = typeof recursiveBaseScanGeneration === 'number'
     ? recursiveBaseScanGeneration : null;
   if (evtSource) { evtSource.close(); evtSource = null; }
-  progressBarFill.parentElement.classList.remove('scanning');
-  progressBarFill.style.width = partial
+  const moreBulk = bulkScan && !partial && bulkScan.index < bulkScan.usernames.length - 1;
+  if (!moreBulk) progressBarFill.parentElement.classList.remove('scanning');
+  if (!bulkScan) progressBarFill.style.width = partial
     ? `${total ? Math.min(99, Math.max(0, done / total * 100)) : 0}%`
     : '100%';
 
-  const found = results.filter(r => r.status === 'found').length;
+  const found = (bulkScan ? results.slice(bulkScan.startIndex) : results).filter(r => r.status === 'found').length;
   if (partial) {
     const received = total ? `${done} of ${total} sources` : `${done} sources`;
     progressStatus.textContent = `Scan interrupted — partial results for ${username} (${received} received).`;
     pushCaseEvent(`Username investigation interrupted: ${found} found; ${received} received`, 'partial');
+  } else if (moreBulk) {
+    progressStatus.innerHTML = `Scanning <strong>${escHtml(username)}</strong>…`;
   } else {
     progressStatus.innerHTML = `Scan complete — <strong>${escHtml(username)}</strong>`;
     pushCaseEvent(`Username investigation complete: ${found} found across ${total} sources`, 'done');
   }
-  setScanAction(true);
+  if (!moreBulk) setScanAction(true);
   renderPivotSources();
   resetScanControls();
+  if (moreBulk) {
+    scanBtn.disabled = true;
+    scanBtn.textContent = 'SCANNING…';
+  }
 
   /* The only client-side verification tier left is 'auth' (auth-gated
    * sites, checked with the user's own browser cookies) — everything
@@ -5687,12 +5718,13 @@ function finishScan(username, done, total, { partial = false } = {}) {
     if (typeof bulkScan !== 'undefined' && bulkScan && bulkScan.usernames[bulkScan.index] === username) {
       bulkScan.batches.push({
         username,
-        results: [...results],
-        cards: [...resultsGrid.querySelectorAll('.result-card')],
-        total: Number(total) || results.length,
+        results: results.slice(bulkScan.startIndex),
+        done: Number(done) || 0,
+        total: Number(total) || 0,
       });
+      bulkScan.startIndex = undefined;
       bulkScan.index++;
-      if (bulkScan.index < bulkScan.usernames.length) {
+      if (!partial && bulkScan.index < bulkScan.usernames.length) {
         const nextUsername = bulkScan.usernames[bulkScan.index];
         if (bulkScanStatus) bulkScanStatus.textContent = `Searching ${bulkScan.index + 1} of ${bulkScan.usernames.length}: @${nextUsername}`;
         const token = await acquireTurnstileToken('scan', 'turnstileContainer');
@@ -5705,6 +5737,7 @@ function finishScan(username, done, total, { partial = false } = {}) {
         return;
       }
       finishBulkSearch();
+      if (partial && bulkScanStatus) bulkScanStatus.textContent += ' Remaining usernames were not searched.';
       return;
     }
     populateManualPanel();
@@ -5716,7 +5749,42 @@ function finishScan(username, done, total, { partial = false } = {}) {
 }
 
 /* Add sites still 'unknown' after all verification to the manual check panel */
-function populateManualPanel() {
+function populateManualPanel(batches = null) {
+  if (batches) {
+    manualResults = [];
+    manualLinksList.replaceChildren();
+    const sources = new Map();
+    for (const batch of batches) {
+      for (const result of batch.results.filter(r => r.status === 'unknown')) {
+        if (!sources.has(result.name)) sources.set(result.name, []);
+        sources.get(result.name).push({ username: batch.username, result });
+      }
+    }
+    for (const entries of sources.values()) {
+      const item = document.createElement('div');
+      item.className = 'manual-link-item manual-bulk-item';
+      const label = document.createElement('span');
+      label.className = 'mli-name';
+      label.textContent = entries[0].result.name;
+      item.appendChild(label);
+      const links = document.createElement('span');
+      links.className = 'manual-usernames';
+      for (const { username, result } of entries) {
+        const link = document.createElement('a');
+        link.href = safeUrl(result.url || '');
+        link.target = '_blank';
+        link.rel = 'noopener noreferrer';
+        link.textContent = username;
+        links.appendChild(link);
+      }
+      item.appendChild(links);
+      manualLinksList.appendChild(item);
+      manualResults.push(entries[0].result);
+    }
+    manualCheckCount.textContent = manualResults.length;
+    manualCheckPanel.style.display = manualResults.length ? 'block' : 'none';
+    return;
+  }
   /* Only add cards still truly 'unknown' (unresolvable) — 'blocked' stays in the grid */
   const unknownCards = [...resultsGrid.querySelectorAll('.result-card.unknown')]
     .filter(c => !manualResults.some(m => m.name === c.dataset.site));
@@ -5771,6 +5839,7 @@ function finishDomainScan(domain, done, total) {
 
 function cancelScan() {
   if (bulkScan) {
+    retainPartialBulkBatch();
     if (bulkScan.batches.length) {
       finishBulkSearch();
       if (bulkScanStatus) bulkScanStatus.textContent += ' Remaining usernames were not searched.';
@@ -6066,7 +6135,7 @@ function initEvents() {
 
   // Cancel / Done button — same element, dual behaviour
   cancelBtn.addEventListener('click', () => {
-    if (scanActive) {
+    if (scanActive || bulkScan) {
       cancelScan();
     } else {
       // "Done" clicked — scroll back to search
@@ -6157,7 +6226,7 @@ function initEvents() {
       const cardIndex = Number(pinBtn.closest('.result-card')?.dataset.resultIndex);
       const r = Number.isInteger(cardIndex) && results[cardIndex]
         ? results[cardIndex] : results.find(res => pinIdentityKey(res) === key);
-      if (r) togglePin(r, pinBtn);
+      if (r) togglePin(r, pinBtn, pinBtn.closest('.result-card')?.dataset.scanUsername || '');
       return;
     }
     const card = e.target.closest('.result-card');
