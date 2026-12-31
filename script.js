@@ -4152,8 +4152,33 @@ function publicDataReadableSummary(type, source, data) {
       : 'This lookup returned no web-address records; that does not prove the domain has no website.';
   }
   if (name.includes('email domain dns')) {
-    const mx = Array.isArray(data.mx) ? data.mx.length : 0;
-    return `${mx ? `The email domain lists ${mx} mail server${mx === 1 ? '' : 's'}` : 'No mail servers were confirmed'}. Sender-policy records: ${bool(data.spf)}; anti-spoofing policy: ${bool(data.dmarc)}. This does not prove a specific mailbox exists.`;
+    const mx = Array.isArray(data.mx) ? data.mx.length : null;
+    const provider = typeof data.provider === 'string' && !['Unknown', 'Self-hosted or unknown'].includes(data.provider)
+      ? data.provider : null;
+    const mail = provider
+      ? `Mail for this domain appears to be handled by ${provider}${mx === null ? '' : ` (${mx} mail server${mx === 1 ? '' : 's'} listed)`}`
+      : mx === null ? 'The mail server lookup was unavailable and the provider is unknown'
+        : `${mx} mail server${mx === 1 ? '' : 's'} listed; the provider is unknown`;
+    const spf = Array.isArray(data.txt) ? data.txt.find(value => typeof value === 'string' && /^v=spf1(?:\s|;|$)/i.test(value)) : null;
+    const sender = !Array.isArray(data.txt) ? 'Sender rules (SPF) are unavailable'
+      : spf ? 'Sender rules (SPF) are detected; they describe which mail systems are authorised to send using this domain'
+        : 'Sender rules (SPF) were not detected';
+    const dmarc = Array.isArray(data.dmarc) ? data.dmarc.find(value => typeof value === 'string' && /^v=dmarc1(?:\s|;|$)/i.test(value)) : null;
+    let antiSpoofing = !Array.isArray(data.dmarc) ? 'The anti-spoofing policy (DMARC) is unavailable'
+      : 'An anti-spoofing policy (DMARC) was not detected';
+    if (dmarc) {
+      const policy = dmarc.match(/(?:^|;)\s*p\s*=\s*(none|quarantine|reject)\s*(?:;|$)/i)?.[1]?.toLowerCase();
+      const subdomainPolicy = dmarc.match(/(?:^|;)\s*sp\s*=\s*(none|quarantine|reject)\s*(?:;|$)/i)?.[1]?.toLowerCase();
+      const meanings = {
+        none: 'monitor rather than reject failing mail',
+        quarantine: 'quarantine failing mail',
+        reject: 'reject failing mail',
+      };
+      antiSpoofing = policy
+        ? `An anti-spoofing policy (DMARC) is detected with policy ${policy} for the domain${subdomainPolicy ? ` and ${subdomainPolicy} for subdomains` : ''}; receivers are asked to ${meanings[policy]} from the main domain`
+        : 'An anti-spoofing policy (DMARC) is detected, but its domain policy is unknown';
+    }
+    return `${mail}. ${sender}. ${antiSpoofing}. This does not prove a specific mailbox exists.`;
   }
   if (name.includes('certificate transparency')) {
     const first = typeof data.firstSeen === 'string' ? data.firstSeen : 'date unavailable';

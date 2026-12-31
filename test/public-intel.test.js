@@ -11,6 +11,8 @@ const dns = require('node:dns').promises;
 const https = require('node:https');
 const { EventEmitter } = require('node:events');
 const { Readable } = require('node:stream');
+const fs = require('node:fs');
+const vm = require('node:vm');
 const openpgp = require('openpgp');
 const { lookupPublicData, publicDomain } = require('../lib/intel-probes');
 const { handlePublicIntel } = require('../lib/routes/intel');
@@ -180,6 +182,62 @@ test('email search verifies exact public profile emails and never treats omissio
   match = false;
   assert.equal((await lookupPublicData('email', 'person@example.com'))[4].status, 'unknown');
   await assert.rejects(lookupPublicData('email', 'x"@example.com'));
+});
+
+test('email DNS summary reflects synthetic DNS records and provider fingerprints', async t => {
+  await seedRdapBootstrap();
+  const failure = Object.assign(new Error('timeout'), { code: 'ETIMEOUT' });
+  const answers = {
+    'resolveMx:example.com': Array.from({ length: 5 }, (_, i) => ({ exchange: `mx${i}.googlemail.com`, priority: i })),
+    'resolveTxt:example.com': [['v=spf1 redirect=_spf.google.com']],
+    'resolveTxt:_dmarc.example.com': [['v=DMARC1; p=none; sp=quarantine']],
+  };
+  stubDns(t, answers);
+  stubHttp(t, url => {
+    if (url.hostname === 'rdap.verisign.com') return { body: { objectClassName: 'domain', events: [], status: [] } };
+    if (url.hostname === 'api.github.com') return { body: { incomplete_results: false, total_count: 0, items: [] } };
+    throw new Error('unexpected source');
+  });
+  const script = fs.readFileSync(require.resolve('../script.js'), 'utf8');
+  const summary = vm.runInNewContext(`(${script.slice(script.indexOf('function publicDataReadableSummary('), script.indexOf('\nfunction renderPublicDataFields('))})`);
+  const lookup = async () => {
+    const results = await lookupPublicData('email', 'fixture@example.com');
+    return { dns: results[0].data, posture: results[1].data, text: summary('email', results[0].source, results[0].data) };
+  };
+  let result = await lookup();
+  assert.equal(result.dns.provider, 'Google Workspace');
+  assert.equal(result.posture.provider, 'Google Workspace');
+  assert.equal(result.posture.spf.redirect, '_spf.google.com');
+  assert.match(result.text, /Google Workspace \(5 mail servers listed\)/);
+  assert.match(result.text, /Sender rules \(SPF\) are detected.*authorised/);
+  assert.match(result.text, /anti-spoofing policy \(DMARC\) is detected.*none.*quarantine.*monitor rather than reject/i);
+  assert.match(result.text, /does not prove a specific mailbox exists/);
+
+  answers['resolveMx:example.com'] = [];
+  result = await lookup();
+  assert.equal(result.dns.provider, 'Google Workspace');
+  assert.equal(result.posture.provider, 'Google Workspace');
+
+  answers['resolveTxt:example.com'] = [['v=spf1 include:spf.protection.outlook.com -all']];
+  result = await lookup();
+  assert.equal(result.dns.provider, 'Microsoft 365');
+  assert.equal(result.posture.provider, 'Microsoft 365');
+  assert.match(result.text, /Microsoft 365/);
+
+  answers['resolveTxt:example.com'] = [];
+  answers['resolveTxt:_dmarc.example.com'] = [];
+  result = await lookup();
+  assert.match(result.text, /provider is unknown/);
+  assert.match(result.text, /Sender rules \(SPF\) were not detected/);
+  assert.match(result.text, /anti-spoofing policy \(DMARC\) was not detected/i);
+  assert.doesNotMatch(result.text, /unavailable/);
+
+  answers['resolveTxt:example.com'] = failure;
+  answers['resolveTxt:_dmarc.example.com'] = failure;
+  result = await lookup();
+  assert.match(result.text, /Sender rules \(SPF\) are unavailable/);
+  assert.match(result.text, /anti-spoofing policy \(DMARC\) is unavailable/i);
+  assert.doesNotMatch(result.text, /not detected/);
 });
 
 test('phone output is format and prefix evidence, not proof of assignment', async () => {
