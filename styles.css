@@ -1225,6 +1225,28 @@ a.site-url::after { content: ' ↗'; font-size: 0.7rem; opacity: 0.6; }
 .public-data-form select { grid-column: 1; }
 .public-data-form input { grid-column: 2; }
 .public-data-form button { grid-row: 2; min-height: 2.75rem; white-space: nowrap; }
+.public-phone-controls {
+  grid-column: 1 / -1;
+  display: grid;
+  grid-template-columns: minmax(9rem, 0.45fr) minmax(12rem, 1fr);
+  gap: 0.45rem 0.65rem;
+  align-items: center;
+  max-width: 40rem;
+}
+.public-phone-controls label { grid-column: 1; }
+.public-phone-controls select {
+  grid-column: 2;
+  min-width: 0;
+  width: 100%;
+  min-height: 2.75rem;
+  padding: 0.65rem 0.75rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: #fff;
+  font: inherit;
+}
+.public-phone-controls p { grid-column: 1 / -1; }
+.public-data-error { color: #a64b4b; font-weight: 600; }
 .public-data-privacy,
 .public-data-consent,
 .public-data-status {
@@ -1264,6 +1286,7 @@ a.site-url::after { content: ' ↗'; font-size: 0.7rem; opacity: 0.6; }
 .public-data-card.status-not_found { border-left-color: #596579; }
 .public-data-card.status-unknown { border-left-color: #b7791f; }
 .public-data-card.status-blocked { border-left-color: #a64b4b; }
+.public-data-card.status-not_wired { border-left-color: #7a6b45; }
 .public-data-card-title { margin: 0 0 0.45rem; font-size: 0.95rem; }
 .public-data-card p { margin: 0.4rem 0; font-size: 0.82rem; line-height: 1.45; }
 .public-data-card a { display: inline-block; margin: 0.25rem 0; }
@@ -1284,19 +1307,19 @@ a.site-url::after { content: ' ↗'; font-size: 0.7rem; opacity: 0.6; }
 }
 .public-data-raw { margin-top: 0.75rem; }
 .public-data-raw summary { cursor: pointer; font-weight: 600; }
-:is(.public-data-domain, .public-data-gravatar) {
+:is(.public-data-gravatar) {
   max-width: 58rem;
   margin-top: 1.4rem;
   padding-top: 1rem;
   border-top: 1px solid var(--border);
 }
-:is(.public-data-domain, .public-data-gravatar) h3 { margin: 0 0 0.5rem; font-size: 0.95rem; }
-:is(.public-data-domain, .public-data-gravatar) .public-data-form {
+:is(.public-data-gravatar) h3 { margin: 0 0 0.5rem; font-size: 0.95rem; }
+:is(.public-data-gravatar) .public-data-form {
   grid-template-columns: minmax(12rem, 1fr) auto auto;
 }
-:is(.public-data-domain, .public-data-gravatar) .public-data-form label { grid-column: 1; }
-:is(.public-data-domain, .public-data-gravatar) .public-data-form input { grid-column: 1; }
-:is(.public-data-domain, .public-data-gravatar) .public-data-form button { grid-row: 2; }
+:is(.public-data-gravatar) .public-data-form label { grid-column: 1; }
+:is(.public-data-gravatar) .public-data-form input { grid-column: 1; }
+:is(.public-data-gravatar) .public-data-form button { grid-row: 2; }
 
 .research-toggle {
   display: flex;
@@ -1513,7 +1536,7 @@ a.site-url::after { content: ' ↗'; font-size: 0.7rem; opacity: 0.6; }
   }
   @media (max-width: 650px) {
     .public-data-form,
-    :is(.public-data-domain, .public-data-gravatar) .public-data-form {
+    :is(.public-data-gravatar) .public-data-form {
       grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
     }
     .public-data-form label { grid-column: 1 / -1 !important; }
@@ -1527,12 +1550,16 @@ a.site-url::after { content: ' ↗'; font-size: 0.7rem; opacity: 0.6; }
       width: 100%;
       white-space: normal;
     }
-    :is(.public-data-domain, .public-data-gravatar) .public-data-form label { grid-row: 1; }
-    :is(.public-data-domain, .public-data-gravatar) .public-data-form input { grid-row: 2; }
-    :is(.public-data-domain, .public-data-gravatar) .public-data-form button {
+    :is(.public-data-gravatar) .public-data-form label { grid-row: 1; }
+    :is(.public-data-gravatar) .public-data-form input { grid-row: 2; }
+    :is(.public-data-gravatar) .public-data-form button {
       grid-row: auto;
       grid-column: 1 / -1;
     }
+    .public-phone-controls { grid-template-columns: 1fr; }
+    .public-phone-controls label,
+    .public-phone-controls select,
+    .public-phone-controls p { grid-column: 1 / -1; }
   }
   .dork-column, .pivot-combined { width: 100%; flex: none; }
   .dork-column { border-left: 0; border-top: 1px solid var(--border); }

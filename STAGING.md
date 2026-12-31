@@ -274,6 +274,43 @@ Run `node --test test/staging-probe.test.js` for harness regressions.
 
 ### Public auxiliary endpoints
 
+The public phone data panel can additionally consult Google libphonenumber
+prefix datasets. It is enabled automatically for a verified staging deployment
+(`PROBE_STAGING=1` with a matching staging service identity in production), or
+explicitly by `PROBE_GOOGLE_PHONE_ENABLED=1`. Only calling codes **+1 and +61**
+are currently allowlisted; other codes report not wired. No phone number is
+sent upstream: the server fetches fixed, commit-pinned English carrier and
+geocoding files and the time-zone map from `raw.githubusercontent.com`.
+The Apache-2.0 licensed data is © the libphonenumber authors; see
+https://github.com/google/libphonenumber and
+https://www.apache.org/licenses/LICENSE-2.0. Responses include the pinned
+revision, snapshot date, fetch time, per-file SHA-256 and row count.
+
+The in-memory cache refreshes after 24 hours, retries failures after five
+minutes, and refuses data fetched more than 45 days ago. The first lookup
+returns unknown while a background fetch runs. Fetch freshness does not mean
+the pinned snapshot or underlying source observations are current: maintainers
+must periodically update the revision, and the time-zone source notes that
+its underlying statistics date from 2018. A missing match is unknown, not
+proof of absence. Carrier labels refer to original allocation, not necessarily
+the current carrier after porting; area and time-zone hints do not locate the
+device or identify a subscriber. These are prefix lookups, not a complete
+implementation of Google's number-type-aware mapper.
+
+ACMA and NANPA number-allocation archives use fixed HTTPS URLs and are enabled
+in staging or by the explicit `PROBE_PUBLIC_ACMA_ENABLED=1` /
+`PROBE_PUBLIC_NANPA_ENABLED=1` operator flags (the latter are production
+opt-ins). ZIP downloads are capped at 120 MiB; CSV expansion is capped at
+512 MiB and 250,000 rows, parsed in a time-limited worker, and cached only as
+normalized rows with source URL, fetch time and SHA-256. Data older than 45 days
+is reported unknown. A schema mismatch or invalid range is surfaced as a
+refresh error, not interpreted as an allocation. The fixed NANPA URL is
+`https://reports.nanpa.com/public/CoCodeAssignment_Utilized_AllStates_Public.zip`;
+the ACMA URL is `https://www.thenumberingsystem.com.au/download/EnhancedFullDownload.zip`.
+Live vendor headers and reuse terms have not been independently verified in
+this environment; fixture headers are invented examples, so these parsers are
+not production-readiness evidence.
+
 The research panel opens manual links directly. The separate quick, email,
 phone and domain APIs also return links only; they do not check whether an
 account exists or make upstream lookups. Quick uses `username`; the other
