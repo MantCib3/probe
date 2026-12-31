@@ -4116,7 +4116,8 @@ function publicDataSourceLink(value) {
 
 function publicDataReadableSummary(type, source, data) {
   const name = source.toLowerCase();
-  const count = value => Array.isArray(value) ? String(value.length) : value === null ? 'unavailable' : 'unknown';
+  const count = value => Number.isFinite(value) ? String(value)
+    : Array.isArray(value) ? String(value.length) : value === null ? 'unavailable' : 'unknown';
   const bool = value => value === true ? 'detected' : value === false ? 'not detected' : 'unavailable';
   if (typeof data.meaning === 'string' && data.meaning.trim()) return data.meaning;
   if (name.includes('phone number details')) {
@@ -4127,7 +4128,16 @@ function publicDataReadableSummary(type, source, data) {
     const sourceLabel = data.countrySource === 'selector-asserted'
       ? 'the selected country is an assumption because this calling code is shared'
       : 'the country follows from the number format';
-    return `${validity} for ${country}; ${sourceLabel}. This does not show whether it is active or who uses it.`;
+    const typeLabels = {
+      MOBILE: 'mobile number', FIXED_LINE: 'landline number',
+      FIXED_LINE_OR_MOBILE: 'landline or mobile number',
+      TOLL_FREE: 'toll-free number', PREMIUM_RATE: 'premium-rate number',
+      SHARED_COST: 'shared-cost number', VOIP: 'internet-based phone number',
+      PERSONAL_NUMBER: 'personal numbering service', PAGER: 'pager number',
+      UAN: 'universal access number', VOICEMAIL: 'voicemail service',
+    };
+    const numberType = typeLabels[data.type] || 'number type unknown';
+    return `${validity} for ${country}; the numbering plan classifies it as a ${numberType}; ${sourceLabel}. This does not show whether it is active or who uses it.`;
   }
   if (name.includes('original carrier')) {
     return 'Original carrier, numbering area, and time zone data are not wired in this deployment; current carrier and device location are unknown.';
@@ -4152,6 +4162,12 @@ function publicDataReadableSummary(type, source, data) {
   }
   if (name.includes('rdap')) {
     const events = Array.isArray(data.events) ? data.events : [];
+    if (data.tldCoverage && !Array.isArray(data.events)) {
+      const coverage = data.tldCoverage;
+      return coverage.wired
+        ? `A registration service is listed for this domain ending (${coverage.wired}/${coverage.attempted} attempted TLD covered); the registry result is unknown.`
+        : `No registration service is listed for this domain ending (${coverage.wired}/${coverage.attempted} attempted TLD covered). This does not mean the domain is unregistered.`;
+    }
     const eventSummary = events.slice(0, 5).map(event =>
       `${typeof event?.action === 'string' ? event.action : 'event'} ${typeof event?.date === 'string' ? event.date : '(date unavailable)'}`);
     const statuses = Array.isArray(data.status) && data.status.length
@@ -4159,6 +4175,9 @@ function publicDataReadableSummary(type, source, data) {
     return `The registration lookup reported ${eventSummary.length ? eventSummary.join('; ') : 'no registration dates'}; listed domain status: ${statuses}. This does not establish who currently controls it.`;
   }
   if (name.includes('internet archive')) {
+    if (typeof data.earliestCapture === 'string' || typeof data.latestCapture === 'string') {
+      return `The public archive sample contains ${count(data.sample?.returned)} capture dates; earliest ${data.earliestCapture || 'unknown'}, latest ${data.latestCapture || 'unknown'}. This does not describe the current website.`;
+    }
     const snapshots = Array.isArray(data.earliestSnapshots) ? data.earliestSnapshots : [];
     const dates = snapshots.slice(0, 5).map(value => {
       if (typeof value !== 'string' || !/^\d{14}$/.test(value)) return 'date unavailable';
@@ -4177,8 +4196,38 @@ function publicDataReadableSummary(type, source, data) {
     return `Phone structure: ${digits}; ${international}. This is format information only, not ownership or line-type verification.`;
   }
   if (name.includes('github')) {
+    if (name.includes('commit author')) {
+      const matches = Array.isArray(data.matches) ? data.matches.length : 0;
+      return `Public GitHub commit search returned ${matches} exact author-email match${matches === 1 ? '' : 'es'}; a match does not establish account ownership.`;
+    }
     const profiles = Array.isArray(data.profiles) ? data.profiles : [];
     return `GitHub public user search returned ${profiles.length} exact public-email match${profiles.length === 1 ? '' : 'es'}; a match does not establish identity or account ownership.`;
+  }
+  if (name.includes('ip registration context')) {
+    const networks = Array.isArray(data.networks) ? data.networks.length : 0;
+    const total = Number.isFinite(data.addresses?.total) ? data.addresses.total : 'unknown';
+    return `Public network-registration records were returned for ${networks} of ${total} discovered addresses; they describe network allocation, not who operates a website.`;
+  }
+  if (name.includes('mail delivery and security')) {
+    const provider = typeof data.provider === 'string' ? data.provider : 'unknown';
+    const dkim = Number.isFinite(data.dkim?.selectorsAttempted) ? data.dkim.selectorsAttempted : 0;
+    return `Mail routing appears to use ${provider}; ${data.spf ? 'sender rules are published' : 'sender rules are unknown'} and ${data.dmarc ? 'an anti-forgery policy is published' : 'the anti-forgery policy is unknown'}. ${dkim} common signing-key names were checked; this does not prove a mailbox exists.`;
+  }
+  if (name.includes('email address structure')) {
+    return `This address has a valid format${data.plusAddressed ? ' and uses a plus-tag' : ''}${data.roleAccount ? '; its name resembles a common role inbox' : ''}. This does not prove a mailbox exists or who uses it.`;
+  }
+  if (name.includes('common crawl')) {
+    const returned = Number.isFinite(data.captures?.returned) ? data.captures.returned : 'unknown';
+    return `The latest public web crawl returned ${returned} matching page records; this archive sample does not describe the current website.`;
+  }
+  if (name.includes('existing urlscan')) {
+    const total = Number.isFinite(data.records?.total) ? data.records.total : 'unknown';
+    const shown = Number.isFinite(data.records?.shown) ? data.records.shown : 0;
+    return `The existing public scan index returned ${total} records; ${shown} are shown. No new scan was submitted.`;
+  }
+  if (name.includes('openpgp')) {
+    const keys = Array.isArray(data.keys) ? data.keys.length : 0;
+    return `The public key directory returned ${keys} verified key${keys === 1 ? '' : 's'} for this address; this does not establish who controls the key or mailbox.`;
   }
   if (name.includes('carrier') || name.includes('line type')) {
     return 'Carrier and line-type information is unavailable; no subscriber or ownership conclusion is possible.';
@@ -4234,8 +4283,10 @@ function renderPublicDataResults(type, payload, status, results, rawDisclosure, 
       blocked: 'This source blocked or limited the lookup. No conclusion can be drawn.',
       not_wired: 'This source is not enabled. Its information is unknown and is not inferred from other sources.',
     }[statusValue];
+    const hasDataFields = item?.data && typeof item.data === 'object'
+      && Object.keys(item.data).some(key => key !== 'meaning');
     const plainWords = item?.meaning || item?.data?.meaning
-      || (item?.data && typeof item.data === 'object'
+      || (hasDataFields
         ? publicDataReadableSummary(type, source, item.data) : '');
     publicDataLine(card, plainWords || meaning, 'p', 'public-data-meaning');
     if (item?.data && typeof item.data === 'object') {
@@ -4433,6 +4484,8 @@ function bindPublicDataForm(prefix, fixedType = null, surface = 'publicData') {
   const phoneError = $('publicPhoneError');
   const consentRow = $(`${prefix}EmailConsentRow`);
   const emailConsent = $(`${prefix}EmailConsent`);
+  const pgpConsentRow = $('publicDataPgpConsentRow');
+  const pgpConsent = $('publicDataPgpConsent');
   if (!form || !valueInput || !submit || !status || !results || !rawDisclosure || !rawJson ||
     (!fixedType && (!typeInput || !consentRow || !emailConsent))) return;
   if (!fixedType && phoneControls && phoneCountry && phoneHint && phonePreview && phoneError) {
@@ -4443,6 +4496,7 @@ function bindPublicDataForm(prefix, fixedType = null, surface = 'publicData') {
   let generation = 0;
   let pending = null;
   if (consentRow) consentRow.hidden = lookupType() !== 'email';
+  if (pgpConsentRow) pgpConsentRow.hidden = lookupType() !== 'email';
   const clearResults = () => {
     generation++;
     pending?.abort();
@@ -4456,6 +4510,8 @@ function bindPublicDataForm(prefix, fixedType = null, surface = 'publicData') {
   typeInput?.addEventListener('change', () => {
     consentRow.hidden = typeInput.value !== 'email';
     emailConsent.checked = false;
+    if (pgpConsentRow) pgpConsentRow.hidden = typeInput.value !== 'email';
+    if (pgpConsent) pgpConsent.checked = false;
     if (phoneControls && phoneCountry && phoneHint && phonePreview && phoneError) {
       updatePublicPhoneControls(typeInput, valueInput, phoneControls, phoneCountry, phoneHint, phonePreview, phoneError);
     }
@@ -4463,6 +4519,7 @@ function bindPublicDataForm(prefix, fixedType = null, surface = 'publicData') {
   });
   const updatePhonePreview = () => {
     if (emailConsent) emailConsent.checked = false;
+    if (pgpConsent) pgpConsent.checked = false;
     if (typeInput && phoneControls && phoneCountry && phoneHint && phonePreview && phoneError) {
       updatePublicPhoneControls(typeInput, valueInput, phoneControls, phoneCountry, phoneHint, phonePreview, phoneError);
     }
@@ -4472,6 +4529,7 @@ function bindPublicDataForm(prefix, fixedType = null, surface = 'publicData') {
   form.addEventListener('reset', () => {
     clearResults();
     if (consentRow) setTimeout(() => { consentRow.hidden = lookupType() !== 'email'; }, 0);
+    if (pgpConsentRow) setTimeout(() => { pgpConsentRow.hidden = lookupType() !== 'email'; }, 0);
   });
   form.addEventListener('submit', async event => {
     event.preventDefault();
@@ -4513,6 +4571,7 @@ function bindPublicDataForm(prefix, fixedType = null, surface = 'publicData') {
       status.textContent = 'Requesting public source data…';
       const requestBody = { value, cfToken };
       if (type === 'phone') requestBody.country = phoneCountry.value || 'AU';
+      if (type === 'email' && pgpConsent?.checked === true) requestBody.pgpOptIn = true;
       const response = await fetch(`/api/${type}-check`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },

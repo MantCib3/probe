@@ -5,7 +5,7 @@ const crypto = require('node:crypto');
 const test = require('node:test');
 const {
   SOURCES, clearFixedSourceCache, fixedSourceUrl, normalizeIanaBootstrap, readFixedSource,
-  refreshFixedSource, resolveRdapEndpoint,
+  refreshFixedSource, resolveRdapEndpoint, resolveIpRdapEndpoint,
 } = require('../lib/public-data-runtime');
 
 test('only fixed HTTPS source locations are exposed; unverified allocation sources default off', t => {
@@ -64,7 +64,7 @@ test('RDAP bootstrap routes supported TLDs and reports unsupported TLD without g
   const unsupported = resolveRdapEndpoint('sample.io', result);
   assert.equal(unsupported.status, 'unknown');
   assert.match(unsupported.reason, /No RDAP service is listed.*not mean.*unregistered/);
-  assert.equal(unsupported.coverage.covered, 2);
+  assert.deepEqual(unsupported.coverage, { wired: 0, attempted: 1, directoryTlds: 2 });
 });
 
 test('runtime read starts background refresh without blocking and failed refresh keeps stale cache', async t => {
@@ -86,4 +86,21 @@ test('runtime read starts background refresh without blocking and failed refresh
     fetcher: async () => { throw new Error('fixture offline'); },
   }));
   assert.equal(readFixedSource('iana-rdap', { now: Date.parse('2026-12-03T00:00:00Z') }).status, 'ready');
+});
+
+test('IANA IP bootstrap selects the most-specific IPv4 and IPv6 registry ranges', () => {
+  const bootstrap = {
+    rowCount: 2,
+    rows: [
+      { network: '192.0.0.0/8', prefixLength: 8, family: 4, endpoints: ['https://rdap.example.test/'] },
+      { network: '2001:db8::/32', prefixLength: 32, family: 6, endpoints: ['https://rdap6.example.test/'] },
+    ],
+  };
+  assert.deepEqual(resolveIpRdapEndpoint('192.0.2.1', bootstrap), {
+    status: 'ready', endpoints: ['https://rdap.example.test/'], prefixLength: 8,
+  });
+  assert.deepEqual(resolveIpRdapEndpoint('2001:db8::1', bootstrap), {
+    status: 'ready', endpoints: ['https://rdap6.example.test/'], prefixLength: 32,
+  });
+  assert.equal(resolveIpRdapEndpoint('203.0.113.1', bootstrap).status, 'unknown');
 });

@@ -11,6 +11,7 @@ const dns = require('node:dns').promises;
 const https = require('node:https');
 const { EventEmitter } = require('node:events');
 const { Readable } = require('node:stream');
+const openpgp = require('openpgp');
 const { lookupPublicData, publicDomain } = require('../lib/intel-probes');
 const { handlePublicIntel } = require('../lib/routes/intel');
 const { reservePublicAux } = require('../lib/scan-scheduler');
@@ -25,10 +26,19 @@ async function seedRdapBootstrap() {
     fetcher: async () => fixture,
     now: Date.now(),
   });
+  const ipFixture = Buffer.from(JSON.stringify({
+    services: [[['0.0.0.0/0'], ['https://rdap.verisign.com/v1/']]],
+  }));
+  await refreshFixedSource('iana-ipv4', { fetcher: async () => ipFixture, now: Date.now() });
+  const ipv6Fixture = Buffer.from(JSON.stringify({
+    services: [[['::/0'], ['https://rdap.verisign.com/v1/']]],
+  }));
+  await refreshFixedSource('iana-ipv6', { fetcher: async () => ipv6Fixture, now: Date.now() });
 }
 
 function stubDns(t, answers = {}) {
-  for (const method of ['resolve4', 'resolve6', 'resolveMx', 'resolveNs', 'resolveTxt']) {
+  for (const method of ['resolve4', 'resolve6', 'resolveCname', 'resolveMx', 'resolveNs',
+    'resolveSoa', 'resolveCaa', 'resolveSrv', 'resolveTxt']) {
     t.mock.method(dns, method, async name => {
       const answer = answers[`${method}:${name}`] ?? [];
       if (answer instanceof Error) throw answer;
@@ -56,7 +66,8 @@ function stubHttp(t, handler) {
       response.resume = () => {};
       response.destroy = () => {};
       callback(response);
-      if (fixture.body !== undefined) response.emit('data', JSON.stringify(fixture.body));
+      if (fixture.raw !== undefined) response.emit('data', fixture.raw);
+      else if (fixture.body !== undefined) response.emit('data', JSON.stringify(fixture.body));
       response.emit('end');
     });
     return request;
@@ -96,19 +107,41 @@ test('domain lookup uses only fixed sources, preserves partial failures, and nev
   const failure = Object.assign(new Error('timeout'), { code: 'ETIMEOUT' });
   stubDns(t, { 'resolve4:example.com': ['8.8.8.8'], 'resolve6:example.com': failure });
   const calls = stubHttp(t, url => {
+    if (url.hostname === 'dns.google') return { body: { Status: 0, Answer: [] } };
     if (url.hostname === 'crt.sh') return { status: 302, headers: { location: 'https://example.com/alert' } };
+    if (url.hostname === 'rdap.verisign.com' && url.pathname.includes('/ip/')) return { body: { objectClassName: 'ip network', name: 'TEST-NET' } };
     if (url.hostname === 'rdap.verisign.com') return { body: { objectClassName: 'domain', events: [{ eventAction: 'registration', eventDate: '2000-01-01T00:00:00Z' }], status: ['active'] } };
     if (url.hostname === 'web.archive.org') return { body: [['timestamp', 'statuscode'], ['20200101000000', '200']] };
+    if (url.hostname === 'index.commoncrawl.org' && url.pathname === '/collinfo.json') {
+      return { body: [{ id: 'fixture-index', 'cdx-api': 'https://index.commoncrawl.org/CC-MAIN-fixture-index' }] };
+    }
+    if (url.hostname === 'index.commoncrawl.org') {
+      return { raw: `${JSON.stringify({ timestamp: '20210101000000', url: 'example.com/' })}\n` };
+    }
+    if (url.hostname === 'urlscan.io') {
+      return { body: { total: 1, results: [{ _id: 'fixture-scan', task: { time: '2022-01-01T00:00:00Z' } }] } };
+    }
     throw new Error('unexpected source');
   });
   const results = await lookupPublicData('domain', 'example.com');
-  assert.deepEqual(results.map(item => item.status), ['unknown', 'unknown', 'found', 'found']);
+  assert.deepEqual(results.map(item => item.status), ['unknown', 'unknown', 'unknown', 'found', 'found', 'found', 'found', 'found']);
   assert.deepEqual(results[0].data.a, ['8.8.8.8']);
   assert.equal(results[0].data.aaaa, null);
   assert.equal(results[0].sourceUrl, null);
-  assert.equal(results[2].data.events[0].action, 'registration');
-  assert.deepEqual(results[3].data.earliestSnapshots, ['20200101000000']);
-  assert.equal(calls.length, 3);
+  assert.equal(results[4].data.events[0].action, 'registration');
+  assert.equal(results[4].data.tldCoverage.wired, 1);
+  assert.equal(results[4].data.tldCoverage.attempted, 1);
+  assert.equal(results[4].data.tldCoverage.directoryTlds, 3);
+  assert.match(results[4].data.tldCoverage.fetchedAt, /^\d{4}-\d\d-\d\dT/);
+  assert.equal(results[4].provenance.name, 'IANA RDAP bootstrap');
+  assert.equal(results[4].provenance.rowCount, 3);
+  assert.match(results[4].provenance.sha256, /^[a-f0-9]{64}$/);
+  assert.equal(results[3].provenance.datasets.length, 1);
+  assert.match(results[3].provenance.datasets[0].sha256, /^[a-f0-9]{64}$/);
+  assert.equal(results[5].data.earliestCapture, '20200101000000');
+  assert.equal(results[6].data.captures.returned, 1);
+  assert.equal(results[7].data.records.total, 1);
+  assert.equal(calls.length, 13);
   assert.ok(calls.every(url => !url.startsWith('https://example.com/')));
   for (const domain of ['localhost', 'foo.local', 'foo.internal', 'http://example.com', 'example.com@evil.com', 'example.com:443']) {
     assert.equal(publicDomain(domain), null);
@@ -117,6 +150,7 @@ test('domain lookup uses only fixed sources, preserves partial failures, and nev
 });
 
 test('email search verifies exact public profile emails and never treats omissions as absence', async t => {
+  await seedRdapBootstrap();
   stubDns(t, {
     'resolveMx:example.com': [{ exchange: 'mail.example.com', priority: 10 }],
     'resolveTxt:example.com': [['v=spf1 ', '-all']],
@@ -124,17 +158,27 @@ test('email search verifies exact public profile emails and never treats omissio
   });
   let match = true;
   const calls = stubHttp(t, url => {
+    if (url.hostname === 'rdap.verisign.com') return { body: { objectClassName: 'domain', events: [], status: ['active'] } };
     assert.equal(url.hostname, 'api.github.com');
     if (url.pathname === '/search/users') return { body: { incomplete_results: false, total_count: 1, items: [{ login: 'sample' }] } };
-    return { body: { login: 'sample', email: match ? 'PERSON@example.com' : null } };
+    if (url.pathname === '/search/commits') return { body: { incomplete_results: false, total_count: 0, items: [] } };
+    if (url.pathname === '/users/sample') return { body: { login: 'sample', email: match ? 'PERSON@example.com' : null } };
+    throw new Error('unexpected GitHub source');
   });
   const results = await lookupPublicData('email', 'person@example.com');
-  assert.deepEqual(results[0].data, { mx: ['mail.example.com'], spf: true, dmarc: true });
-  assert.equal(results[1].status, 'found');
-  assert.deepEqual(results[1].data.profiles, [{ login: 'sample', url: 'https://github.com/sample' }]);
-  assert.equal(new URL(calls[0]).searchParams.get('q'), '"person@example.com" in:email');
+  assert.equal(results[0].data.mx[0].exchange, 'mail.example.com');
+  assert.equal(results[1].data.provider, 'Self-hosted or unknown');
+  assert.equal(results[1].data.spf.record, 'v=spf1 -all');
+  assert.equal(results[1].data.dmarc.policy, 'reject');
+  assert.equal(results[4].status, 'found');
+  assert.deepEqual(results[4].data.profiles, [{ login: 'sample', url: 'https://github.com/sample' }]);
+  assert.equal(results[5].status, 'unknown');
+  assert.equal(results[9].data.plusAddressed, false);
+  assert.equal(results[6].status, 'not_wired');
+  const profileSearch = calls.find(url => new URL(url).pathname === '/search/users');
+  assert.equal(new URL(profileSearch).searchParams.get('q'), '"person@example.com" in:email');
   match = false;
-  assert.equal((await lookupPublicData('email', 'person@example.com'))[1].status, 'unknown');
+  assert.equal((await lookupPublicData('email', 'person@example.com'))[4].status, 'unknown');
   await assert.rejects(lookupPublicData('email', 'x"@example.com'));
 });
 
@@ -145,13 +189,20 @@ test('phone output is format and prefix evidence, not proof of assignment', asyn
   assert.match(results[0].reason, /parsed locally using libphonenumber-js\/max/i);
   assert.equal(results[0].data.digits, 11);
   assert.equal(results[0].data.e164, '+12025550123');
+  assert.equal(results[0].provenance.name, 'libphonenumber-js/max');
+  assert.ok(results[0].provenance.version);
+  assert.equal(results[1].status, 'not_wired');
+  assert.equal(results[2].status, 'not_wired');
+  assert.equal(results[0].provenance.rowCount, require('libphonenumber-js/max').getCountries().length);
+  assert.equal(results[1].provenance.enabled, false);
+  assert.match(results[2].reason, /porting can change the current carrier/i);
   assert.equal(results[1].data.meaning.includes('not wired yet'), true);
   await assert.rejects(lookupPublicData('phone', '+999123456789'));
 });
 
 test('POST is staging-only, validates input and Turnstile, and rejects query identifiers', async t => {
   stubTurnstile(t, false);
-  const body = { value: '+12025550123', cfToken: 'token' };
+  const body = { value: '+12025550123', country: 'US', cfToken: 'token' };
   process.env.PROBE_STAGING = '0';
   assert.equal((await request('/api/phone-check', body)).statusCode, 404);
   process.env.PROBE_STAGING = '1';
@@ -163,7 +214,7 @@ test('POST is staging-only, validates input and Turnstile, and rejects query ide
 
 test('valid POST returns no-store public results', async t => {
   stubTurnstile(t);
-  const res = await request('/api/phone-check', { value: '+12025550123', cfToken: 'token' }, 'phone-success');
+  const res = await request('/api/phone-check', { value: '+12025550123', country: 'US', cfToken: 'token' }, 'phone-success');
   assert.equal(res.statusCode, 200);
   assert.equal(res.headers['Cache-Control'], 'no-store');
   assert.equal(res.body.type, 'phone');
@@ -218,13 +269,17 @@ test('malformed public sources and unsupported registries stay unknown', async t
   await seedRdapBootstrap();
   stubDns(t);
   const calls = stubHttp(t, url => {
+    if (url.hostname === 'dns.google') return { body: { Status: 0, Answer: [] } };
     if (url.hostname === 'crt.sh') return { body: [{ unexpected: true }] };
     if (url.hostname === 'web.archive.org') return { body: 'bad response' };
+    if (url.hostname === 'index.commoncrawl.org' || url.hostname === 'urlscan.io') return { body: {} };
     throw new Error('unsupported registry must not be queried');
   });
   const results = await lookupPublicData('domain', 'example.org');
-  assert.deepEqual(results.map(item => item.status), ['not_found', 'unknown', 'unknown', 'unknown']);
-  assert.equal(calls.length, 2);
+  assert.deepEqual(results.map(item => item.status), ['not_found', 'unknown', 'unknown', 'unknown', 'unknown', 'unknown', 'unknown', 'unknown']);
+  assert.equal(results[4].data.tldCoverage.wired, 0);
+  assert.equal(results[4].data.tldCoverage.attempted, 1);
+  assert.equal(calls.length, 10);
 });
 
 test('public services distinguish explicit 403 and 429 blocks from other failures', async t => {
@@ -236,16 +291,18 @@ test('public services distinguish explicit 403 and 429 blocks from other failure
     status = code;
     const expected = code === 500 ? 'unknown' : 'blocked';
     const domain = await lookupPublicData('domain', 'example.com');
-    assert.deepEqual(domain.slice(1).map(item => item.status), [expected, expected, expected]);
+    assert.deepEqual(domain.slice(1).map(item => item.status), ['unknown', expected, 'unknown', expected, expected, expected, expected]);
     const email = await lookupPublicData('email', 'person@example.com');
-    assert.equal(email[1].status, expected);
+    assert.equal(email[4].status, expected);
   }
 });
 
 test('GitHub blocked profile verification remains blocked even with partial matches', async t => {
+  await seedRdapBootstrap();
   stubDns(t);
   let status = 403;
   stubHttp(t, url => {
+    if (url.hostname === 'rdap.verisign.com') return { body: { objectClassName: 'domain', events: [], status: [] } };
     if (url.pathname === '/search/users') {
       return { body: { incomplete_results: false, total_count: 2, items: [{ login: 'sample' }, { login: 'other' }] } };
     }
@@ -254,21 +311,69 @@ test('GitHub blocked profile verification remains blocked even with partial matc
   });
   for (const code of [403, 429]) {
     status = code;
-    const result = (await lookupPublicData('email', 'person@example.com'))[1];
+    const result = (await lookupPublicData('email', 'person@example.com'))[4];
     assert.equal(result.status, 'blocked');
     assert.equal(result.truncated, true);
     assert.deepEqual(result.data.profiles, [{ login: 'sample', url: 'https://github.com/sample' }]);
   }
 });
 
+test('OpenPGP lookup is opt-in and distinguishes verified keys, 404, and rate limits', async t => {
+  await seedRdapBootstrap();
+  stubDns(t);
+  const generated = await openpgp.generateKey({
+    type: 'ecc', curve: 'curve25519',
+    userIDs: [{ name: 'Synthetic Fixture', email: 'key-fixture@example.test' }],
+    format: 'armored',
+  });
+  let pgpStatus = 404;
+  const calls = stubHttp(t, url => {
+    if (url.hostname === 'rdap.verisign.com' && url.pathname.includes('/ip/')) return { body: { objectClassName: 'ip network', name: 'TEST-NET' } };
+    if (url.hostname === 'rdap.verisign.com') return { body: { objectClassName: 'domain', events: [], status: [] } };
+    if (url.hostname === 'api.github.com') return {
+      body: url.pathname === '/search/users'
+        ? { incomplete_results: false, total_count: 0, items: [] }
+        : { incomplete_results: false, total_count: 0, items: [] },
+    };
+    if (url.hostname === 'keys.openpgp.org') {
+      if (pgpStatus === 200) return { raw: generated.publicKey };
+      return { status: pgpStatus, body: '' };
+    }
+    throw new Error('unexpected public source');
+  });
+  const notOptedIn = (await lookupPublicData('email', 'no-optin@example.test')).at(-1);
+  assert.equal(notOptedIn.status, 'not_wired');
+  assert.equal(calls.some(url => url.includes('keys.openpgp.org')), false);
+
+  const notFound = (await lookupPublicData('email', 'missing-key@example.test', { pgpOptIn: true })).at(-1);
+  assert.equal(notFound.status, 'not_found');
+  assert.match(notFound.reason, /No verified key/);
+
+  pgpStatus = 429;
+  const blocked = (await lookupPublicData('email', 'rate-limited@example.test', { pgpOptIn: true })).at(-1);
+  assert.equal(blocked.status, 'blocked');
+
+  pgpStatus = 200;
+  const found = (await lookupPublicData('email', 'key-fixture@example.test', { pgpOptIn: true })).at(-1);
+  assert.equal(found.status, 'found');
+  assert.equal(found.data.keys.length, 1);
+  assert.equal(found.data.keys[0].fingerprint, (await openpgp.readKeys({ armoredKeys: generated.publicKey }))[0].getFingerprint());
+  assert.doesNotMatch(JSON.stringify(found), /BEGIN PGP PUBLIC KEY BLOCK|key-fixture@example\.test/);
+});
+
 test('real handler does not log or echo submitted identifiers', async t => {
+  await seedRdapBootstrap();
   const logs = [];
   for (const method of ['log', 'info', 'warn', 'error']) {
     t.mock.method(console, method, (...args) => logs.push(args.join(' ')));
   }
   stubTurnstile(t);
   stubDns(t);
-  stubHttp(t, () => ({ body: { incomplete_results: false, total_count: 0, items: [] } }));
+  stubHttp(t, url => {
+    if (url.hostname === 'rdap.verisign.com') return { body: { objectClassName: 'domain', events: [], status: [] } };
+    if (url.hostname === 'api.github.com') return { body: { incomplete_results: false, total_count: 0, items: [] } };
+    throw new Error('unexpected source');
+  });
   const identifier = 'private-fixture@example.com';
   const res = await request('/api/email-check', { value: identifier, cfToken: 'token' }, 'privacy-fixture');
   assert.equal(res.statusCode, 200);

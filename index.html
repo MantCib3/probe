@@ -219,6 +219,10 @@
         <input type="checkbox" id="publicDataEmailConsent">
         I understand the staging service receives this email and sends its raw address to GitHub's public user-search API; DNS checks receive only its domain. This is separate from the browser-local Gravatar hash check.
       </label>
+      <label id="publicDataPgpConsentRow" class="public-data-consent" hidden>
+        <input type="checkbox" id="publicDataPgpConsent">
+        Also check keys.openpgp.org for a verified public key for this exact email address (optional).
+      </label>
       <div id="publicDataTurnstile" class="public-data-turnstile"></div>
       <p id="publicDataStatus" class="public-data-status" role="status" aria-live="polite"></p>
       <div id="publicDataResults" class="public-data-results" aria-live="polite"></div>
@@ -612,6 +616,6 @@
     </div>
   </div>
 
-  <script src="script.min.js?v=81" defer></script>
+  <script src="script.min.js?v=82" defer></script>
 </body>
 </html>

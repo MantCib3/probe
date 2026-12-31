@@ -29,6 +29,7 @@ function client(config, lookupResponse) {
     'publicDataSection', 'publicDataForm', 'publicDataType', 'publicDataValue',
     'publicDataSubmit', 'publicDataStatus', 'publicDataResults', 'publicDataRaw',
     'publicDataRawJson', 'publicDataEmailConsentRow', 'publicDataEmailConsent',
+    'publicDataPgpConsentRow', 'publicDataPgpConsent',
     'publicPhoneControls', 'publicPhoneCountry', 'publicPhoneHint', 'publicPhonePreview',
     'publicPhoneError',
   ];
@@ -193,6 +194,7 @@ test('staging email lookup is explicit, POST-only, bounded, and renders meaning 
   await settleConfig();
   assert.equal(elements.publicDataSection.hidden, false);
   assert.equal(elements.publicDataEmailConsentRow.hidden, false);
+  assert.equal(elements.publicDataPgpConsentRow.hidden, false);
   elements.publicDataValue.value = 'alice@example.test';
   await elements.publicDataForm.events.submit({ preventDefault() {} });
   assert.equal(calls.filter(call => call.url === '/api/email-check').length, 0,
@@ -213,6 +215,45 @@ test('staging email lookup is explicit, POST-only, bounded, and renders meaning 
   assert.match(text, /Observed: 2026-12-30T00:00:00.000Z/);
   assert.equal(elements.publicDataResults.children[0].children.some(child => child.tagName === 'a'), true);
   assert.match(elements.publicDataStatus.textContent, /only\. · Lookup observed:/);
+});
+
+test('RDAP result explains no listed service and TLD coverage before raw fields', async () => {
+  const { elements } = client({ publicDataEnabled: true }, {
+    type: 'domain',
+    results: [{
+      source: 'RDAP',
+      status: 'unknown',
+      data: { tldCoverage: { wired: 0, attempted: 1, directoryTlds: 230 } },
+      reason: 'No RDAP service is listed for this TLD; this does not mean the domain is unregistered.',
+    }],
+  });
+  await settleConfig();
+  elements.publicDataType.value = 'domain';
+  elements.publicDataValue.value = 'example.test';
+  await elements.publicDataForm.events.submit({ preventDefault() {} });
+  const text = renderedText(elements.publicDataResults);
+  assert.match(text, /No registration service is listed.*\(0\/1 attempted TLD covered\)/);
+  assert.ok(text.indexOf('No registration service') < text.indexOf('tldCoverage:'));
+  assert.match(text, /does not mean the domain is unregistered/);
+});
+
+test('OpenPGP lookup requires a separate opt-in and is reset when the address changes', async () => {
+  const { elements, calls } = client({ publicDataEnabled: true }, { type: 'email', results: [] });
+  await settleConfig();
+  elements.publicDataValue.value = 'fixture@example.test';
+  elements.publicDataEmailConsent.checked = true;
+  elements.publicDataPgpConsent.checked = true;
+  elements.publicDataValue.events.input();
+  assert.equal(elements.publicDataPgpConsent.checked, false);
+  elements.publicDataEmailConsent.checked = true;
+  elements.publicDataPgpConsent.checked = true;
+  await elements.publicDataForm.events.submit({ preventDefault() {} });
+  const body = JSON.parse(calls.find(call => call.url === '/api/email-check').options.body);
+  assert.equal(body.pgpOptIn, true);
+  elements.publicDataType.value = 'domain';
+  elements.publicDataType.events.change();
+  assert.equal(elements.publicDataPgpConsentRow.hidden, true);
+  assert.equal(elements.publicDataPgpConsent.checked, false);
 });
 
 test('unavailable maps to Unknown, domain input is normalized and raw JSON stays text', async () => {
