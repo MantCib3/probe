@@ -323,7 +323,9 @@ test('paid terms distinguish disabled controls, test mode and retention', () => 
   assert.doesNotMatch(terms, /5–10 business days|within 3 business days|Within 14 days of purchase/);
   for (const phrase of ['stores the claimed hash and guest binding', 'not the raw invite',
     'No automatic purge', 'until an operator purges them',
-    'Historical jobs may contain raw usernames', 'if the scrub does not run']) {
+    'Historical jobs may contain raw usernames', 'server schedules a scrub',
+    'job rows remain', 'if the service or scrub is off or fails',
+    'removed on a page load after they reach 90 days']) {
     assert.ok(privacy.includes(phrase), phrase);
   }
   assert.match(panel, /disabled unless explicitly enabled by the operator/);
