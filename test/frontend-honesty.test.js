@@ -120,6 +120,7 @@ function loadFinishScan() {
   };
   const context = vm.createContext({
     evtSource: null,
+    bulkScan: null,
     progressBarFill,
     progressStatus: { innerHTML: '', textContent: '' },
     results: [{ status: 'found' }, { status: 'unknown' }, { status: 'blocked' }],
@@ -279,7 +280,7 @@ test('public pages share one stylesheet version and paid markup is prepaid-only'
     return matches[0][1];
   });
   assert.equal(new Set(versions).size, 1, 'all public pages should use one styles.min.css version');
-  assert.equal(versions[0], '36');
+  assert.equal(versions[0], '41');
 
   const html = read('index.html');
   const paidPanel = html.slice(html.indexOf('<details id="paid"'), html.indexOf('<div id="turnstileContainerPaid">'));
@@ -322,7 +323,9 @@ test('paid terms distinguish disabled controls, test mode and retention', () => 
   assert.doesNotMatch(terms, /5–10 business days|within 3 business days|Within 14 days of purchase/);
   for (const phrase of ['stores the claimed hash and guest binding', 'not the raw invite',
     'No automatic purge', 'until an operator purges them',
-    'Historical jobs may contain raw usernames', 'if the scrub does not run']) {
+    'Historical jobs may contain raw usernames', 'server schedules a scrub',
+    'job rows remain', 'if the service or scrub is off or fails',
+    'removed on a page load after they reach 90 days']) {
     assert.ok(privacy.includes(phrase), phrase);
   }
   assert.match(panel, /disabled unless explicitly enabled by the operator/);

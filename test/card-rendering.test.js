@@ -37,6 +37,7 @@ function loadScript(filename) {
 for (const filename of ['script.js', 'script.min.js']) {
   const context = loadScript(filename);
   test(`${filename}: pivots have unique tools and only prefill compatible inputs`, () => {
+    vm.runInContext('publicDataFeatureEnabled = false', context);
     const names = vm.runInContext('Object.values(PIVOT_SOURCES).flat().map(source => source.name)', context);
     assert.equal(new Set(names).size, names.length);
     assert.equal(names.includes('Google'), false);
@@ -60,6 +61,10 @@ for (const filename of ['script.js', 'script.min.js']) {
     assert.equal(html.includes('/phone/john'), false);
     assert.equal(html.includes('phoneno='), false);
     assert.ok(html.includes('aria-label="Open ThatsThem: enter a phone manually"'));
+    vm.runInContext('publicDataFeatureEnabled = true; renderPivotSources()', context);
+    const stagingList = vm.runInContext("$('pivotList').innerHTML", context);
+    assert.match(stagingList, /href="#publicDataSection"/);
+    assert.doesNotMatch(stagingList, /HIBP|Epieos|IntelX|ThatsThem|WHOIS|VirusTotal/);
   });
   test(`${filename}: scan actions stay icon-only with accessible state labels`, () => {
     for (const done of [false, true, false]) {
@@ -432,6 +437,18 @@ for (const filename of ['script.js', 'script.min.js']) {
     assert.equal(vm.runInContext("Object.hasOwn(scanResultFromMessage(message), 'controlProbe')", context), false);
   });
 }
+
+test('script.js: browser verification updates the matching batch result', () => {
+  const context = loadScript('script.js');
+  vm.runInContext(`
+    results = [{ name: 'Example', status: 'auth_required' }, { name: 'Example', status: 'auth_required' }];
+    applyFilters = () => {};
+    _applyVerdict({ dataset: { site: 'Example', status: 'auth_required', resultIndex: '1' },
+      classList: { remove() {}, add() {} }, querySelector() { return null; } }, 'found');
+  `, context);
+  assert.deepEqual(JSON.parse(vm.runInContext('JSON.stringify(results.map(r => r.status))', context)),
+    ['auth_required', 'found']);
+});
 
 test('script.js: same-name results with distinct source URLs pin independently', () => {
   const context = loadScript('script.js');

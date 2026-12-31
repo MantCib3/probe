@@ -29,6 +29,13 @@ test('accuracy stays unlinked and noindex with both rates and honest pending res
   }
   assert.match($('body').text(), /Unknown and Blocked are excluded/);
   assert.match($('body').text(), /Degraded or partial runs.*excluded/);
+  assert.match($('body').text(), /Competitor comparison — draft/);
+  assert.match($('body').text(), /pending the reliable-Found fix/);
+  assert.match($('body').text(), /Unknown, Blocked and other abstentions remain separate/);
+  for (const name of ['Maigret', 'Sherlock', 'user-scanner']) {
+    assert.match($('body').text(), new RegExp(name));
+  }
+  assert.match($('body').text(), /Logging and retention unverified/);
   assert.doesNotMatch($('body').text(), /\d+(?:\.\d+)?%/);
   for (const file of ['sitemap.xml', 'index.html', 'llms.txt', 'blog/index.html']) {
     assert.doesNotMatch(read(file), /(?:href=["']\/accuracy(?:\.html)?["']|https:\/\/usernameprobe\.com\/accuracy)/, file);
@@ -69,8 +76,10 @@ test('staging page renders live counts and requires a staging identity', () => {
     assert.equal(stagingResponse(staging, pathname, true).status, 200);
     const $ = cheerio.load(response.body);
     const counts = activeSourceCounts(getScanSites(), []);
-    for (const [name, value] of Object.entries({ active: counts.total, automatic: counts.automatic,
-      manual: counts.manual, catalogued: getCataloguedCount() })) {
+    // Staging also runs the sources awaiting live measurement.
+    const candidates = getScanSites().filter(site => site.stagingAutomatic).length;
+    for (const [name, value] of Object.entries({ active: counts.total, automatic: counts.automatic + candidates,
+      manual: counts.manual - candidates, catalogued: getCataloguedCount() })) {
       assert.equal(Number($(`[data-count="${name}"]`).text()), value, name);
     }
     assert.match($('time').attr('datetime'), /^\d{4}-\d{2}-\d{2}$/);

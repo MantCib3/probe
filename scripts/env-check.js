@@ -1,5 +1,7 @@
 'use strict';
 
+const { invalidTurnstileSitekey } = require('../lib/turnstile-config');
+
 const COMMON = ['NODE_ENV', 'TRUST_PROXY', 'TURNSTILE_SECRET', 'RESEND_API_KEY', 'RESEND_FROM', 'RESEND_TO'];
 const REQUIRED = {
   production: [...COMMON, 'NODE_VERSION'],
@@ -21,7 +23,8 @@ function checkEnvironment(profile, names) {
   if (!Object.hasOwn(REQUIRED, profile)) throw new Error('Expected production, production-paid or staging profile');
   const present = new Set(names);
   return {
-    missing: REQUIRED[profile].filter(name => !present.has(name)),
+    missing: REQUIRED[profile].filter(name => !present.has(name) &&
+      !(name === 'TRUST_PROXY' && present.has('TRUST_X_REAL_IP'))),
     typos: TYPOS.filter(name => present.has(name)),
     forbidden: profile === 'production'
       ? [...present].filter(name => PRODUCTION_FORBIDDEN.includes(name) || name.startsWith('PAID_')).sort()
@@ -38,8 +41,12 @@ if (require.main === module) {
     for (const [category, names] of Object.entries(result)) {
       if (names.length) console.error(`${category}: ${names.join(', ')}`);
     }
-    if (Object.values(result).some(names => names.length)) process.exitCode = 1;
-    else console.log('Environment name checklist passed; values were not checked.');
+    const invalidSitekey = invalidTurnstileSitekey(process.env);
+    if (invalidSitekey) {
+      console.error('TURNSTILE_SITEKEY looks invalid or like a secret key — sitekeys are the shorter public value; check for a swapped paste.');
+    }
+    if (invalidSitekey || Object.values(result).some(names => names.length)) process.exitCode = 1;
+    else console.log('Environment name checklist and TURNSTILE_SITEKEY check passed; other values were not checked.');
   } catch (error) {
     console.error(error.message);
     process.exitCode = 1;
