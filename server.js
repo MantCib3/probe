@@ -53,6 +53,10 @@ function publicConfig(env = process.env) {
   return { turnstileSitekey: (!invalidSitekey && env.TURNSTILE_SITEKEY?.trim()) || '0x4AAAAAADFTcr011fUWBkXS',
     recursiveExpansionEnabled: recursiveExpansionEnabled(env),
     authoredActivityEnabled: env.PROBE_STAGING === '1',
+    indexedSearchConfigured: isStagingDeployment(env) && env.PROBE_INDEXED_SEARCH_ENABLED === '1' &&
+      ((env.PROBE_INDEXED_SEARCH_PROVIDER || 'brave') === 'brave'
+        ? Boolean(env.BRAVE_SEARCH_API_KEY?.trim())
+        : env.PROBE_INDEXED_SEARCH_PROVIDER === 'exa' && Boolean(env.EXA_API_KEY?.trim())),
     ...(isStagingDeployment(env) ? { publicDataEnabled: true } : {}),
     ...(env.PROBE_STAGING === '1' ? { archiveTraceEnabled: true } : {}) };
 }
