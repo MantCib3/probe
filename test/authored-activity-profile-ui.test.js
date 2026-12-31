@@ -24,10 +24,11 @@ test('activity and indexed controls remain unique inside the closed evidence gro
     assert.equal($(`#npEvidenceGroup [id="${id}"]`).length, 1, id);
   }
   const platforms = $('#npAuthoredActivity .np-platform-list').text();
-  assert.match(platforms, /Works on: GitHub, Hacker News, Discourse/);
+  assert.match(platforms, /Works on: GitHub, Hacker News, Stack Overflow, Discourse/);
   assert.match(platforms, /Often blocked by the site: Reddit/);
   assert.match(platforms, /Search-engine snippets only: X, Instagram/);
-  assert.match(platforms, /Not available: YouTube, Stack Overflow/);
+  assert.match(platforms, /YouTube: authored comments unavailable: no keyless public comments-by-author API/);
+  assert.match(platforms, /Facebook, TikTok, LinkedIn, Pinterest and Tumblr/);
 });
 
 test('the notes panel opens on the title, editor, pins and tools without section accordions', () => {
@@ -54,6 +55,13 @@ test('activity profile selection requires a Found pin with the exact platform UR
     assert.equal(context.isPinnedDiscourseProfile({ ...pin, username: 'Mallory' }), false);
     assert.equal(context.isPinnedDiscourseProfile({ ...pin, url: `${url}#fragment` }), false);
   }
+  const stack = { sourceId: 'Stack Overflow', username: 'Alice', status: 'found',
+    url: 'https://stackoverflow.com/users/123/alice' };
+  assert.equal(context.isPinnedDiscourseProfile(stack), true);
+  assert.equal(context.isPinnedDiscourseProfile({ ...stack, url: 'https://stackoverflow.com.evil.test/users/123' }), false);
+  assert.equal(context.isPinnedDiscourseProfile({ ...stack, url: `${stack.url}?x=1` }), false);
+  assert.equal(context.isPinnedDiscourseProfile({ ...stack, sourceId: 'StackOverflow',
+    url: 'https://api.stackexchange.com/2.3/users?order=desc&sort=name&inname=Alice&site=stackoverflow' }), true);
 });
 
 test('new first-party activity provenance is accepted only for its matching source', () => {
@@ -70,6 +78,8 @@ test('new first-party activity provenance is accepted only for its matching sour
   for (const [sourceId, method] of [
     ['GitHub', 'github_public_events'],
     ['Hacker News', 'hacker_news_firebase_submitted_item'],
+    ['Stack Overflow', 'stack_exchange_user_posts'],
+    ['StackOverflow', 'stack_exchange_user_comments'],
   ]) {
     const url = 'https://example.com/post';
     const activity = {

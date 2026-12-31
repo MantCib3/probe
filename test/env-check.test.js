@@ -62,11 +62,31 @@ test('deployment identity prefers Render and otherwise reports Railway or local'
 
 test('public config exposes only the configured sitekey or production fallback', () => {
   assert.deepEqual(publicConfig({ TURNSTILE_SITEKEY: 'test-sitekey', TURNSTILE_SECRET: 'not-public' }),
-    { turnstileSitekey: 'test-sitekey', recursiveExpansionEnabled: false, authoredActivityEnabled: false });
+    { turnstileSitekey: 'test-sitekey', recursiveExpansionEnabled: false, authoredActivityEnabled: false,
+      indexedSearchConfigured: false });
   assert.deepEqual(publicConfig({}), { turnstileSitekey: '0x4AAAAAADFTcr011fUWBkXS',
-    recursiveExpansionEnabled: false, authoredActivityEnabled: false });
+    recursiveExpansionEnabled: false, authoredActivityEnabled: false, indexedSearchConfigured: false });
   assert.equal(publicConfig({ PROBE_STAGING: '1' }).authoredActivityEnabled, true);
   assert.equal(publicConfig({ PROBE_STAGING: '1' }).archiveTraceEnabled, true);
+});
+
+test('public config reports indexed search availability without exposing provider credentials', () => {
+  const staging = { PROBE_STAGING: '1', PROBE_SERVICE_NAME: 'probe-staging' };
+  const enabled = { ...staging, PROBE_INDEXED_SEARCH_ENABLED: '1' };
+  assert.equal(publicConfig(staging).indexedSearchConfigured, false);
+  assert.equal(publicConfig(enabled).indexedSearchConfigured, false);
+  assert.equal(publicConfig({ ...enabled, BRAVE_SEARCH_API_KEY: '  ' }).indexedSearchConfigured, false);
+  const configured = publicConfig({ ...enabled, BRAVE_SEARCH_API_KEY: 'fixture-brave-key' });
+  assert.equal(configured.indexedSearchConfigured, true);
+  assert.ok(!JSON.stringify(configured).includes('fixture-brave-key'));
+  assert.equal(publicConfig({ ...enabled, PROBE_INDEXED_SEARCH_PROVIDER: 'exa',
+    EXA_API_KEY: 'fixture-exa-key' }).indexedSearchConfigured, true);
+  assert.equal(publicConfig({ ...enabled, PROBE_INDEXED_SEARCH_PROVIDER: 'exa',
+    BRAVE_SEARCH_API_KEY: 'fixture-brave-key' }).indexedSearchConfigured, false);
+  assert.equal(publicConfig({ ...enabled, PROBE_INDEXED_SEARCH_PROVIDER: 'unknown',
+    BRAVE_SEARCH_API_KEY: 'fixture-brave-key' }).indexedSearchConfigured, false);
+  assert.equal(publicConfig({ ...enabled, PROBE_SERVICE_NAME: 'probe',
+    BRAVE_SEARCH_API_KEY: 'fixture-brave-key' }).indexedSearchConfigured, false);
 });
 
 test('public config rejects secret-shaped, secret-equal and malformed sitekeys without logging values', () => {
@@ -129,6 +149,7 @@ test('free public config is unchanged for valid or invalid production paid ident
     turnstileSitekey: 'production-sitekey',
     recursiveExpansionEnabled: false,
     authoredActivityEnabled: false,
+    indexedSearchConfigured: false,
   });
   assert.equal(Object.hasOwn(publicConfig(validProduction), 'archiveTraceEnabled'), false);
 });
@@ -143,6 +164,7 @@ test('production identity without the staging flag keeps authored activity and a
     turnstileSitekey: '0x4AAAAAADFTcr011fUWBkXS',
     recursiveExpansionEnabled: false,
     authoredActivityEnabled: false,
+    indexedSearchConfigured: false,
   });
   assert.equal(Object.hasOwn(publicConfig(production), 'archiveTraceEnabled'), false);
 });
