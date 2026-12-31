@@ -76,8 +76,10 @@ test('staging page renders live counts and requires a staging identity', () => {
     assert.equal(stagingResponse(staging, pathname, true).status, 200);
     const $ = cheerio.load(response.body);
     const counts = activeSourceCounts(getScanSites(), []);
-    for (const [name, value] of Object.entries({ active: counts.total, automatic: counts.automatic,
-      manual: counts.manual, catalogued: getCataloguedCount() })) {
+    // Staging also runs the sources awaiting live measurement.
+    const candidates = getScanSites().filter(site => site.stagingAutomatic).length;
+    for (const [name, value] of Object.entries({ active: counts.total, automatic: counts.automatic + candidates,
+      manual: counts.manual - candidates, catalogued: getCataloguedCount() })) {
       assert.equal(Number($(`[data-count="${name}"]`).text()), value, name);
     }
     assert.match($('time').attr('datetime'), /^\d{4}-\d{2}-\d{2}$/);
