@@ -781,6 +781,9 @@ let activeFilter  = 'all';
 let foundOnly     = true;
 let scanActive    = false;
 let scanTotal     = 0;
+let scanPlannedTotal = 0;
+let scanManualPlanned = null;
+let plannedManualTotal = null;
 let foundInsertIdx = 0;   // grid insertion cursor for found/deleted cards
 let manualOpen    = false;
 let currentMode   = 'username'; // 'username' | 'email' | 'phone' | 'domain'
@@ -1234,11 +1237,9 @@ function finishBulkSearch() {
   if (!bulkScan) return;
   const completed = bulkScan;
   bulkScan = null;
-  const found = results.filter(result => result.status === 'found').length;
-  const total = completed.batches.reduce((sum, batch) => sum + batch.total, 0);
+  const total = Math.max(scanPlannedTotal, completed.batches.reduce((sum, batch) => sum + batch.total, 0));
   if (bulkScanStatus) {
-    const manual = results.filter(result => result.status === 'manual').length;
-    bulkScanStatus.textContent = `Searched ${completed.batches.length} usernames; ${found} found in ${results.length - manual} automatic source results; ${manual} manual — not checked (${total} total planned).`;
+    bulkScanStatus.textContent = `Searched ${completed.batches.length} usernames; ${automaticSummary(results, plannedManualTotal === null ? null : total - plannedManualTotal)} · ${manualSummary(results, plannedManualTotal)} (${total} total planned).`;
   }
   updateStats(completed.batches.reduce((sum, batch) => sum + batch.done, 0), total);
   populateManualPanel(completed.batches);
@@ -1253,6 +1254,7 @@ function retainPartialBulkBatch() {
       results: partial,
       done: partial.length,
       total: scanTotal || partial.length,
+      manualPlanned: scanManualPlanned,
     });
   }
 }
@@ -1622,6 +1624,10 @@ function togglePin(r, btn, scanUsername = '') {
       profile, evidence: r.evidence || null, provenance: pinProvenance,
       caseId: pinCaseId, captureId: r.captureId || null,
       evidenceStrengthBucket: r.evidenceStrengthBucket, evidenceStrengthReason: r.evidenceStrengthReason,
+      evidenceSignal: r.evidenceSignal,
+      lane: r.lane, attempted: r.attempted, attemptedAt: r.attemptedAt,
+      finalUrl: r.finalUrl, reason: r.reason, outcome: r.outcome,
+      marker: r.marker, identityMarker: r.identityMarker, sourceNeedsFix: r.sourceNeedsFix,
       calibration: r.calibration,
       enrichment: r.enrichment || null,
       profileProvenance: r.profileProvenance || null,
@@ -5858,11 +5864,12 @@ function statusBucket(status) {
     ? status : 'other';
 }
 
-function statusFilterMatch(cardStatus) {
+function statusFilterMatch(cardStatus, lane = 'automatic') {
   if (activeStatusFilter) {
-    return statusBucket(cardStatus) === activeStatusFilter;
+    return activeStatusFilter === 'manual' ? lane === 'manual'
+      : lane !== 'manual' && statusBucket(cardStatus) === activeStatusFilter;
   }
-  return !foundOnly || cardStatus === 'found';
+  return !foundOnly || lane === 'manual' || cardStatus === 'found';
 }
 
 function applyFilters() {
@@ -5870,7 +5877,7 @@ function applyFilters() {
   cards.forEach(card => {
     if (card.classList.contains('name-card')) return; // name cards always visible
     const catMatch = activeFilter === 'all' || card.dataset.category === activeFilter;
-    const stMatch  = statusFilterMatch(card.dataset.status);
+    const stMatch  = statusFilterMatch(card.dataset.status, card.dataset.lane);
     card.classList.toggle('hidden', !(catMatch && stMatch));
   });
 }
@@ -5879,10 +5886,10 @@ function applyFilters() {
 function updateStats(done, total) {
   // Deleted, link and future statuses remain distinct from unknown in "other statuses".
   const counts = { found: 0, blocked: 0, not_found: 0, error: 0, skipped: 0, unknown: 0, manual: 0, auth_required: 0, other: 0 };
-  for (const result of results) counts[statusBucket(result.status)]++;
+  for (const result of results) counts[isManualLane(result) ? 'manual' : statusBucket(result.status)]++;
 
   if (done  !== undefined) statChecked.textContent = done;
-  if (total !== undefined) statTotal.textContent   = total;
+  if (total !== undefined) { scanPlannedTotal = Number(total) || 0; statTotal.textContent = total; }
   statFound.textContent    = counts.found;
   statBlocked.textContent  = counts.blocked;
   statNotFound.textContent = counts.not_found;
@@ -5893,6 +5900,25 @@ function updateStats(done, total) {
   statAutomatic.textContent = results.length - counts.manual;
   statAuthRequired.textContent = counts.auth_required;
   statOther.textContent    = counts.other;
+  if (statAutomatic.parentElement) {
+    let detail = statAutomatic.parentElement.querySelector('.automatic-count-detail');
+    if (!detail) {
+      detail = document.createElement('span');
+      detail.className = 'stat-label automatic-count-detail';
+      statAutomatic.parentElement.appendChild(detail);
+    }
+    detail.textContent = automaticSummary(results,
+      plannedManualTotal !== null && scanPlannedTotal ? Math.max(0, scanPlannedTotal - plannedManualTotal) : null);
+  }
+  if (statManual.parentElement) {
+    let detail = statManual.parentElement.querySelector('.manual-count-detail');
+    if (!detail) {
+      detail = document.createElement('span');
+      detail.className = 'stat-label manual-count-detail';
+      statManual.parentElement.appendChild(detail);
+    }
+    detail.textContent = manualSummary(results, plannedManualTotal);
+  }
   if (done !== undefined && total !== undefined) {
     progressBarFill.style.width = total ? `${(done / total) * 100}%` : '0%';
   }
@@ -5903,6 +5929,9 @@ function resetScanState() {
   results = [];
   manualResults = [];
   scanTotal = 0;
+  scanPlannedTotal = 0;
+  scanManualPlanned = null;
+  plannedManualTotal = null;
   caseEvents = [];
   foundInsertIdx = 0;
   manualOpen = false;
@@ -5940,13 +5969,23 @@ function scanResultFromMessage(msg) {
     sourceId    : msg.sourceId || null,
     auth        : !!msg.auth,
     status      : msg.status || 'unknown',
-    statusCode  : msg.statusCode || null,
+    statusCode  : msg.statusCode ?? null,
+    lane        : msg.lane || null,
+    attempted   : typeof msg.attempted === 'boolean' ? msg.attempted : null,
+    attemptedAt : msg.attemptedAt || null,
+    finalUrl    : msg.finalUrl || null,
+    outcome     : msg.outcome || null,
+    reason      : msg.reason || null,
+    ...(typeof msg.marker === 'string' ? { marker: msg.marker } : {}),
+    ...(typeof msg.identityMarker === 'string' ? { identityMarker: msg.identityMarker } : {}),
+    ...(typeof msg.sourceNeedsFix === 'boolean' ? { sourceNeedsFix: msg.sourceNeedsFix } : {}),
     reasonCodes : Array.isArray(msg.reasonCodes) ? msg.reasonCodes : [],
     candidates  : Array.isArray(msg.candidates) ? msg.candidates : [],
     formatReason: msg.formatReason || null,
     detectionMethod: msg.detectionMethod || null,
     ...(msg.evidenceStrengthBucket ? { evidenceStrengthBucket: msg.evidenceStrengthBucket,
       evidenceStrengthReason: msg.evidenceStrengthReason || '' } : {}),
+    ...(typeof msg.evidenceSignal === 'string' ? { evidenceSignal: msg.evidenceSignal } : {}),
     ...(msg.calibration ? { calibration: msg.calibration } : {}),
     evidence    : msg.evidence || null,
     provenance  : msg.provenance || null,
@@ -5954,7 +5993,9 @@ function scanResultFromMessage(msg) {
     displayName : msg.displayName || null,
     profile     : found ? (view?.profile || normaliseProfile(msg.profile)) : null,
     profileProvenance: found ? msg.profileProvenance || null : null,
-    captureMetadata: found ? msg.captureMetadata || null : null,
+    captureMetadata: found ? msg.captureMetadata || null
+      : isManualLane(msg) && msg.attempted === true && msg.captureMetadata
+        ? exportMetadata(msg.captureMetadata) : null,
     enrichment  : found ? (view?.enrichment || msg.enrichment || null) : null,
     clues       : Array.isArray(msg.clues) ? msg.clues : [],
     captureId   : msg.captureId || null,
@@ -5973,6 +6014,7 @@ function startScan(username, cfToken) {
 
   if (!bulkScan || bulkScan.index === 0) resetScanState();
   scanTotal = 0;
+  scanManualPlanned = null;
   if (bulkScan) {
     bulkScan.startIndex = results.length;
     const heading = document.createElement('h3');
@@ -6011,6 +6053,13 @@ function startScan(username, cfToken) {
   evtSource.onmessage = (ev) => {
     let msg;
     try { msg = JSON.parse(ev.data); } catch (_) { return; }
+    if (msg.type === 'start' && Number.isInteger(msg.sourceCounts?.manual) && msg.sourceCounts.manual >= 0) {
+      scanManualPlanned = msg.sourceCounts.manual;
+      plannedManualTotal = bulkScan
+        ? bulkScan.batches.reduce((sum, batch) => sum + (batch.manualPlanned ?? 0), 0)
+          + scanManualPlanned * (bulkScan.usernames.length - bulkScan.index)
+        : scanManualPlanned;
+    }
     if (Number.isFinite(Number(msg.total)) && Number(msg.total) > 0) {
       scanTotal = Number(msg.total);
       if (bulkScan) {
@@ -6018,7 +6067,7 @@ function startScan(username, cfToken) {
         const total = bulkScan.batches.reduce((sum, batch) => sum + batch.total, 0)
           + scanTotal * (bulkScan.usernames.length - bulkScan.index);
         if (msg.type !== 'result') updateStats(done + (Number(msg.done) || 0), total);
-      }
+      } else if (msg.type !== 'result') updateStats(Number(msg.done) || 0, scanTotal);
     }
 
     // Rate-limit or Turnstile failure from server
@@ -6137,14 +6186,12 @@ function finishScan(username, done, total, { partial = false } = {}) {
     ? `${total ? Math.min(99, Math.max(0, done / total * 100)) : 0}%`
     : '100%';
 
-  const found = (bulkScan ? results.slice(bulkScan.startIndex) : results).filter(r => r.status === 'found').length;
+  const found = (bulkScan ? results.slice(bulkScan.startIndex) : results).filter(r => !isManualLane(r) && r.status === 'found').length;
   if (bulkScan && bulkScan.currentHeading) {
     const batch = results.slice(bulkScan.startIndex);
-    const count = status => batch.filter(result => result.status === status).length;
-    const manual = count('manual');
     const summary = document.createElement('p');
     summary.className = 'bulk-result-summary';
-    summary.textContent = `Found ${count('found')} · Not found ${count('not_found')} · Unknown ${count('unknown')} · Blocked ${count('blocked')} · Other ${batch.length - manual - count('found') - count('not_found') - count('unknown') - count('blocked')} (of ${batch.length - manual} automatic results) · Manual ${manual} — not checked`;
+    summary.textContent = `${automaticSummary(batch, scanManualPlanned === null ? null : Math.max(0, total - scanManualPlanned))} · ${manualSummary(batch, scanManualPlanned)}`;
     bulkScan.currentHeading.after(summary);
   }
   if (partial) {
@@ -6156,8 +6203,7 @@ function finishScan(username, done, total, { partial = false } = {}) {
   } else {
     progressStatus.innerHTML = `Scan complete — <strong>${escHtml(username)}</strong>`;
     const batch = bulkScan ? results.slice(bulkScan.startIndex) : results;
-    const manual = batch.filter(r => r.status === 'manual').length;
-    pushCaseEvent(`Username investigation complete: ${found} found in ${batch.length - manual} automatic results; ${manual} manual not checked`, 'done');
+    pushCaseEvent(`Username investigation complete: ${automaticSummary(batch, scanManualPlanned === null ? null : Math.max(0, total - scanManualPlanned))}; ${manualSummary(batch, scanManualPlanned)}`, 'done');
   }
   if (!moreBulk) setScanAction(true);
   renderPivotSources();
@@ -6185,6 +6231,7 @@ function finishScan(username, done, total, { partial = false } = {}) {
         results: results.slice(bulkScan.startIndex),
         done: Number(done) || 0,
         total: Number(total) || 0,
+        manualPlanned: scanManualPlanned,
       });
       bulkScan.startIndex = undefined;
       bulkScan.index++;
@@ -6219,7 +6266,7 @@ function populateManualPanel(batches = null) {
     manualLinksList.replaceChildren();
     const sources = new Map();
     for (const batch of batches) {
-      for (const result of batch.results.filter(r => r.status === 'unknown' || r.status === 'manual')) {
+      for (const result of batch.results.filter(r => r.status === 'unknown' || isManualLane(r))) {
         if (!sources.has(result.name)) sources.set(result.name, []);
         sources.get(result.name).push({ username: batch.username, result });
       }
@@ -6250,7 +6297,7 @@ function populateManualPanel(batches = null) {
     return;
   }
   /* Only add cards still truly 'unknown' (unresolvable) — 'blocked' stays in the grid */
-  const unknownCards = [...resultsGrid.querySelectorAll('.result-card.unknown, .result-card.manual')]
+  const unknownCards = [...resultsGrid.querySelectorAll('.result-card.unknown, .result-card[data-lane="manual"]')]
     .filter(c => !manualResults.some(m => m.name === c.dataset.site));
   unknownCards.forEach(card => {
     const r = results.find(res => res.name === card.dataset.site);
@@ -6363,7 +6410,7 @@ function csvCell(value) {
 }
 
 function buildCsvRows(subset) {
-  const header = 'Name,Category,Status,Status evidence,Evidence strength,Reasons,URL,Profile name,Bio,Picture,Location,Joined,Followers,Links,Format rule,Method,Following,Posts,Verified,Last active,Public email,Linked accounts,Evidence hash,Classifier version,Catalogue hash,Checked at,Enrichment fetched,Field provenance,Last posted,Trust level,Badge count,Groups,Pronouns,Timezone,Title,Profile views,Time read,Admin,Moderator,Twitter username,GitHub username,Mastodon profile fields,Evidence strength reason,Calibration (nightly controls)';
+  const header = 'Name,Category,Status,Status evidence,Evidence strength,Reasons,URL,Profile name,Bio,Picture,Location,Joined,Followers,Links,Format rule,Method,Following,Posts,Verified,Last active,Public email,Linked accounts,Evidence hash,Classifier version,Catalogue hash,Checked at,Enrichment fetched,Field provenance,Last posted,Trust level,Badge count,Groups,Pronouns,Timezone,Title,Profile views,Time read,Admin,Moderator,Twitter username,GitHub username,Mastodon profile fields,Evidence strength reason,Calibration (nightly controls),Signal,Lane,Attempted,Attempted at,HTTP status,Final URL,Outcome,Attempt reason,Returned page title,Returned page description,Returned page OG title';
   const rows = subset.map(r => {
     const view = r.status === 'found' ? profileView(r) : null;
     const profile = view?.profile || null;
@@ -6399,7 +6446,14 @@ function buildCsvRows(subset) {
      p.mastodonFields ? JSON.stringify(p.mastodonFields) : '',
      r.evidenceStrengthReason || '',
      r.calibration && typeof exportCalibration === 'function' && exportCalibration(r.calibration, r.status)
-       ? JSON.stringify(exportCalibration(r.calibration, r.status)) : '']
+       ? JSON.stringify(exportCalibration(r.calibration, r.status)) : '',
+     signalDescription(r), isManualLane(r) ? 'manual' : (r.lane || 'automatic'),
+     typeof r.attempted === 'boolean' ? String(r.attempted) : '', r.attemptedAt || '',
+     r.statusCode ?? '', safeCaseUrl(r.finalUrl) === '#' ? '' : safeCaseUrl(r.finalUrl),
+     r.outcome || '', r.reason || '',
+     isManualLane(r) && r.attempted === true ? r.captureMetadata?.title || '' : '',
+     isManualLane(r) && r.attempted === true ? r.captureMetadata?.description || '' : '',
+     isManualLane(r) && r.attempted === true ? r.captureMetadata?.ogTitle || '' : '']
       .map(csvCell)
       .join(',');
   });
@@ -6413,19 +6467,40 @@ function exportCsv() {
 }
 
 function exportCsvFound() {
-  const subset = results.filter(r => r.status === 'found' || r.status === 'deleted');
+  const subset = results.filter(r => !isManualLane(r) && (r.status === 'found' || r.status === 'deleted'));
   const csv = buildCsvRows(subset);
   downloadText(csv, `probe_${safeFilenameSlug(usernameInput ? usernameInput.value : '', 'scan')}_found_${Date.now()}.csv`, 'text/csv');
 }
 
 function exportScanResult(result) {
   const exported = exportResult(result);
+  if (exported && typeof result.evidenceSignal === 'string') {
+    exported.evidenceSignal = stripControls(result.evidenceSignal, 1000);
+  }
+  if (exported) {
+    for (const key of ['marker', 'identityMarker']) {
+      if (typeof result[key] === 'string') exported[key] = stripControls(result[key], 1000);
+    }
+    if (typeof result.sourceNeedsFix === 'boolean') exported.sourceNeedsFix = result.sourceNeedsFix;
+  }
+  if (exported && isManualLane(result)) {
+    exported.lane = 'manual';
+    exported.attempted = typeof result.attempted === 'boolean' ? result.attempted : null;
+    exported.attemptedAt = typeof result.attemptedAt === 'string' ? stripControls(result.attemptedAt, 100) : null;
+    exported.finalUrl = safeCaseUrl(result.finalUrl) === '#' ? null : safeCaseUrl(result.finalUrl);
+    exported.outcome = typeof result.outcome === 'string' ? stripControls(result.outcome, 100) : null;
+    exported.reason = typeof result.reason === 'string' ? stripControls(result.reason, 1000) : null;
+    if (result.attempted === true && result.captureMetadata) {
+      exported.captureMetadata = exportMetadata(result.captureMetadata);
+    }
+  }
   if (exported?.profile) delete exported.profile.accountId;
   if (exported?.enrichment?.fields) delete exported.enrichment.fields.accountId;
   return exported;
 }
 
 function exportJson() {
+  const automatic = results.filter(r => !isManualLane(r));
   const payload = {
     schemaVersion: 1,
     evidenceSchemaVersion: 2,
@@ -6443,15 +6518,18 @@ function exportJson() {
     generatedAt: new Date().toISOString(),
     totals: {
       processed: results.length,
-      checked: results.filter(r => !['manual', 'skipped', 'auth_required'].includes(r.status)).length,
-      automatic: results.filter(r => r.status !== 'manual').length,
-      manual: results.filter(r => r.status === 'manual').length,
-      found: results.filter(r => r.status === 'found').length,
-      blocked: results.filter(r => r.status === 'blocked').length,
-      deleted: results.filter(r => r.status === 'deleted').length,
-      notFound: results.filter(r => r.status === 'not_found').length,
-      skipped: results.filter(r => r.status === 'skipped').length,
-      unknown: results.filter(r => r.status === 'unknown').length,
+      planned: scanPlannedTotal,
+      checked: automatic.filter(r => !['skipped', 'auth_required'].includes(r.status)).length,
+      automatic: automatic.length,
+      manual: manualCounts(results).total,
+      manualPlanned: plannedManualTotal,
+      manualOutcomes: manualCounts(results),
+      found: automatic.filter(r => r.status === 'found').length,
+      blocked: automatic.filter(r => r.status === 'blocked').length,
+      deleted: automatic.filter(r => r.status === 'deleted').length,
+      notFound: automatic.filter(r => r.status === 'not_found').length,
+      skipped: automatic.filter(r => r.status === 'skipped').length,
+      unknown: automatic.filter(r => r.status === 'unknown').length,
     },
     results: results.map(exportScanResult).filter(Boolean),
   };
@@ -6459,7 +6537,7 @@ function exportJson() {
 }
 
 function exportJsonFound() {
-  const found = results.filter(r => r.status === 'found' || r.status === 'deleted');
+  const found = results.filter(r => !isManualLane(r) && (r.status === 'found' || r.status === 'deleted'));
   const query = currentMode === 'email'
     ? (emailInput ? emailInput.value.trim() : '')
     : currentMode === 'phone'
