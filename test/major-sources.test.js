@@ -22,6 +22,91 @@ const reply = (items, extra = {}) => JSON.stringify({ items, has_more: false, ..
 const check = (body, status = 200) => classify(stackOverflow, 'alice',
   'https://stackoverflow.com/users?filter=alice', status, {}, body, 'http', false, 200);
 
+test('social-profile evidence grades use each source’s actual positive reason', () => {
+  const blueskySite = byName('Bluesky');
+  const bluesky = classify(blueskySite, 'alice.bsky.social',
+    'https://public.api.bsky.app/xrpc/app.bsky.actor.getProfile?actor=alice.bsky.social',
+    200, {}, JSON.stringify({
+      handle: 'alice.bsky.social',
+      did: 'did:plc:aaaaaaaaaaaaaaaaaaaaaaaa',
+    }), 'http', false, 0);
+  assert.equal(bluesky.status, 'found');
+  assert.deepEqual(bluesky.reasonCodes, ['bluesky_exact_handle_match']);
+  const blueskyPresented = presentResult(bluesky);
+  assert.equal(blueskyPresented.evidenceStrengthBucket, 'strong');
+  assert.match(blueskyPresented.evidenceStrengthReason, /Bluesky.*exact handle/i);
+
+  const instagramPresented = presentResult({
+    name: 'Instagram', status: 'found', reasonCodes: ['instagram_profile_identity_match'],
+  });
+  assert.equal(instagramPresented.evidenceStrengthBucket, 'strong');
+  assert.match(instagramPresented.evidenceStrengthReason, /Instagram.*identity marker.*requested handle/i);
+  const instagramUnconfirmed = presentResult({
+    name: 'Instagram', status: 'unknown', reasonCodes: ['instagram_profile_identity_unconfirmed'],
+  });
+  assert.equal(instagramUnconfirmed.evidenceStrengthBucket, 'none');
+
+  const threadsSite = byName('Threads');
+  const threads = classify(threadsSite, 'alice', 'https://www.threads.com/@alice',
+    200, {}, '<html><head><meta property="og:type" content="profile" /></head></html>',
+    'http', false, 200);
+  assert.equal(threads.status, 'found');
+  assert.deepEqual(threads.reasonCodes, ['site_expected_status']);
+  const threadsPresented = presentResult(threads);
+  assert.equal(threadsPresented.evidenceStrengthBucket, 'weak');
+  assert.match(threadsPresented.evidenceStrengthReason, /Only the expected HTTP status/i);
+
+  const threadsMarkerPresented = presentResult({
+    ...threads, evidenceSignal: 'threads_og_type_profile',
+  });
+  assert.equal(threadsMarkerPresented.evidenceStrengthBucket, 'strong');
+  assert.match(threadsMarkerPresented.evidenceStrengthReason, /og:type=profile/i);
+  assert.match(threadsMarkerPresented.evidenceStrengthReason, /not who controls the account/i);
+  const threadsWithPositiveReason = presentResult({
+    name: 'Threads', status: 'found', reasonCodes: ['site_positive_message'],
+  });
+  assert.equal(threadsWithPositiveReason.evidenceStrengthReason,
+    'Profile page returned and the account marker matched in page content');
+  assert.match(presentResult({
+    name: 'Threads', status: 'found', reasonCodes: ['site_positive_message'],
+    evidenceSignal: 'threads_og_type_profile',
+  }).evidenceStrengthReason, /og:type=profile/i);
+
+  assert.equal(presentResult({
+    name: 'Other source', status: 'found', reasonCodes: ['site_positive_message'],
+  }).evidenceStrengthReason, 'Profile page returned and the account marker matched in page content');
+  assert.equal(presentResult({
+    name: 'Other source', status: 'found', reasonCodes: ['site_expected_status'],
+  }).evidenceStrengthBucket, 'weak');
+});
+
+test('Threads strong marker copy requires the captured og:type=profile signal', async t => {
+  const upstream = http.createServer((req, res) => {
+    res.writeHead(200, { 'Content-Type': 'text/html' });
+    res.end(req.url.includes('unmarked')
+      ? '<html><head><title>Threads</title></head></html>'
+      : '<html><head><meta property="og:type" content="profile" /></head></html>');
+  });
+  await new Promise(resolve => upstream.listen(0, '127.0.0.1', resolve));
+  t.after(() => new Promise(resolve => upstream.close(resolve)));
+  setTestHostAllowlist(['127.0.0.1']);
+  t.after(() => setTestHostAllowlist([]));
+
+  const baseUrl = `http://127.0.0.1:${upstream.address().port}`;
+  const site = { ...byName('Threads'), url: `${baseUrl}/@{}`,
+    urlMain: baseUrl, checkUrl: `${baseUrl}/@{}` };
+  const profile = await probeWithDeadline(site, 'alice', 3000).promise;
+  assert.equal(profile.status, 'found');
+  assert.deepEqual(profile.reasonCodes, ['site_expected_status']);
+  assert.equal(profile.evidenceSignal, 'threads_og_type_profile');
+  assert.equal(presentResult(profile).evidenceStrengthBucket, 'strong');
+
+  const unmarked = await probeWithDeadline(site, 'unmarked', 3000).promise;
+  assert.equal(unmarked.status, 'unknown');
+  assert.equal(Object.hasOwn(unmarked, 'evidenceSignal'), false);
+  assert.equal(presentResult(unmarked).evidenceStrengthBucket, 'none');
+});
+
 test('StackOverflow: only one whole display name is Found', () => {
   const found = check(reply([user('Alice Smith', 1), user('Alice', 2)]));
   assert.equal(found.status, 'found');
