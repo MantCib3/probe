@@ -223,7 +223,7 @@ test('upstream failures remain unavailable and successful profiles survive avata
     { status: 200, type: 'text/html', body: '{}' },
     { status: 200, body: 'x'.repeat(256 * 1024 + 1) },
     { status: 404 }, { status: 500 },
-    { status: 200, body: '{}' }, { status: 500 },
+    { status: 200, body: '{"profile_url":"https://gravatar.com/synthetic"}' }, { status: 500 },
   ]);
   for (let i = 0; i < 7; i++) {
     const result = await lookupGravatar(hash, new AbortController().signal);
@@ -233,6 +233,21 @@ test('upstream failures remain unavailable and successful profiles survive avata
   assert.equal(profile.state, 'profile_found');
   assert.equal(profile.avatarState, 'unavailable');
   assert.equal(calls.length, 10);
+});
+
+test('malformed public profile bodies cannot become positive associations', async t => {
+  const calls = mockUpstream(t, [
+    { status: 200, body: '{}' },
+    { status: 200, body: '{"hash":"wrong","profile_url":"https://gravatar.com/synthetic"}' },
+    { status: 200, body: '{"display_name":"Synthetic"}' },
+    { status: 200, body: '{invalid' },
+  ]);
+  for (let i = 0; i < 4; i++) {
+    const result = await lookupGravatar(hash, new AbortController().signal);
+    assert.equal(result.state, 'unavailable');
+    assert.equal(result.verdictContribution, 'none');
+  }
+  assert.equal(calls.length, 4);
 });
 
 test('avatar failures and guarded redirects never produce a false no-result', async t => {
