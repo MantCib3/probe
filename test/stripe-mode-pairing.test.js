@@ -60,7 +60,7 @@ for (const env of envs) {
     let checkoutLive = live;
     let forwarded;
     const store = {
-      preparePackPurchase: async (...args) => { forwarded = args; return { id: packId, credits: 100, amount_cents: 500 }; },
+      preparePackPurchase: async (...args) => { forwarded = args; return { id: packId, credits: 100, amount_cents: 500, selected_country: 'AU' }; },
       packReady: async () => {}, packUncertain: async () => {},
       grantPack: async () => ({ granted: true }),
       revokePackCredits: async () => ({ revoked: true }),
@@ -75,11 +75,11 @@ for (const env of envs) {
       checkout: { sessions: { create: async () => ({ ...checkout, livemode: checkoutLive }),
         retrieve: async () => checkout } },
       paymentIntents: { retrieve: async () => intent } };
-    const options = { inviteHash: 'fixture', admissionEnabled: false };
+    const options = { inviteHash: 'fixture', admissionEnabled: false, country: 'AU' };
     assert.equal(await startPackPurchase(store, stripe, 'guest', prepaid, 'ip', options), checkout.url);
     assert.deepEqual(forwarded, ['guest', prepaid, 'ip', options]);
     checkoutLive = !live;
-    await assert.rejects(startPackPurchase(store, stripe, 'guest', prepaid), /invalid_hosted_checkout/);
+    await assert.rejects(startPackPurchase(store, stripe, 'guest', prepaid, null, { country: 'AU' }), /invalid_hosted_checkout/);
     await assert.rejects(startPackPurchase(store, stripe, 'guest', {}), /deployment_identity_required/);
     const event = { id: 'evt', livemode: live, type: 'checkout.session.completed',
       data: { object: { id: checkout.id, metadata: checkout.metadata } } };
@@ -108,7 +108,8 @@ for (const env of envs) {
   test(`${identity.stripeMode}: refund and Store identity forwarding`, async () => {
     let recorded = false;
     let refundLive = live;
-    const store = { claimPackRefund: async () => ({ key: 'key', attempt: 1 }),
+    const store = { queuePackOperatorAlert: async () => {}, claimPackOperatorAlert: async () => null,
+      claimPackRefund: async () => ({ key: 'key', attempt: 1 }),
       recordPackRefund: async () => { recorded = true; } };
     const stripe = { refunds: { create: async () => ({ id: 're', livemode: refundLive,
       payment_intent: 'pi', amount: 500, currency: 'usd', status: 'succeeded' }) } };
@@ -133,7 +134,8 @@ for (const env of envs) {
 
   test(`${identity.stripeMode}: stored refund and collection ownership checks`, async () => {
     let storedLive = live;
-    const refundStore = { claimPackRefund: async () => ({ refundId: 're' }) };
+    const refundStore = { queuePackOperatorAlert: async () => {}, claimPackOperatorAlert: async () => null,
+      claimPackRefund: async () => ({ refundId: 're' }) };
     const refundStripe = { refunds: { retrieve: async () => ({ id: 're',
       livemode: storedLive, payment_intent: 'pi', status: 'pending' }) } };
     const intent = { id: 'pi', amount: 500, livemode: live };
@@ -204,6 +206,8 @@ for (const env of envs) {
     let intentLive = live;
     const purchase = { id: packId, payment_intent_id: 'pi', amount_cents: 500 };
     const store = { stalePackPurchases: async () => ({ staleOpen: [], parked: [purchase] }),
+      pendingStateMonitoringAlerts: async () => [], pendingPackOperatorAlerts: async () => [],
+      queuePackOperatorAlert: async () => {}, claimPackOperatorAlert: async () => null, usStateSalesCounts: async () => [],
       claimPackRefund: async () => ({ key: 'key', attempt: 1 }), recordPackRefund: async () => {} };
     const stripe = { paymentIntents: { retrieve: async () => ({ id: 'pi', amount: 500, livemode: intentLive }) },
       refunds: { create: async () => ({ id: 're', livemode: live, payment_intent: 'pi',

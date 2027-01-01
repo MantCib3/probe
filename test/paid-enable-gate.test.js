@@ -11,9 +11,8 @@ const crypto = require('node:crypto');
 const fs = require('node:fs');
 const path = require('node:path');
 const { randomUUID } = require('node:crypto');
-const { loadPrepaidConfig, PREPAID_CONSENT_VERSION, CONSENT_VERSION,
-  APPROVED_SOURCE_IDS,
-  PREPAID_TERMS_REVISION } = require('../lib/billing/config');
+const { loadConfig, loadPrepaidConfig, PREPAID_CONSENT_VERSION, CONSENT_VERSION,
+  APPROVED_SOURCE_IDS, PREPAID_TERMS_REVISION } = require('../lib/billing/config');
 const { createBillingHandler, COOKIE, csrfFor, hash, webhookEventClass } =
   require('../lib/routes/billing');
 const { resolvePaidIdentity } = require('../lib/deployment-identity');
@@ -99,6 +98,20 @@ test('prepaid-only deployment returns 503 for every postpaid route before handle
   assert.equal(publicConfig.status, 200);
   assert.equal(publicConfig.body.enabled, false);
   assert.equal(publicConfig.body.prepaid.enabled, true);
+});
+
+test('normal production configuration cannot expose legacy postpaid setup or replacement', async t => {
+  const env = { NODE_ENV: 'production', PROBE_ENVIRONMENT: 'production', PAID_INFRA_ENABLED: '1',
+    PAID_MONEY_PATH_VERIFIED: '1', PAID_USD_MONEY_PATH_VERIFIED: '1' };
+  const config = loadConfig(env, []);
+  assert.equal(config.enabled, false);
+  const { store, state } = forbiddenStore();
+  const request = await fixtureServer(t, createBillingHandler({ env, config, store, stripe: {} }));
+  for (const route of ['setup', 'replacement']) {
+    const res = await request(`/api/paid/${route}`, { method: 'POST', body: {} });
+    assert.ok([404, 503].includes(res.status));
+  }
+  assert.equal(state.calls, 0);
 });
 
 test('postpaid-only deployment returns 503 for every prepaid route before handler work', async t => {
@@ -237,7 +250,7 @@ test('rollback switches stop purchases and capture while preserving status, reco
   prepaid.checkoutEnabled = false;
   const pack = await request('/api/paid/pack', { method: 'POST', headers,
     body: { consent: true, consentVersion: PREPAID_CONSENT_VERSION,
-      termsRevision: PREPAID_TERMS_REVISION, cfToken: 'fixture' } });
+      termsRevision: PREPAID_TERMS_REVISION, cfToken: 'fixture', country: 'AU' } });
   assert.equal(pack.body.error, 'checkout_disabled');
   prepaid.captureEnabled = false;
   prepaid.zyteEnabled = false;
@@ -310,7 +323,7 @@ test('pack purchase requires a fresh paid-action Turnstile token before Checkout
   const token = 'p'.repeat(43);
   const owner = { id: randomUUID(), currency: 'usd', csrf_hash: hash(csrfFor(token)), recovery_code_hash: 'confirmed' };
   const purchase = { id: randomUUID(), guest_id: owner.id, state: 'ready', credits: 100,
-    checkout_id: 'cs_fixture', checkout_url: 'https://checkout.stripe.com/c/pay/fixture' };
+    checkout_id: 'cs_fixture', checkout_url: 'https://checkout.stripe.com/c/pay/fixture', selected_country: 'AU' };
   const verifyCalls = [];
   let prepared = 0;
   const store = {
@@ -322,7 +335,7 @@ test('pack purchase requires a fresh paid-action Turnstile token before Checkout
   };
   const config = { identity, staging: true, enabled: false, origin: ORIGIN, rates: [], prepaid: prepaidOn };
   const stripe = { checkout: { sessions: { retrieve: async id => ({
-    id, livemode: false, mode: 'payment', status: 'open', url: purchase.checkout_url,
+    id, livemode: false, mode: 'payment', status: 'open', url: purchase.checkout_url, billing_address_collection: 'required',
     metadata: { probe_pack: purchase.id, probe_guest: owner.id, probe_credits: '100' },
   }) } } };
   const request = await fixtureServer(t, createBillingHandler({
@@ -336,16 +349,16 @@ test('pack purchase requires a fresh paid-action Turnstile token before Checkout
   const headers = { origin: ORIGIN, cookie: `${COOKIE}=${token}`,
     'content-type': 'application/json', 'x-probe-csrf': csrfFor(token) };
   const consent = { consent: true, consentVersion: PREPAID_CONSENT_VERSION,
-    termsRevision: PREPAID_TERMS_REVISION };
+    termsRevision: PREPAID_TERMS_REVISION, country: 'AU' };
   const missing = await request('/api/paid/pack', { method: 'POST', headers, body: consent });
   assert.equal(missing.status, 403);
   assert.equal(missing.body.error, 'security_check_failed');
   const wrong = await request('/api/paid/pack',
-    { method: 'POST', headers, body: { ...consent, cfToken: 'stale-or-foreign' } });
+    { method: 'POST', headers, body: { ...consent, cfToken: 'stale-or-foreign', country: 'AU' } });
   assert.equal(wrong.status, 403);
   assert.equal(prepared, 0);
   const ok = await request('/api/paid/pack',
-    { method: 'POST', headers, body: { ...consent, cfToken: 'fresh-fixture-token' } });
+    { method: 'POST', headers, body: { ...consent, cfToken: 'fresh-fixture-token', country: 'AU' } });
   assert.equal(ok.status, 200);
   assert.equal(ok.body.creditsPerPack, 100);
   assert.equal(prepared, 1);
