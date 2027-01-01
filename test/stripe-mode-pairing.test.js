@@ -108,7 +108,8 @@ for (const env of envs) {
   test(`${identity.stripeMode}: refund and Store identity forwarding`, async () => {
     let recorded = false;
     let refundLive = live;
-    const store = { claimPackRefund: async () => ({ key: 'key', attempt: 1 }),
+    const store = { queuePackOperatorAlert: async () => {}, claimPackOperatorAlert: async () => null,
+      claimPackRefund: async () => ({ key: 'key', attempt: 1 }),
       recordPackRefund: async () => { recorded = true; } };
     const stripe = { refunds: { create: async () => ({ id: 're', livemode: refundLive,
       payment_intent: 'pi', amount: 500, currency: 'usd', status: 'succeeded' }) } };
@@ -133,7 +134,8 @@ for (const env of envs) {
 
   test(`${identity.stripeMode}: stored refund and collection ownership checks`, async () => {
     let storedLive = live;
-    const refundStore = { claimPackRefund: async () => ({ refundId: 're' }) };
+    const refundStore = { queuePackOperatorAlert: async () => {}, claimPackOperatorAlert: async () => null,
+      claimPackRefund: async () => ({ refundId: 're' }) };
     const refundStripe = { refunds: { retrieve: async () => ({ id: 're',
       livemode: storedLive, payment_intent: 'pi', status: 'pending' }) } };
     const intent = { id: 'pi', amount: 500, livemode: live };
@@ -204,7 +206,8 @@ for (const env of envs) {
     let intentLive = live;
     const purchase = { id: packId, payment_intent_id: 'pi', amount_cents: 500 };
     const store = { stalePackPurchases: async () => ({ staleOpen: [], parked: [purchase] }),
-      pendingStateMonitoringAlerts: async () => [], usStateSalesCounts: async () => [],
+      pendingStateMonitoringAlerts: async () => [], pendingPackOperatorAlerts: async () => [],
+      queuePackOperatorAlert: async () => {}, claimPackOperatorAlert: async () => null, usStateSalesCounts: async () => [],
       claimPackRefund: async () => ({ key: 'key', attempt: 1 }), recordPackRefund: async () => {} };
     const stripe = { paymentIntents: { retrieve: async () => ({ id: 'pi', amount: 500, livemode: intentLive }) },
       refunds: { create: async () => ({ id: 're', livemode: live, payment_intent: 'pi',

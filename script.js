@@ -285,6 +285,7 @@ document.addEventListener('DOMContentLoaded', async () => {
       const error = new Error(data.error || 'Paid service unavailable.');
       error.httpStatus = response.status;
       error.endpoint = path;
+      if (['AU', 'NZ', 'US'].includes(data.originalCountry)) error.originalCountry = data.originalCountry;
       throw error;
     }
     return data;
@@ -408,9 +409,9 @@ document.addEventListener('DOMContentLoaded', async () => {
           territory_unavailable: 'Paid credit packs are unavailable for this territory. No charge was made.',
           invalid_billing_country: 'Paid credit packs are unavailable for this territory. No charge was made.',
           pack_purchase_pending_operator_review: 'An earlier checkout is still pending; contact support before trying again.',
-          pack_checkout_country_mismatch: 'An earlier checkout uses a different country. Select its original country to continue, or contact support to resolve it before retrying with your new country. Do not pay twice.',
-          pack_checkout_legacy_country: 'An earlier checkout has no recorded country and cannot be reused. Contact support to resolve it, then retry. Do not pay twice.',
-          pack_checkout_legacy_address: 'An earlier checkout cannot collect the required billing address and cannot be reused. Contact support to resolve it, then retry. Do not pay twice.',
+          pack_checkout_country_mismatch: `Your earlier checkout was started for ${{ AU: 'Australia', NZ: 'New Zealand', US: 'the United States' }[error.originalCountry] || 'a different country'}. If that is wrong, do not pay it. Contact support or try again after it expires. Checkout normally expires after 24 hours, but processing may take longer.`,
+          pack_checkout_legacy_country: 'Your earlier checkout has no recorded billing country. Do not pay it. Contact support or try again after it expires. Checkout normally expires after 24 hours, but processing may take longer.',
+          pack_checkout_legacy_address: 'Your earlier checkout cannot collect the required billing address. Do not pay it. Contact support or try again after it expires. Checkout normally expires after 24 hours, but processing may take longer.',
           legacy_currency_frozen: legacyMessage,
         };
         if (error.message === 'recovery_code_required') setPaidRecoveryCodeConfigured(false);

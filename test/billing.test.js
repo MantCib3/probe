@@ -529,7 +529,7 @@ test('webhook consumes signed raw bytes; invalid signatures and live events neve
   assert.equal((await request('webhook', { method: 'POST', headers: { 'stripe-signature': liveSignature }, body: live })).status, 400);
   assert.equal(retrieved, 0);
 });
-test('locked billing accepts real signatures only for isolated sandbox setup fixtures', async t => {
+test('locked billing rejects signed legacy setup fixtures without accessing them', async t => {
   const guestId = randomUUID();
   const setupId = randomUUID();
   const sdk = new Stripe('sk_test_fixture');
@@ -558,15 +558,16 @@ test('locked billing accepts real signatures only for isolated sandbox setup fix
   assert.equal((await request('webhook', { method: 'POST', headers: { 'stripe-signature': 'bad' }, body: event })).status, 400);
   assert.equal(reads, 0);
   const signature = sdk.webhooks.generateTestHeaderString({ payload: JSON.stringify(event), secret: env.STRIPE_WEBHOOK_SECRET });
-  assert.equal((await request('webhook', { method: 'POST', headers: { 'stripe-signature': signature }, body: event })).status, 200);
-  assert.equal(confirms, 1);
+  assert.equal((await request('webhook', { method: 'POST', headers: { 'stripe-signature': signature }, body: event })).status, 503);
+  assert.equal(confirms, 0);
+  assert.equal(reads, 0);
   const payment = { ...event, type: 'payment_intent.succeeded' };
   const paymentSignature = sdk.webhooks.generateTestHeaderString({ payload: JSON.stringify(payment), secret: env.STRIPE_WEBHOOK_SECRET });
-  assert.equal((await request('webhook', { method: 'POST', headers: { 'stripe-signature': paymentSignature }, body: payment })).status, 403);
+  assert.equal((await request('webhook', { method: 'POST', headers: { 'stripe-signature': paymentSignature }, body: payment })).status, 503);
   for (const route of ['session', 'setup', 'jobs']) {
     assert.equal((await request(route, { method: 'POST', body: {} })).status, 503);
   }
-  assert.equal(confirms, 1);
+  assert.equal(confirms, 0);
 });
 test('verified SetupIntent must be succeeded off-session test card before confirmation', async () => {
   const setupId = randomUUID();

@@ -460,12 +460,13 @@ test('Brief G pack UI and prepaid-only terms are wired in the panel', () => {
   assert.doesNotMatch(script, /redeemRecoveryEmailLink\(\);\s*\n\s*\} catch/);
 });
 
-test('the Terms revision is pinned to the published Terms content', () => {
+test('the draft Terms revision is pinned to the Terms content', () => {
   const terms = fs.readFileSync(path.join(__dirname, '..', 'terms.html'), 'utf8').replace(/\r\n/g, '\n');
   const body = terms.match(/<main[\s\S]*<\/main>/)[0];
   assert.equal(createHash('sha256').update(body).digest('hex'), PREPAID_TERMS_SHA256);
-  const effective = new Date(`${body.match(/Effective date: ([^<]+)</)[1]} UTC`);
-  assert.equal(effective.toISOString().slice(0, 10), PREPAID_TERMS_REVISION);
+  const revision = new Date(`${body.match(/Draft revision: ([^.]+)\./)[1]} UTC`);
+  assert.equal(revision.toISOString().slice(0, 10), PREPAID_TERMS_REVISION);
+  assert.match(body, /Not in effect pending operator and legal approval/);
 });
 
 test('consent contracts pin their versions and text', () => {

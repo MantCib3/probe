@@ -466,7 +466,9 @@ test('offline browser: invite submission is private and admission failures are g
           ? { state: 'uncertain', reviewReason: 'billing_address_invalid' }
           : packOutcome },
     } });
-    if (url.pathname === '/api/paid/pack') return route.fulfill({ status: 403, json: { error: failure } });
+    if (url.pathname === '/api/paid/pack') return route.fulfill({ status: 403, json: {
+      error: failure, ...(failure === 'pack_checkout_country_mismatch' ? { originalCountry: 'US' } : {}),
+    } });
     return route.fulfill({ status: 404, body: '' });
   });
   await page.goto('https://staging.example.test/');
@@ -508,8 +510,8 @@ test('offline browser: invite submission is private and admission failures are g
     Array(7).fill('private-invite'));
   assert.ok(requests.filter(item => item.path === '/api/paid/pack').every(item => item.body.country === 'AU'));
   for (const [code, explanation] of [
-    ['pack_checkout_country_mismatch', 'different country'],
-    ['pack_checkout_legacy_country', 'no recorded country'],
+    ['pack_checkout_country_mismatch', 'the United States'],
+    ['pack_checkout_legacy_country', 'no recorded billing country'],
     ['pack_checkout_legacy_address', 'required billing address'],
   ]) {
     failure = code;
@@ -518,8 +520,10 @@ test('offline browser: invite submission is private and admission failures are g
       document.getElementById('paidBuyPack').disabled === false, explanation);
     const text = await page.locator('#paidStatus').textContent();
     assert.match(text, /contact support/i);
-    assert.match(text, /retry/i);
-    assert.match(text, /do not pay twice/i);
+    assert.match(text, /try again after it expires/i);
+    assert.match(text, /do not pay it/i);
+    assert.match(text, /normally expires after 24 hours.*may take longer/i);
+    assert.doesNotMatch(text, /select its original country/i);
     assert.doesNotMatch(text, /pack_checkout_/);
   }
   await page.locator('#paidBuyPack').click();

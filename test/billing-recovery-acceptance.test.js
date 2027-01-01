@@ -50,7 +50,7 @@ test('sandbox recovery status is read-only, exposes safe counts and admits only 
   f.changeMarker({ scenario: 'decline', synthetic: true });
   await assert.rejects(runSetupAcceptance(f.pool, {}, input('recovery-status')), /recovery_acceptance_fixture_required/);
 });
-test('ready checkout verifies and returns its full URL; completed/uncertain/expired runs cannot start another checkout', async () => {
+test('recovery checkout cannot start or reuse a ready session; status remains read-only', async () => {
   const f = fixture();
   const calls = [];
   const stripe = { checkout: { sessions: { retrieve: async id => {
@@ -59,15 +59,20 @@ test('ready checkout verifies and returns its full URL; completed/uncertain/expi
       customer: f.guest.customer_id, metadata: { probe_recovery: f.recovery.id,
         probe_collection: f.recovery.collection_id, probe_guest: f.guest.id, probe_terms: TERMS_HASH } };
   } } } };
-  const result = await runSetupAcceptance(f.pool, stripe, input('recovery-start'));
-  assert.equal(result.url, f.recovery.checkout_url);
-  assert.deepEqual(calls, [f.recovery.checkout_id]);
-  for (const state of ['confirmed','uncertain','expired','creating']) {
+  for (const state of ['ready','confirmed','uncertain','expired','creating']) {
     f.recovery.state = state;
-    await assert.rejects(runSetupAcceptance(f.pool, stripe, input('recovery-start')), /already_started/);
+    await assert.rejects(runSetupAcceptance(f.pool, stripe, input('recovery-start')),
+      { publicCode: 'postpaid_disabled', status: 503 });
   }
-  assert.deepEqual(calls, [f.recovery.checkout_id]);
+  assert.deepEqual(calls, []);
+  assert.deepEqual(f.queries, []);
   f.recovery.state = 'ready';
+  const result = await runSetupAcceptance(f.pool, stripe, input('recovery-status'));
+  assert.equal(result.recoveryState, 'ready');
+  assert.equal(result.collectionState, 'failed');
+  assert.equal(result.recoveryVerified, false);
+  assert.equal(f.queries.some(sql => /\b(?:INSERT|UPDATE|DELETE)\b/i.test(sql)), false);
+  assert.deepEqual(calls, []);
   await assert.rejects(runSetupAcceptance(f.pool, {}, input('recovery-resume')), /not_verified/);
 });
 test('locked webhook recovery admits new test card only for exact owned amount, terms, guest and checkout; authoritative retrieval still follows', async () => {
