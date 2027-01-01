@@ -104,7 +104,7 @@ test('unmeasured majors and Spotify stay manual or retired with a recorded reaso
     assert.equal(site.undetectable, true, name);
     assert.match(site.caveat, /Manual check/, name);
     const result = await probeWithDeadline(site, 'alice', 1000).promise;
-    assert.equal(result.status, 'unknown', name);
+    assert.equal(result.status, 'manual', name);
     assert.equal(result.statusCode, 0, name);
   }
   const discord = byName('Discord (User)');

@@ -121,7 +121,7 @@ async function fixtureServer(t) {
           await new Promise(resolve => setTimeout(resolve, 200));
         }
         sse(response, { type: 'result', name: 'Manual Fixture', category: 'social',
-          url: `https://manual.example/${username}`, status: 'unknown', done: 2, total: 2 });
+          url: `https://manual.example/${username}`, status: 'manual', done: 2, total: 2 });
         sse(response, { type: 'done', done: 2, total: 2 });
         return response.end();
       }
@@ -260,6 +260,26 @@ test('main search submits single and comma-separated usernames without truncatin
   assert.equal(await page.locator('.result-card').count(), 6);
   assert.equal(await page.locator('#statChecked').innerText(), '6');
   assert.equal(await page.locator('#statTotal').innerText(), '6');
+  assert.equal(await page.locator('#statManual').innerText(), '3');
+  assert.equal(await page.locator('#statUnknown').innerText(), '0');
+  assert.equal(await page.locator('#statAutomatic').innerText(), '3');
+  assert.equal(await page.locator('.bulk-result-summary').count(), 3);
+  assert.match(await page.locator('.bulk-result-summary').first().innerText(), /Found 1.*of 1 automatic results.*Manual 1 — not checked/);
+  await page.locator('[data-status-filter="manual"]').click();
+  assert.equal(await page.locator('.result-card:not(.hidden)').count(), 3);
+  assert.equal(await page.locator('.result-card.manual a.site-url').count(), 3);
+  await page.locator('[data-status-filter="manual"]').click();
+  const exported = await page.evaluate(() => {
+    let payload;
+    const previous = downloadText;
+    downloadText = text => { payload = JSON.parse(text); };
+    try { exportJson(); } finally { downloadText = previous; }
+    return payload;
+  });
+  assert.equal(exported.totals.automatic, 3);
+  assert.equal(exported.totals.manual, 3);
+  assert.equal(exported.totals.unknown, 0);
+  assert.equal(exported.results.filter(result => result.status === 'manual').length, 3);
   await page.locator('#manualCheckToggle').click();
   assert.deepEqual(await page.locator('.manual-usernames a').allTextContents(), ['alice', 'bob', 'carol']);
   assert.deepEqual(await page.locator('.manual-usernames a').evaluateAll(links => links.map(link => link.href)),

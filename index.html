@@ -50,7 +50,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=Outfit:wght@400;500;600;700&family=Bebas+Neue&display=swap">
-  <link rel="stylesheet" href="styles.min.css?v=41">
+  <link rel="stylesheet" href="styles.min.css?v=42">
   <!-- Cloudflare Turnstile — replace data-sitekey with your own key from dash.cloudflare.com -->
   <script src="https://challenges.cloudflare.com/turnstile/v0/api.js" defer></script>
 </head>
@@ -305,11 +305,16 @@
           <span class="stat-num" id="statUnknown">0</span>
           <span class="stat-label">unknown</span>
         </button>
+        <span class="stat-item"><span class="stat-num" id="statAutomatic">0</span><span class="stat-label">automatic results so far</span></span>
+        <button class="stat-item stat-pill stat-manual" data-status-filter="manual" title="Filter: manual sources not checked">
+          <span class="stat-num" id="statManual">0</span>
+          <span class="stat-label">manual — not checked</span>
+        </button>
         <button class="stat-item stat-pill" data-status-filter="auth_required" title="Filter: login required">
           <span class="stat-num" id="statAuthRequired">0</span>
           <span class="stat-label">login required</span>
         </button>
-        <button class="stat-item stat-pill" data-status-filter="other" title="Filter: other statuses, including deleted, link and manual">
+        <button class="stat-item stat-pill" data-status-filter="other" title="Filter: other statuses, including deleted and link">
           <span class="stat-num" id="statOther">0</span>
           <span class="stat-label">other statuses</span>
         </button>
@@ -348,10 +353,10 @@
         <div class="manual-check-header" id="manualCheckToggle" role="button" tabindex="0" aria-expanded="false">
           <span class="manual-check-title">
             <span class="manual-check-icon">↗</span>
-            Unknown
+            Check by hand
             <span class="manual-check-count" id="manualCheckCount">0</span>
           </span>
-          <span class="manual-check-hint">Open to check these yourself. Unknown means PROBE could not tell — it does not mean the account is not there.</span>
+          <span class="manual-check-hint">Manual sources were not checked. Unknown means PROBE could not tell — it does not mean the account is not there.</span>
           <span class="manual-chevron" id="manualChevron">▼</span>
         </div>
         <div class="manual-check-body" id="manualCheckBody">
@@ -627,6 +632,6 @@
     </div>
   </div>
 
-  <script src="script.min.js?v=86" defer></script>
+  <script src="script.min.js?v=87" defer></script>
 </body>
 </html>

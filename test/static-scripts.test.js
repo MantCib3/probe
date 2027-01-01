@@ -80,7 +80,7 @@ test('static routes expose only required frontend bundles, not source scripts or
   assert.equal(quick.status, 200);
   const payload = await quick.json();
   assert.ok(payload.results.length > 0);
-  assert.ok(payload.results.every(item => ['link', 'skipped'].includes(item.status)));
+  assert.ok(payload.results.every(item => ['link', 'skipped', 'manual'].includes(item.status)));
 
   const started = once(child, 'message');
   const controller = new AbortController();

@@ -1329,6 +1329,11 @@ test('next-probe candidates are status-aware, deduplicated and ranked without ex
   assert.equal(result.recommendations.every(item => !Object.hasOwn(item, 'points')
     && !Object.hasOwn(item, 'score')), true);
   assert.equal(context.computeNextProbeRecommendations({ username: '', results: input.results }).totalCandidates, 0);
+  const manual = context.computeNextProbeRecommendations({ username: 'Target', results: [
+    { name: 'Manual source', sourceId: 'manual-source', category: 'new', status: 'manual' },
+  ] });
+  assert.equal(manual.totalCandidates, 1);
+  assert.match(manual.recommendations[0].reasons[0], /not checked/);
   const pinned = context.computeNextProbeRecommendations({ ...input,
     pins: [...pins, { name: 'Pinned', sourceId: 'new-next', category: 'new' }] });
   assert.equal(pinned.totalCandidates, 3);
