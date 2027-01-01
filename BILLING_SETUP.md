@@ -87,6 +87,10 @@ deployment, migration, live charge, or supplier request.
   outstanding signed events and refunds; do not roll back migrations.
   `billing:pack-sweep` is read-only unless explicitly run
   with `--apply`; apply can contact Stripe and requires separate authorization.
+  Its apply mode also retries pending state-monitoring alerts; webhook
+  redelivery retries those alerts as well. A pending alert is acknowledged
+  only after operator notification succeeds, and alert delivery runs after
+  the purchase's refund attempt.
 - Before any beta, obtain explicit operator sign-off for Stripe account
   KYC, tax, Radar and alerting; webhook delivery and refund monitoring;
   database migration, RLS/access controls and tested backups; production
@@ -103,12 +107,14 @@ deployment, migration, live charge, or supplier request.
   a missing or stale consent version or Terms revision before Checkout.
   A saved purchase keeps its original evidence. An open purchase with missing
   or superseded evidence is not reused and needs operator review. Changing
-  the Terms content requires a new revision (the effective date) and digest
-  in `lib/billing/config.js`.
+  the Terms content requires a new revision and digest in
+  `lib/billing/config.js`. Revision `2027-01-01` is draft, not in effect;
+  recorded operator and legal approval is required before production promotion.
+  If approval changes the text, assign a new revision and matching digest.
   - Apply 019 before attesting `PAID_PREPAID_MIGRATIONS_VERIFIED=1`; without
     it, new purchases fail. It has not been applied to any live database.
   - Operator decisions still open: legal approval of consent wording and
-    Terms revision `2026-12-18`, and treatment of rows that predate 019
+    Terms revision `2027-01-01`, and treatment of rows that predate 019
     (they stay NULL; nothing is backfilled).
   - Numbering: #282 owns 017 (and the legacy 018 name); #247's proposed 016
     conflicts and needs renumbering.
@@ -230,12 +236,10 @@ pass does not revise public privacy/terms copy. The current legacy-route
 sentence at `privacy.html:50` was updated separately and is checked below
 against the current route behavior.
 
-Territory work in #282 is separate: its proposed checkout selection is
-Australia, New Zealand and the United States, with billing-country/state
-validation before granting credits and a refund attempt on mismatch.
-This branch does not implement that check. The current refund wording
-describes failed credit grants without asserting that territory enforcement
-is already deployed; a billing-country check would not verify physical location.
+Territory work in #282 adds checkout selection for Australia, New Zealand
+and the United States, with billing-country/state validation before granting
+credits and a refund attempt on mismatch. A billing-country check does not
+verify physical location; the change does not enable paid service.
 
 | Published statement / data class | Code evidence | Finding or mismatch |
 |---|---|---|
@@ -287,6 +291,18 @@ their separate gates:
 | Shared | `session`, `status`, `recovery-code`, `recovery-code/confirm`, `restore-session` | `503` when both surfaces are disabled |
 | Public | `GET config` | Readable with a paid identity; reports postpaid disabled and the prepaid configuration |
 | Webhook | `POST webhook` | Signed events only; see below |
+
+If a previous pack checkout has a different or missing country, or did
+not require a billing address, it is not replaced automatically. If the
+earlier selection is wrong, tell the customer not to pay that checkout.
+Support can inspect the Stripe session and, if it is still open and unpaid,
+expire it in Stripe; wait for its verified expiry webhook to resolve the
+purchase before asking the customer to retry. If payment has completed or
+its outcome is uncertain, resolve the payment instead; never clear the
+purchase or create another checkout blindly. Stripe Checkout normally expires
+after 24 hours, but release also depends on processing the expiry event; there
+is no guaranteed upper bound if delivery or processing fails. Escalate stuck
+sessions to support rather than promising a fixed release time.
 
 The inactive postpaid consent handlers reject a missing `termsHash`;
 their routes currently return `503` before reaching those handlers.
@@ -913,6 +929,10 @@ and Stripe readiness share the 30-second limit. Presence of a webhook secret
 is **not** proof of signature delivery or successful payment acceptance.
 
 ### Isolated hosted Stripe setup acceptance
+
+The historical setup-start procedure below is currently disabled by
+`postpaid_setup_unavailable`, including for isolated acceptance, until
+legacy setup can enforce the billing-territory policy.
 
 With the three spending switches still exactly `0`, a configured test key and
 webhook signing secret, operators can POST to
@@ -1726,6 +1746,54 @@ Enabling production paid execution is the operator's explicit decision; do not
 enable during holidays or while unwatched. Gradual enable only: flag/allowlist
 or low purchase cap first, a real end-to-end purchase and refund, watch
 webhooks and alerts for a day, then widen.
+
+The checkout territory allow-list is Australia, New Zealand and the United
+States. An unavailable or mismatched billing address must not result in
+credits; check parked purchases and refund failures. Review any expansion
+before enabling it. Free scans are not territory-restricted.
+
+US state sales monitoring is an operational warning, not a tax determination.
+Counts are lifetime cumulative paid purchases by customer-entered billing state,
+including refunded and disputed purchases. Investigate missing or
+invalid state details and review applicable state-specific periods and rules;
+the warning at 150 transactions does not establish a tax obligation or
+replace professional advice. The existing `npm run billing:pack-sweep` dry run
+reports the counts without changing purchases.
+One durable threshold alert is recorded per state once the count reaches at
+least 150; the operator-scheduled sweep retries pending delivery. Delivery is
+at least once: a crash after the email is accepted but before acknowledgement
+may cause a duplicate. State tax tests use defined periods, not this lifetime
+count. Review pending refund-failure alerts and parked purchases during sweeps.
+
+An old checkout without a recorded country cannot grant credits: once payment
+succeeds it is parked and an automatic refund is attempted. A completed
+checkout awaiting delayed payment remains locked; it neither grants credits nor
+starts a refund until payment succeeds. For stale checkouts, release only after
+Stripe confirms expiry without payment; uncertain outcomes require review.
+Historical `cap_exceeded` review reasons remain readable as recorded, but may
+include other earlier refund causes; they cannot be reliably reclassified.
+
+Before any paid enablement, obtain operator and adviser review and record it:
+
+- [ ] Check US state taxability of credits at purchase versus redemption and
+      each state's rolling or calendar period, including 200-sale tests and
+      New York's $500,000 plus 100-sale test. Absence of an alert does not
+      establish that no tax obligation exists.
+- [ ] Review NZ GST registration at NZ$60,000 in 12 months and residence
+      evidence requirements; the current design may capture only one signal.
+      Arrange AU GST threshold monitoring; none exists here.
+- [ ] Review credit expiry against AU/NZ three-year gift-card minimums and US
+      rules, and refund terms against mandatory consumer rights.
+- [ ] Review card-testing controls and rate limits, Stripe Radar, dispute
+      costs and treatment of credits spent before chargeback.
+- [ ] Review sanctions, location and Stripe restricted-business terms. A
+      self-entered billing address proves little about location; using IP or
+      card-country signals would require a design change if advisers require it.
+- [ ] Inspect and expire open legacy postpaid Checkout sessions in Stripe
+      before enabling paid; resolve uncertain or paid sessions rather than
+      blindly expiring them.
+- [ ] Schedule and monitor `npm run billing:pack-sweep` as an operator task;
+      do not assume it runs automatically.
 
 - [ ] Stripe Radar default rules on; block on CVC and postcode failures.
       Alerts on disputes, webhook failures, failed-payment spikes and unusual
