@@ -71,3 +71,55 @@ test('username and Gmail variant are explicit leads, never automatic lookups', (
   assert.deepEqual(leads, ['testname']);
   assert.equal(streams.length, 0);
 });
+
+test('per-module reasons and untested canary designs are visible without inferred observations', () => {
+  const { elements: e, streams } = setup();
+  e.emailRegistrationShow.events.click();
+  streams[0].send({ type: 'module', service: 'GitLab', methodClass: 'public API',
+    candidateMethod: 'Public profile', reason: 'No email mapping is wired.',
+    fixtureState: 'not tested', canaryState: 'untested', canary: 'Use only operator-owned controls.' });
+  const card = e.emailRegistrationResults.children[0];
+  assert.match(card.children.map(child => child.textContent || '').join(' '),
+    /No email mapping is wired.*no account observation.*Silence canary: untested/);
+  assert.match(card.children.at(-1).children[1].textContent, /operator-owned/);
+});
+
+test('reset and superseded streams cannot append stale results or errors', () => {
+  const { elements: e, streams } = setup();
+  e.emailRegistrationShow.events.click();
+  e.emailRegistrationShow.events.click();
+  streams[0].send({ type: 'module', service: 'stale' });
+  streams[0].onerror();
+  assert.equal(e.emailRegistrationResults.children.length, 0);
+  assert.equal(e.emailRegistrationStatus.textContent, 'Loading service coverage…');
+  e.publicDataForm.events.reset();
+  streams[1].send({ type: 'module', service: 'stale' });
+  streams[1].onerror();
+  assert.equal(e.emailRegistrationResults.children.length, 0);
+  assert.equal(e.emailRegistrationStatus.textContent, '');
+  assert.equal(streams[1].closed, true);
+});
+
+test('public-profile usernames are bounded user-clicked leads, including partial blocked matches', () => {
+  const leads = [];
+  const card = { children: [], appendChild(child) { this.children.push(child); } };
+  const context = vm.createContext({
+    probePivotHandle: handle => leads.push(handle),
+    publicDataLine: (node, text) => node.appendChild({ textContent: text }),
+    document: { createElement: () => ({ events: {}, addEventListener(name, fn) { this.events[name] = fn; } }) },
+  });
+  const script = fs.readFileSync(path.join(__dirname, '..', 'script.js'), 'utf8');
+  vm.runInContext(script.slice(script.indexOf('function renderEmailUsernameLeads('),
+    script.indexOf('\nfunction initEmailRegistration()')), context);
+  context.renderEmailUsernameLeads(card, { status: 'blocked', data: { profiles: [
+    { login: 'fixture-user' }, { login: 'FIXTURE-user' }, { login: '<script>' },
+  ] } });
+  assert.equal(card.children.length, 2);
+  assert.deepEqual(leads, []);
+  assert.match(card.children[0].textContent, /not proof of account ownership/);
+  card.children[1].events.click();
+  assert.deepEqual(leads, ['fixture-user']);
+  context.renderEmailUsernameLeads(card, { status: 'unknown', data: { profiles: [{ login: 'ignored' }] } });
+  assert.equal(card.children.length, 2);
+  assert.match(script, /type === 'email' && source === 'GitHub'\) renderEmailUsernameLeads\(card, item\)/);
+});

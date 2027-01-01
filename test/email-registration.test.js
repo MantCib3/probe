@@ -52,3 +52,26 @@ test('registry streams honest coverage without accepting an identifier', () => {
   assert.equal(events.at(-1).type, 'done');
   assert.ok(registry.every(item => item.validation === 'not verified' && item.noise === 'unverified'));
 });
+
+for (const service of ['GitHub', 'GitLab', 'WordPress', 'Patreon', 'Quizlet', 'Gravatar']) {
+  test(`${service} remains not wired with a specific blocker and unperformed mailbox canary`, () => {
+    const module = registry.find(item => item.service === service);
+    assert.equal(module.status, 'not_wired');
+    assert.equal(module.validation, 'not verified');
+    assert.equal(module.canaryState, 'untested');
+    assert.ok(module.reason.length > 50);
+    assert.ok(module.canary.length > 50);
+    assert.ok(Object.isFrozen(module.evidence));
+  });
+}
+
+test('public-profile candidates cannot be promoted from synthetic association or shared hashes', () => {
+  const github = registry.find(item => item.service === 'GitHub');
+  assert.match(github.fixtureState, /public association tested; registration unverified/);
+  assert.match(github.reason, /Private emails and search omissions/);
+  assert.match(registry.find(item => item.service === 'GitLab').reason, /unauthenticated email-to-user mapping/);
+  assert.match(registry.find(item => item.service === 'WordPress').reason, /not evidence of WordPress registration/);
+  assert.match(registry.find(item => item.service === 'Patreon').reason, /No reviewed silent email-to-profile method/);
+  assert.match(registry.find(item => item.service === 'Quizlet').reason, /No reviewed silent email-to-profile method/);
+  assert.match(registry.find(item => item.service === 'Gravatar').reason, /No duplicate email adapter/);
+});

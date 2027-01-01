@@ -4496,6 +4496,7 @@ function renderPublicDataResults(type, payload, status, results, rawDisclosure, 
     } else if (type === 'domain') {
       publicDataLine(card, 'Source data unavailable.', 'p', 'public-data-summary');
     }
+    if (type === 'email' && source === 'GitHub') renderEmailUsernameLeads(card, item);
     results.appendChild(card);
   }
   if (items.length > visible.length) {
@@ -4751,6 +4752,24 @@ function bindPublicDataForm(prefix, fixedType = null, surface = 'publicData') {
   });
 }
 
+function renderEmailUsernameLeads(card, item) {
+  if (!['found', 'blocked'].includes(item?.status) || !Array.isArray(item?.data?.profiles)) return;
+  const seen = new Set();
+  for (const profile of item.data.profiles.slice(0, 5)) {
+    const handle = profile?.login;
+    if (typeof handle !== 'string' || !/^[A-Za-z0-9-]{1,39}$/.test(handle)
+      || seen.has(handle.toLowerCase())) continue;
+    seen.add(handle.toLowerCase());
+    publicDataLine(card, `GitHub returned @${handle} as a public email association. This is a lead, not proof of account ownership or registration elsewhere.`, 'p', 'public-data-meaning');
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'btn';
+    button.textContent = `Scan @${handle} as a username lead`;
+    button.addEventListener('click', () => probePivotHandle(handle));
+    card.appendChild(button);
+  }
+}
+
 function initEmailRegistration() {
   const section = $('emailRegistration');
   const type = $('publicDataType');
@@ -4790,7 +4809,13 @@ function initEmailRegistration() {
     update();
   });
   input.addEventListener('input', update);
-  $('publicDataForm')?.addEventListener('reset', () => setTimeout(update, 0));
+  $('publicDataForm')?.addEventListener('reset', () => {
+    stream?.close();
+    stream = null;
+    results.replaceChildren();
+    status.textContent = '';
+    setTimeout(update, 0);
+  });
   lead.addEventListener('click', () => {
     const local = input.value.trim().split('@')[0];
     probePivotHandle(local);
@@ -4812,6 +4837,7 @@ function initEmailRegistration() {
     const source = new EventSource('/api/email-registration');
     stream = source;
     source.onmessage = event => {
+      if (stream !== source) return;
       let item;
       try { item = JSON.parse(event.data); } catch (_) { return; }
       if (item.type === 'coverage') {
@@ -4820,7 +4846,18 @@ function initEmailRegistration() {
         const card = document.createElement('article');
         card.className = 'public-data-card';
         publicDataLine(card, `${item.service} could not be checked — no verified silent method is wired.`, 'p', 'public-data-meaning');
-        publicDataLine(card, 'Not checked; method not selected; silence untested.', 'p', 'public-data-provenance');
+        publicDataLine(card, item.reason || 'No verified silent method is wired.', 'p', 'public-data-reason');
+        publicDataLine(card, `Method class: ${item.methodClass || 'not selected'}. Candidate: ${item.candidateMethod || 'not selected'}. Not checked; no account observation.`, 'p', 'public-data-provenance');
+        publicDataLine(card, `Validation: ${item.validation || 'not verified'}. Fixtures: ${item.fixtureState || 'not tested'}. Silence canary: ${item.canaryState || 'untested'}.`, 'p', 'public-data-provenance');
+        if (Array.isArray(item.evidence) && item.evidence.length) {
+          publicDataLine(card, `Candidate fields (not captured by this registry): ${item.evidence.join(', ')}.`, 'p', 'public-data-provenance');
+        }
+        const canary = document.createElement('details');
+        const summary = document.createElement('summary');
+        summary.textContent = 'Planned mailbox canary (not performed)';
+        canary.appendChild(summary);
+        publicDataLine(canary, item.canary || 'Select a permitted silent method before checking any mailbox.', 'p', 'public-data-provenance');
+        card.appendChild(canary);
         results.appendChild(card);
       } else if (item.type === 'done') {
         source.close();
@@ -4829,7 +4866,8 @@ function initEmailRegistration() {
     };
     source.onerror = () => {
       source.close();
-      if (stream === source) stream = null;
+      if (stream !== source) return;
+      stream = null;
       status.textContent += ' Coverage stream interrupted; displayed cards are preserved.';
     };
   });

@@ -858,3 +858,27 @@ method will remain silent; review service behavior and terms independently.
 Any alert, unverified silence, ambiguous response, rate limit or block holds the
 module disabled. No candidate method has completed this process for any of the
 33 entries. Do not treat synthetic fixtures as live verification.
+
+### First public-profile candidates
+
+| Service | Candidate / reuse | Fixture evidence and hold reason |
+| --- | --- | --- |
+| GitHub | Existing public user search + exact public-profile email comparison | Two invented positive/unused pairs verify public association only. The unused address is **Unknown**, not Not found: private email and search omissions prevent registration separation. Blocked, malformed, incomplete, wrong-user and timeout responses abstain. Live paired controls and silence canary untested. |
+| GitLab | Public user API candidate | Current adapter takes a username; no reviewed unauthenticated email-to-user mapping is wired. No speculative API response fixtures or account-form requests. |
+| WordPress | Existing browser-local Gravatar hash lane | A shared avatar/profile cannot establish WordPress registration. No duplicate raw-email or hash adapter. WordPress-specific public signal and paired controls missing. |
+| Patreon | Public-profile candidate not selected | Current adapter takes a username. No reviewed silent email mapping is wired; no speculative response fixtures. |
+| Quizlet | Public-profile candidate not selected | Current adapter takes a username. No reviewed silent email mapping is wired; no speculative response fixtures. |
+| Gravatar | Existing browser-local SHA-256 lane, unchanged | Available separately; never promoted into a WordPress/other-service registration verdict. No duplicate adapter. |
+
+Each of these registry cards includes a service-specific planned canary and
+explicit **untested** state. They remain **0/33 enabled and 0/33 verified** for
+registration. A source's username adapter is not an email-registration adapter.
+Synthetic tests cannot establish real account existence, independent known
+controls, service terms, or absence of delayed alerts.
+
+GitHub public-association parsing is shared with the existing email lookup;
+it adds no network calls. Its transport still uses the existing public-DNS
+guards, body/deadline caps and per-host spacing. Search/profile failures stay
+isolated. Usernames already returned by that lane now have explicit
+user-clicked username-sweep leads, including labelled partial matches when a
+different candidate was blocked. No username lookup runs automatically.
