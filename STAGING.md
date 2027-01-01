@@ -840,8 +840,18 @@ including holds and missing controls, rather than claiming Tier 1 completeness.
 
 ## Email registration coverage
 
-The staging-only registry lists **33 services, 2 public-association enabled,
-0 registration-verified and 31 not wired**. The coverage stream contains no
+The staging-only registry has the following split denominator:
+
+| Coverage | Count |
+| --- | --- |
+| Registered | 33/33 |
+| Public-association enabled | 2/33 |
+| Registration-verified | 0/33 |
+| Not wired | 31/33 |
+| Live service/mailbox observations | 0 |
+| Mailbox canaries performed | 0 |
+
+The coverage stream contains no
 email and reports registry availability, not lookup results. An email lookup
 reuses the existing GitHub public-search lane and the existing browser-local
 Gravatar hash lane; it does not duplicate either request. Public associations
@@ -869,11 +879,19 @@ Blocked, never Not found. Synthetic fixtures are not live verification.
 | --- | --- | --- |
 | GitHub | Public association enabled | Existing public user search and exact public-profile email comparison; two invented positive/unused pairs. An unused control is Unknown because private emails and search omissions are possible. |
 | Gravatar | Public association enabled | Existing browser-local hash lane is reused. A public profile or avatar is a clue; absence is Unknown, not a registration-negative verdict. |
-| GitLab | Not wired | Its documented `public_email` filter describes an exact public email search. The [inspected server source](https://github.com/gitlabhq/gitlabhq/blob/master/lib/api/users.rb#L244-L253) requires a username for anonymous user-list calls and otherwise forbids them. GitLab.com behavior and applicable terms were not independently verified. No credential or bypass was used. |
+| GitLab | Not wired | Its documented `public_email` filter describes an exact public email search. The [inspected server source](https://github.com/gitlabhq/gitlabhq/blob/d7b9a6176ab4e279465ba3ee09922cde2b74de47/lib/api/users.rb#L233-L255) requires a username for anonymous user-list calls and otherwise forbids them; the [positive API test](https://github.com/gitlabhq/gitlabhq/blob/d7b9a6176ab4e279465ba3ee09922cde2b74de47/spec/requests/api/users_spec.rb#L798-L826) is authenticated. GitLab.com behavior and applicable terms were not independently verified. No credential or bypass was used. |
 | WordPress | Not wired | A Gravatar profile does not establish WordPress registration; no separate silent email mapping is wired. |
 | Patreon | Not wired | The available API is OAuth identity/campaign scoped; no reviewed public email-to-profile mapping is wired. |
 | Quizlet | Not wired | Existing profile routes use usernames; no documented silent email mapping is wired. |
 | Remaining 27 | Not wired | No reviewed silent email-to-profile method is wired for the respective service. |
+
+GitLab's offline candidate classifier has two invented positive/unused pairs,
+blocked/rate-limited, timeout, malformed, omitted-email and ambiguous-response
+fixtures. Found requires a returned exact `public_email` match and a validated
+username; query parameters alone never establish a match. Empty results remain
+Unknown. These fixtures do not establish anonymous endpoint availability and
+do not enable an adapter or make any network calls. No speculative WordPress,
+Patreon or Quizlet response fixtures or local-part account inferences are used.
 
 Each enabled lane's planned canary requires an operator-owned positive mailbox
 with public email/profile set and an unused control, a no-request baseline,
