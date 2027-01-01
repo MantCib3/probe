@@ -563,7 +563,7 @@ function computeNextProbeRecommendations(input = {}) {
   });
   const candidates = new Map();
   const add = (item, manual) => {
-    if (!item || typeof item !== 'object' || !['unknown', 'blocked'].includes(item.status)) return;
+    if (!item || typeof item !== 'object' || !['unknown', 'blocked', 'manual'].includes(item.status)) return;
     const name = typeof item.name === 'string' ? stripControls(item.name, 300).trim() : '';
     const sourceKey = analystSourceKey(item);
     if (!name || !sourceKey || alreadyPinned(item)) return;
@@ -610,9 +610,11 @@ function computeNextProbeRecommendations(input = {}) {
     cells && Object.values(cells).some(Boolean));
   const ranked = candidateList.map(candidate => {
     let points = 30;
-    const reasons = [candidate.status === 'blocked'
-      ? 'Automatic check was blocked. A manual check may resolve it.'
-      : 'Automatic check could not decide (unknown). A manual check may resolve it.'];
+    const reasons = [candidate.status === 'manual'
+      ? 'Manual source was not checked. Open it to check by hand.'
+      : candidate.status === 'blocked'
+        ? 'Automatic check was blocked. A manual check may resolve it.'
+        : 'Automatic check could not decide (unknown). A manual check may resolve it.'];
     if (candidate.extraReason) reasons.push(candidate.extraReason);
     const categoryPins = pins.filter(pin => pin.category === candidate.category);
     const confirmedPins = categoryPins.filter(pin => pin.analystDisposition === 'confirmed');
@@ -2266,7 +2268,7 @@ function taskNextProbe(candidate, reason = '') {
   const username = normaliseProbeUsername((typeof lastScannedTarget !== 'undefined' && lastScannedTarget)
     || ($('usernameInput') || {}).value || '');
   const sourceKey = analystSourceKey(candidate);
-  if (!candidate || !username || !sourceKey || !['unknown', 'blocked'].includes(candidate.status)) return false;
+  if (!candidate || !username || !sourceKey || !['unknown', 'blocked', 'manual'].includes(candidate.status)) return false;
   const key = nextProbeKey(username, sourceKey);
   if (analystState.nextProbeTasks.some(task => task.key === key && !task.doneAt)) return false;
   if (analystState.nextProbeTasks.length >= NEXT_PROBE_TASK_LIMIT) {

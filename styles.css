@@ -794,6 +794,9 @@ button.stat-item.stat-pill:hover {
   border-color: #aaa;
   background: #f7f7f7;
 }
+button.stat-item.stat-manual { border-color: #0369a1; background: #e0f2fe; }
+button.stat-item.stat-manual .stat-label,
+button.stat-item.stat-manual .stat-num { color: #075985; }
 button.stat-item.stat-pill.active {
   border-color: var(--primary);
   background: var(--primary);
@@ -951,6 +954,7 @@ button.stat-item.stat-pill.active .dot { color: #fff !important; }
 .result-card.timeout::before { background: var(--err); }
 .result-card.unknown::before,
 .result-card.not_found::before { background: #e5e7eb; }
+.result-card.manual::before { background: #0284c7; }
 .result-card.skipped::before { background: #7dd3fc; }
 .result-card.auth_required::before { background: #fde68a; }
 .result-card.auth_required { border-color: #fcd34d; opacity: 0.65; }
@@ -1043,6 +1047,7 @@ button.stat-item.stat-pill.active .dot { color: #fff !important; }
 .status-badge.error         { color: #dc2626; }
 .status-badge.timeout       { color: #b45309; }
 .status-badge.unknown       { color: #6b7280; }
+.status-badge.manual        { color: #075985; }
 .status-badge.auth_required { color: #856404; }
 .status-badge.link          { color: #0369a1; }
 .card-top .pin-btn, .card-top .report-btn { width: 26px; height: 26px; flex-basis: 26px; }
@@ -1151,6 +1156,7 @@ button.stat-item.stat-pill.active .dot { color: #fff !important; }
 }
 #bulkScanStatus { min-height: 1.3em; font-size: 0.75rem; }
 .bulk-result-heading { grid-column: 1 / -1; margin: 0.5rem 0 0; padding-top: 1rem; border-top: 1px solid var(--border); font-size: 0.9rem; overflow-wrap: anywhere; }
+.bulk-result-summary { grid-column: 1 / -1; margin: 0; font-size: 0.85rem; }
 .profile-provenance {
   font-size: 0.68rem;
   color: #6b7280;

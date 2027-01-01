@@ -656,6 +656,7 @@ const STATUS_LABEL = {
   error       : 'ERROR',
   timeout     : 'TIMEOUT',
   unknown     : 'UNKNOWN',
+  manual      : 'MANUAL — NOT CHECKED',
   auth_required: 'LOGIN REQ',
   link        : 'OPEN',
 };
@@ -1189,6 +1190,8 @@ const statNotFound      = $('statNotFound');
 const statSkipped       = $('statSkipped');
 const statError         = $('statError');
 const statUnknown       = $('statUnknown');
+const statManual        = $('statManual');
+const statAutomatic     = $('statAutomatic');
 const statAuthRequired  = $('statAuthRequired');
 const statOther         = $('statOther');
 const resultsGrid       = $('resultsGrid');
@@ -1234,7 +1237,8 @@ function finishBulkSearch() {
   const found = results.filter(result => result.status === 'found').length;
   const total = completed.batches.reduce((sum, batch) => sum + batch.total, 0);
   if (bulkScanStatus) {
-    bulkScanStatus.textContent = `Searched ${completed.batches.length} usernames; ${found} found across ${total} source checks.`;
+    const manual = results.filter(result => result.status === 'manual').length;
+    bulkScanStatus.textContent = `Searched ${completed.batches.length} usernames; ${found} found in ${results.length - manual} automatic source results; ${manual} manual — not checked (${total} total planned).`;
   }
   updateStats(completed.batches.reduce((sum, batch) => sum + batch.done, 0), total);
   populateManualPanel(completed.batches);
@@ -1913,6 +1917,7 @@ function historicalOriginNotice(origins) {
 }
 
 function historicalPinState(pin) {
+  if (pin.status === 'manual') return 'Pinned manual source: not checked by PROBE.';
   return pin.status ? `Pinned profile status at check: ${pin.status}; checked at ${pin.evidence?.checkedAt || pin.provenance?.observedAt || 'unknown'}.` : '';
 }
 
@@ -3355,12 +3360,14 @@ function previewMeta(url) {
 
   // Add screenshot preview at top if available
   const previewMime = safeImageMime(c.mimeType);
-  if (c.screenshot && previewMime && validBase64(c.screenshot)) {
+  const hasScreenshot = c.screenshot && previewMime && validBase64(c.screenshot);
+  if (hasScreenshot) {
     body.insertAdjacentHTML('afterbegin',
       `<div class="meta-preview-screenshot">
         <img src="data:${previewMime};base64,${c.screenshot}" alt="Page screenshot" style="width:100%;border-radius:6px;margin-bottom:10px;">
        </div>`);
   }
+  if (!fields.length && !hasScreenshot) body.textContent = 'No captured metadata for this capture yet.';
 
   overlay.style.display = 'flex';
 }
@@ -3371,6 +3378,7 @@ document.addEventListener('DOMContentLoaded', () => {
   const closeBtn = document.getElementById('metaPreviewClose');
   if (overlay) {
     overlay.addEventListener('click', e => { if (e.target === overlay) overlay.style.display = 'none'; });
+    document.addEventListener('keydown', e => { if (e.key === 'Escape') overlay.style.display = 'none'; });
   }
   if (closeBtn) {
     closeBtn.addEventListener('click', () => { if (overlay) overlay.style.display = 'none'; });
@@ -5603,7 +5611,7 @@ function makeCard(r, animDelay = 0) {
 
   const urlAttr    = safeUrl(r.url || '');
   const urlDisplay = escHtml(r.url || '');
-  const badgeHtml = (r.status === 'found' || r.status === 'deleted')
+  const badgeHtml = (r.status === 'found' || r.status === 'deleted' || r.status === 'manual')
     ? `<a href="${escHtml(urlAttr)}" target="_blank" rel="noopener noreferrer" class="site-url">${urlDisplay}</a>`
     : r.status === 'auth_required'
     ? `<span class="site-url auth-req-note">🔒 open manually to check</span>`
@@ -5633,7 +5641,14 @@ function makeCard(r, animDelay = 0) {
   ]);
   const evidenceReasons = (Array.isArray(r.reasonCodes) ? r.reasonCodes : [])
     .filter(code => !statusOnlyReasons.has(code));
-  const reason = humanizeReasons(evidenceReasons, r.status)[0] || '';
+  const controlReasons = {
+    control_not_found: 'The control username was not found',
+    control_found: 'The control username also appeared found, so this result is unknown',
+    control_inconclusive: 'The control check was inconclusive',
+    control_unavailable: 'A control check was unavailable',
+    cap_reached: 'The control check limit was reached',
+  };
+  const reason = controlReasons[r.controlProbe?.outcome] || humanizeReasons(evidenceReasons, r.status)[0] || '';
   const evidenceLine = reason && !/status-only|expected[- ]status|http 200 matched/i.test(reason)
     ? `<div class="card-evidence-line">${escHtml(reason)}</div>` : '';
   const candidatesHtml = Array.isArray(r.candidates) && r.candidates.length
@@ -5853,7 +5868,7 @@ function makeManualItem(r) {
 /* ── Filter application ──────────────────────────────────────────────── */
 function statusBucket(status) {
   if (status === 'timeout') return 'error';
-  return ['found', 'blocked', 'not_found', 'error', 'skipped', 'unknown', 'auth_required'].includes(status)
+  return ['found', 'blocked', 'not_found', 'error', 'skipped', 'unknown', 'manual', 'auth_required'].includes(status)
     ? status : 'other';
 }
 
@@ -5876,8 +5891,8 @@ function applyFilters() {
 
 /* ── Stats ───────────────────────────────────────────────────────────── */
 function updateStats(done, total) {
-  // Deleted, link, manual and future statuses remain distinct from unknown in "other statuses".
-  const counts = { found: 0, blocked: 0, not_found: 0, error: 0, skipped: 0, unknown: 0, auth_required: 0, other: 0 };
+  // Deleted, link and future statuses remain distinct from unknown in "other statuses".
+  const counts = { found: 0, blocked: 0, not_found: 0, error: 0, skipped: 0, unknown: 0, manual: 0, auth_required: 0, other: 0 };
   for (const result of results) counts[statusBucket(result.status)]++;
 
   if (done  !== undefined) statChecked.textContent = done;
@@ -5888,6 +5903,8 @@ function updateStats(done, total) {
   statSkipped.textContent  = counts.skipped;
   statError.textContent    = counts.error;
   statUnknown.textContent  = counts.unknown;
+  statManual.textContent   = counts.manual;
+  statAutomatic.textContent = results.length - counts.manual;
   statAuthRequired.textContent = counts.auth_required;
   statOther.textContent    = counts.other;
   if (done !== undefined && total !== undefined) {
@@ -5947,6 +5964,7 @@ function scanResultFromMessage(msg) {
     ...(msg.calibration ? { calibration: msg.calibration } : {}),
     evidence    : msg.evidence || null,
     provenance  : msg.provenance || null,
+    ...(msg.controlProbe ? { controlProbe: msg.controlProbe } : {}),
     displayName : msg.displayName || null,
     profile     : found ? (view?.profile || normaliseProfile(msg.profile)) : null,
     profileProvenance: found ? msg.profileProvenance || null : null,
@@ -5974,6 +5992,7 @@ function startScan(username, cfToken) {
     const heading = document.createElement('h3');
     heading.className = 'bulk-result-heading';
     heading.textContent = `@${username}`;
+    bulkScan.currentHeading = heading;
     resultsGrid.appendChild(heading);
   }
   renderQuickChecks([]);
@@ -6133,6 +6152,15 @@ function finishScan(username, done, total, { partial = false } = {}) {
     : '100%';
 
   const found = (bulkScan ? results.slice(bulkScan.startIndex) : results).filter(r => r.status === 'found').length;
+  if (bulkScan && bulkScan.currentHeading) {
+    const batch = results.slice(bulkScan.startIndex);
+    const count = status => batch.filter(result => result.status === status).length;
+    const manual = count('manual');
+    const summary = document.createElement('p');
+    summary.className = 'bulk-result-summary';
+    summary.textContent = `Found ${count('found')} · Not found ${count('not_found')} · Unknown ${count('unknown')} · Blocked ${count('blocked')} · Other ${batch.length - manual - count('found') - count('not_found') - count('unknown') - count('blocked')} (of ${batch.length - manual} automatic results) · Manual ${manual} — not checked`;
+    bulkScan.currentHeading.after(summary);
+  }
   if (partial) {
     const received = total ? `${done} of ${total} sources` : `${done} sources`;
     progressStatus.textContent = `Scan interrupted — partial results for ${username} (${received} received).`;
@@ -6141,7 +6169,9 @@ function finishScan(username, done, total, { partial = false } = {}) {
     progressStatus.innerHTML = `Scanning <strong>${escHtml(username)}</strong>…`;
   } else {
     progressStatus.innerHTML = `Scan complete — <strong>${escHtml(username)}</strong>`;
-    pushCaseEvent(`Username investigation complete: ${found} found across ${total} sources`, 'done');
+    const batch = bulkScan ? results.slice(bulkScan.startIndex) : results;
+    const manual = batch.filter(r => r.status === 'manual').length;
+    pushCaseEvent(`Username investigation complete: ${found} found in ${batch.length - manual} automatic results; ${manual} manual not checked`, 'done');
   }
   if (!moreBulk) setScanAction(true);
   renderPivotSources();
@@ -6203,7 +6233,7 @@ function populateManualPanel(batches = null) {
     manualLinksList.replaceChildren();
     const sources = new Map();
     for (const batch of batches) {
-      for (const result of batch.results.filter(r => r.status === 'unknown')) {
+      for (const result of batch.results.filter(r => r.status === 'unknown' || r.status === 'manual')) {
         if (!sources.has(result.name)) sources.set(result.name, []);
         sources.get(result.name).push({ username: batch.username, result });
       }
@@ -6234,7 +6264,7 @@ function populateManualPanel(batches = null) {
     return;
   }
   /* Only add cards still truly 'unknown' (unresolvable) — 'blocked' stays in the grid */
-  const unknownCards = [...resultsGrid.querySelectorAll('.result-card.unknown')]
+  const unknownCards = [...resultsGrid.querySelectorAll('.result-card.unknown, .result-card.manual')]
     .filter(c => !manualResults.some(m => m.name === c.dataset.site));
   unknownCards.forEach(card => {
     const r = results.find(res => res.name === card.dataset.site);
@@ -6426,8 +6456,12 @@ function exportJson() {
     mode: currentMode,
     generatedAt: new Date().toISOString(),
     totals: {
-      checked: results.length,
+      processed: results.length,
+      checked: results.filter(r => !['manual', 'skipped', 'auth_required'].includes(r.status)).length,
+      automatic: results.filter(r => r.status !== 'manual').length,
+      manual: results.filter(r => r.status === 'manual').length,
       found: results.filter(r => r.status === 'found').length,
+      blocked: results.filter(r => r.status === 'blocked').length,
       deleted: results.filter(r => r.status === 'deleted').length,
       notFound: results.filter(r => r.status === 'not_found').length,
       skipped: results.filter(r => r.status === 'skipped').length,
