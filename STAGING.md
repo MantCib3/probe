@@ -840,10 +840,12 @@ including holds and missing controls, rather than claiming Tier 1 completeness.
 
 ## Email registration coverage
 
-The staging-only registration coverage registry currently lists 33 services,
-with **0 enabled, 0 verified and 33 not wired**. It does not check an address.
-Existing email, GitHub, OpenPGP and browser-hashed Gravatar lookups remain
-separate; their results do not prove registration on other services.
+The staging-only registry lists **33 services, 2 public-association enabled,
+0 registration-verified and 31 not wired**. The coverage stream contains no
+email and reports registry availability, not lookup results. An email lookup
+reuses the existing GitHub public-search lane and the existing browser-local
+Gravatar hash lane; it does not duplicate either request. Public associations
+are clues about exposed data, not verified account registration.
 
 For each registry entry, the canary design is currently untested: first select
 and review a permitted candidate method without completing signup, logging in,
@@ -855,30 +857,39 @@ classification and whether any messages arrived without retaining addresses or
 message contents. Include a no-request baseline and allow for delayed mail.
 Mailbox observation alone cannot prove that no alert was sent or that the
 method will remain silent; review service behavior and terms independently.
-Any alert, unverified silence, ambiguous response, rate limit or block holds the
-module disabled. No candidate method has completed this process for any of the
-33 entries. Do not treat synthetic fixtures as live verification.
+No registration module has completed this process. GitHub and Gravatar are
+public GET/hash lookups, no account form submitted; mailbox canary unperformed.
+Never describe them as verified silent. Ambiguous responses, missing public data,
+timeouts and malformed responses are Unknown; blocks and rate limits are
+Blocked, never Not found. Synthetic fixtures are not live verification.
 
 ### First public-profile candidates
 
 | Service | Candidate / reuse | Fixture evidence and hold reason |
 | --- | --- | --- |
-| GitHub | Existing public user search + exact public-profile email comparison | Two invented positive/unused pairs verify public association only. The unused address is **Unknown**, not Not found: private email and search omissions prevent registration separation. Blocked, malformed, incomplete, wrong-user and timeout responses abstain. Live paired controls and silence canary untested. |
-| GitLab | Public user API candidate | Current adapter takes a username; no reviewed unauthenticated email-to-user mapping is wired. No speculative API response fixtures or account-form requests. |
-| WordPress | Existing browser-local Gravatar hash lane | A shared avatar/profile cannot establish WordPress registration. No duplicate raw-email or hash adapter. WordPress-specific public signal and paired controls missing. |
-| Patreon | Public-profile candidate not selected | Current adapter takes a username. No reviewed silent email mapping is wired; no speculative response fixtures. |
-| Quizlet | Public-profile candidate not selected | Current adapter takes a username. No reviewed silent email mapping is wired; no speculative response fixtures. |
-| Gravatar | Existing browser-local SHA-256 lane, unchanged | Available separately; never promoted into a WordPress/other-service registration verdict. No duplicate adapter. |
+| GitHub | Public association enabled | Existing public user search and exact public-profile email comparison; two invented positive/unused pairs. An unused control is Unknown because private emails and search omissions are possible. |
+| Gravatar | Public association enabled | Existing browser-local hash lane is reused. A public profile or avatar is a clue; absence is Unknown, not a registration-negative verdict. |
+| GitLab | Not wired | Its documented `public_email` filter describes an exact public email search. The [inspected server source](https://github.com/gitlabhq/gitlabhq/blob/master/lib/api/users.rb#L244-L253) requires a username for anonymous user-list calls and otherwise forbids them. GitLab.com behavior and applicable terms were not independently verified. No credential or bypass was used. |
+| WordPress | Not wired | A Gravatar profile does not establish WordPress registration; no separate silent email mapping is wired. |
+| Patreon | Not wired | The available API is OAuth identity/campaign scoped; no reviewed public email-to-profile mapping is wired. |
+| Quizlet | Not wired | Existing profile routes use usernames; no documented silent email mapping is wired. |
+| Remaining 27 | Not wired | No reviewed silent email-to-profile method is wired for the respective service. |
 
-Each of these registry cards includes a service-specific planned canary and
-explicit **untested** state. They remain **0/33 enabled and 0/33 verified** for
-registration. A source's username adapter is not an email-registration adapter.
-Synthetic tests cannot establish real account existence, independent known
-controls, service terms, or absence of delayed alerts.
+Each enabled lane's planned canary requires an operator-owned positive mailbox
+with public email/profile set and an unused control, a no-request baseline,
+bounded lookups, delayed-mail observation and repetition; record only counts
+and verdicts, never addresses. No such canary has been performed. A source's
+username adapter is not an email-registration adapter. Synthetic tests cannot
+establish real account existence, terms, or absence of delayed alerts.
 
 GitHub public-association parsing is shared with the existing email lookup;
-it adds no network calls. Its transport still uses the existing public-DNS
+it adds no duplicate network calls. Its transport still uses the existing public-DNS
 guards, body/deadline caps and per-host spacing. Search/profile failures stay
 isolated. Usernames already returned by that lane now have explicit
 user-clicked username-sweep leads, including labelled partial matches when a
 different candidate was blocked. No username lookup runs automatically.
+Gravatar hashes locally in the browser and sends only the hash to its endpoint;
+the email lookup's server request continues to disclose the email only to the
+existing named sources. Attempted/completed/blocked totals describe this
+lookup, not the registry; Unknowns are not counted as completed unless a
+definitive public result was returned.

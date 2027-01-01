@@ -3,6 +3,8 @@
 let paidCaptureEnabled = false;
 let paidZyteEnabled = false;
 let paidRecoveryCodeConfigured = false;
+let emailAssociationController = null;
+let startEmailGravatarLookup = null;
 const paidRecoveryPrompt = 'Create and save a recovery code first.';
 
 function setPaidRecoveryCodeConfigured(configured) {
@@ -86,12 +88,15 @@ document.addEventListener('DOMContentLoaded', () => {
     if (available) submit.disabled = false;
     else output.textContent = 'Gravatar is unavailable: browser WebCrypto requires a secure context.';
   });
-  form.addEventListener('submit', async event => {
-    event.preventDefault();
-    if (!available) return;
-    let email = input.value.trim().toLowerCase();
+  async function checkGravatar(value, callback) {
+    if (!available) {
+      callback?.('unknown', false, false);
+      return;
+    }
+    let email = value.trim().toLowerCase();
     if (email.length > 254 || !/^[^\s@\u0000-\u001f\u007f-\u009f]+@[^\s@\u0000-\u001f\u007f-\u009f]+$/.test(email)) {
       output.textContent = 'Enter a valid email address.';
+      callback?.('unknown', false, false);
       return;
     }
     const current = ++generation;
@@ -114,17 +119,30 @@ document.addEventListener('DOMContentLoaded', () => {
         body: JSON.stringify({ hash }), cache: 'no-store', signal: controller.signal,
       });
       hash = '';
-      if (!response.ok) throw new Error('Unavailable');
+      if (current !== generation) return;
+      if (!response.ok) {
+        callback?.(response.status === 403 || response.status === 429 ? 'blocked' : 'unknown', false);
+        output.textContent = response.status === 403 || response.status === 429
+          ? 'Gravatar could not be checked — blocked or rate limited.'
+          : 'Gravatar is unavailable or the lookup was inconclusive. Try again later.';
+        return;
+      }
       const result = await response.json();
       if (current !== generation) return;
       output.replaceChildren();
       const messages = {
-        profile_found: 'A public Gravatar profile resolved for this hash.',
-        avatar_only: 'A public Gravatar avatar exists for this hash, but no public profile resolved. Profile lookup only resolves for an account’s primary email, so this can happen for a secondary address.',
-        no_public_result: 'No public Gravatar profile or avatar was found for this hash. That does not show the email address is invalid or unused.',
+        profile_found: 'A public Gravatar profile was found for this email.',
+        avatar_only: 'A public Gravatar avatar was found for this email, but no public profile resolved. Profile lookup only resolves for an account’s primary email, so this can happen for a secondary address.',
+        no_public_result: 'No public Gravatar profile or avatar was found for this email — this does not prove there is no account.',
         unavailable: 'Gravatar is unavailable or the lookup was inconclusive. Try again later.',
       };
-      line(messages[result.state] || messages.unavailable);
+      const blocked = [result.provenance?.profileStatus, result.provenance?.avatarStatus].some(code => code === 403 || code === 429);
+      line(blocked && result.state === 'unavailable'
+        ? 'Gravatar could not be checked — blocked or rate limited.'
+        : messages[result.state] || messages.unavailable);
+      callback?.(blocked ? 'blocked' : ['profile_found', 'avatar_only'].includes(result.state) ? 'found' : 'unknown',
+        ['profile_found', 'avatar_only', 'no_public_result'].includes(result.state) && !blocked
+          && result.avatarState !== 'unavailable');
       if (result.retryHint) line(result.retryHint);
       if (typeof result.avatar === 'string' && /^data:image\/(?:png|jpeg|gif|webp);base64,/.test(result.avatar)) {
         const image = document.createElement('img');
@@ -135,7 +153,7 @@ document.addEventListener('DOMContentLoaded', () => {
         output.appendChild(image);
       }
       const profile = result.profile || {};
-      for (const key of ['display_name', 'location', 'description', 'job_title', 'company', 'pronunciation', 'pronouns']) {
+      for (const key of ['display_name', 'avatar_alt_text', 'location', 'description', 'job_title', 'company', 'pronunciation', 'pronouns']) {
         if (typeof profile[key] === 'string') line(`${key.replace(/_/g, ' ')}: ${profile[key]}`);
       }
       if (profile.profile_url) link('Open Gravatar profile', profile.profile_url);
@@ -144,14 +162,23 @@ document.addEventListener('DOMContentLoaded', () => {
       }
       const provenance = result.provenance || {};
       line(`Source: ${provenance.source || 'gravatar'}; method: ${provenance.method || 'investigator_supplied_email_hash'}; observed: ${provenance.observedAt || 'unknown'}; profile HTTP: ${provenance.profileStatus ?? 'unavailable'}; avatar HTTP: ${provenance.avatarStatus ?? 'unavailable'}.`);
+      line('Public GET/hash lookup, no account form submitted; mailbox canary unperformed.');
       line(provenance.qualifier || 'A clue only; this does not show that an account belongs to any person.');
     } catch (_) {
-      if (current === generation) output.textContent = 'Gravatar is unavailable or the lookup was inconclusive. Try again later.';
+      if (current === generation) {
+        output.textContent = 'Gravatar is unavailable or the lookup was inconclusive. Try again later.';
+        callback?.('unknown', false);
+      }
     } finally {
       bytes.fill(0);
       hash = '';
       if (current === generation) { pending = null; submit.disabled = false; }
     }
+  }
+  startEmailGravatarLookup = (email, callback) => checkGravatar(email, callback);
+  form.addEventListener('submit', event => {
+    event.preventDefault();
+    return checkGravatar(input.value);
   });
 });
 
@@ -4416,6 +4443,14 @@ function renderPublicDataResults(type, payload, status, results, rawDisclosure, 
       : PUBLIC_DATA_STATUSES.has(item?.status) ? item.status : 'unknown';
     const card = document.createElement('article');
     card.className = `public-data-card status-${statusValue}`;
+    if (type === 'email' && source === 'GitHub') {
+      const sentence = statusValue === 'found'
+        ? 'A public GitHub profile lists this email.'
+        : statusValue === 'blocked'
+          ? 'GitHub could not complete this check because the service blocked or limited it.'
+          : 'No public GitHub profile listing this email was verified — an account may still exist with a private email.';
+      publicDataLine(card, sentence, 'p', 'public-data-meaning');
+    }
     publicDataLine(card, `${source} — ${PUBLIC_DATA_STATUS_LABELS[statusValue]}`,
       'h3', 'public-data-card-title');
     const meaning = {
@@ -4496,7 +4531,11 @@ function renderPublicDataResults(type, payload, status, results, rawDisclosure, 
     } else if (type === 'domain') {
       publicDataLine(card, 'Source data unavailable.', 'p', 'public-data-summary');
     }
-    if (type === 'email' && source === 'GitHub') renderEmailUsernameLeads(card, item);
+    if (type === 'email' && source === 'GitHub') {
+      publicDataLine(card, 'Method: public API. Public GET/hash lookup, no account form submitted; mailbox canary unperformed.',
+        'p', 'public-data-provenance');
+      renderEmailUsernameLeads(card, item);
+    }
     results.appendChild(card);
   }
   if (items.length > visible.length) {
@@ -4648,6 +4687,8 @@ function bindPublicDataForm(prefix, fixedType = null, surface = 'publicData') {
     generation++;
     pending?.abort();
     pending = null;
+    emailAssociationController?.clear();
+    $('gravatarClear')?.click?.();
     status.textContent = '';
     results.replaceChildren();
     rawDisclosure.hidden = true;
@@ -4665,6 +4706,7 @@ function bindPublicDataForm(prefix, fixedType = null, surface = 'publicData') {
     clearResults();
   });
   const updatePhonePreview = () => {
+    if (lookupType() === 'email') clearResults();
     if (emailConsent) emailConsent.checked = false;
     if (pgpConsent) pgpConsent.checked = false;
     if (typeInput && phoneControls && phoneCountry && phoneHint && phonePreview && phoneError) {
@@ -4704,6 +4746,8 @@ function bindPublicDataForm(prefix, fixedType = null, surface = 'publicData') {
     if (type === 'domain') value = value.toLowerCase();
     const current = ++generation;
     pending?.abort();
+    emailAssociationController?.clear();
+    $('gravatarClear')?.click?.();
     const controller = new AbortController();
     pending = controller;
     submit.disabled = true;
@@ -4711,11 +4755,23 @@ function bindPublicDataForm(prefix, fixedType = null, surface = 'publicData') {
     rawDisclosure.hidden = true;
     rawJson.textContent = '';
     status.textContent = 'Complete the security check for one limited public-data lookup.';
+    let associationStarted = false;
     try {
       const cfToken = await acquireTurnstileToken(surface, `${prefix}Turnstile`);
       if (!cfToken) throw new Error('Security check failed or timed out.');
       if (current !== generation) return;
       status.textContent = 'Requesting public source data…';
+      if (type === 'email') {
+        associationStarted = true;
+        emailAssociationController?.start();
+        if (startEmailGravatarLookup) {
+          void startEmailGravatarLookup(value, (state, completed, attempted = true) => {
+            if (current === generation) emailAssociationController?.record('Gravatar', state, completed, attempted);
+          });
+        } else {
+          emailAssociationController?.record('Gravatar', 'unknown', false, false);
+        }
+      }
       const requestBody = { value, cfToken };
       if (type === 'phone') requestBody.country = phoneCountry.value || 'AU';
       if (type === 'email' && pgpConsent?.checked === true) requestBody.pgpOptIn = true;
@@ -4733,13 +4789,20 @@ function bindPublicDataForm(prefix, fixedType = null, surface = 'publicData') {
         throw new Error(typeof payload?.error === 'string' ? payload.error : 'The lookup response was unavailable or invalid.');
       }
       if (current !== generation) return;
+      if (type === 'email') {
+        const github = payload.results.find(item => item.source === 'GitHub');
+        const githubState = ['found', 'blocked'].includes(github?.status) ? github.status : 'unknown';
+        emailAssociationController?.record('GitHub', githubState, githubState === 'found' && !github.truncated);
+      }
       status.textContent = payload.results.length
         ? `${payload.results.length} source result${payload.results.length === 1 ? '' : 's'}; results describe sources only.`
         : 'Unknown: no source results were returned. This does not mean the target is absent.';
       renderPublicDataResults(type, payload, status, results, rawDisclosure, rawJson);
     } catch (error) {
       if (current !== generation || error?.name === 'AbortError') return;
-      status.textContent = `Unknown: lookup unavailable — ${error?.message || 'public-data lookup failed'}`;
+      if (associationStarted) emailAssociationController?.record('GitHub', 'unknown', false);
+      status.textContent = type === 'email' ? 'Unknown: email lookup unavailable.'
+        : `Unknown: lookup unavailable — ${error?.message || 'public-data lookup failed'}`;
       const unavailable = { results: [{ source: 'Public data lookup', status: 'unavailable',
         observedAt: new Date().toISOString(), data: {}, reason: status.textContent }] };
       renderPublicDataResults(type, unavailable, status, results, rawDisclosure, rawJson);
@@ -4767,6 +4830,12 @@ function renderEmailUsernameLeads(card, item) {
     button.textContent = `Scan @${handle} as a username lead`;
     button.addEventListener('click', () => probePivotHandle(handle));
     card.appendChild(button);
+    const link = document.createElement('a');
+    link.href = `https://github.com/${encodeURIComponent(handle)}`;
+    link.target = '_blank';
+    link.rel = 'noopener noreferrer';
+    link.textContent = `Open @${handle} on GitHub`;
+    card.appendChild(link);
   }
 }
 
@@ -4783,6 +4852,36 @@ function initEmailRegistration() {
   if (!section || !type || !input || !show || !lead || !variant || !useVariant || !status || !results) return;
   let stream = null;
   let canonical = '';
+  let coverage = null;
+  let outcomes = {};
+  const updateCoverage = () => {
+    if (!coverage) return;
+    const values = Object.values(outcomes);
+    const completed = values.filter(item => item.completed).length;
+    const blocked = values.filter(item => item.state === 'blocked').length;
+    status.textContent = `${coverage.registered} registered; ${coverage.associationEnabled} public-association enabled; ${coverage.registrationVerified} registration verified; ${coverage.notWired} not wired. ${values.length} attempted; ${completed} completed; ${blocked} blocked.`;
+  };
+  emailAssociationController = {
+    start() {
+      outcomes = { GitHub: { state: 'pending', completed: false }, Gravatar: { state: 'pending', completed: false } };
+      try { show.click(); } catch (_) { status.textContent = 'Service coverage is unavailable.'; }
+      updateCoverage();
+    },
+    record(service, state, completed, attempted = true) {
+      if (!Object.hasOwn(outcomes, service)) return;
+      if (attempted) outcomes[service] = { state, completed };
+      else delete outcomes[service];
+      updateCoverage();
+    },
+    clear() {
+      stream?.close();
+      stream = null;
+      coverage = null;
+      outcomes = {};
+      status.textContent = '';
+      results.replaceChildren();
+    },
+  };
   const update = () => {
     section.hidden = type.value !== 'email';
     const parts = input.value.trim().split('@');
@@ -4841,14 +4940,19 @@ function initEmailRegistration() {
       let item;
       try { item = JSON.parse(event.data); } catch (_) { return; }
       if (item.type === 'coverage') {
-        status.textContent = `${item.registered} registered; ${item.enabled} enabled; ${item.verified} verified; ${item.attempted} attempted; ${item.completed} completed; ${item.blocked} blocked; ${item.notWired} not wired.`;
+        coverage = item;
+        updateCoverage();
       } else if (item.type === 'module') {
         const card = document.createElement('article');
         card.className = 'public-data-card';
-        publicDataLine(card, `${item.service} could not be checked — no verified silent method is wired.`, 'p', 'public-data-meaning');
+        publicDataLine(card, item.status === 'public_association'
+          ? `${item.service} can check for a public association; see the lookup result above. A miss does not rule out an account.`
+          : `${item.service} could not be checked — no reviewed public association method is wired.`, 'p', 'public-data-meaning');
         publicDataLine(card, item.reason || 'No verified silent method is wired.', 'p', 'public-data-reason');
-        publicDataLine(card, `Method class: ${item.methodClass || 'not selected'}. Candidate: ${item.candidateMethod || 'not selected'}. Not checked; no account observation.`, 'p', 'public-data-provenance');
-        publicDataLine(card, `Validation: ${item.validation || 'not verified'}. Fixtures: ${item.fixtureState || 'not tested'}. Silence canary: ${item.canaryState || 'untested'}.`, 'p', 'public-data-provenance');
+        publicDataLine(card, `Method class: ${item.methodClass || 'not selected'}. Candidate: ${item.candidateMethod || 'not selected'}.`, 'p', 'public-data-provenance');
+        publicDataLine(card, item.status === 'public_association'
+          ? 'Public GET/hash lookup, no account form submitted; mailbox canary unperformed.'
+          : `Registration validation: ${item.validation || 'not verified'}. Fixtures: ${item.fixtureState || 'not tested'}. Silence canary: ${item.canaryState || 'untested'}.`, 'p', 'public-data-provenance');
         if (Array.isArray(item.evidence) && item.evidence.length) {
           publicDataLine(card, `Candidate fields (not captured by this registry): ${item.evidence.join(', ')}.`, 'p', 'public-data-provenance');
         }

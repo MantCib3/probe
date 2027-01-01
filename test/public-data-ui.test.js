@@ -85,6 +85,34 @@ async function lookup(type, response, value) {
   return result;
 }
 
+test('one email submission reuses GitHub results and starts one browser-local Gravatar lookup', async () => {
+  const result = client({ publicDataEnabled: true }, { type: 'email', results: [
+    { source: 'GitHub', status: 'found', observedAt: '2027-01-01T00:00:00Z',
+      data: { profiles: [{ login: 'synthetic-user', url: 'https://github.com/synthetic-user' }] } },
+  ] });
+  const gravatar = [];
+  const outcomes = [];
+  result.context.gravatarFixture = (value, callback) => {
+    gravatar.push(value);
+    callback('unknown', true);
+  };
+  result.context.associationFixture = {
+    start() {}, clear() {}, record: (...args) => outcomes.push(args),
+  };
+  vm.runInContext('startEmailGravatarLookup = gravatarFixture; emailAssociationController = associationFixture;', result.context);
+  await settleConfig();
+  result.elements.publicDataValue.value = 'synthetic@example.test';
+  result.elements.publicDataEmailConsent.checked = true;
+  await result.elements.publicDataForm.events.submit({ preventDefault() {} });
+  assert.deepEqual(gravatar, ['synthetic@example.test']);
+  assert.equal(result.calls.filter(call => call.url === '/api/email-check').length, 1);
+  assert.deepEqual(outcomes, [['Gravatar', 'unknown', true, true], ['GitHub', 'found', true]]);
+  assert.match(renderedText(result.elements.publicDataResults), /A public GitHub profile lists this email/);
+  const card = result.elements.publicDataResults.children[0];
+  assert.equal(card.children[0].textContent, 'A public GitHub profile lists this email.');
+  assert.ok(card.children.some(child => child.href === 'https://github.com/synthetic-user'));
+});
+
 test('phone disclosure distinguishes server-local parsing from browser custody', () => {
   const html = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
   assert.match(html, /Phone lookups send the normalized number and selected country/);
@@ -94,7 +122,7 @@ test('phone disclosure distinguishes server-local parsing from browser custody',
 
 test('rebuilt frontend bundle uses the bumped index cache key', () => {
   const html = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
-  assert.match(html, /script\.min\.js\?v=89/);
+  assert.match(html, /script\.min\.js\?v=90/);
 });
 
 test('domain is available only through the lookup-type selector; no separate domain form remains', () => {

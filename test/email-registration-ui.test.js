@@ -14,6 +14,7 @@ function setup() {
   const elements = Object.fromEntries(ids.map(id => [id, {
     value: '', textContent: '', hidden: false, checked: false, children: [], events: {},
     addEventListener(name, fn) { this.events[name] = fn; },
+    click() { this.events.click?.(); },
     replaceChildren() { this.children = []; },
     appendChild(child) { this.children.push(child); },
   }]));
@@ -35,7 +36,7 @@ function setup() {
   vm.runInContext(script.slice(script.indexOf('function initEmailRegistration()'),
     script.indexOf('\nfunction initPublicDataLookup()')), context);
   context.initEmailRegistration();
-  return { elements, streams, leads };
+  return { elements, streams, leads, context };
 }
 
 test('coverage streams without an email and preserves cards on failure', () => {
@@ -44,11 +45,11 @@ test('coverage streams without an email and preserves cards on failure', () => {
   e.publicDataValue.events.input();
   e.emailRegistrationShow.events.click();
   assert.equal(streams[0].url, '/api/email-registration');
-  streams[0].send({ type: 'coverage', registered: 33, enabled: 0, verified: 0,
-    attempted: 0, completed: 0, blocked: 0, notWired: 33 });
+  streams[0].send({ type: 'coverage', registered: 33, associationEnabled: 2,
+    registrationVerified: 0, notWired: 31 });
   streams[0].send({ type: 'module', service: 'Spotify' });
   streams[0].onerror();
-  assert.match(e.emailRegistrationStatus.textContent, /0 attempted.*33 not wired.*interrupted/);
+  assert.match(e.emailRegistrationStatus.textContent, /31 not wired.*0 attempted.*interrupted/);
   assert.match(e.emailRegistrationResults.children[0].children[0].textContent, /Spotify could not be checked/);
   assert.equal(streams[0].closed, true);
 });
@@ -80,7 +81,7 @@ test('per-module reasons and untested canary designs are visible without inferre
     fixtureState: 'not tested', canaryState: 'untested', canary: 'Use only operator-owned controls.' });
   const card = e.emailRegistrationResults.children[0];
   assert.match(card.children.map(child => child.textContent || '').join(' '),
-    /No email mapping is wired.*no account observation.*Silence canary: untested/);
+    /No email mapping is wired.*Silence canary: untested/);
   assert.match(card.children.at(-1).children[1].textContent, /operator-owned/);
 });
 
@@ -114,12 +115,27 @@ test('public-profile usernames are bounded user-clicked leads, including partial
   context.renderEmailUsernameLeads(card, { status: 'blocked', data: { profiles: [
     { login: 'fixture-user' }, { login: 'FIXTURE-user' }, { login: '<script>' },
   ] } });
-  assert.equal(card.children.length, 2);
+  assert.equal(card.children.length, 3);
   assert.deepEqual(leads, []);
   assert.match(card.children[0].textContent, /not proof of account ownership/);
   card.children[1].events.click();
   assert.deepEqual(leads, ['fixture-user']);
   context.renderEmailUsernameLeads(card, { status: 'unknown', data: { profiles: [{ login: 'ignored' }] } });
-  assert.equal(card.children.length, 2);
-  assert.match(script, /type === 'email' && source === 'GitHub'\) renderEmailUsernameLeads\(card, item\)/);
+  assert.equal(card.children.length, 3);
+  assert.equal(card.children[2].href, 'https://github.com/fixture-user');
+  assert.match(script, /renderEmailUsernameLeads\(card, item\)/);
+});
+
+test('association coverage counts only attempted sources and preserves blocked outcomes', () => {
+  const { elements: e, streams, context } = setup();
+  context.emailAssociationController.start();
+  streams[0].send({ type: 'coverage', registered: 33, associationEnabled: 2, registrationVerified: 0, notWired: 31 });
+  streams[0].send({ type: 'module', service: 'GitHub', status: 'public_association' });
+  assert.match(e.emailRegistrationResults.children[0].children[0].textContent, /can check for a public association/);
+  assert.match(e.emailRegistrationStatus.textContent, /2 attempted; 0 completed; 0 blocked/);
+  context.emailAssociationController.record('GitHub', 'found', true);
+  context.emailAssociationController.record('Gravatar', 'blocked', false);
+  assert.match(e.emailRegistrationStatus.textContent, /2 attempted; 1 completed; 1 blocked/);
+  context.emailAssociationController.record('Gravatar', 'unknown', false, false);
+  assert.match(e.emailRegistrationStatus.textContent, /1 attempted; 1 completed; 0 blocked/);
 });

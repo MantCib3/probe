@@ -7,7 +7,7 @@ const assert = require('node:assert/strict');
 const { EventEmitter } = require('node:events');
 const http = require('node:http');
 const test = require('node:test');
-const { registry } = require('../lib/email-registration');
+const { registry, registryCoverage } = require('../lib/email-registration');
 
 let dispatch;
 const createServer = http.createServer;
@@ -45,15 +45,15 @@ test('registry streams honest coverage without accepting an identifier', () => {
   assert.equal(res.statusCode, 200);
   assert.equal(res.headers['Cache-Control'], 'no-store');
   const events = res.body.trim().split('\n\n').map(line => JSON.parse(line.slice(6)));
-  assert.deepEqual(events[0], { type: 'coverage', registered: 33, enabled: 0, verified: 0,
-    attempted: 0, completed: 0, blocked: 0, notWired: 33 });
+  assert.deepEqual(events[0], { type: 'coverage', registered: 33, associationEnabled: 2,
+    registrationVerified: 0, notWired: 31 });
   assert.equal(new Set(registry.map(item => item.service)).size, 33);
-  assert.equal(events.filter(item => item.type === 'module' && item.status === 'not_wired').length, 33);
+  assert.equal(events.filter(item => item.type === 'module' && item.status === 'not_wired').length, 31);
   assert.equal(events.at(-1).type, 'done');
   assert.ok(registry.every(item => item.validation === 'not verified' && item.noise === 'unverified'));
 });
 
-for (const service of ['GitHub', 'GitLab', 'WordPress', 'Patreon', 'Quizlet', 'Gravatar']) {
+for (const service of ['GitLab', 'WordPress', 'Patreon', 'Quizlet']) {
   test(`${service} remains not wired with a specific blocker and unperformed mailbox canary`, () => {
     const module = registry.find(item => item.service === service);
     assert.equal(module.status, 'not_wired');
@@ -68,10 +68,14 @@ for (const service of ['GitHub', 'GitLab', 'WordPress', 'Patreon', 'Quizlet', 'G
 test('public-profile candidates cannot be promoted from synthetic association or shared hashes', () => {
   const github = registry.find(item => item.service === 'GitHub');
   assert.match(github.fixtureState, /public association tested; registration unverified/);
-  assert.match(github.reason, /Private emails and search omissions/);
-  assert.match(registry.find(item => item.service === 'GitLab').reason, /unauthenticated email-to-user mapping/);
-  assert.match(registry.find(item => item.service === 'WordPress').reason, /not evidence of WordPress registration/);
-  assert.match(registry.find(item => item.service === 'Patreon').reason, /No reviewed silent email-to-profile method/);
-  assert.match(registry.find(item => item.service === 'Quizlet').reason, /No reviewed silent email-to-profile method/);
-  assert.match(registry.find(item => item.service === 'Gravatar').reason, /No duplicate email adapter/);
+  assert.match(github.reason, /private emails and search omissions/);
+  assert.equal(github.status, 'public_association');
+  assert.equal(registry.find(item => item.service === 'Gravatar').status, 'public_association');
+  assert.match(registry.find(item => item.service === 'GitLab').reason, /requires a username/);
+  assert.match(registry.find(item => item.service === 'WordPress').reason, /not WordPress registration/);
+  assert.match(registry.find(item => item.service === 'Patreon').reason, /OAuth/);
+  assert.match(registry.find(item => item.service === 'Quizlet').reason, /usernames/);
+  assert.deepEqual(registryCoverage([{ status: 'public_association' }, { status: 'not_wired' },
+    { status: 'registration_verified' }]), { registered: 3, associationEnabled: 1,
+    registrationVerified: 1, notWired: 1 });
 });

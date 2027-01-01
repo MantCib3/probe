@@ -214,10 +214,10 @@
         <button type="submit" class="btn btn-primary" id="publicDataSubmit">Look up public data</button>
         <button type="reset" class="btn" id="publicDataClear">Clear</button>
       </form>
-      <p class="public-data-privacy">For email lookups, this staging service receives the address and sends it only to explicitly named public sources; DNS checks receive only the email domain. Phone lookups send the normalized number and selected country to this service; format parsing is local and allocation is shown only when a fresh enabled data table is available. The country choice is an assumption when a calling code is shared. The separate Gravatar check below hashes its email in this browser and sends only the hash; the raw email is never sent to the Gravatar endpoint.</p>
+      <p class="public-data-privacy">For email lookups, this staging service receives the address and sends it only to explicitly named public sources; DNS checks receive only the email domain. Phone lookups send the normalized number and selected country to this service; format parsing is local and allocation is shown only when a fresh enabled data table is available. The country choice is an assumption when a calling code is shared. The Gravatar check hashes its email in this browser and sends only the hash; the raw email is never sent to the Gravatar endpoint.</p>
       <label id="publicDataEmailConsentRow" class="public-data-consent" hidden>
         <input type="checkbox" id="publicDataEmailConsent">
-        I understand the staging service receives this email and sends its raw address to GitHub's public user-search API; DNS checks receive only its domain. This is separate from the browser-local Gravatar hash check.
+        I understand the staging service receives this email and sends its raw address to GitHub's public user-search API; DNS checks receive only its domain. Gravatar receives only a browser-local hash.
       </label>
       <label id="publicDataPgpConsentRow" class="public-data-consent" hidden>
         <input type="checkbox" id="publicDataPgpConsent">
@@ -226,9 +226,19 @@
       <div id="publicDataTurnstile" class="public-data-turnstile"></div>
       <p id="publicDataStatus" class="public-data-status" role="status" aria-live="polite"></p>
       <div id="publicDataResults" class="public-data-results" aria-live="polite"></div>
+      <div class="public-data-gravatar">
+        <h3>Gravatar profile (browser-local hash)</h3>
+        <form id="gravatarForm" class="public-data-form">
+          <label for="gravatarEmail">Email to hash locally</label>
+          <input type="email" id="gravatarEmail" maxlength="254" autocomplete="off" spellcheck="false">
+          <button type="submit" class="btn" id="gravatarSubmit">Check Gravatar</button>
+          <button type="button" class="btn" id="gravatarClear">Clear</button>
+        </form>
+        <div id="gravatarResult" class="public-data-results" role="status" aria-live="polite"></div>
+      </div>
       <section id="emailRegistration" hidden aria-labelledby="emailRegistrationHeading">
         <h3 id="emailRegistrationHeading">Email registration coverage</h3>
-        <p>No registration checks are enabled yet. A missing check does not mean an account is absent. Showing coverage does not send the email address.</p>
+        <p>Public associations do not verify registration. No registration checks are verified. Showing coverage does not send the email address.</p>
         <button type="button" class="btn" id="emailRegistrationShow">Show service coverage</button>
         <button type="button" class="btn" id="emailRegistrationLead" hidden>Scan the email's local part as a username lead</button>
         <p id="emailRegistrationVariant"></p>
@@ -240,16 +250,6 @@
         <summary>View raw domain JSON</summary>
         <pre id="publicDataRawJson"></pre>
       </details>
-      <div class="public-data-gravatar">
-        <h3>Gravatar profile (browser-local hash)</h3>
-        <form id="gravatarForm" class="public-data-form">
-          <label for="gravatarEmail">Email to hash locally</label>
-          <input type="email" id="gravatarEmail" maxlength="254" autocomplete="off" spellcheck="false">
-          <button type="submit" class="btn" id="gravatarSubmit">Check Gravatar</button>
-          <button type="button" class="btn" id="gravatarClear">Clear</button>
-        </form>
-        <div id="gravatarResult" class="public-data-results" role="status" aria-live="polite"></div>
-      </div>
     </div>
   </section>
 
@@ -642,6 +642,6 @@
     </div>
   </div>
 
-  <script src="script.min.js?v=89" defer></script>
+  <script src="script.min.js?v=90" defer></script>
 </body>
 </html>

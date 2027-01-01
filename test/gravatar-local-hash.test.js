@@ -71,7 +71,7 @@ function mockUpstream(t, fixtures) {
   return calls;
 }
 
-function client(secure = true) {
+function client(secure = true, response = { state: 'no_public_result', provenance: {} }) {
   const elements = {};
   for (const id of ['gravatarForm', 'gravatarEmail', 'gravatarSubmit', 'gravatarClear', 'gravatarResult']) {
     elements[id] = {
@@ -90,15 +90,16 @@ function client(secure = true) {
   const source = fs.readFileSync(require.resolve('../script.js'), 'utf8');
   const panel = source.slice(source.indexOf("document.addEventListener('DOMContentLoaded', () => {"),
     source.indexOf("document.addEventListener('DOMContentLoaded', async () => {"));
-  vm.runInNewContext(panel, {
+  const context = {
     document, window: { isSecureContext: secure, crypto: secure ? webcrypto : undefined },
     URL, TextEncoder, Uint8Array, AbortController,
     fetch: async (url, options) => {
       calls.push({ url, options });
-      return { ok: true, json: async () => ({ state: 'no_public_result', provenance: {} }) };
+      return { ok: true, json: async () => response };
     },
-  });
-  return { elements, calls };
+  };
+  vm.runInNewContext(panel, context);
+  return { elements, calls, context };
 }
 
 test('browser normalizes and hashes locally, clears the input, and supports Clear', async () => {
@@ -126,6 +127,28 @@ test('browser refuses invalid input and disables without WebCrypto', async () =>
   assert.equal(elements.gravatarSubmit.disabled, true);
   await elements.gravatarForm.events.submit({ preventDefault() {} });
   assert.equal(calls.length, 0);
+});
+
+test('combined Gravatar lookup sends only the hash and reports association outcomes', async () => {
+  for (const [response, expected, completed] of [
+    [{ state: 'profile_found', profile: { display_name: 'Synthetic', location: 'Example' }, provenance: {} }, 'found', true],
+    [{ state: 'avatar_only', provenance: {} }, 'found', true],
+    [{ state: 'no_public_result', provenance: {} }, 'unknown', true],
+    [{ state: 'unavailable', provenance: { profileStatus: 429 } }, 'blocked', false],
+    [{ state: 'malformed', provenance: {} }, 'unknown', false],
+  ]) {
+    const { elements, calls, context } = client(true, response);
+    const outcomes = [];
+    await context.startEmailGravatarLookup('MyEmailAddress@example.com ', (...args) => outcomes.push(args));
+    assert.deepEqual(outcomes, [[expected, completed]]);
+    assert.equal(calls.length, 1);
+    assert.deepEqual(JSON.parse(calls[0].options.body), { hash });
+    assert.doesNotMatch(JSON.stringify(calls), /MyEmailAddress/);
+    assert.equal(elements.gravatarEmail.value, '');
+    assert.match(elements.gravatarResult.children[0].textContent,
+      expected === 'found' ? /public Gravatar (profile|avatar) was found/
+        : expected === 'unknown' && completed ? /does not prove there is no account/ : /unavailable|inconclusive|blocked|rate limited/);
+  }
 });
 
 test('route rejects non-hash input, extra fields, duplicate keys and queries without upstream traffic', async t => {
