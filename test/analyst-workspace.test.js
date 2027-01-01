@@ -74,6 +74,8 @@ function analystContext(extra = {}) {
     ...extra,
   });
   vm.runInContext(profileFields, context);
+  vm.runInContext(between('const REASON_LABEL', '\nlet results') +
+    between('function humanizeReasons(', '\nfunction pushCaseEvent('), context);
   const slices = [
     'stripControls',
     'safeUrl',

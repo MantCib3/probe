@@ -3,12 +3,14 @@
 const assert = require('node:assert/strict');
 const http = require('node:http');
 const { test } = require('node:test');
+const sites = require('../sites.json');
 const { normalizeResult } = require('../lib/classifier');
 const { presentResult } = require('../lib/evidence-grade');
 const { planUsernameScan, probeWithDeadline } = require('../lib/probe-engine');
 const { buildPartnerEnvelope } = require('../lib/partner-verdict');
 const { probeFailureResult } = require('../lib/routes/scan');
 const netGuard = require('../lib/net-guard');
+const { manualResult } = require('../lib/manual-attempt');
 
 test('manual-only source stays distinct while automatic fixture verdicts are preserved', async t => {
   let requests = 0;
@@ -82,4 +84,67 @@ test('manual-only source stays distinct while automatic fixture verdicts are pre
   assert.equal(found.evidence.method, 'http');
   assert.ok(found.evidence.checkedAt);
   assert.equal(requests, 2, 'automatic sources still use their normal probe path');
+});
+
+test('Instagram status-only automatic Found now needs exact profile identity metadata', async t => {
+  const upstream = http.createServer((req, res) => {
+    res.writeHead(200, { 'Content-Type': 'text/html' });
+    if (req.url === '/alice') {
+      return res.end('<meta name="profile:username" content="alice"><title>Alice</title>');
+    }
+    if (req.url === '/fake') {
+      return res.end('<meta name="profile:username" content="alice"><title>Alice</title>');
+    }
+    res.end('<title>alice</title><p>Welcome alice</p>');
+  });
+  await new Promise(resolve => upstream.listen(0, '127.0.0.1', resolve));
+  t.after(() => new Promise(resolve => upstream.close(resolve)));
+  netGuard.setTestHostAllowlist(['127.0.0.1']);
+  t.after(() => netGuard.setTestHostAllowlist([]));
+  const url = `http://127.0.0.1:${upstream.address().port}/{}`;
+  const site = { name: 'Instagram', category: 'test', url, checkUrl: url, expectedStatus: 200 };
+  const probe = async username => probeWithDeadline(site, username, 3000).promise;
+
+  const found = await probe('alice');
+  assert.equal(found.status, 'found');
+  assert.deepEqual(found.reasonCodes, ['instagram_profile_identity_match']);
+  const echoed = await probe('echoed');
+  assert.equal(echoed.status, 'unknown');
+  assert.deepEqual(echoed.reasonCodes, ['instagram_profile_identity_unconfirmed']);
+  const mismatched = await probe('fake');
+  assert.equal(mismatched.status, 'unknown');
+  assert.deepEqual(mismatched.reasonCodes, ['instagram_profile_identity_unconfirmed']);
+});
+
+test('Threads evidenceSignal is presentation-only and requires its actual profile marker', async t => {
+  const threads = sites.find(site => site.name === 'Threads');
+  const upstream = http.createServer((req, res) => {
+    res.writeHead(200, { 'Content-Type': 'text/html' });
+    if (req.url === '/marked') return res.end(threads.positiveMsg);
+    res.end('<title>Threads</title>');
+  });
+  await new Promise(resolve => upstream.listen(0, '127.0.0.1', resolve));
+  t.after(() => new Promise(resolve => upstream.close(resolve)));
+  netGuard.setTestHostAllowlist(['127.0.0.1']);
+  t.after(() => netGuard.setTestHostAllowlist([]));
+  const url = `http://127.0.0.1:${upstream.address().port}/{}`;
+  const site = { ...threads, url, checkUrl: url };
+  const marked = await probeWithDeadline(site, 'marked', 3000).promise;
+  assert.equal(marked.status, 'found');
+  assert.equal(marked.evidenceSignal, 'threads_og_type_profile');
+  assert.ok(['site_expected_status', 'site_positive_message'].includes(marked.reasonCodes[0]));
+  const unmarked = await probeWithDeadline(site, 'unmarked', 3000).promise;
+  assert.notEqual(unmarked.evidenceSignal, 'threads_og_type_profile');
+});
+
+test('a manually verified identity marker is presented as strong found evidence', () => {
+  const raw = manualResult({
+    name: 'Manual fixture', category: 'test', url: 'https://example.com/{}',
+  }, 'alice', 'found');
+  const result = presentResult(raw);
+  assert.equal(result.lane, 'manual');
+  assert.equal(result.status, 'found');
+  assert.deepEqual(result.reasonCodes, ['manual_identity_marker']);
+  assert.equal(result.evidenceStrengthBucket, 'strong');
+  assert.match(result.evidenceStrengthReason, /manually checked.*identity marker.*exact handle/i);
 });

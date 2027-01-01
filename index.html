@@ -315,9 +315,9 @@
           <span class="stat-label">unknown</span>
         </button>
         <span class="stat-item"><span class="stat-num" id="statAutomatic">0</span><span class="stat-label">automatic results so far</span></span>
-        <button class="stat-item stat-pill stat-manual" data-status-filter="manual" title="Filter: manual sources not checked">
+        <button class="stat-item stat-pill stat-manual" data-status-filter="manual" title="Filter: manual sources, including public attempts">
           <span class="stat-num" id="statManual">0</span>
-          <span class="stat-label">manual — not checked</span>
+          <span class="stat-label">manual sources</span>
         </button>
         <button class="stat-item stat-pill" data-status-filter="auth_required" title="Filter: login required">
           <span class="stat-num" id="statAuthRequired">0</span>
@@ -365,7 +365,7 @@
             Check by hand
             <span class="manual-check-count" id="manualCheckCount">0</span>
           </span>
-          <span class="manual-check-hint">Manual sources were not checked. Unknown means PROBE could not tell — it does not mean the account is not there.</span>
+          <span class="manual-check-hint">Manual sources remain separate from automatic results, even when attempted. Unknown means PROBE could not tell — it does not mean the account is not there.</span>
           <span class="manual-chevron" id="manualChevron">▼</span>
         </div>
         <div class="manual-check-body" id="manualCheckBody">
@@ -641,6 +641,6 @@
     </div>
   </div>
 
-  <script src="script.min.js?v=89" defer></script>
+  <script src="script.min.js?v=90" defer></script>
 </body>
 </html>

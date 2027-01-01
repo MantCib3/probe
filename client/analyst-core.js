@@ -2861,7 +2861,8 @@ function exportResult(result) {
   if (!result || typeof result !== 'object' || Array.isArray(result)) return null;
   const out = {};
   for (const key of ['name', 'category', 'sourceId', 'status', 'statusCode',
-    'evidenceStrengthBucket', 'evidenceStrengthReason', 'reasonCodes', 'username', 'detectionMethod', 'localId', 'captureId']) {
+    'evidenceStrengthBucket', 'evidenceStrengthReason', 'reasonCodes', 'username', 'detectionMethod', 'localId', 'captureId',
+    'lane', 'outcome', 'attempted', 'attemptedAt', 'reason', 'sourceNeedsFix', 'marker', 'identityMarker', 'evidenceSignal']) {
     if (!Object.prototype.hasOwnProperty.call(result, key)) continue;
     const value = result[key];
     if (typeof value === 'string') out[key] = stripControls(value, key === 'name' ? 300 : 1000);
@@ -2874,6 +2875,10 @@ function exportResult(result) {
     ? exportCalibration(result.calibration, result.status) : null;
   if (calibration) out.calibration = calibration;
   out.url = typeof result.url === 'string' && safeCaseUrl(result.url) !== '#' ? stripControls(result.url, 2000) : null;
+  if (Object.prototype.hasOwnProperty.call(result, 'finalUrl')) {
+    out.finalUrl = typeof result.finalUrl === 'string' && safeCaseUrl(result.finalUrl) !== '#'
+      ? stripControls(result.finalUrl, 2000) : null;
+  }
   const archiveClues = typeof sanitiseArchiveClues === 'function' ? sanitiseArchiveClues(result.archiveClues, out.url) : [];
   if (archiveClues.length) out.archiveClues = archiveClues;
   const traceClues = typeof sanitiseTraceClues === 'function' ? sanitiseTraceClues(result.traceClues) : [];

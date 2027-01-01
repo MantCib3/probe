@@ -26,7 +26,8 @@ function context() {
   });
   vm.runInContext(['client/util.js', 'client/profile-fields.js', 'client/profile-model.js',
     'client/analyst-core.js'].map(read).join('\n'), c);
-  vm.runInContext(script.slice(script.indexOf('const STATUS_EVIDENCE_NOTE'), script.indexOf('\nfunction pushCaseEvent(')), c);
+  vm.runInContext(script.slice(script.indexOf('const REASON_LABEL'), script.indexOf('\nlet results')) +
+    script.slice(script.indexOf('function humanizeReasons('), script.indexOf('\nfunction pushCaseEvent(')), c);
   vm.runInContext(slice('stableIdRecheckHtml', 'makeCard') +
     slice('csvCell', 'exportCsv') + slice('exportScanResult', 'exportJson'), c);
   return c;

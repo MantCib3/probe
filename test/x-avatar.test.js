@@ -44,12 +44,14 @@ test('result cards do not show avatar-unavailable copy when no picture was captu
   const context = vm.createContext({
     document: { createElement: () => ({ dataset: {}, style: {} }) },
     safeUrl: value => value, escHtml: value => String(value),
-    profileView: () => null, humanizeReasons: () => [],
+    profileView: () => null,
     cardHeadingHtml: () => '', categoryBadgeHtml: () => '',
     formerHandleCluesHtml: () => '',
     pinnedItems: [],
   });
-  vm.runInContext(source.slice(start, end) + source.slice(identityStart, identityEnd) +
+  vm.runInContext(source.slice(source.indexOf('const REASON_LABEL'), source.indexOf('\nlet results')) +
+    source.slice(source.indexOf('function humanizeReasons('), source.indexOf('\nfunction pushCaseEvent(')) +
+    source.slice(start, end) + source.slice(identityStart, identityEnd) +
     source.slice(makeCardStart, makeCardEnd), context);
   const card = context.makeCard({ name: 'X (Twitter)', status: 'found', url: 'https://x.com/alice' });
   assert.doesNotMatch(card.innerHTML, /Avatar unavailable/);
