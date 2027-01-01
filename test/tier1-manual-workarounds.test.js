@@ -52,8 +52,9 @@ for (const fixture of fixtures.sources) {
   test(`${fixture.name}: production manual mechanism short-circuits all controls`, async () => {
     for (const control of controls) {
       const result = await probeWithDeadline(definition(fixture.name), control.username, 1000).promise;
-      assert.equal(result.status, 'unknown');
+      assert.equal(result.status, 'manual');
       assert.equal(result.statusCode, 0);
+      assert.deepEqual(result.reasonCodes, ['manual_check_required']);
     }
   });
 }

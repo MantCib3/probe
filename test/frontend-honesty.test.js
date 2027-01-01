@@ -144,8 +144,8 @@ test('status pills and filters account for every result without calling unknown 
   const statuses = ['found', 'blocked', 'not_found', 'error', 'timeout', 'skipped', 'unknown',
     'auth_required', 'deleted', 'link', 'manual', 'not_checked', 'future_status'];
   const ids = ['statFound', 'statBlocked', 'statNotFound', 'statError', 'statSkipped',
-    'statUnknown', 'statAuthRequired', 'statOther'];
-  const elements = Object.fromEntries([...ids, 'statChecked', 'statTotal'].map(id => [id, { textContent: '' }]));
+    'statUnknown', 'statManual', 'statAuthRequired', 'statOther'];
+  const elements = Object.fromEntries([...ids, 'statChecked', 'statTotal', 'statAutomatic'].map(id => [id, { textContent: '' }]));
   const context = vm.createContext({ ...elements, results: statuses.map(status => ({ status })),
     activeStatusFilter: null, foundOnly: false, progressBarFill: { style: {} } });
   vm.runInContext(between(script, 'function statusBucket(', '\n/* ── Main scan'), context);
@@ -156,7 +156,9 @@ test('status pills and filters account for every result without calling unknown 
   assert.equal(elements.statUnknown.textContent, 1);
   assert.equal(elements.statAuthRequired.textContent, 1);
   assert.equal(elements.statError.textContent, 2);
-  assert.equal(elements.statOther.textContent, 5);
+  assert.equal(elements.statManual.textContent, 1);
+  assert.equal(elements.statAutomatic.textContent, statuses.length - 1);
+  assert.equal(elements.statOther.textContent, 4);
   for (const status of statuses) {
     const bucket = context.statusBucket(status);
     context.activeStatusFilter = bucket;
@@ -167,7 +169,7 @@ test('status pills and filters account for every result without calling unknown 
   }
   const html = read('index.html');
   for (const id of ids) assert.match(html, new RegExp(`id="${id}"`));
-  assert.match(html, /other statuses, including deleted, link and manual/);
+  assert.match(html, /other statuses, including deleted and link/);
 });
 
 test('manual pivot and dork search section is removed from the homepage', () => {
@@ -291,7 +293,7 @@ test('public pages share one stylesheet version and paid markup is prepaid-only'
     return matches[0][1];
   });
   assert.equal(new Set(versions).size, 1, 'all public pages should use one styles.min.css version');
-  assert.equal(versions[0], '41');
+  assert.equal(versions[0], '42');
 
   const html = read('index.html');
   const paidPanel = html.slice(html.indexOf('<details id="paid"'), html.indexOf('<div id="turnstileContainerPaid">'));
