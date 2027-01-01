@@ -88,12 +88,22 @@ test('manual-only source stays distinct while automatic fixture verdicts are pre
 
 test('Instagram status-only automatic Found now needs exact profile identity metadata', async t => {
   const upstream = http.createServer((req, res) => {
+    if (req.url === '/redirectlogin' || req.url === '/redirectchallenge') {
+      res.writeHead(302, { Location: req.url === '/redirectlogin' ? '/accounts/login/' : '/challenge/' });
+      return res.end();
+    }
     res.writeHead(200, { 'Content-Type': 'text/html' });
     if (req.url === '/alice') {
       return res.end('<meta name="profile:username" content="alice"><title>Alice</title>');
     }
     if (req.url === '/fake') {
       return res.end('<meta name="profile:username" content="alice"><title>Alice</title>');
+    }
+    if (req.url === '/loginwall') {
+      return res.end('<meta name="profile:username" content="loginwall"><title>Log in • Instagram</title>');
+    }
+    if (req.url === '/challengewall') {
+      return res.end('<title>Challenge required</title>');
     }
     res.end('<title>alice</title><p>Welcome alice</p>');
   });
@@ -114,6 +124,48 @@ test('Instagram status-only automatic Found now needs exact profile identity met
   const mismatched = await probe('fake');
   assert.equal(mismatched.status, 'unknown');
   assert.deepEqual(mismatched.reasonCodes, ['instagram_profile_identity_unconfirmed']);
+  for (const username of ['loginwall', 'challengewall', 'redirectlogin', 'redirectchallenge']) {
+    const result = await probe(username);
+    assert.equal(result.status, 'blocked', username);
+    assert.ok(['instagram_login_or_challenge', 'redirect_bot_challenge'].includes(result.reasonCodes[0]));
+  }
+});
+
+test('Instagram structured identity requires a profile marker bound to the exact handle and URL', async t => {
+  let body = '';
+  const upstream = http.createServer((req, res) => {
+    res.writeHead(200, { 'Content-Type': 'text/html' });
+    res.end(body);
+  });
+  await new Promise(resolve => upstream.listen(0, '127.0.0.1', resolve));
+  t.after(() => new Promise(resolve => upstream.close(resolve)));
+  netGuard.setTestHostAllowlist(['127.0.0.1']);
+  t.after(() => netGuard.setTestHostAllowlist([]));
+  const url = `http://127.0.0.1:${upstream.address().port}/{}/`;
+  const profile = url.replace('{}', 'imalysn');
+  const site = { name: 'Instagram', category: 'test', url, checkUrl: url, expectedStatus: 200 };
+  const probe = async fixture => {
+    body = fixture;
+    return probeWithDeadline(site, 'imalysn', 3000).promise;
+  };
+  const og = (type, target = profile, title = 'Example (@imalysn)') =>
+    `${type === null ? '' : `<meta property="og:type" content="${type}">`}` +
+    `<meta property="og:url" content="${target}"><meta property="og:title" content="${title}">`;
+  const ld = value => `<script type="application/ld+json">${JSON.stringify(value)}</script>`;
+
+  assert.equal((await probe(og('profile'))).status, 'found');
+  assert.equal((await probe(ld({ '@type': 'Person', alternateName: '@imalysn', url: profile }))).status, 'found');
+  for (const fixture of [
+    og('website'), og(null), og('profile', profile.replace('imalysn', 'other')),
+    og('profile', profile, 'Example (@imalysn2)'),
+    ld({ '@type': 'Person', alternateName: '@imalysn', url: profile.replace('imalysn', 'other') }),
+    ld({ suggested: { '@type': 'Person', alternateName: '@imalysn', url: profile } }),
+    `<script type="application/json">${JSON.stringify({ suggested: { username: 'imalysn', url: profile } })}</script>`,
+  ]) {
+    const result = await probe(fixture);
+    assert.equal(result.status, 'unknown', fixture);
+    assert.deepEqual(result.reasonCodes, ['instagram_profile_identity_unconfirmed']);
+  }
 });
 
 test('Threads evidenceSignal is presentation-only and requires its actual profile marker', async t => {

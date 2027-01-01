@@ -14,6 +14,7 @@ function load() {
   }
   elements.usernameInput = { value: 'alice' };
   elements.progressBarFill = { style: {} };
+  elements.resultsGrid = {};
   const context = vm.createContext({
     URL,
     document: {
@@ -50,7 +51,7 @@ const fixtures = [
     reason: 'Scan deadline reached', url: 'https://deadline.example/alice' },
 ];
 
-test('manual lanes preserve observations, show each card, and keep filters and counts disjoint', () => {
+test('manual lanes preserve observations, filter by outcome, and keep counts disjoint', () => {
   const { context, elements } = load();
   context.fixtures = fixtures;
   vm.runInContext('results = fixtures.map(scanResultFromMessage); updateStats(6, 9)', context);
@@ -88,9 +89,59 @@ test('manual lanes preserve observations, show each card, and keep filters and c
       assert.match(visible, /OG heading/);
       assert.doesNotMatch(visible, /Unconfirmed identity/);
     }
-    assert.equal(vm.runInContext(`activeStatusFilter = null; foundOnly = true; statusFilterMatch(${JSON.stringify(fixture.status)}, 'manual')`, context), true);
+    assert.equal(vm.runInContext(`activeStatusFilter = null; foundOnly = true; statusFilterMatch(${JSON.stringify(fixture.status)}, 'manual')`, context), fixture.status === 'found');
     assert.equal(vm.runInContext(`activeStatusFilter = 'found'; statusFilterMatch(${JSON.stringify(fixture.status)}, 'manual')`, context), false);
     assert.equal(vm.runInContext(`activeStatusFilter = 'manual'; statusFilterMatch(${JSON.stringify(fixture.status)}, 'manual')`, context), true);
+  }
+});
+
+test('found-only and category filters update native card visibility; manual filter remains available', () => {
+  const { context } = load();
+  const cards = [
+    { dataset: { status: 'found', lane: 'automatic', category: 'social' } },
+    { dataset: { status: 'found', lane: 'manual', category: 'social' } },
+    { dataset: { status: 'blocked', lane: 'manual', category: 'social' } },
+    { dataset: { status: 'found', lane: 'automatic', category: 'gaming' } },
+  ];
+  for (const card of cards) card.classList = { contains: () => false, toggle: (_name, value) => { card.classHidden = value; } };
+  context.cards = cards;
+  vm.runInContext(`resultsGrid.querySelectorAll = () => cards; activeStatusFilter = null; foundOnly = true;
+    activeFilter = 'social'; applyFilters()`, context);
+  assert.deepEqual(cards.map(card => card.hidden), [false, false, true, true]);
+  assert.deepEqual(cards.map(card => card.classHidden), [false, false, true, true]);
+  vm.runInContext(`activeStatusFilter = 'manual'; applyFilters()`, context);
+  assert.deepEqual(cards.map(card => card.hidden), [true, false, false, true]);
+  vm.runInContext(`activeStatusFilter = null; foundOnly = false; activeFilter = 'all'; applyFilters()`, context);
+  assert.deepEqual(cards.map(card => card.hidden), [false, false, false, false]);
+});
+
+test('compact manual summary and optional pills reflect separate lane counts', () => {
+  const { context, elements } = load();
+  elements.manualCountSummary = {};
+  for (const id of ['statError', 'statSkipped', 'statAuthRequired', 'statOther']) {
+    elements[id].parentElement = { hidden: false, dataset: {} };
+  }
+  context.fixtures = fixtures;
+  vm.runInContext('results = fixtures.map(scanResultFromMessage); plannedManualTotal = 5; updateStats(6, 9)', context);
+  assert.equal(elements.manualCountSummary.textContent,
+    'Manual attempted 3/5 · 1 found · 1 blocked · 1 unknown · 1 prohibited · 1 deadline');
+  assert.equal(elements.manualCountSummary.hidden, false);
+  for (const id of ['statError', 'statSkipped', 'statAuthRequired', 'statOther']) assert.equal(elements[id].parentElement.hidden, true);
+  vm.runInContext(`results.push({status:'error'}, {status:'skipped'}, {status:'auth_required'}, {status:'deleted'}); updateStats()`, context);
+  for (const id of ['statError', 'statSkipped', 'statAuthRequired', 'statOther']) assert.equal(elements[id].parentElement.hidden, false);
+  elements.statError.parentElement.dataset.statusFilter = 'error';
+  elements.statError.parentElement.classList = { remove: () => {} };
+  vm.runInContext(`activeStatusFilter = 'error'; results = []; applyFilters = () => { globalThis.filtersApplied = true; }; updateStats()`, context);
+  assert.equal(vm.runInContext('activeStatusFilter', context), null);
+  assert.equal(context.filtersApplied, true);
+});
+
+test('found-only checkbox precedes categories and optional zero pills start hidden', () => {
+  const html = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
+  assert.match(html, /id="foundOnlyToggle" checked/);
+  assert.ok(html.indexOf('id="foundOnlyToggle"') < html.indexOf('id="filterCategories"'));
+  for (const filter of ['error', 'skipped', 'auth_required', 'other']) {
+    assert.match(html, new RegExp(`<button[^>]*data-status-filter="${filter}"[^>]*\\shidden>`));
   }
 });
 
@@ -166,4 +217,14 @@ test('plain signals replace grade sentences and caution only weak found signals'
   assert.equal(marked.evidenceSignal, 'threads_og_type_profile');
   assert.equal(vm.runInContext('signalDescription(marked)', context), 'The profile marker matched');
   assert.equal(vm.runInContext('exportScanResult(marked).evidenceSignal', context), 'threads_og_type_profile');
+  const meta = vm.runInContext(`makeCard({ name:'Meta-Wiki (Wikimedia)', status:'found',
+    reasonCodes:['site_expected_status'], evidenceStrengthBucket:'weak',
+    evidenceStrengthReason:'Only the expected HTTP status, no profile content matched' }).innerHTML`, context);
+  const visible = meta.split('<details')[0];
+  assert.match(visible, /Only the expected HTTP status, no profile content matched This alone does not confirm an account\./);
+  assert.doesNotMatch(visible, /Evidence strength:/);
+  assert.equal((visible.match(/This alone does not confirm an account/g) || []).length, 1);
+  const ig = vm.runInContext(`signalDescription({status:'unknown', reasonCodes:['instagram_profile_identity_unconfirmed'],
+    evidenceStrengthReason:'The check could not decide, no evidence either way'})`, context);
+  assert.match(ig, /Instagram did not confirm.*requested username/);
 });

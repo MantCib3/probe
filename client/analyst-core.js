@@ -2860,7 +2860,7 @@ function exportCalibration(value, status, now = Date.now()) {
 function exportResult(result) {
   if (!result || typeof result !== 'object' || Array.isArray(result)) return null;
   const out = {};
-  for (const key of ['name', 'category', 'sourceId', 'status', 'statusCode',
+  for (const key of ['name', 'category', 'sourceId', 'status', 'statusCode', 'pinOrigin',
     'evidenceStrengthBucket', 'evidenceStrengthReason', 'reasonCodes', 'username', 'detectionMethod', 'localId', 'captureId',
     'lane', 'outcome', 'attempted', 'attemptedAt', 'reason', 'sourceNeedsFix', 'marker', 'identityMarker', 'evidenceSignal']) {
     if (!Object.prototype.hasOwnProperty.call(result, key)) continue;

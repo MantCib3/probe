@@ -39,3 +39,17 @@ test('X oEmbed omits unsafe thumbnails while retaining identity-checked author n
   assert.equal(found.profile.picture, undefined);
   assert.equal(found.enrichment.fields.picture, undefined);
 });
+
+test('X oEmbed timeline markup alone or an untrusted author URL cannot bind metadata', () => {
+  for (const authorUrl of [undefined, 'https://x.com/malice', 'https://x.com:444/alice',
+    'https://x.com/alice/status/123', 'https://x.com/alice?next=1']) {
+    const body = JSON.stringify({
+      provider_name: 'X', author_name: 'Alice Example', author_url: authorUrl,
+      html: '<a class="twitter-timeline" href="https://x.com/alice">Tweets by alice</a>',
+      thumbnail_url: 'https://pbs.twimg.com/profile_images/alice/avatar.jpg',
+    });
+    const captured = withProfile(result, site, 'alice', body, 'application/json', requested);
+    assert.equal(captured.profile, undefined);
+    assert.equal(captured.enrichment, undefined);
+  }
+});

@@ -3,9 +3,12 @@
 The authored-activity adapter is available only when `PROBE_STAGING=1`. The
 case workspace reveals its controls only when `/api/public-config` reports the
 staging flag; the server also returns 404 for the endpoint outside that
-environment. It is not part of scans: an analyst must select a pinned,
-`found` Discourse, Reddit, Hacker News or GitHub profile and explicitly request
-one activity page.
+environment. It is not part of scans: an analyst must select a pinned Found
+profile or paste a direct profile URL for a supported source and explicitly
+request one activity page. User-added URLs are labelled as not scan-verified
+and retain that provenance in browser storage and case bundles. Supported
+direct profiles include catalogued Discourse forums, Reddit, Hacker News,
+GitHub and numeric Stack Overflow profiles.
 
 The Discourse adapter resolves the profile against a URL template in the
 catalogue; callers cannot choose a host or endpoint. It fetches the public
@@ -69,7 +72,7 @@ account has no posts. The exact cause is never given, because a site-specific
 reason would reveal by its absence which accounts are suppressed. Internal
 codes are not returned.
 
-For a pinned Found X or Instagram profile, a separate staging-only action
+For a pinned Found or user-added X or Instagram profile, a separate staging-only action
 requests one configured Brave or Exa index page and reuses indexed clue
 provenance. Only snippets explicitly naming the handle and attributing the
 result to it are retained. They are labelled indexed, incomplete, Tier B and
@@ -77,7 +80,9 @@ unscored, not first-party activity or proof of authorship. The action checks
 suppression, uses the shared auxiliary security check and rate
 limit, and fails unavailable rather than treating a blocked index as empty.
 The indexed action also requires the staging deployment identity when running
-in production mode. The existing multi-platform dork search remains separate.
+in production mode. Returned clues can be selected before saving to the pin;
+unselected results are not saved. The existing multi-platform dork search
+remains separate.
 
 The Stack Exchange adapter accepts a captured numeric Stack Overflow profile
 or the exact catalogued display-name search. Name search must return one exact
