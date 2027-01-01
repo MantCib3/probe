@@ -80,6 +80,23 @@ test('shared default-looking picture references use their low-weight clue kind',
   assert.match(result[0].detail, /default or placeholder.*little weight/);
 });
 
+test('fallback avatars never produce picture-match evidence', () => {
+  const pins = ['1', '2'].map(id => {
+    const picture = 'https://cdn.example.test/avatar/shared.png?fallback=default';
+    return pin(id, { picture }, {
+      sourceId: `source${id}`,
+      avatarHash: {
+        hash: '0123456789abcdef',
+        pictureReference: 'cdn.example.test/avatar/shared.png',
+        observedAt: '2026-12-22T00:00:00Z',
+      },
+    });
+  });
+  assert.deepEqual(clues(pins).filter(clue => [
+    'same_picture_reference', 'default_picture_reference', 'image_hash_match',
+  ].includes(clue.kind)), []);
+});
+
 test('shared bio phrases retain maximal phrases and reject stopword-only matches', () => {
   const result = clues([
     pin('1', { bio: 'we build community for people everywhere' }),
@@ -243,7 +260,7 @@ test('HTML includes the opt-in comparison and cache-busted script', () => {
   assert.match(html, /Similar text or pictures are observations, not identity claims/);
   assert.doesNotMatch(html, /<details id="npContentClues">/);
   assert.match(html, /id="npCompareAvatarsStatus" aria-live="polite"/);
-  assert.match(html, /script\.min\.js\?v=91/);
+  assert.match(html, /script\.min\.js\?v=92/);
 });
 
 test('notepad scrolls and the picture comparison control remains inside the panel and wired', () => {
@@ -308,6 +325,24 @@ test('image hashes require current references and ignore suppressed or malformed
     hashPin('2', '0123456789abcdef', { avatarHash: { hash: '0123456789abcdef', pictureReference: 'cdn2.example.test/avatar.png', status: 'low_information' } }),
     hashPin('2', 'not-a-hash'),
   ]) assert.deepEqual(clues([valid, other], 'image_hash_match'), []);
+});
+
+test('default and legacy Discourse letter avatars cannot become image-hash matches', () => {
+  for (const reference of [
+    'https://cdn.example.test/profile-default.png',
+    'https://cdn.example.test/user/letter_avatar/alice/120/1.png',
+  ]) {
+    const normalized = reference.replace(/^https:\/\//, '').toLowerCase();
+    const pins = ['1', '2'].map(id => pin(id, { picture: reference }, {
+      sourceId: `source${id}`,
+      avatarHash: {
+        hash: '0123456789abcdef',
+        pictureReference: normalized,
+        observedAt: '2026-12-22T00:00:00Z',
+      },
+    }));
+    assert.deepEqual(clues(pins, 'image_hash_match'), [], reference);
+  }
 });
 
 test('five distinct close sources carry common-image caution and clusters cap sources', () => {

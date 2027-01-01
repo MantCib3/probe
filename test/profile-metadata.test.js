@@ -258,6 +258,22 @@ test('pictures must be https, non-default and not rejected', t => {
   assert.equal(pic('data:image/png;base64,AAAA'), null);
 });
 
+test('broken, unsafe or default avatar markup drops only the picture', t => {
+  withHints(t, { Example: { fields: { name: [{ schema: 'open_graph' }], picture: [{ schema: 'open_graph' }] } } });
+  for (const tag of [
+    '<meta property="og:image" content="https://cdn.example.com/alice.jpg',
+    '<meta property="og:image" content>',
+    '<meta property="og:image" content="https://[broken/alice.jpg">',
+    '<meta property="og:image" content="javascript:alert(1)">',
+    '<meta property="og:image" content="https://cdn.example.com/default-avatar.png">',
+    '<img src="https://cdn.example.com/alice.jpg" <img src=',
+  ]) {
+    const page = `<meta property="og:title" content="Alice Smith">${tag}`;
+    assert.deepEqual(metadata.extractProfile(SITE, 'alice', page, 'text/html', SITE.url),
+      { name: 'Alice Smith' }, tag);
+  }
+});
+
 test('rejected control values, numeric and username bios are dropped', t => {
   withHints(t, { Example: { fields: { bio: [{ schema: 'meta' }] }, rejectValues: { bio: ['Join Example today'] } } });
   const bio = text => metadata.extractProfile(SITE, 'alice', ogPage(`<meta name="description" content="${text}">`), 'text/html', SITE.url);

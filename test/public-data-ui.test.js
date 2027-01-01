@@ -94,7 +94,7 @@ test('phone disclosure distinguishes server-local parsing from browser custody',
 
 test('rebuilt frontend bundle uses the bumped index cache key', () => {
   const html = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
-  assert.match(html, /script\.min\.js\?v=90/);
+  assert.match(html, /script\.min\.js\?v=92/);
 });
 
 test('domain is available only through the lookup-type selector; no separate domain form remains', () => {
