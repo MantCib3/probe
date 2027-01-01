@@ -88,7 +88,7 @@ test('locked webhook recovery admits new test card only for exact owned amount, 
   await assert.rejects(assertAcceptanceEvent(f.pool, { ...event, account: 'acct_connect' }));
   await assert.rejects(assertAcceptanceEvent(f.pool, { ...event, type: 'unrelated' }));
 });
-test('replacement status verifies a changed card without charges; ready checkout reuses its full URL and blocks another setup', async () => {
+test('replacement status verifies a changed card without charges; legacy setup cannot reuse a ready checkout', async () => {
   const f = fixture();
   f.guest.state = 'action_required';
   f.guest.debt_micros = '0';
@@ -114,15 +114,14 @@ test('replacement status verifies a changed card without charges; ready checkout
     return { id, livemode: false, mode: 'setup', status: 'open', url: setup.checkout_url,
       customer: f.guest.customer_id, metadata: { probe_setup: setup.id, probe_guest: f.guest.id, probe_terms: TERMS_HASH } };
   } } } };
-  const ready = await runSetupAcceptance(f.pool, stripe, request('replacement-start'));
-  assert.equal(ready.url, setup.checkout_url);
-  assert.deepEqual(calls, [setup.checkout_id]);
-  assert.equal(ready.replacementVerified, false);
+  await assert.rejects(runSetupAcceptance(f.pool, stripe, request('replacement-start')),
+    { publicCode: 'postpaid_setup_unavailable', status: 503 });
+  assert.deepEqual(calls, []);
   for (const state of ['confirmed','uncertain','expired','creating']) {
     setup.state = state;
     await assert.rejects(runSetupAcceptance(f.pool, stripe, request('replacement-start')), /already_started/);
   }
-  assert.deepEqual(calls, [setup.checkout_id]);
+  assert.deepEqual(calls, []);
   setup.state = 'confirmed';
   const verified = await runSetupAcceptance(f.pool, {}, request('replacement-status'));
   assert.equal(verified.replacementVerified, true);

@@ -454,7 +454,7 @@ test('staging setup and replacement refuse even valid consent before checkout wo
     const response = await request(route, { method: 'POST', headers,
       body: { consent: true, consentVersion: CONSENT_VERSION, termsHash: config.termsHash } });
     assert.equal(response.status, 503);
-    assert.equal(response.body.error, 'postpaid_setup_unavailable');
+    assert.equal(response.body.error, 'paid_disabled');
   }
   assert.equal(prepared, 0);
 });
