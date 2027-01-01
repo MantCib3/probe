@@ -135,6 +135,7 @@ test('domain is available only through the lookup-type selector; no separate dom
   assert.doesNotMatch(textContent(section), /Check domain/);
   assert.ok(selectOne('#publicDataType option[value="phone"]', section));
   assert.ok(selectOne('#gravatarForm input[type="email"]', section));
+  assert.ok(selectOne('#gravatarResult.public-data-card', section));
 });
 
 test('email-domain DNS summary derives Google SPF and DMARC policy from the pinned TXT arrays', async () => {
