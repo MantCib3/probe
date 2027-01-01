@@ -17,6 +17,9 @@ test('structured identity identifies the requested source, not an embedded third
   assert.equal(manualIdentityMarker(site, 'alice',
     html({ '@type': 'Person', url: profileUrl }), 'text/html', profileUrl), true);
   assert.equal(manualIdentityMarker(site, 'alice',
+    html({ '@type': 'Person', alternateName: 'alice', name: 'An article author' }),
+    'text/html', profileUrl), false);
+  assert.equal(manualIdentityMarker(site, 'alice',
     html({ '@type': 'Person', url: 'https://example.test/users/malice' }),
     'text/html', profileUrl), false);
   assert.equal(manualIdentityMarker(site, 'alice',
