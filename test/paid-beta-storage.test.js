@@ -10,7 +10,7 @@ const { PrepaidStore } = require('../lib/billing/prepaid');
 
 const hash = value => createHash('sha256').update(value).digest('hex');
 const config = { enabled: true, creditsPerPack: 100, packPriceCents: 500,
-  consentVersion: 'fixture', newGuestMaxPacks24h: 50, capMode: 'balance', capCents: 1200 };
+  consentVersion: 'fixture', consentText: 'fixture', newGuestMaxPacks24h: 50, capMode: 'balance', capCents: 1200 };
 const allowed = inviteHash => ({ inviteHash, admissionEnabled: true, country: 'AU' });
 
 async function fixture(t) {

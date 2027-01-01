@@ -142,6 +142,44 @@ test('fetches one submitted item under robots and request budgets with first-par
   assert.equal('score' in activity, false);
 });
 
+function manyItems(respond, submitted = Array.from({ length: 30 }, (_, index) => 1000 - index), robotsBody) {
+  const items = [];
+  const fetch = createHackerNewsActivityFetcher({
+    sites: [site], suppression: () => false, now: () => Date.parse('2026-12-25T00:00:00Z'),
+    request: async url => {
+      const { pathname } = new URL(url);
+      if (pathname === '/robots.txt') return robotsBody ? { ...robots, body: robotsBody } : robots;
+      if (pathname.startsWith('/v0/user/')) return accountResponse({ submitted });
+      const id = Number(pathname.match(/(\d+)\.json$/)[1]);
+      items.push(id);
+      return respond(id);
+    },
+  });
+  return { fetch, items };
+}
+
+test('returns up to ten recent submissions with decoded text and no further requests', async () => {
+  const { fetch, items } = manyItems(id => itemResponse({ id, type: 'comment', title: undefined,
+    text: '<p>It&#x27;s &lt;b&gt; &amp; fine' }));
+  await assert.rejects(fetch(input), { code: 'ROBOTS_READY' });
+  const result = await fetch(input);
+  assert.equal(result.items.length, 10);
+  assert.equal(result.coverage.returned, 10);
+  assert.deepEqual(items.sort((a, b) => b - a), Array.from({ length: 10 }, (_, index) => 1000 - index));
+  assert.equal(result.items[0].excerpt, "It's <b> & fine");
+  assert.equal(new Set(result.items.map(item => item.clue.id)).size, 10);
+});
+
+test('a failing item stops further requests but keeps verified items; total failure is not empty', async () => {
+  const partial = manyItems(id => id === 998 ? { statusCode: 503, contentType: 'text/html', body: '' } : itemResponse({ id }));
+  await assert.rejects(partial.fetch(input), { code: 'ROBOTS_READY' });
+  assert.equal((await partial.fetch(input)).items.length, 4);
+  assert.equal(partial.items.length, 5);
+  const failed = manyItems(() => { throw new Error('network'); });
+  await assert.rejects(failed.fetch(input), { code: 'ROBOTS_READY' });
+  await assert.rejects(failed.fetch(input), { code: 'upstream_unavailable' });
+});
+
 test('wrong-account, non-public and unsupported items are omitted without expanding the fetch', async () => {
   for (const item of [
     itemResponse({ by: 'Mallory' }),
@@ -249,15 +287,8 @@ test('the shared activity route dispatches Hacker News and cannot mutate a probe
     reserve: () => ({ ok: true, release() {}, refund() {} }),
     verify: async () => true,
   });
-  assert.equal(response.statusCode, 409);
-
-  const retryResponse = makeRouteResponse();
-  await handleDiscourseActivity(request(), retryResponse, {
-    reserve: () => ({ ok: true, release() {}, refund() {} }),
-    verify: async () => true,
-  });
-  assert.equal(retryResponse.statusCode, 200);
-  const result = JSON.parse(retryResponse.body);
+  assert.equal(response.statusCode, 200);
+  const result = JSON.parse(response.body);
   assert.equal(result.sourceId, 'Hacker News');
   assert.equal(result.items[0].permalink, 'https://news.ycombinator.com/item?id=123');
   assert.deepEqual(requests.map(url => url.pathname),

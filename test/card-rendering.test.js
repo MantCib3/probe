@@ -37,6 +37,7 @@ function loadScript(filename) {
 for (const filename of ['script.js', 'script.min.js']) {
   const context = loadScript(filename);
   test(`${filename}: pivots have unique tools and only prefill compatible inputs`, () => {
+    vm.runInContext('publicDataFeatureEnabled = false', context);
     const names = vm.runInContext('Object.values(PIVOT_SOURCES).flat().map(source => source.name)', context);
     assert.equal(new Set(names).size, names.length);
     assert.equal(names.includes('Google'), false);
@@ -60,6 +61,10 @@ for (const filename of ['script.js', 'script.min.js']) {
     assert.equal(html.includes('/phone/john'), false);
     assert.equal(html.includes('phoneno='), false);
     assert.ok(html.includes('aria-label="Open ThatsThem: enter a phone manually"'));
+    vm.runInContext('publicDataFeatureEnabled = true; renderPivotSources()', context);
+    const stagingList = vm.runInContext("$('pivotList').innerHTML", context);
+    assert.match(stagingList, /href="#publicDataSection"/);
+    assert.doesNotMatch(stagingList, /HIBP|Epieos|IntelX|ThatsThem|WHOIS|VirusTotal/);
   });
   test(`${filename}: scan actions stay icon-only with accessible state labels`, () => {
     for (const done of [false, true, false]) {
@@ -78,14 +83,14 @@ for (const filename of ['script.js', 'script.min.js']) {
         statusCode: 200, url: 'https://example.com/alice'
       })`, context);
       assert.match(card.innerHTML, /class="card-heading"><span class="status-badge found"[^>]*aria-label="FOUND"/);
-      if (filename === 'script.js') assert.match(card.innerHTML, /class="card-verdict-text">FOUND<\/span>/);
+      assert.doesNotMatch(card.innerHTML, /card-verdict-text/);
       assert.match(card.innerHTML, /class="site-name"[^>]*>Example &lt;source&gt;<\/div><\/div>/);
       assert.equal((card.innerHTML.match(/class="site-name"/g) || []).length, 1);
     }
   });
 
   if (filename === 'script.js') {
-    test('script.js: visible verdict and Pin label track their accessible state', () => {
+    test('script.js: status dot and Pin label track their accessible state', () => {
       assert.equal(vm.runInContext(`statusText('not_found')`, context), 'NOT FOUND');
       vm.runInContext(`globalThis.__pinLabel = { textContent: 'Pin' };
         globalThis.__pinAttrs = {};
@@ -104,21 +109,27 @@ for (const filename of ['script.js', 'script.min.js']) {
       vm.runInContext(`globalThis.__statusBadge = {
         textContent: '', setAttribute(name, value) { this[name] = value; }
       };
-      globalThis.__visibleVerdict = { textContent: '' };
       globalThis.__testCard = {
         dataset: { status: 'auth_required', site: 'Example' },
         classList: { remove() {}, add() {} },
-        querySelector(selector) {
-          return selector === '.status-badge' ? globalThis.__statusBadge : globalThis.__visibleVerdict;
-        }
+        querySelector: selector => selector === '.status-badge' ? globalThis.__statusBadge : null
       };
       results = [{ name: 'Example', status: 'auth_required' }];
       applyFilters = () => {};
       _applyVerdict(globalThis.__testCard, 'found', 'FOUND (browser)')`, context);
-      assert.equal(vm.runInContext('globalThis.__visibleVerdict.textContent', context), 'FOUND (browser)');
+      assert.equal(vm.runInContext('globalThis.__statusBadge["aria-label"]', context), 'FOUND (browser)');
     });
 
-    test('script.js: result cards lead with the verdict and profile, while details stay collapsed', () => {
+    test('script.js: result cards carry response-code, browser and unverified pills', () => {
+      const pills = extra => (vm.runInContext(`makeCard(${JSON.stringify({ name: 'Example', category: 'developer',
+        status: 'found', url: 'https://example.com/alice', ...extra })})`, context).innerHTML
+        .match(/<span class="sc-badge[^>]*>[^<]*/g) || []).map(pill => pill.split('>')[1]);
+      assert.deepEqual(pills({ statusCode: 200, resolvedBy: 'browser', verificationLabel: 'not verified' }),
+        ['200', 'WEB', 'not verified']);
+      assert.deepEqual(pills({ statusCode: '<img>' }), []);
+    });
+
+    test('script.js: result cards show captured profile facts and expose the result as JSON', () => {
       vm.runInContext(`pinnedItems = [];
         recheckStableAccountIds = () => [{ outcome: 'different-id', pinIndex: null }]`, context);
       const card = vm.runInContext(`makeCard({
@@ -137,23 +148,16 @@ for (const filename of ['script.js', 'script.min.js']) {
       })`, context);
       const html = card.innerHTML;
       assert.ok(html.indexOf('class="status-badge found"') < html.indexOf('Alice Profile'));
-      assert.ok(html.indexOf('Alice Profile') < html.indexOf('Status evidence:'));
-      assert.ok(html.indexOf('Status evidence:') < html.indexOf('class="site-url"'));
-      assert.match(html, /class="result-details"><summary>Why this result<\/summary>/);
-      assert.doesNotMatch(html, /Full profile fields and audit/);
+      assert.match(html, /class="result-details"><summary>Response JSON<\/summary><pre><code>/);
+      assert.doesNotMatch(html, /Why this result|Full profile fields and audit|class="profile-provenance"|where this came from/i);
       assert.match(html, /Trust level 2/);
       assert.match(html, /Account ID: 12345/);
-      assert.ok(html.indexOf('https://third.example/alice') < html.indexOf('<details class="result-details">'));
-      assert.match(html, /Permanent account ID comparison \(stable ID\) · clues, not proof of identity/);
-      assert.match(html, /Why PROBE reached this result \(classification signals\)/);
-      assert.match(html, /Evidence concerns this source&#39;s status only/);
-      assert.ok(html.includes('class="reason-codes interpretation-warning"><strong>Warning: different permanent account ID'));
-      assert.match(html, /May now belong to someone else — lead only, not identity proof/);
-      assert.match(html, /class="historical-date-label">2024-01-01T00:00:00\.000Z to 2024-01-02T00:00:00\.000Z · Historical former-handle clue \(old username\)/);
-      assert.match(html, /<summary>More links \(1\)<\/summary>/);
-      assert.equal((html.match(/<details\b/g) || []).length, 3);
+      assert.ok(html.includes('Former handle: old.alice'));
+      assert.match(html, /https:\/\/third\.example\/alice/);
+      assert.equal((html.match(/<details\b/g) || []).length, 1);
       assert.doesNotMatch(html, /<(?:details)[^>]* open(?:[ =>])/);
-      assert.match(html, /class="card-top"[\s\S]*class="pin-btn[^"]*"[^>]*title="Pin"[^>]*>📌 <span class="pin-label">Pin<\/span>[\s\S]*class="report-btn"[^>]*title="Report"[^>]*>⚑ <span>Report<\/span>/);
+      assert.match(html, /class="card-top"[\s\S]*class="pin-btn[^"]*"[^>]*title="Pin"[^>]*>📌<\/button>[\s\S]*class="report-btn"[^>]*title="Report"[^>]*>⚑<\/button>/);
+      assert.doesNotMatch(html, /Status evidence:|HTTP status code|Avatar unavailable|Status-only signal|Expected-status signal/);
     });
   }
 
@@ -178,11 +182,8 @@ for (const filename of ['script.js', 'script.min.js']) {
       ({ status, confidence, reasonCodes, evidence })));
     for (const [index, fixture] of fixtures.entries()) {
       const card = vm.runInContext(`makeCard(${JSON.stringify(fixture)})`, context);
-      assert.ok(card.innerHTML.includes(`Status evidence: ${labels[index]}`));
-      assert.match(card.innerHTML, /Evidence concerns this source&#39;s status only/);
-      assert.match(card.innerHTML, /does not show that accounts belong to the same person/);
-      assert.doesNotMatch(card.innerHTML.replace(/does not show that accounts belong to the same person/gi, ''),
-        /same person|identity confidence|verified match|confirmed identity|\bcertain\b/i);
+      assert.match(card.innerHTML, /Response JSON/);
+      assert.doesNotMatch(card.innerHTML, /Status evidence:|HTTP status code|HTTP 200 matched|Status-only signal|Expected-status signal/);
       vm.runInContext(`results = ${JSON.stringify(fixtures)}; renderEvidenceForResult(${index})`, context);
       const evidence = vm.runInContext('evidencePanel.textContent', context);
       assert.ok(evidence.includes(`Status evidence: ${labels[index]}`));
@@ -190,13 +191,19 @@ for (const filename of ['script.js', 'script.min.js']) {
       assert.match(evidence, /does not show that accounts belong to the same person/);
       assert.doesNotMatch(card.innerHTML + evidence, /Status confidence:\s*\d+%/);
     }
+    const statusOnly = vm.runInContext(`makeCard({
+      name: 'Status only', category: 'social', status: 'found',
+      reasonCodes: ['site_status_code_200'], statusCode: 200
+    }).innerHTML`, context);
+    assert.doesNotMatch(statusOnly, /class="card-evidence-line"|HTTP 200 matched/);
     assert.match(vm.runInContext(`humanizeReasons(['site_positive_message'], 'not_found')[0]`, context), /not found/);
     assert.match(vm.runInContext(`humanizeReasons(['site_expected_status'], 'found')[0]`, context), /Expected status matched/);
 
     const csv = vm.runInContext(`buildCsvRows(${JSON.stringify(fixtures)})`, context);
     const [note, header, ...rows] = csv.split('\r\n');
     assert.match(note, /^# This export records what a page showed at the time of the check;/);
-    assert.match(header, /Uncalibrated evidence-strength bucket \(not a probability\)/);
+    assert.match(header, /,Evidence strength,/);
+    assert.doesNotMatch(header, /confidence|bucket/i);
     assert.match(note, /uncalibrated evidence-strength buckets, not probabilities/);
     assert.doesNotMatch(csv, /Status confidence:\s*\d+%/);
     assert.equal(rows.length, fixtures.length);
@@ -214,8 +221,8 @@ for (const filename of ['script.js', 'script.min.js']) {
     assert.match(download.statusConfidenceNote, /Evidence concerns this source's status only/);
     assert.match(download.statusConfidenceNote, /uncalibrated evidence-strength buckets, not probabilities/);
     assert.deepEqual(download.results.map(({ status, confidence, confidenceKind, reasonCodes, evidence }) =>
-      ({ status, confidence, confidenceKind, reasonCodes, evidence })), fixtures.map(({ status, confidence, reasonCodes, evidence }) =>
-      ({ status, confidence, confidenceKind: 'uncalibrated_evidence_strength_bucket', reasonCodes, evidence })));
+      ({ status, confidence, confidenceKind, reasonCodes, evidence })), fixtures.map(({ status, reasonCodes, evidence }) =>
+      ({ status, confidence: undefined, confidenceKind: undefined, reasonCodes, evidence })));
     function assertNumericConfidenceIsLabeled(value, path = '$') {
       if (Array.isArray(value)) value.forEach((item, index) => assertNumericConfidenceIsLabeled(item, `${path}[${index}]`));
       else if (value && typeof value === 'object') {
@@ -231,7 +238,7 @@ for (const filename of ['script.js', 'script.min.js']) {
     assert.equal(Object.keys(download).some(key => /overall|average|score|ranking/i.test(key)), false);
   });
 
-  test(`${filename}: former-handle clues render across sources with dates and reuse caveats`, () => {
+  test(`${filename}: former handles appear as concise account notes`, () => {
     const did = `did:plc:${'a'.repeat(24)}`;
     const clue = { kind: 'former_username',
       payload: { did, formerHandle: 'former.example', firstSeen: '2024-01-01T00:00:00.000Z',
@@ -240,14 +247,11 @@ for (const filename of ['script.js', 'script.min.js']) {
     const render = value => vm.runInContext(`makeCard(${JSON.stringify(value)}).innerHTML`, context);
     const result = { name: 'Bluesky', category: 'social', status: 'found', clues: [clue] };
     const html = render(result);
-    assert.match(html, /former\.example/);
-    assert.match(html, /2024-01-01T00:00:00\.000Z/);
-    assert.match(html, /cid1, cid2/);
-    assert.match(html, /May now belong to someone else — lead only, not identity proof/);
-    assert.ok(html.includes(`https://plc.directory/${did}/log/audit`));
-    assert.doesNotMatch(render({ ...result, status: 'unknown' }), /Old username \(former handle\) — where this came from \(provenance\)/);
-    assert.match(render({ ...result, name: 'Other' }), /Old username \(former handle\) — where this came from \(provenance\)/);
-    assert.doesNotMatch(render({ ...result, clues: [{ ...clue, provenance: { ...clue.provenance, sourceUrl: 'https://127.0.0.1/' } }] }), /Old username \(former handle\) — where this came from \(provenance\)/);
+    assert.match(html, /Former handle: former\.example/);
+    assert.match(html, /2024-01-01–2024-01-02/);
+    assert.doesNotMatch(html, /May now belong to someone else|Old username \(former handle\)|where this came from/);
+    assert.doesNotMatch(render({ ...result, status: 'unknown' }), /Former handle: former\.example/);
+    assert.match(render({ ...result, name: 'Other' }), /Former handle: former\.example/);
     assert.doesNotMatch(render({ ...result, clues: [{ ...clue, payload: { ...clue.payload, formerHandle: '<script>' } }] }), /<script>/i);
     const escapedCaveat = render({ ...result, clues: [{ ...clue, payload: { ...clue.payload, caveat: '<script>' } }] });
     assert.ok(escapedCaveat.includes('&lt;script&gt;'));
@@ -271,13 +275,40 @@ for (const filename of ['script.js', 'script.min.js']) {
     }))`, context);
     assert.match(html, /Account ID: 12345/);
     assert.match(html, /Joined 2020-03-19/);
-    assert.match(html, /More links \(10\)/);
+    assert.doesNotMatch(html, /More links/);
     assert.equal((html.match(/<a href=/g) || []).length, 12);
     const absent = vm.runInContext("profileBlockHtml(normaliseProfile({name: 'Alice'}))", context);
     assert.doesNotMatch(absent, /Account ID/);
+    const linkedHandle = vm.runInContext(`profileBlockHtml(normaliseProfile({
+      githubUsername: 'alice-example', links: ['https://github.com/alice-example']
+    }))`, context);
+    assert.match(linkedHandle, /https:\/\/github\.com\/alice-example/);
+    assert.doesNotMatch(linkedHandle, /GitHub username: @alice-example/);
+    const zeroCounts = vm.runInContext(`profileBlockHtml(normaliseProfile({
+      followers: 0, following: 0, posts: 0, badgeCount: 0, profileViews: 0, timeRead: 0
+    }))`, context);
+    assert.doesNotMatch(zeroCounts, /followers|following|posts|badges|profile views|seconds read/);
     const card = vm.runInContext(`makeCard({name: 'Example', category: 'social', status: 'found',
       displayName: 'Alice from title', profile: {accountId: '12345'}})`, context);
     assert.match(card.innerHTML, /Alice from title/);
+  });
+
+  test(`${filename}: bulk usernames are validated and capped at three`, () => {
+    for (const [input, usernames] of [
+      ['alice', ['alice']],
+      ['alice, bob', ['alice', 'bob']],
+      [' alice , bob , carol ', ['alice', 'bob', 'carol']],
+      ['alice,, bob, ', ['alice', 'bob']],
+      ['Alice, alice, bob', ['Alice', 'bob']],
+    ]) {
+      assert.deepEqual(JSON.parse(vm.runInContext(`JSON.stringify(parseBulkUsernames(${JSON.stringify(input)}))`, context)),
+        { usernames, error: '' });
+    }
+    assert.match(vm.runInContext("parseBulkUsernames('a, b, c, d').error", context), /up to 3/i);
+    assert.match(vm.runInContext("parseBulkUsernames('a, a, b, c').error", context), /up to 3/i);
+    assert.match(vm.runInContext("parseBulkUsernames('alice, bad!').error", context), /bad!/);
+    assert.match(vm.runInContext("parseBulkUsernames('alice bob').error", context), /only contain/i);
+    assert.match(vm.runInContext("parseBulkUsernames('').error", context), /please enter a username/i);
   });
 
   test(`${filename}: extracted profile fields are visibly unverified`, () => {
@@ -336,6 +367,16 @@ for (const filename of ['script.js', 'script.min.js']) {
     assert.equal(vm.runInContext("captures['https://example.com/bob'].metadata.title", context), 'Fetched');
   });
 
+  test(`${filename}: free capture explains a non-JSON error response plainly`, async () => {
+    vm.runInContext(`
+      fetch = async () => ({ok: false, status: 405, json: async () => JSON.parse('Method Not Allowed')});
+      pinnedItems = [{name: 'Other', url: 'https://example.com/bob', username: 'bob'}]; captures = {};
+    `, context);
+    await vm.runInContext('captureFreePin(0, {disabled: false})', context);
+    assert.equal(vm.runInContext('pinnedItems[0].captureError', context),
+      'Free capture is unavailable (HTTP 405). Try again later.');
+  });
+
   test(`${filename}: scan result preserves captured metadata and provenance only for found results`, () => {
     if (filename === 'script.js') {
       const source = fs.readFileSync(path.join(__dirname, '..', 'script.js'), 'utf8');
@@ -360,12 +401,54 @@ for (const filename of ['script.js', 'script.min.js']) {
     assert.equal(vm.runInContext('scanResult.enrichment.fields.name.value', context), 'Alice');
     assert.equal(vm.runInContext('scanResult.provenance.decision.status', context), 'found');
     assert.equal(vm.runInContext('scanResult.clues[0].kind', context), 'test');
-    assert.match(vm.runInContext('makeCard(scanResult).innerHTML', context), /extracted · unverified/);
+    const cardHtml = vm.runInContext('makeCard(scanResult).innerHTML', context);
+    assert.doesNotMatch(cardHtml, /extracted · unverified/);
+    assert.match(cardHtml, /&quot;profileProvenance&quot;/);
     vm.runInContext("scanMessage.status = 'unknown'; scanResult = scanResultFromMessage(scanMessage)", context);
     assert.equal(vm.runInContext('scanResult.captureMetadata', context), null);
     assert.equal(vm.runInContext('scanResult.profileProvenance', context), null);
   });
+
+  test(`${filename}: cards and response JSON disclose control outcomes without changing verdicts`, () => {
+    for (const [outcome, status, wording] of [
+      ['control_not_found', 'found', 'The control username was not found'],
+      ['control_found', 'unknown', 'The control username also appeared found'],
+      ['control_inconclusive', 'found', 'The control check was inconclusive'],
+      ['control_unavailable', 'found', 'A control check was unavailable'],
+      ['cap_reached', 'found', 'The control check limit was reached'],
+    ]) {
+      const message = { name: 'Example', category: 'social', status,
+        reasonCodes: ['site_expected_status'], controlProbe: { eligible: true, outcome, demoted: status === 'unknown' },
+        evidenceStrengthBucket: 'weak', evidenceStrengthReason: 'Only status evidence was available',
+        calibration: { sentence: 'This result was right in 98 of 100 nightly checks.' },
+        confidence: 0.9, provenance: { decision: { confidence: 0.9 } } };
+      context.message = message;
+      const result = vm.runInContext('scanResultFromMessage(message)', context);
+      assert.equal(result.status, status);
+      assert.equal(result.controlProbe.outcome, outcome);
+      const html = vm.runInContext('makeCard(scanResultFromMessage(message)).innerHTML', context);
+      assert.ok(html.includes(wording));
+      assert.ok(html.includes(`&quot;outcome&quot;: &quot;${outcome}&quot;`));
+      assert.match(html, /Evidence strength: weak — Only status evidence was available/);
+      assert.match(html, /This result was right in 98 of 100 nightly checks/);
+      assert.doesNotMatch(html, /confidence|0\.9/i);
+    }
+    context.message = { name: 'Other', status: 'found' };
+    assert.equal(vm.runInContext("Object.hasOwn(scanResultFromMessage(message), 'controlProbe')", context), false);
+  });
 }
+
+test('script.js: browser verification updates the matching batch result', () => {
+  const context = loadScript('script.js');
+  vm.runInContext(`
+    results = [{ name: 'Example', status: 'auth_required' }, { name: 'Example', status: 'auth_required' }];
+    applyFilters = () => {};
+    _applyVerdict({ dataset: { site: 'Example', status: 'auth_required', resultIndex: '1' },
+      classList: { remove() {}, add() {} }, querySelector() { return null; } }, 'found');
+  `, context);
+  assert.deepEqual(JSON.parse(vm.runInContext('JSON.stringify(results.map(r => r.status))', context)),
+    ['auth_required', 'found']);
+});
 
 test('script.js: same-name results with distinct source URLs pin independently', () => {
   const context = loadScript('script.js');

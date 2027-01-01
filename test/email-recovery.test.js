@@ -8,7 +8,8 @@ const path = require('node:path');
 const { randomUUID, createHash } = require('node:crypto');
 const { PGlite } = require('@electric-sql/pglite');
 const { Store } = require('../lib/billing/store');
-const { PREPAID_CONSENT_VERSION } = require('../lib/billing/config');
+const { PREPAID_CONSENT_VERSION,
+  PREPAID_CONSENT_TEXT } = require('../lib/billing/config');
 const { emailTokenHash } = require('../lib/billing/email-recovery');
 const { createBillingHandler, COOKIE, csrfFor, hash, recoveryHash, normaliseEmail } =
   require('../lib/routes/billing');
@@ -20,7 +21,7 @@ const TEST_PREPAID_SWITCHES = {
   admissionEnabled: true, checkoutEnabled: true, captureEnabled: true, zyteEnabled: true,
 };
 const prepaid = { enabled: true, identity: TEST_IDENTITY, ...TEST_PREPAID_SWITCHES,
-  consentVersion: PREPAID_CONSENT_VERSION, creditsPerPack: 50,
+  consentVersion: PREPAID_CONSENT_VERSION, consentText: PREPAID_CONSENT_TEXT, creditsPerPack: 50,
   packPriceCents: 500, capCents: 1200, capMode: 'balance', newGuestMaxPacks24h: 2,
   origin: 'https://staging.example.test' };
 
@@ -322,6 +323,34 @@ test('email recovery: enumeration-safe, rate limits, replace and remove notices'
   assert.equal((await f.db.query(
     'SELECT count(*)::int AS count FROM probe_billing.email_recovery_tokens WHERE guest_id=$1',
     [owner.id])).rows[0].count, 0);
+});
+
+test('email recovery removal deletes verified, pending and token records only', async t => {
+  const f = await fixture(t);
+  const owner = await f.guest();
+  await attachAndVerify(f, owner, 'owner@example.com');
+  await f.db.query(`INSERT INTO probe_billing.credit_accounts
+    (guest_id,balance_credits,consent_version) VALUES($1,17,$2)`,
+  [owner.id, PREPAID_CONSENT_VERSION]);
+  await f.db.query(`INSERT INTO probe_billing.guest_recovery_email_pending
+    (guest_id,email,email_hash,expires_at) VALUES($1,$2,$3,now()+interval '1 hour')`,
+  [owner.id, 'pending@example.com', hashOf('probe-paid-email-v1:pending@example.com')]);
+  await f.db.query(`INSERT INTO probe_billing.email_recovery_tokens
+    (id,guest_id,purpose,token_hash,email_hash,expires_at)
+    VALUES($1,$2,'recover',$3,$4,now()+interval '30 minutes')`,
+  [randomUUID(), owner.id, hashOf(randomUUID()), hashOf('probe-paid-email-v1:owner@example.com')]);
+
+  const removed = await f.request('recovery-email/remove',
+    { body: { removeRecoveryEmail: true }, token: owner.token });
+  assert.equal(removed.status, 200);
+  for (const table of ['guest_recovery_emails', 'guest_recovery_email_pending', 'email_recovery_tokens']) {
+    assert.equal((await f.db.query(
+      `SELECT count(*)::int AS count FROM probe_billing.${table} WHERE guest_id=$1`, [owner.id]))
+      .rows[0].count, 0, table);
+  }
+  assert.equal((await f.db.query(
+    'SELECT balance_credits FROM probe_billing.credit_accounts WHERE guest_id=$1', [owner.id]))
+    .rows[0].balance_credits, 17);
 });
 
 test('email recovery: unconfigured mail fails closed at attach, generic at request; disabled gating', async t => {

@@ -2670,6 +2670,8 @@ function exportProvenance(provenance) {
 }
 
 function sanitiseAuthoredActivity(value, pin = null) {
+  const ACTIVITY_TYPES = ['post', 'topic', 'reply', 'comment', 'issue', 'pull_request', 'issue_comment',
+    'review', 'review_comment', 'commit_comment'];
   if (!value || typeof value !== 'object' || Array.isArray(value) || value.schemaVersion !== 1 ||
       typeof value.sourceId !== 'string' || value.sourceId.length > 100 ||
       typeof value.handle !== 'string' || !/^[A-Za-z0-9._-]{1,50}$/.test(value.handle) ||
@@ -2708,7 +2710,9 @@ function sanitiseAuthoredActivity(value, pin = null) {
         !isIsoTimestamp(provenance.observedAt) ||
         !(['discourse_user_actions', 'reddit_public_overview'].includes(provenance.extractionMethod) ||
           (value.sourceId === 'GitHub' && provenance.extractionMethod === 'github_public_events') ||
-          (value.sourceId === 'Hacker News' && provenance.extractionMethod === 'hacker_news_firebase_submitted_item')) ||
+          (value.sourceId === 'Hacker News' && provenance.extractionMethod === 'hacker_news_firebase_submitted_item') ||
+          (['Stack Overflow', 'StackOverflow'].includes(value.sourceId) &&
+            ['stack_exchange_user_posts', 'stack_exchange_user_comments'].includes(provenance.extractionMethod))) ||
         acquisitionClass !== 'first-party' ||
         typeof item.source !== 'string' || !item.source.trim() ||
         !timestamp || !isIsoTimestamp(item.timestamp) || item.timestamp !== timestamp ||
@@ -2727,6 +2731,8 @@ function sanitiseAuthoredActivity(value, pin = null) {
           extractionMethod: provenance.extractionMethod, evidenceHash: null,
           classifierVersion: null, catalogueHash: null, validFrom: null, validTo: null },
       },
+      ...(ACTIVITY_TYPES.includes(item.type) ? { type: item.type } : {}),
+      ...(Number.isSafeInteger(item.score) ? { score: item.score } : {}),
       tier: 'B', source: stripControls(item.source, 120), permalink, acquisitionClass,
       context: typeof item.context === 'string' ? stripControls(item.context, 160) : '',
       excerpt: typeof item.excerpt === 'string' ? stripControls(item.excerpt, 280) : '',
@@ -2738,7 +2744,13 @@ function sanitiseAuthoredActivity(value, pin = null) {
     });
   }
   return { schemaVersion: 1, sourceId: value.sourceId, handle: value.handle,
-    observedAt: value.observedAt, coverage: { ...value.coverage }, items };
+    observedAt: value.observedAt, coverage: { ...value.coverage },
+    ...(['Stack Overflow', 'StackOverflow'].includes(value.sourceId) && value.quota && typeof value.quota === 'object'
+      ? { quota: {
+        remaining: Number.isSafeInteger(value.quota.remaining) && value.quota.remaining >= 0 ? value.quota.remaining : null,
+        state: ['available', 'backoff', 'exhausted', 'unknown'].includes(value.quota.state) ? value.quota.state : 'unknown',
+        backoffUntil: isIsoTimestamp(value.quota.backoffUntil) ? value.quota.backoffUntil : null,
+      } } : {}), items };
 }
 
 function safeTraceUrl(value) {
@@ -2818,11 +2830,36 @@ function sanitiseArchiveClues(value, pinUrl) {
   return sanitiseTraceClues(value, pinUrl).filter(clue => clue.kind === 'archived_snapshot');
 }
 
+// Only a complete, current, internally consistent calibration object survives
+// pins, exports and imports; anything else leaves the plain grade alone.
+function exportCalibration(value, status, now = Date.now()) {
+  if (!['found', 'not_found'].includes(status) || !value || typeof value !== 'object' ||
+      value.basis !== 'nightly_controls' || !['source_reason', 'reason_pooled'].includes(value.scope)) return null;
+  const [minN, maxWidth] = value.scope === 'source_reason' ? [30, 0.25] : [100, 0.2];
+  const { correct, n, intervalLow, intervalHigh, sentence } = value;
+  const prefix = `This kind of ${status === 'found' ? 'Found' : 'Not found'} was right in ${correct} of ${n} nightly control checks` +
+    `${value.scope === 'reason_pooled' ? ' pooled across sources for this evidence type, not this source' : ''} (95% interval `;
+  if (!Number.isSafeInteger(n) || !Number.isSafeInteger(correct) || n < minN || correct < 0 || correct > n ||
+      ![value.value, intervalLow, intervalHigh].every(Number.isFinite) ||
+      !(Math.abs(value.value - correct / n) <= 0.0001) ||
+      !(intervalLow >= 0 && intervalLow <= value.value && value.value <= intervalHigh && intervalHigh <= 1) ||
+      !(intervalHigh - intervalLow <= maxWidth + 0.0001) ||
+      ![value.windowStart, value.windowEnd, value.expiresAt].every(date => isIsoTimestamp(date)) ||
+      !(now <= Date.parse(value.expiresAt)) || typeof value.classifierVersion !== 'string' ||
+      typeof sentence !== 'string' || !sentence.startsWith(prefix) ||
+      !/^\d{1,3}–\d{1,3}%\), measured to \d{4}-\d{2}-\d{2}\.$/.test(sentence.slice(prefix.length))) return null;
+  return {
+    value: value.value, intervalLow, intervalHigh, correct, n, scope: value.scope,
+    windowStart: value.windowStart, windowEnd: value.windowEnd, expiresAt: value.expiresAt,
+    classifierVersion: stripControls(value.classifierVersion, 100), basis: 'nightly_controls', sentence,
+  };
+}
+
 function exportResult(result) {
   if (!result || typeof result !== 'object' || Array.isArray(result)) return null;
   const out = {};
-  for (const key of ['name', 'category', 'sourceId', 'status', 'statusCode', 'confidence',
-    'reasonCodes', 'username', 'detectionMethod', 'localId', 'captureId']) {
+  for (const key of ['name', 'category', 'sourceId', 'status', 'statusCode',
+    'evidenceStrengthBucket', 'evidenceStrengthReason', 'reasonCodes', 'username', 'detectionMethod', 'localId', 'captureId']) {
     if (!Object.prototype.hasOwnProperty.call(result, key)) continue;
     const value = result[key];
     if (typeof value === 'string') out[key] = stripControls(value, key === 'name' ? 300 : 1000);
@@ -2831,9 +2868,9 @@ function exportResult(result) {
       out.reasonCodes = value.filter(v => typeof v === 'string').slice(0, 200).map(v => stripControls(v, 500));
     }
   }
-  if (typeof result.confidence === 'number') {
-    out.confidenceKind = 'uncalibrated_evidence_strength_bucket';
-  }
+  const calibration = typeof exportCalibration === 'function'
+    ? exportCalibration(result.calibration, result.status) : null;
+  if (calibration) out.calibration = calibration;
   out.url = typeof result.url === 'string' && safeCaseUrl(result.url) !== '#' ? stripControls(result.url, 2000) : null;
   const archiveClues = typeof sanitiseArchiveClues === 'function' ? sanitiseArchiveClues(result.archiveClues, out.url) : [];
   if (archiveClues.length) out.archiveClues = archiveClues;

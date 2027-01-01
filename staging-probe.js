@@ -432,7 +432,7 @@ function createStagingHandler(options) {
           return send(200, { ok: true, runtimeFingerprint,
             guardedCampaign: options.censusCampaign.command(body.guardedCampaign) });
         } catch (error) {
-          console.error(`[guarded-campaign] command held (${error.code || 'Error'})`);
+          console.error('[guarded-campaign] command held; details withheld.');
           return send(error.status || 503, { ok: false, error: error.code || 'staging_campaign_unavailable' });
         }
       }
@@ -443,7 +443,7 @@ function createStagingHandler(options) {
           return send(200, { ok: true, runtimeFingerprint,
             guardedControls: options.controlCampaign.command(body.controlCampaign) });
         } catch (error) {
-          console.error(`[guarded-controls] command held (${error.code || 'Error'})`);
+          console.error('[guarded-controls] command held; details withheld.');
           return send(error.status || 503, { ok: false, error: error.code || 'staging_campaign_unavailable' });
         }
       }
@@ -542,7 +542,7 @@ function createStagingHandler(options) {
         ...(controlMarkers ? { controlMarkerEvidence: controlMarkers } : {}),
         ...(body.captureLabBody === true ? { labBody, probeDurationMs, captureWaitMs } : {}) });
     } catch (error) {
-      console.error(`[staging-probe] execution failed (${error.code || error.name || 'Error'})`);
+      console.error('[staging-probe] execution failed; details withheld.');
       send(error.status || 500, { ok: false, error: 'Staging probe execution failed.' });
     } finally {
       if (res.destroyed && probe) probe.cancel();

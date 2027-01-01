@@ -2988,6 +2988,19 @@
       },
       "curated": true
     },
+    "StackOverflow": {
+      "accountObject": {
+        "path": [
+          "items"
+        ],
+        "identityKey": "display_name",
+        "fields": {
+          "picture": "profile_image",
+          "joined": "creation_date"
+        }
+      },
+      "curated": true
+    },
     "Gravatar": {
       "fields": {
         "picture": [

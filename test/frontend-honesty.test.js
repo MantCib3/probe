@@ -10,7 +10,7 @@ const root = path.join(__dirname, '..');
 const read = file => fs.readFileSync(path.join(root, file), 'utf8');
 const script = read('script.js');
 
-test('historical clue cards lead with dates and disclose provenance and uncertainty', () => {
+test('historical capture cards keep archive provenance while former handles stay concise', () => {
   const archive = {
     payload: { timestamp: '2021-01-01', source: 'Wayback CDX', label: 'capture', tier: 'archive',
       coverage: 'denominator unknown', originalUrl: 'https://example.com/a', archivedUrl: 'https://example.com/archive' },
@@ -45,9 +45,8 @@ test('historical clue cards lead with dates and disclose provenance and uncertai
   assert.equal(originNotice([null, 'not a URL']), '');
   assert.match(originNotice(['https://archive.example/a', 'https://archive.example/b']), /Single origin/);
   const former = between(script, 'function formerHandleCluesHtml(', '\nfunction stableIdRecheckHtml');
-  assert.match(former, /Historical former-handle clue/);
-  assert.match(former, /May now belong to someone else/);
-  assert.match(former, /Source record/);
+  assert.match(former, /Former handle:/);
+  assert.doesNotMatch(former, /Historical former-handle clue|May now belong to someone else|Source record/);
   assert.match(script, /deleted\s*:\s*'SOURCE REPORTED DELETED\/SUSPENDED'/);
   assert.match(script, /not proof of deletion/);
   const markdown = between(script, 'function exportMarkdown(', '\nfunction exportAllImages(');
@@ -79,6 +78,7 @@ test('historical renderers tolerate absent and malformed clue provenance without
     safeUrl: value => value || '#', ensurePinId: () => 'pin', escHtml: String,
     plainEpistemicState: value => value || 'unknown', displayCoverage: value => value || 'unknown',
     sanitiseArchiveClues: () => [archive], sanitiseTraceClues: () => [indexed],
+    formatObservedAt: value => (typeof value === 'string' && !Number.isNaN(Date.parse(value)) ? value : ''),
   });
   vm.runInContext(between(script, 'const HISTORICAL_LIVE_STATE', '\nasync function lookupArchiveClues'), context);
   vm.runInContext(between(script, 'function renderDiscourseActivity()', '\nasync function loadDiscourseActivityConfig'), context);
@@ -120,6 +120,7 @@ function loadFinishScan() {
   };
   const context = vm.createContext({
     evtSource: null,
+    bulkScan: null,
     progressBarFill,
     progressStatus: { innerHTML: '', textContent: '' },
     results: [{ status: 'found' }, { status: 'unknown' }, { status: 'blocked' }],
@@ -169,19 +170,12 @@ test('status pills and filters account for every result without calling unknown 
   assert.match(html, /other statuses, including deleted, link and manual/);
 });
 
-test('dork search runs only after the explicit search button is clicked', () => {
+test('manual pivot and dork search section is removed from the homepage', () => {
   const startScan = between(script, 'function startScan(', '\n/* ── Email / Phone / Domain scans');
   const finishScan = between(script, 'function finishScan(', '\n/* Add sites still');
-  const tabHandler = between(script, 'if (dorkTabs) {', '\n  if (dorkSearchBtn)');
-  const callSites = script.match(/\brunDorkSearch\(\)/g) || [];
-
   assert.doesNotMatch(startScan, /\brunDorkSearch\s*\(/);
   assert.doesNotMatch(finishScan, /\brunDorkSearch\s*\(/);
-  assert.doesNotMatch(tabHandler, /\brunDorkSearch\s*\(/);
-  assert.equal(callSites.length, 2, 'one declaration and one explicit-button call');
-  assert.match(script, /dorkSearchBtn\.addEventListener\('click',\s*\(\)\s*=>\s*\{\s*void runDorkSearch\(\);\s*\}\)/);
-  assert.match(read('index.html'), /id="dorkSearchBtn" disabled/);
-  assert.match(read('index.html'), /Clicking Search web sends this username through PROBE to an external search provider/);
+  assert.doesNotMatch(read('index.html'), /id="pivots"|id="dorkSearchBtn"|manual pivots/);
 });
 
 test('an interrupted scan preserves partial progress and uses a distinct terminal label', async () => {
@@ -297,7 +291,7 @@ test('public pages share one stylesheet version and paid markup is prepaid-only'
     return matches[0][1];
   });
   assert.equal(new Set(versions).size, 1, 'all public pages should use one styles.min.css version');
-  assert.equal(versions[0], '35');
+  assert.equal(versions[0], '41');
 
   const html = read('index.html');
   const paidPanel = html.slice(html.indexOf('<details id="paid"'), html.indexOf('<div id="turnstileContainerPaid">'));
@@ -344,7 +338,9 @@ test('paid terms distinguish disabled controls, test mode and retention', () => 
   assert.doesNotMatch(terms, /5–10 business days|within 3 business days|Within 14 days of purchase/);
   for (const phrase of ['stores the claimed hash and guest binding', 'not the raw invite',
     'No automatic purge', 'until an operator purges them',
-    'Historical jobs may contain raw usernames', 'if the scrub does not run']) {
+    'Historical jobs may contain raw usernames', 'server schedules a scrub',
+    'job rows remain', 'if the service or scrub is off or fails',
+    'removed on a page load after they reach 90 days']) {
     assert.ok(privacy.includes(phrase), phrase);
   }
   assert.match(panel, /disabled unless explicitly enabled by the operator/);

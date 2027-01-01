@@ -8,7 +8,9 @@ const path = require('node:path');
 const { randomUUID, createHash } = require('node:crypto');
 const { PGlite } = require('@electric-sql/pglite');
 const { Store } = require('../lib/billing/store');
-const { PREPAID_CONSENT_VERSION } = require('../lib/billing/config');
+const { PREPAID_CONSENT_VERSION,
+  PREPAID_CONSENT_TEXT,
+  PREPAID_TERMS_REVISION, prepaidConsentHash } = require('../lib/billing/config');
 const { createBillingHandler, COOKIE, csrfFor, hash } = require('../lib/routes/billing');
 const { chooseCapturePath, DuplicateGuard } = require('../lib/credit-capture');
 
@@ -19,7 +21,7 @@ const TEST_PREPAID_SWITCHES = {
   admissionEnabled: true, checkoutEnabled: true, captureEnabled: true, zyteEnabled: true,
 };
 const prepaid = { enabled: true, identity: TEST_IDENTITY, ...TEST_PREPAID_SWITCHES,
-  consentVersion: PREPAID_CONSENT_VERSION, creditsPerPack: 50,
+  consentVersion: PREPAID_CONSENT_VERSION, consentText: PREPAID_CONSENT_TEXT, creditsPerPack: 50,
   packPriceCents: 500, capCents: 1200, capMode: 'lifetime', newGuestMaxPacks24h: 2,
   origin: 'https://staging.example.test' };
 
@@ -59,6 +61,38 @@ async function grantPack(store, guestId, eventId = `evt_${randomUUID()}`) {
   const result = await store.grantPack({ id: eventId, type: 'checkout.session.completed' }, checkout, intent, prepaid);
   return { purchase, checkout, intent, result };
 }
+
+test('each purchase records server-derived consent evidence that retries never rewrite', async t => {
+  const { db, store } = await fixtureDb(t);
+  const guestId = await store.createGuest(hashOf(randomUUID()), hashOf(randomUUID()));
+  const evidence = async id => (await db.query(`SELECT consent_hash, terms_revision, consented_at
+    FROM probe_billing.credit_purchases WHERE id=$1`, [id])).rows[0];
+
+  const purchase = await store.preparePackPurchase(guestId, { ...prepaid, consentHash: 'client-supplied' },
+    null, { country: 'AU' });
+  const original = await evidence(purchase.id);
+  assert.equal(original.consent_hash, prepaidConsentHash(prepaid));
+  assert.equal(original.terms_revision, PREPAID_TERMS_REVISION);
+  assert.ok(original.consented_at);
+
+  assert.equal((await store.preparePackPurchase(guestId, prepaid, null, { country: 'AU' })).id, purchase.id);
+  await assert.rejects(store.preparePackPurchase(guestId, { ...prepaid, consentText: 'changed' },
+    null, { country: 'AU' }),
+    /pack_purchase_pending_operator_review/);
+  await assert.rejects(store.preparePackPurchase(guestId, { ...prepaid, consentText: undefined },
+    null, { country: 'AU' }),
+    /prepaid_consent_required/);
+  assert.deepEqual(await evidence(purchase.id), original);
+
+  // A row from before the migration is neither backfilled nor reused.
+  await db.query(`UPDATE probe_billing.credit_purchases
+    SET consent_hash=NULL, terms_revision=NULL, consented_at=NULL WHERE id=$1`, [purchase.id]);
+  await assert.rejects(store.preparePackPurchase(guestId, prepaid, null, { country: 'AU' }),
+    /pack_purchase_pending_operator_review/);
+  assert.deepEqual(await evidence(purchase.id), { consent_hash: null, terms_revision: null, consented_at: null });
+  await assert.rejects(db.query('UPDATE probe_billing.credit_purchases SET terms_revision=$2 WHERE id=$1',
+    [purchase.id, PREPAID_TERMS_REVISION]), /credit_purchases_consent_evidence/);
+});
 
 test('prepaid ledger: grant once, reserve/settle/refund, used key, stale release, revoke', async t => {
   const { db, store } = await fixtureDb(t);
@@ -303,8 +337,7 @@ test('failed subdomain capture does not log the username or target hostname', as
     sourceId: subdomain.sourceId, username });
   assert.equal(result.body.error, 'capture_upstream_status');
   assert.equal(state.refunded, 1);
-  assert.match(logged.join('\n'), /refunded_but_billed/);
-  assert.match(logged.join('\n'), /source=subdomain-fixture/);
+  assert.deepEqual(logged, ['[billing:capture] ALERT refunded_but_billed; details withheld.']);
   assert.doesNotMatch(logged.join('\n'), /privatefixture|example\.com/);
 });
 
@@ -327,8 +360,10 @@ test('refund failure does not log the subdomain target', async t => {
   const result = await capture({ action: 'metadata', requestKey: randomUUID(),
     sourceId: subdomain.sourceId, username: 'privatefixture' });
   assert.equal(result.body.error, 'capture_upstream_status');
-  assert.match(logged.join('\n'), /capture_refund_failed source=subdomain-fixture/);
-  assert.match(logged.join('\n'), /refunded_but_billed source=subdomain-fixture/);
+  assert.deepEqual(logged, [
+    '[billing:capture] ALERT capture_refund_failed; details withheld.',
+    '[billing:capture] ALERT refunded_but_billed; details withheld.',
+  ]);
   assert.doesNotMatch(logged.join('\n'), /privatefixture|example\.com/);
 });
 

@@ -5,7 +5,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const test = require('node:test');
 const vm = require('node:vm');
-const cheerio = require('cheerio');
+const cheerio = require('../lib/html-query');
 
 const script = fs.readFileSync(path.join(__dirname, '..', 'script.js'), 'utf8');
 const start = script.indexOf('function isPinnedDiscourseProfile(');
@@ -23,7 +23,24 @@ test('activity and indexed controls remain unique inside the closed evidence gro
     assert.equal($(`[id="${id}"]`).length, 1, id);
     assert.equal($(`#npEvidenceGroup [id="${id}"]`).length, 1, id);
   }
-  assert.match($('#npAuthoredActivity').text(), /Discourse, Reddit, Hacker News or GitHub/);
+  const platforms = $('#npAuthoredActivity .np-platform-list').text();
+  assert.match(platforms, /Works on: GitHub, Hacker News, Stack Overflow, Discourse/);
+  assert.match(platforms, /Often blocked by the site: Reddit/);
+  assert.match(platforms, /Search-engine snippets only: X, Instagram/);
+  assert.match(platforms, /YouTube: authored comments unavailable: no keyless public comments-by-author API/);
+  assert.match(platforms, /Facebook, TikTok, LinkedIn, Pinterest and Tumblr/);
+});
+
+test('the notes panel opens on the title, editor, pins and tools without section accordions', () => {
+  const $ = cheerio.load(fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8'));
+  for (const id of ['npTitle', 'npExportBtn', 'npEditor', 'npPins', 'npUrlInput', 'npRequirement', 'npAchSection', 'npActionLog']) {
+    assert.equal($(`#notepadBody #${id}`).length, 1, id);
+    assert.equal($(`#${id}`).parents('details').length, 0, `${id} must not be hidden in a disclosure`);
+  }
+  const order = $('#notepadBody [id]').map((_, el) => el.attribs.id).get();
+  const positions = ['npTitle', 'npExportBtn', 'npEditor', 'npPins', 'npUrlInput', 'npEvidenceGroup',
+    'npRequirement', 'npAchSection', 'npActionLog', 'npHandling'].map(id => order.indexOf(id));
+  assert.deepEqual(positions, [...positions].sort((a, b) => a - b));
 });
 
 test('activity profile selection requires a Found pin with the exact platform URL', () => {
@@ -38,6 +55,13 @@ test('activity profile selection requires a Found pin with the exact platform UR
     assert.equal(context.isPinnedDiscourseProfile({ ...pin, username: 'Mallory' }), false);
     assert.equal(context.isPinnedDiscourseProfile({ ...pin, url: `${url}#fragment` }), false);
   }
+  const stack = { sourceId: 'Stack Overflow', username: 'Alice', status: 'found',
+    url: 'https://stackoverflow.com/users/123/alice' };
+  assert.equal(context.isPinnedDiscourseProfile(stack), true);
+  assert.equal(context.isPinnedDiscourseProfile({ ...stack, url: 'https://stackoverflow.com.evil.test/users/123' }), false);
+  assert.equal(context.isPinnedDiscourseProfile({ ...stack, url: `${stack.url}?x=1` }), false);
+  assert.equal(context.isPinnedDiscourseProfile({ ...stack, sourceId: 'StackOverflow',
+    url: 'https://api.stackexchange.com/2.3/users?order=desc&sort=name&inname=Alice&site=stackoverflow' }), true);
 });
 
 test('new first-party activity provenance is accepted only for its matching source', () => {
@@ -54,6 +78,8 @@ test('new first-party activity provenance is accepted only for its matching sour
   for (const [sourceId, method] of [
     ['GitHub', 'github_public_events'],
     ['Hacker News', 'hacker_news_firebase_submitted_item'],
+    ['Stack Overflow', 'stack_exchange_user_posts'],
+    ['StackOverflow', 'stack_exchange_user_comments'],
   ]) {
     const url = 'https://example.com/post';
     const activity = {

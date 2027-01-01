@@ -18,8 +18,9 @@ different actor, deleted/hidden/archived state, or incomplete attribution are
 omitted. A robots policy is required (404/410 means no policy file); other
 unavailable, malformed, or disallowing responses fail closed.
 At most two requests per host are made per user action, including a robots
-fetch. When a policy is not cached, the first action checks it and asks the
-analyst to request activity again; the next action fetches the two JSON pages.
+fetch. When a policy is not cached, the adapter stops after caching it and the
+route continues once under that policy, so one click and one security check are
+enough (at most two adapter calls, each with its own request budget).
 
 Discourse limits are 20 returned actions per request, 10 clues per page, 280 excerpt
 characters, 160 context characters, 192 KiB JSON, 512 KiB robots content,
@@ -44,31 +45,55 @@ denominator is also unknown. It uses the same two-request per action policy
 and 12-request per host per worker-hour cap. Reddit responses may be blocked
 or unavailable; the adapter never attempts to bypass access controls.
 
-Hacker News uses its public Firebase user and item endpoints. To stay within
-the two-request budget, it verifies the exact account ID and inspects at most
-the first submitted item; deleted, dead, mismatched and unsupported items are
-omitted. This is not a complete history.
+Hacker News uses its public Firebase user and item endpoints. It verifies the
+exact account ID, then inspects at most the 10 most recent submitted items,
+five at a time: 11 requests per action and 120 per API host per worker-hour.
+It stops asking after the first failed batch and keeps items already verified;
+if nothing answered, the lookup is reported as unavailable, not empty. Deleted,
+dead, mismatched and unsupported items are omitted. This is not a complete
+history.
 
 GitHub checks the public user ID and login against the actor and author on one
 page of public events. Only attributable public issue, pull request, review
-and comment events with a supported permalink are included. The page is capped
-at 25 events and is not a complete activity history. Both adapters enforce the
-same robots, host-rate, response-size, timeout and suppression checks as the
-existing lane; an uncached policy requires a separate explicit request.
+and comment events with a supported permalink are included. One page of 100
+events (1 MiB limit) is read because most events are pushes, and at most 25
+authored items are returned. GitHub no longer includes pull request titles,
+authors or web links in this feed, so pull request links are rebuilt from the
+strictly matched API URL and the verified event actor. This is not a complete
+activity history. Both adapters enforce the same robots, host-rate,
+response-size, timeout and suppression checks as the existing lane.
+
+Every failure returns the same plain message: the site may be blocking or
+limiting requests, or the profile cannot be looked up, and neither means the
+account has no posts. The exact cause is never given, because a site-specific
+reason would reveal by its absence which accounts are suppressed. Internal
+codes are not returned.
 
 For a pinned Found X or Instagram profile, a separate staging-only action
-requests one Bing index page and reuses the dork lane's indexed clue
+requests one configured Brave or Exa index page and reuses indexed clue
 provenance. Only snippets explicitly naming the handle and attributing the
 result to it are retained. They are labelled indexed, incomplete, Tier B and
 unscored, not first-party activity or proof of authorship. The action checks
-robots and suppression, uses the shared auxiliary security check and rate
+suppression, uses the shared auxiliary security check and rate
 limit, and fails unavailable rather than treating a blocked index as empty.
 The indexed action also requires the staging deployment identity when running
 in production mode. The existing multi-platform dork search remains separate.
 
-Other requested platforms remain unavailable in this lane: the catalogued
-Stack Overflow lookup is a display-name search rather than a unique Found
-account; credential-free, attributable YouTube, Disqus and WordPress activity
+The Stack Exchange adapter accepts a captured numeric Stack Overflow profile
+or the exact catalogued display-name search. Name search must return one exact
+match on a complete first page; ambiguous or incomplete searches are unknown.
+It uses the public keyless API and checks the owner ID on each item. It scans
+one page each of up to 25 posts and 25 comments and shows at most 25 clues,
+with dates, permalinks and public scores when available. Coverage includes
+users attempted/matched, items scanned/shown/truncated, and keyless quota and
+backoff state. The total activity denominator is unknown. A cold robots policy
+check is separate from the three API requests; requests are bounded and
+backoff and exhausted quota stop further requests. Failures including
+suppression and ambiguity share an unknown response with unknown counts to
+avoid revealing suppression. This adapter has fixture coverage only.
+
+Credential-free, attributable YouTube, Disqus and WordPress activity
 retrieval has not been verified. This is not proof that those platforms have
-no public activity. Live API and robots reachability could not be verified
-from this environment; upstream blocks and policy failures remain unavailable.
+no public activity. The GitHub adapter was checked against live public accounts
+on 29 December 2026. Hacker News, Reddit and Discourse could not be reached from
+the development environment and still need a live check on staging.

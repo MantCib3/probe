@@ -1,0 +1,13 @@
+{
+  "provenance": "Synthetic candidate shapes only; not staging measurements or promotion evidence.",
+  "sources": [
+    {"name":"Hashnode","positive":{"statusCode":200,"body":"{\"data\":{\"user\":{\"id\":\"u1\",\"username\":\"alice\"}}}"},"negative":{"statusCode":200,"body":"{\"data\":{\"user\":null}}"}},
+    {"name":"Mixlr","positive":{"statusCode":200,"body":"{\"id\":1,\"username\":\"alice\"}"},"negative":{"statusCode":404,"body":"{\"error\":\"Resource not found\"}"}},
+    {"name":"Statuspage","positive":{"statusCode":200,"body":"{\"page\":{\"id\":\"p1\",\"name\":\"alice\",\"url\":\"https://alice.statuspage.io\"},\"status\":{\"indicator\":\"none\"}}"},"negative":{"statusCode":302,"body":"<html><body>You are being redirected.</body></html>"}},
+    {"name":"CodeSandbox","positive":{"statusCode":200,"body":"{\"data\":{\"id\":\"u1\",\"username\":\"alice\"}}"},"negative":{"statusCode":422,"body":"{\"message\":\"Could not find user with username\"}"}},
+    {"name":"Exercism","positive":{"statusCode":200,"body":"{\"id\":1,\"handle\":\"alice\"}"},"negative":{"statusCode":404,"body":"{\"error\":\"Profile not found\"}"}},
+    {"name":"Peerlist","positive":{"statusCode":200,"body":"{\"data\":{\"id\":\"u1\",\"handle\":\"alice\"}}"},"negative":{"statusCode":500,"body":"{\"message\":\"User Not found\"}"}},
+    {"name":"Redbubble","positive":{"statusCode":200,"body":"<title>alice Shop | Redbubble</title>"},"negative":{"statusCode":404,"body":"This is a lost cause."}},
+    {"name":"Buy Me a Coffee","positive":{"statusCode":200,"body":"<title>alice | Buy Me a Coffee</title>"},"negative":{"statusCode":200,"body":"{\"available\":true}"}}
+  ]
+}

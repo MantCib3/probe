@@ -64,7 +64,7 @@ async function main(env = process.env) {
     ledger,
     runId: `robots-${crypto.randomUUID()}`,
   });
-  for (const failure of result.failed) console.error(`[engine-robots-refresh] ${failure.instanceId}: ${failure.reason}`);
+  if (result.failed.length) console.error(`[engine-robots-refresh] ${result.failed.length} refresh(es) failed; details withheld.`);
   console.log(`Robots refresh complete: ${result.refreshed} instance(s), ${result.policies} cached policy(s).`);
   return result;
 }
@@ -73,7 +73,7 @@ if (require.main === module) {
   main().then(result => {
     if (result?.failed.length) process.exitCode = 1;
   }).catch(error => {
-    console.error(`[engine-robots-refresh] ${error.message}`);
+    console.error('[engine-robots-refresh] failed; details withheld.');
     process.exitCode = 1;
   });
 }
@@ -85,7 +85,7 @@ function startScheduledRefresh(env = process.env) {
     if (running) return;
     running = true;
     try { await main(env); }
-    catch (error) { console.error(`[engine-robots-refresh] ${error.message}`); }
+    catch (error) { console.error('[engine-robots-refresh] failed; details withheld.'); }
     finally { running = false; }
   };
   void run();

@@ -6,6 +6,7 @@ const http = require('node:http');
 const path = require('node:path');
 const test = require('node:test');
 const vm = require('node:vm');
+const { load } = require('../lib/html-query');
 
 const profileFields = fs.readFileSync(path.join(__dirname, '..', 'client', 'profile-fields.js'), 'utf8');
 const profileModel = fs.readFileSync(path.join(__dirname, '..', 'client', 'profile-model.js'), 'utf8');
@@ -88,13 +89,13 @@ test('metadata preview withholds dangerous canonical URLs and invalid images', (
   const body = { innerHTML: '', insertAdjacentHTML(_where, html) { this.innerHTML = html + this.innerHTML; } };
   const nodes = { metaPreviewOverlay: { style: {} }, metaPreviewBody: body, metaPreviewDomain: {} };
   const url = 'https://example.test/profile';
-  const capture = { metadata: { canonical: 'javascript:alert(1)', url }, mimeType: 'image/png', screenshot: 'aW1hZ2U=' };
+  const capture = { metadata: { canonical: 'javascript:alert(1)', ogImage: 'data:text/html,evil', url }, mimeType: 'image/png', screenshot: 'aW1hZ2U=' };
   const context = makeContext({ captures: { [url]: capture }, document: { getElementById: id => nodes[id] } });
   vm.runInContext(between('function escHtml(', '\nfunction safeUrl(') +
     ['safeUrl', 'safeCaseUrl', 'safeImageMime', 'validBase64', 'previewMeta']
       .map(functionSlice).join('\n'), context);
   context.previewMeta(url);
-  assert.match(body.innerHTML, /\[url withheld\]/);
+  assert.equal((body.innerHTML.match(/\[url withheld\]/g) || []).length, 2);
   assert.doesNotMatch(body.innerHTML, /href="javascript:/i);
   assert.match(body.innerHTML, /href="https:\/\/example\.test\/profile"/);
   assert.match(body.innerHTML, /data:image\/png;base64,aW1hZ2U=/);
@@ -108,6 +109,43 @@ test('metadata preview withholds dangerous canonical URLs and invalid images', (
   capture.mimeType = 'image/jpeg'; capture.screenshot = 'aW1hZ2U=';
   context.previewMeta(url);
   assert.match(body.innerHTML, /data:image\/jpeg;base64,aW1hZ2U=/);
+});
+
+test('metadata preview markup is present outside the case panel and initially hidden', () => {
+  const html = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
+  const $ = load(html);
+  assert.equal($('#metaPreviewOverlay').length, 1);
+  assert.match($('#metaPreviewOverlay').attr('style'), /display\s*:\s*none/);
+  assert.equal($('#caseNotepad #metaPreviewOverlay').length, 0);
+  assert.equal($('#metaPreviewOverlay > #metaPreviewPanel > #metaPreviewHeader > #metaPreviewDomain').length, 1);
+  assert.equal($('#metaPreviewOverlay > #metaPreviewPanel > #metaPreviewHeader > button#metaPreviewClose').length, 1);
+  assert.equal($('#metaPreviewOverlay > #metaPreviewPanel > #metaPreviewBody').length, 1);
+});
+
+test('metadata preview shows metadata-only, screenshot-only, and empty captures', () => {
+  const body = { innerHTML: '', textContent: '', insertAdjacentHTML(_where, html) { this.innerHTML = html + this.innerHTML; } };
+  const nodes = { metaPreviewOverlay: { style: {} }, metaPreviewBody: body, metaPreviewDomain: {} };
+  const url = 'https://example.test/profile';
+  const capture = { metadata: { title: '<Example>', url } };
+  const context = makeContext({ captures: { [url]: capture }, document: { getElementById: id => nodes[id] } });
+  vm.runInContext(between('function escHtml(', '\nfunction safeUrl(') +
+    ['safeUrl', 'safeCaseUrl', 'safeImageMime', 'validBase64', 'previewMeta']
+      .map(functionSlice).join('\n'), context);
+  context.previewMeta(url);
+  assert.equal(nodes.metaPreviewOverlay.style.display, 'flex');
+  assert.match(body.innerHTML, /&lt;Example&gt;/);
+  assert.doesNotMatch(body.innerHTML, /<img\b/);
+
+  capture.metadata = {};
+  capture.mimeType = 'image/png';
+  capture.screenshot = 'aW1hZ2U=';
+  context.previewMeta(url);
+  assert.match(body.innerHTML, /<img\b[^>]*data:image\/png;base64,aW1hZ2U=/);
+  assert.equal(body.textContent, '');
+
+  capture.screenshot = '';
+  context.previewMeta(url);
+  assert.equal(body.textContent, 'No captured metadata for this capture yet.');
 });
 
 test('Markdown text escapes headings, links, markup, controls and oversized values', () => {
@@ -421,8 +459,8 @@ test('case bundle builder and parser use the exact v1 shape and preserve closed 
   assert.equal(parsed.pins[0].evidence.schemaVersion, 1);
   assert.equal(parsed.pins[0].evidence.classifierVersion, '1.0.0');
   assert.equal(parsed.pins[0].evidence.statusCode, 200);
-  assert.equal(parsed.pins[0].confidence, 0.75);
-  assert.equal(parsed.pins[0].confidenceKind, 'uncalibrated_evidence_strength_bucket');
+  assert.equal('confidence' in parsed.pins[0], false);
+  assert.equal('confidenceKind' in parsed.pins[0], false);
   assert.equal(parsed.pins[1].status, 'not_found');
   assert.deepEqual(Array.from(parsed.pins[1].reasonCodes), ['fixture_not_found']);
   assert.equal(parsed.pins[1].evidence.checkedAt, '2026-12-25T08:05:00.000Z');

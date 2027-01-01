@@ -8,7 +8,8 @@ const path = require('node:path');
 const { createHash, randomUUID } = require('node:crypto');
 const { PGlite } = require('@electric-sql/pglite');
 const { Store } = require('../lib/billing/store');
-const { PREPAID_CONSENT_VERSION } = require('../lib/billing/config');
+const { PREPAID_CONSENT_VERSION,
+  PREPAID_CONSENT_TEXT, PREPAID_TERMS_REVISION } = require('../lib/billing/config');
 const { createBillingHandler, COOKIE, csrfFor, hash, recoveryHash } =
   require('../lib/routes/billing');
 
@@ -23,7 +24,7 @@ const prepaid = {
   identity: TEST_IDENTITY,
   origin: ORIGIN,
   consentVersion: PREPAID_CONSENT_VERSION,
-  consentText: 'Test purchase terms.',
+  consentText: PREPAID_CONSENT_TEXT,
   creditsPerPack: 100,
   packPriceCents: 500,
   capCents: 1200,
@@ -119,6 +120,7 @@ test('paid pack route passes verified invite claim options into prepaid storage'
     });
     request.on('error', reject);
     request.end(JSON.stringify({ consent: true, consentVersion: PREPAID_CONSENT_VERSION,
+      termsRevision: PREPAID_TERMS_REVISION,
       cfToken: 'fresh-paid-token', inviteCode, country: 'AU' }));
   });
 

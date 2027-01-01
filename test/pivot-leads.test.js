@@ -269,7 +269,7 @@ test('profile cards render new values safely including false roles', () => {
   assert.match(html, /Groups: &lt;group&gt;/);
   assert.match(html, /Administrator: no/);
   assert.match(html, /Moderator: yes/);
-  assert.match(html, /0 profile views/);
+  assert.doesNotMatch(html, /0 profile views/);
 });
 
 test('caps leads and sources deterministically without hiding truncation', () => {
@@ -513,6 +513,6 @@ test('redacted Markdown excludes private pivot leads and actions', () => {
   ctx.$ = () => null;
   vm.runInContext(between('function markdownText(', '\nfunction exportAllImages('), ctx);
   ctx.exportMarkdown('redacted');
-  assert.match(output, /## Pivot leads/);
+  assert.doesNotMatch(output, /## Pivot leads/);
   assert.doesNotMatch(output, /hiddenfixture/);
 });
