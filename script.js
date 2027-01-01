@@ -1338,6 +1338,60 @@ function humanizeReasons(reasonCodes = [], status) {
 const STATUS_EVIDENCE_NOTE = "Evidence concerns this source's status only. It does not show that accounts belong to the same person.";
 const STATUS_BUCKET_NOTE = 'Numeric confidence values are uncalibrated evidence-strength buckets, not probabilities.';
 
+function signalDescription(result) {
+  const reason = typeof result.evidenceStrengthReason === 'string' ? result.evidenceStrengthReason : '';
+  const codes = Array.isArray(result.reasonCodes) ? result.reasonCodes : [];
+  const weakFound = result.status === 'found' && result.evidenceStrengthBucket !== 'strong' && codes.some(code =>
+    ['site_expected_status', 'site_status_code_200', 'skip_body_check_enabled', 'adapter_head_expected_status',
+      'site_error_message_absent', 'site_not_found_marker_absent'].includes(code));
+  const signal = reason || humanizeReasons(codes, result.status)[0] || '';
+  return signal + (weakFound ? `${signal ? ' ' : ''}This alone does not confirm an account.` : '');
+}
+
+function isManualLane(result) {
+  return result.lane === 'manual' || (!result.lane && result.status === 'manual');
+}
+
+function manualCounts(items) {
+  const manual = items.filter(isManualLane);
+  const counts = { total: manual.length, attempted: 0, found: 0, blocked: 0, unknown: 0, prohibited: 0, deadline: 0, robotsUnverified: 0, notAttempted: 0 };
+  for (const result of manual) {
+    if (result.attempted === true) {
+      counts.attempted++;
+      counts[['found', 'blocked'].includes(result.status) ? result.status : 'unknown']++;
+    } else {
+      const reason = typeof result.reason === 'string' ? result.reason.toLowerCase() : '';
+      const codes = Array.isArray(result.reasonCodes) ? result.reasonCodes : [];
+      const legacyProhibited = !result.outcome && (
+        codes.includes('not_attempted_prohibited') ||
+        /^(?:prohibited|disallowed|not permitted|forbidden)\b/.test(reason) ||
+        /\b(?:terms|policy|rules|automation|automated requests?|robots\.txt)\s+(?:explicitly\s+)?(?:prohibit(?:s|ed)?|disallow(?:s|ed)?|forbid(?:s|den)?)\b/.test(reason));
+      if (result.outcome === 'not_attempted_prohibited' || legacyProhibited) counts.prohibited++;
+      else if (result.outcome === 'not_attempted_deadline' || (!result.outcome && /\bdeadline\b/.test(reason))) counts.deadline++;
+      else if (result.outcome === 'not_attempted_robots_unverified') counts.robotsUnverified++;
+      else counts.notAttempted++;
+    }
+  }
+  return counts;
+}
+
+function manualSummary(items, planned = null) {
+  const c = manualCounts(items);
+  return `Manual-attempted ${c.attempted}/${planned ?? c.total}: found ${c.found} · blocked ${c.blocked} · unknown ${c.unknown} · not attempted (prohibited) ${c.prohibited}`
+    + (c.deadline ? ` · not attempted (deadline) ${c.deadline}` : '')
+    + (c.robotsUnverified ? ` · not attempted (robots unverified) ${c.robotsUnverified}` : '')
+    + (c.notAttempted ? ` · not attempted (other) ${c.notAttempted}` : '');
+}
+
+function automaticSummary(items, planned = null) {
+  const automatic = items.filter(result => !isManualLane(result));
+  const count = status => automatic.filter(result => result.status === status).length;
+  const found = count('found'), notFound = count('not_found'), unknown = count('unknown'), blocked = count('blocked');
+  const other = automatic.length - found - notFound - unknown - blocked;
+  return `Found ${found} · Not found ${notFound} · Unknown ${unknown} · Blocked ${blocked} (of ${planned ?? automatic.length} automatic${planned !== null && planned !== automatic.length ? ' planned' : ''})`
+    + (other ? ` · Other ${other}` : '');
+}
+
 function statusEvidenceStrength(result) {
   const reasons = Array.isArray(result.reasonCodes) ? result.reasonCodes : [];
   if (result.status === 'unknown' || result.status === 'skipped' || result.status === 'error') return 'Cannot decide';
@@ -1381,7 +1435,7 @@ function renderEvidenceForResult(index) {
       `Status evidence: ${statusEvidenceStrength(r)}`,
       STATUS_EVIDENCE_NOTE,
     ] : []),
-    ...(r.evidenceStrengthBucket ? [`Evidence strength: ${r.evidenceStrengthBucket} — ${r.evidenceStrengthReason}`] : []),
+    ...(signalDescription(r) ? [`Signal: ${signalDescription(r)}`] : []),
     ...(r.calibration ? [`Nightly control checks: ${r.calibration.sentence}`] : []),
     `URL: ${r.url || ''}`,
     `Why (reasons): ${reasons.join(' | ') || 'n/a'}`,
@@ -2691,7 +2745,7 @@ function updateNotepad() {
       ${profile ? profileBlockHtml(profile, p.profileProvenance || {}, enrichment, Object.prototype.hasOwnProperty.call(p, 'enrichment')) : ''}
       ${pinEvidenceActionsHtml(p, i)}
       ${typeof p.confidence === 'number' || p.evidenceStrengthBucket ? `<div class="np-pin-meta"><strong>Status evidence:</strong> ${escHtml(statusEvidenceStrength(p))}. ${escHtml(STATUS_EVIDENCE_NOTE)}</div>` : ''}
-      ${p.evidenceStrengthBucket ? `<div class="np-pin-meta"><strong>Evidence strength:</strong> ${escHtml(p.evidenceStrengthBucket)} — ${escHtml(p.evidenceStrengthReason || '')}</div>` : ''}
+      ${signalDescription(p) ? `<div class="np-pin-meta">${escHtml(signalDescription(p))}</div>` : ''}
       ${typeof exportCalibration === 'function' && exportCalibration(p.calibration, p.status) ? `<div class="np-pin-meta">${escHtml(p.calibration.sentence)}</div>` : ''}
       ${evidenceParts.length ? `<div class="np-pin-meta">${evidenceParts.map(escHtml).join(' · ')}</div>` : ''}
       ${disposition !== 'unreviewed' ? `<div class="np-analyst-note">Your decision on this item (analyst disposition): ${escHtml(displayValue(disposition))}</div>` : ''}
@@ -3996,7 +4050,7 @@ function exportMarkdown(mode = null) {
         }
       }
       if (typeof p.confidence === 'number' || p.evidenceStrengthBucket) lines.push(`  - Status evidence: ${markdownText(statusEvidenceStrength(p))}`);
-      if (p.evidenceStrengthBucket) lines.push(`  - Evidence strength: ${markdownText(`${p.evidenceStrengthBucket} — ${p.evidenceStrengthReason || ''}`)}`);
+      if (signalDescription(p)) lines.push(`  - Signal: ${markdownText(signalDescription(p))}`);
       const calibration = typeof exportCalibration === 'function' ? exportCalibration(p.calibration, p.status) : null;
       if (calibration) lines.push(`  - Calibration: ${markdownText(JSON.stringify(calibration))}`, `  - ${markdownText(calibration.sentence)}`);
       if (Array.isArray(p.reasonCodes) && p.reasonCodes.length) lines.push(`  - Reasons: ${markdownText(p.reasonCodes.join(', '))}`);
@@ -5521,17 +5575,18 @@ function makeCard(r, animDelay = 0) {
   card.dataset.site     = r.name;
   card.dataset.category = r.category;
   card.dataset.status   = r.status;
+  card.dataset.lane     = isManualLane(r) ? 'manual' : 'automatic';
   card.style.animationDelay = `${animDelay}ms`;
 
   const urlAttr    = safeUrl(r.url || '');
   const urlDisplay = escHtml(r.url || '');
-  const badgeHtml = (r.status === 'found' || r.status === 'deleted' || r.status === 'manual')
+  const badgeHtml = (r.status === 'found' || r.status === 'deleted' || isManualLane(r))
     ? `<a href="${escHtml(urlAttr)}" target="_blank" rel="noopener noreferrer" class="site-url">${urlDisplay}</a>`
     : r.status === 'auth_required'
     ? `<span class="site-url auth-req-note">🔒 open manually to check</span>`
     : `<span class="site-url">${urlDisplay}</span>`;
 
-  const statusCodeBadge = Number.isInteger(r.statusCode)
+  const statusCodeBadge = Number.isInteger(r.statusCode) && r.statusCode > 0
     ? `<span class="sc-badge" title="Response code">${r.statusCode}</span>` : '';
   const browserBadge = r.resolvedBy === 'browser'
     ? '<span class="sc-badge" title="Checked by loading the page in a browser" aria-label="Checked by loading the page in a browser">WEB</span>' : '';
@@ -5548,6 +5603,14 @@ function makeCard(r, animDelay = 0) {
   const profileHtml = profile
     ? profileBlockHtml(profile, r.profileProvenance || {}, enrichment, isCurrentCapture,
       { includeProvenance: false, hideFieldProvenance: true }) : '';
+  const capturedMetadata = isManualLane(r) && r.attempted === true && r.captureMetadata
+    ? [['Title', r.captureMetadata.title], ['Description', r.captureMetadata.description],
+      ['Open Graph title', r.captureMetadata.ogTitle]]
+      .filter(([, value]) => typeof value === 'string' && value.trim())
+      .map(([label, value]) => `<div>${label}: ${escHtml(value)}</div>`).join('')
+    : '';
+  const capturedMetadataHtml = capturedMetadata
+    ? `<div class="card-evidence-line">Returned page metadata (not identity confirmation):${capturedMetadata}</div>` : '';
 
   const formerHandles = formerHandleCluesHtml(r);
   const statusOnlyReasons = new Set([
@@ -5563,15 +5626,23 @@ function makeCard(r, animDelay = 0) {
     cap_reached: 'The control check limit was reached',
   };
   const reason = controlReasons[r.controlProbe?.outcome] || humanizeReasons(evidenceReasons, r.status)[0] || '';
-  const evidenceLine = reason && !/status-only|expected[- ]status|http 200 matched/i.test(reason)
-    ? `<div class="card-evidence-line">${escHtml(reason)}</div>` : '';
+  const signal = signalDescription(r) || reason;
+  const control = controlReasons[r.controlProbe?.outcome];
+  const evidenceLine = [signal, control && control !== signal ? control : ''].filter(Boolean)
+    .map(line => `<div class="card-evidence-line">${escHtml(line)}</div>`).join('');
   const candidatesHtml = Array.isArray(r.candidates) && r.candidates.length
     ? `<div class="profile-facts">Exact-name candidates: ${r.candidates.map(c =>
       `<a href="${escHtml(safeUrl(c.url))}" target="_blank" rel="noopener noreferrer">${escHtml(c.url.replace('https://', ''))}</a>`).join(' ')}</div>`
     : '';
   const formerHandlesHtml = formerHandles ? `<div class="profile-facts">${formerHandles}</div>` : '';
-  const gradeHtml = r.evidenceStrengthBucket
-    ? `<div class="card-evidence-line">Evidence strength: ${escHtml(r.evidenceStrengthBucket)} — ${escHtml(r.evidenceStrengthReason || '')}</div>` : '';
+  const manualDetails = isManualLane(r) ? `<div class="card-evidence-line">
+    Attempted: ${r.attempted === true ? 'yes' : r.attempted === false ? 'no' : 'unknown'} ·
+    Attempted at: ${escHtml(r.attemptedAt || 'n/a')} ·
+    HTTP status: ${Number.isInteger(r.statusCode) && r.statusCode > 0 ? r.statusCode : 'n/a'} ·
+    Final URL: ${r.finalUrl ? escHtml(r.finalUrl) : 'n/a'} ·
+    Outcome: ${escHtml(r.outcome || r.status || 'unknown')} ·
+    Reason: ${escHtml(r.reason || humanizeReasons(r.reasonCodes || [], r.status).join(', ') || 'n/a')}
+  </div>` : '';
   const calibrationHtml = r.calibration?.sentence
     ? `<div class="card-evidence-line">${escHtml(r.calibration.sentence)}</div>` : '';
   let responseJson = '{}';
@@ -5600,10 +5671,11 @@ function makeCard(r, animDelay = 0) {
     </div>
     ${displayNameHtml}
     ${profileHtml}
+    ${capturedMetadataHtml}
     ${formerHandlesHtml}
     ${evidenceLine}
     ${candidatesHtml}
-    ${gradeHtml}
+    ${manualDetails}
     ${calibrationHtml}
     ${badgeHtml}
     ${manualLink}

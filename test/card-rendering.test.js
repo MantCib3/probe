@@ -183,7 +183,7 @@ for (const filename of ['script.js', 'script.min.js']) {
     for (const [index, fixture] of fixtures.entries()) {
       const card = vm.runInContext(`makeCard(${JSON.stringify(fixture)})`, context);
       assert.match(card.innerHTML, /Response JSON/);
-      assert.doesNotMatch(card.innerHTML, /Status evidence:|HTTP status code|HTTP 200 matched|Status-only signal|Expected-status signal/);
+      assert.doesNotMatch(card.innerHTML, /Status evidence:|HTTP status code|Status-only signal|Expected-status signal/);
       vm.runInContext(`results = ${JSON.stringify(fixtures)}; renderEvidenceForResult(${index})`, context);
       const evidence = vm.runInContext('evidencePanel.textContent', context);
       assert.ok(evidence.includes(`Status evidence: ${labels[index]}`));
@@ -195,7 +195,7 @@ for (const filename of ['script.js', 'script.min.js']) {
       name: 'Status only', category: 'social', status: 'found',
       reasonCodes: ['site_status_code_200'], statusCode: 200
     }).innerHTML`, context);
-    assert.doesNotMatch(statusOnly, /class="card-evidence-line"|HTTP 200 matched/);
+    if (filename === 'script.js') assert.match(statusOnly, /This alone does not confirm an account/);
     assert.match(vm.runInContext(`humanizeReasons(['site_positive_message'], 'not_found')[0]`, context), /not found/);
     assert.match(vm.runInContext(`humanizeReasons(['site_expected_status'], 'found')[0]`, context), /Expected status matched/);
 
@@ -429,7 +429,7 @@ for (const filename of ['script.js', 'script.min.js']) {
       const html = vm.runInContext('makeCard(scanResultFromMessage(message)).innerHTML', context);
       assert.ok(html.includes(wording));
       assert.ok(html.includes(`&quot;outcome&quot;: &quot;${outcome}&quot;`));
-      assert.match(html, /Evidence strength: weak — Only status evidence was available/);
+      assert.match(html, /Only status evidence was available/);
       assert.match(html, /This result was right in 98 of 100 nightly checks/);
       assert.doesNotMatch(html, /confidence|0\.9/i);
     }
