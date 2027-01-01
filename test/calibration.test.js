@@ -200,11 +200,17 @@ for (const filename of ['script.js', 'script.min.js']) {
       const html = run('makeCard(input).innerHTML', result);
       const json = html.match(/<pre><code>([\s\S]*?)<\/code><\/pre>/)[1]
         .replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&');
-      assertNoBareConfidence(JSON.parse(json), { frozenPath: false });
-      assert.match(html, /Evidence strength: strong/);
+      const response = JSON.parse(json);
+      assertNoBareConfidence(response, { frozenPath: false });
+      assert.match(html, /<div class="card-evidence-line">Profile page returned and the account marker matched in page content<\/div>/);
+      assert.doesNotMatch(html, /Evidence strength: strong/);
+      assert.equal(response.evidenceStrengthBucket, 'strong');
+      assert.equal(response.evidenceStrengthReason, wire.evidenceStrengthReason);
       assert.equal(html.includes('nightly control checks'), calibrated);
       const exported = JSON.parse(run('JSON.stringify(exportResult(input))', result));
       assertNoBareConfidence(exported);
+      assert.equal(exported.evidenceStrengthBucket, 'strong');
+      assert.equal(exported.evidenceStrengthReason, wire.evidenceStrengthReason);
       assert.equal(Boolean(exported.calibration), calibrated);
       if (calibrated) assert.equal(exported.calibration.sentence, wire.calibration.sentence);
       const csv = run('buildCsvRows([input])', result);
