@@ -53,10 +53,12 @@ function makeContext(extra = {}) {
   const context = vm.createContext({
     URL, Blob, setTimeout() {}, console,
     CASE_BUNDLE_MAX_DEPTH: 8, CASE_BUNDLE_MAX_NODES: 10000,
+    scanPlannedTotal: 0, plannedManualTotal: null,
     ...extra,
   });
   vm.runInContext(profileFields, context);
-  vm.runInContext(between('const STATUS_EVIDENCE_NOTE', '\nfunction pushCaseEvent('), context);
+  vm.runInContext(between('const REASON_LABEL', '\nlet results') +
+    between('function humanizeReasons(', '\nfunction pushCaseEvent('), context);
   return context;
 }
 

@@ -18,11 +18,12 @@ const STAGING = { environment: 'staging', serviceName: 'probe-staging', origin: 
 const PRODUCTION = { environment: 'production', serviceName: 'probe',
   origin: 'https://usernameprobe.com', stripeMode: 'live', expectedLivemode: true, sandbox: false };
 
-test('saved checkout URLs are revalidated in both Stripe modes for every checkout type', async () => {
+test('saved checkout URLs are revalidated in both Stripe modes; legacy setup stays disabled', async () => {
   const guestId = randomUUID();
   const record = { id: randomUUID(), guest_id: guestId, state: 'ready',
     checkout_id: 'cs_fixture', checkout_url: 'https://checkout.stripe.com/c/pay/fixture',
-    customer_id: 'cus_fixture', collection_id: randomUUID(), terms_hash: 'fixture-terms', credits: 100 };
+    customer_id: 'cus_fixture', collection_id: randomUUID(), terms_hash: 'fixture-terms', credits: 100,
+    selected_country: 'AU' };
   const cases = [
     { start: startPackPurchase, prepare: 'preparePackPurchase', mode: 'payment',
       metadata: { probe_pack: record.id, probe_guest: guestId, probe_credits: '100' } },
@@ -39,10 +40,16 @@ test('saved checkout URLs are revalidated in both Stripe modes for every checkou
         const stripe = { paidIdentity: identity, checkout: { sessions: { async retrieve(id) {
           retrieves++;
           return { id, livemode, mode, status: 'open', url: record.checkout_url,
-            customer: record.customer_id, metadata };
+            customer: record.customer_id, metadata, billing_address_collection: 'required' };
         } } } };
         const store = { [prepare]: async () => record };
-        const action = () => start(store, stripe, guestId, { identity, termsHash: record.terms_hash });
+        const action = () => start(store, stripe, guestId, { identity, termsHash: record.terms_hash },
+          null, { country: 'AU' });
+        if (start === startSetup) {
+          await assert.rejects(action(), { publicCode: 'postpaid_setup_unavailable' });
+          assert.equal(retrieves, 0);
+          continue;
+        }
         if (livemode === identity.expectedLivemode) assert.equal(await action(), record.checkout_url);
         else await assert.rejects(action(), { publicCode: 'invalid_hosted_checkout' });
         assert.equal(retrieves, 1);
@@ -97,7 +104,8 @@ test('mock disable and rollback deny paid operations until re-enabled', async t 
   const guest = { id: randomUUID(), currency: 'usd', csrf_hash: hash(csrfFor(TEST_TOKEN)),
     recovery_code_hash: 'confirmed' };
   const purchase = { id: randomUUID(), guest_id: guest.id, state: 'ready',
-    credits: 100, checkout_id: 'cs_fixture', checkout_url: 'https://checkout.stripe.com/c/pay/fixture' };
+    credits: 100, checkout_id: 'cs_fixture', checkout_url: 'https://checkout.stripe.com/c/pay/fixture',
+    selected_country: 'AU' };
   let prepares = 0;
   const store = {
     async authenticate() { return guest; },
@@ -106,6 +114,7 @@ test('mock disable and rollback deny paid operations until re-enabled', async t 
   };
   const stripe = { paidIdentity: STAGING, checkout: { sessions: { async retrieve(id) {
     return { id, livemode: false, mode: 'payment', status: 'open', url: purchase.checkout_url,
+      billing_address_collection: 'required',
       metadata: { probe_guest: guest.id, probe_pack: purchase.id, probe_credits: '100' } };
   } } } };
   const prepaid = { enabled: true, identity: STAGING, origin: ORIGIN,
@@ -116,7 +125,7 @@ test('mock disable and rollback deny paid operations until re-enabled', async t 
     notifyOperator: async () => {}, verifyToken: async () => true }));
   const pack = () => request('/api/paid/pack', { consent: true,
     consentVersion: PREPAID_CONSENT_VERSION,
-          termsRevision: PREPAID_TERMS_REVISION, cfToken: 'fixture' });
+    termsRevision: PREPAID_TERMS_REVISION, cfToken: 'fixture', country: 'AU' });
   assert.equal((await pack()).status, 200);
   prepaid.enabled = false;
   for (const [path, body, method] of [
@@ -169,7 +178,7 @@ test('all admission and checkout switch combinations gate only their lane', asyn
     async hasPackHistory() { return history; },
     async preparePackPurchase() {
       prepared++;
-      return { state: 'new', id: randomUUID(), credits: 100, amount_cents: 500 };
+      return { state: 'new', id: randomUUID(), credits: 100, amount_cents: 500, selected_country: 'AU' };
     },
     async packReady() {},
     async packUncertain() {},
@@ -211,7 +220,7 @@ test('all admission and checkout switch combinations gate only their lane', asyn
       prepaid.zyteEnabled = true;
       const response = await request('/api/paid/pack',
         { consent: true, consentVersion: PREPAID_CONSENT_VERSION,
-          termsRevision: PREPAID_TERMS_REVISION, cfToken: 'fixture' });
+          termsRevision: PREPAID_TERMS_REVISION, cfToken: 'fixture', country: 'AU' });
       if (!checkout) assert.equal(response.body.error, 'checkout_disabled');
       else if (!admission) assert.equal(response.body.error, 'admission_disabled');
       else {
@@ -224,7 +233,7 @@ test('all admission and checkout switch combinations gate only their lane', asyn
         prepared = 0;
         const admitted = await request('/api/paid/pack',
           { consent: true, consentVersion: PREPAID_CONSENT_VERSION,
-          termsRevision: PREPAID_TERMS_REVISION, cfToken: 'fixture' });
+          termsRevision: PREPAID_TERMS_REVISION, cfToken: 'fixture', country: 'AU' });
         if (admission) {
           assert.equal(admitted.status, 200);
         } else {

@@ -66,7 +66,8 @@ function pinContext() {
     fetchPinMeta() {}, renderCaptures() {},
     resultsGrid: { querySelector: () => null }, CSS: { escape: x => x },
   });
-  vm.runInContext(between('const STATUS_EVIDENCE_NOTE', '\nfunction pushCaseEvent('), context);
+  vm.runInContext(between('const REASON_LABEL', '\nlet results') +
+    between('function humanizeReasons(', '\nfunction pushCaseEvent('), context);
   vm.runInContext(util + '\n' + functionSlice('saveCaseNotes'), context);
   vm.runInContext(between('function setPaidRecoveryCodeConfigured(', '\nfunction revealPaidPanelIfEnabled('), context);
   vm.runInContext(between('function httpsUrl(', '\nfunction isPrivateProfileHost('), context);
@@ -394,9 +395,16 @@ test('CSV retains evidence and field provenance alongside format rules', () => {
     'Timezone', 'Title', 'Profile views', 'Time read', 'Admin', 'Moderator',
     'Twitter username', 'GitHub username', 'Mastodon profile fields',
     'Evidence strength reason', 'Calibration (nightly controls)'];
-  assert.deepEqual(header.split(',').slice(-widenedColumns.length), widenedColumns);
+  const columns = header.split(',');
+  const widenedStart = columns.indexOf('Last posted');
+  assert.deepEqual(columns.slice(widenedStart, widenedStart + widenedColumns.length), widenedColumns);
+  assert.deepEqual(columns.slice(widenedStart + widenedColumns.length), [
+    'Signal', 'Lane', 'Attempted', 'Attempted at', 'HTTP status', 'Final URL', 'Outcome',
+    'Attempt reason', 'Returned page title', 'Returned page description', 'Returned page OG title',
+  ]);
   assert.equal(header.split(',').length, row.split(',').length);
-  assert.ok(row.endsWith('"2026-01-02","0","2","\'=group|community","they/them","UTC","\'=2+2","0","7","no","yes","","","","",""'));
+  assert.equal(row.split(',').slice(widenedStart, widenedStart + widenedColumns.length).join(','),
+    '"2026-01-02","0","2","\'=group|community","they/them","UTC","\'=2+2","0","7","no","yes","","","","",""');
   assert.match(header, /Format rule,Method/);
   assert.match(header, /Evidence hash,Classifier version,Catalogue hash,Checked at,Enrichment fetched,Field provenance/);
   assert.match(row, /"matched format"/);

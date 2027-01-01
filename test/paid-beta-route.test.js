@@ -25,7 +25,6 @@ const prepaid = {
   origin: ORIGIN,
   consentVersion: PREPAID_CONSENT_VERSION,
   consentText: PREPAID_CONSENT_TEXT,
-  consentText: 'Test purchase terms.',
   creditsPerPack: 100,
   packPriceCents: 500,
   capCents: 1200,
@@ -122,7 +121,7 @@ test('paid pack route passes verified invite claim options into prepaid storage'
     request.on('error', reject);
     request.end(JSON.stringify({ consent: true, consentVersion: PREPAID_CONSENT_VERSION,
       termsRevision: PREPAID_TERMS_REVISION,
-      cfToken: 'fresh-paid-token', inviteCode }));
+      cfToken: 'fresh-paid-token', inviteCode, country: 'AU' }));
   });
 
   assert.equal(response.status, 200, JSON.stringify(response.body));

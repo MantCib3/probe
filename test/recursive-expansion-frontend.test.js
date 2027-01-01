@@ -264,7 +264,8 @@ test('main search submits single and comma-separated usernames without truncatin
   assert.equal(await page.locator('#statUnknown').innerText(), '0');
   assert.equal(await page.locator('#statAutomatic').innerText(), '3');
   assert.equal(await page.locator('.bulk-result-summary').count(), 3);
-  assert.match(await page.locator('.bulk-result-summary').first().innerText(), /Found 1.*of 1 automatic results.*Manual 1 — not checked/);
+  assert.equal(await page.locator('.bulk-result-summary').first().innerText(),
+    'Found 1 · Not found 0 · Unknown 0 · Blocked 0 (of 1 automatic) · Manual-attempted 0/1: found 0 · blocked 0 · unknown 0 · not attempted (prohibited) 0 · not attempted (other) 1');
   await page.locator('[data-status-filter="manual"]').click();
   assert.equal(await page.locator('.result-card:not(.hidden)').count(), 3);
   assert.equal(await page.locator('.result-card.manual a.site-url').count(), 3);
@@ -298,7 +299,7 @@ test('main search submits single and comma-separated usernames without truncatin
   await page.waitForFunction(() => document.getElementById('statChecked').textContent === '3');
   await page.locator('#cancelBtn').click();
   assert.equal(await page.locator('#statChecked').innerText(), '3');
-  assert.equal(await page.locator('#statTotal').innerText(), '4');
+  assert.equal(await page.locator('#statTotal').innerText(), '6');
   assert.equal(await page.locator('.result-card').count(), 3);
   assert.match(await page.locator('#progressStatus').innerText(), /cancelled/i);
   assert.deepEqual(await page.locator('.manual-usernames a').allTextContents(), ['alice']);

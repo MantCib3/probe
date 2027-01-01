@@ -158,6 +158,15 @@
               <summary>Prepaid credit terms (full text)</summary>
               <p id="paidPackTerms"></p>
             </details>
+            <label for="paidCountry">Billing country</label>
+            <select id="paidCountry" aria-describedby="paidCountryStatus">
+              <option value="">Select a country</option>
+              <option value="AU">Australia</option>
+              <option value="NZ">New Zealand</option>
+              <option value="US">United States</option>
+              <option value="OTHER">Other</option>
+            </select>
+            <p id="paidCountryStatus" role="status" aria-live="polite">Paid packs require a billing address in Australia, New Zealand or the United States (50 states and DC). If your billing details don't match your selection, no credits are added and we attempt a refund. Other cannot start checkout or a charge. Expansion requires further checks.</p>
             <label><input type="checkbox" id="paidPackConsent"> <span>I agree to the <a href="/terms" target="_blank" rel="noopener">Terms</a> and <a href="/privacy" target="_blank" rel="noopener">Privacy Policy</a></span></label>
             <div id="paidInviteLabel" hidden>
               <p>Where required, an invite is bound to one guest. Other admission and checkout limits still apply.</p>
@@ -316,9 +325,9 @@
           <span class="stat-label">unknown</span>
         </button>
         <span class="stat-item"><span class="stat-num" id="statAutomatic">0</span><span class="stat-label">automatic results so far</span></span>
-        <button class="stat-item stat-pill stat-manual" data-status-filter="manual" title="Filter: manual sources not checked">
+        <button class="stat-item stat-pill stat-manual" data-status-filter="manual" title="Filter: manual sources, including public attempts">
           <span class="stat-num" id="statManual">0</span>
-          <span class="stat-label">manual — not checked</span>
+          <span class="stat-label">manual sources</span>
         </button>
         <button class="stat-item stat-pill" data-status-filter="auth_required" title="Filter: login required">
           <span class="stat-num" id="statAuthRequired">0</span>
@@ -366,7 +375,7 @@
             Check by hand
             <span class="manual-check-count" id="manualCheckCount">0</span>
           </span>
-          <span class="manual-check-hint">Manual sources were not checked. Unknown means PROBE could not tell — it does not mean the account is not there.</span>
+          <span class="manual-check-hint">Manual sources remain separate from automatic results, even when attempted. Unknown means PROBE could not tell — it does not mean the account is not there.</span>
           <span class="manual-chevron" id="manualChevron">▼</span>
         </div>
         <div class="manual-check-body" id="manualCheckBody">

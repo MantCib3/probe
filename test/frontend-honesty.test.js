@@ -121,6 +121,7 @@ function loadFinishScan() {
   const context = vm.createContext({
     evtSource: null,
     bulkScan: null,
+    scanManualPlanned: null,
     progressBarFill,
     progressStatus: { innerHTML: '', textContent: '' },
     results: [{ status: 'found' }, { status: 'unknown' }, { status: 'blocked' }],
@@ -136,6 +137,7 @@ function loadFinishScan() {
     escHtml: value => String(value),
   });
   const finish = between(script, 'function finishScan(', '\n/* Add sites still');
+  vm.runInContext(between(script, 'function isManualLane(', '\nfunction statusEvidenceStrength('), context);
   vm.runInContext(finish, context);
   return { context, events, progressBarFill };
 }
@@ -147,7 +149,8 @@ test('status pills and filters account for every result without calling unknown 
     'statUnknown', 'statManual', 'statAuthRequired', 'statOther'];
   const elements = Object.fromEntries([...ids, 'statChecked', 'statTotal', 'statAutomatic'].map(id => [id, { textContent: '' }]));
   const context = vm.createContext({ ...elements, results: statuses.map(status => ({ status })),
-    activeStatusFilter: null, foundOnly: false, progressBarFill: { style: {} } });
+    activeStatusFilter: null, foundOnly: false, scanPlannedTotal: 0, progressBarFill: { style: {} } });
+  vm.runInContext(between(script, 'function isManualLane(', '\nfunction statusEvidenceStrength('), context);
   vm.runInContext(between(script, 'function statusBucket(', '\n/* ── Main scan'), context);
   context.updateStats(statuses.length, 20);
   assert.equal(ids.reduce((sum, id) => sum + Number(elements[id].textContent), 0), statuses.length);
@@ -162,9 +165,9 @@ test('status pills and filters account for every result without calling unknown 
   for (const status of statuses) {
     const bucket = context.statusBucket(status);
     context.activeStatusFilter = bucket;
-    assert.equal(context.statusFilterMatch(status), true);
+    assert.equal(context.statusFilterMatch(status, status === 'manual' ? 'manual' : 'automatic'), true);
     for (const other of statuses.filter(item => context.statusBucket(item) !== bucket)) {
-      assert.equal(context.statusFilterMatch(other), false);
+      assert.equal(context.statusFilterMatch(other, other === 'manual' ? 'manual' : 'automatic'), false);
     }
   }
   const html = read('index.html');
@@ -201,6 +204,24 @@ test('a server done event retains the completed state', async () => {
   assert.equal(progressBarFill.style.width, '100%');
   assert.match(context.progressStatus.innerHTML, /Scan complete/);
   assert.equal(events.at(-1).kind, 'done');
+});
+
+test('bulk summary separates manual outcomes from automatic verdicts', async () => {
+  const { context } = loadFinishScan();
+  const heading = { after(element) { this.summary = element.textContent; } };
+  context.document.createElement = () => ({});
+  context.bulkScan = { startIndex: 0, index: 0, usernames: ['alice'], batches: [], currentHeading: heading };
+  context.scanManualPlanned = 2;
+  context.results = [
+    { status: 'found' },
+    { lane: 'manual', status: 'found', outcome: 'found', attempted: true },
+    { lane: 'manual', status: 'manual', outcome: 'not_attempted_deadline', attempted: false },
+  ];
+  context.finishBulkSearch = () => {};
+  vm.runInContext("finishScan('alice', 3, 5)", context);
+  assert.match(heading.summary, /Found 1 · Not found 0 · Unknown 0 · Blocked 0 \(of 3 automatic planned\)/);
+  assert.match(heading.summary, /Manual-attempted 1\/2: found 1 · blocked 0 · unknown 0 · not attempted \(prohibited\) 0 · not attempted \(deadline\) 1/);
+  await new Promise(setImmediate);
 });
 
 test('paid pin controls are absent until prepaid capture is enabled', () => {
@@ -264,6 +285,17 @@ test('prepaid switches fail closed and sandbox copy follows payment identity', (
   assert.equal(vm.runInContext('paidCheckoutAvailable(config)', context), true, 'existing admitted sessions may buy');
 });
 
+test('country selection does not affect or gate free scans', () => {
+  assert.doesNotMatch(script, /navigator\.geolocation/);
+  const scanStart = script.indexOf('function initEvents()');
+  const scanEnd = script.indexOf('function ', scanStart + 1);
+  const scanBlock = script.slice(scanStart, scanEnd);
+  assert.doesNotMatch(scanBlock, /paidCountry|country/);
+  const packStart = script.indexOf("const pack = await api('pack'");
+  assert.ok(packStart >= 0);
+  assert.match(script.slice(packStart, packStart + 240), /\bcountry\b/);
+});
+
 test('case-file storage disclosure identifies the soft cap and visible failure warning', () => {
   assert.match(read('index.html'), /soft 25-megabyte \(MiB\) target; profile details \(metadata\) can exceed it/);
   assert.match(read('index.html'), /Browser storage failures show a visible warning/);
@@ -291,6 +323,10 @@ test('public pages share one stylesheet version and paid markup is prepaid-only'
   assert.doesNotMatch(paidPanel, /sandbox|postpaid/i);
   assert.match(paidPanel, /href="\/terms"/);
   assert.match(paidPanel, /href="\/privacy"/);
+  assert.match(paidPanel, /Australia<\/option>/);
+  assert.match(paidPanel, /New Zealand<\/option>/);
+  assert.match(paidPanel, /United States<\/option>/);
+  assert.match(paidPanel, /<option value="OTHER">Other<\/option>/);
   for (const id of ['paidTerms', 'paidPackTerms']) {
     assert.match(paidPanel, new RegExp(`<details[^>]*>\\s*<summary>[^<]+</summary>\\s*<p id="${id}"`));
   }
