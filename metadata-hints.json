@@ -6322,9 +6322,10 @@
         "url": "https://www.roblox.com/user.aspx?username={}",
         "page": {
           "identity": {
-            "selector": "meta[property='og:title']",
+            "selector": "meta[property='og:url']",
             "attr": "content",
-            "pattern": "^(.+)'s Profile$"
+            "pattern": "^https://www\\.roblox\\.com/users/(\\d+)/profile/?$",
+            "match": "roblox-account-id"
           },
           "fields": {
             "picture": {
@@ -6339,7 +6340,7 @@
             "accountId": {
               "selector": "meta[property='og:url']",
               "attr": "content",
-              "pattern": "roblox\\.com/users/(\\d+)/profile"
+              "pattern": "^https://www\\.roblox\\.com/users/(\\d+)/profile/?$"
             }
           }
         },

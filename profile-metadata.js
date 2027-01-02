@@ -773,16 +773,16 @@ function followUpPlan(site, username, profile) {
 }
 
 /* Fills fields missing from the scan-page profile using the follow-up
- * response. A response that never mentions the username (a login wall or a
- * generic landing page) contributes nothing. */
-function mergeFollowUp(site, username, profile, body, contentType, pageUrl) {
-  return mergeFollowUpWithProvenance(site, username, profile, body, contentType, pageUrl)?.profile || profile;
+ * response. */
+function mergeFollowUp(site, username, profile, body, contentType, pageUrl, requestUrl = pageUrl) {
+  return mergeFollowUpWithProvenance(site, username, profile, body, contentType, pageUrl, requestUrl)?.profile || profile;
 }
 
-function mergeFollowUpWithProvenance(site, username, profile, body, contentType, pageUrl) {
+function mergeFollowUpWithProvenance(site, username, profile, body, contentType, pageUrl, requestUrl = pageUrl) {
   const hint = hintFor(site);
-  if (!hint || !hint.followUp || !body || !body.toLowerCase().includes(username.toLowerCase())) return null;
-  const extra = extractWith(hint.followUp, site, username, body, contentType, pageUrl, true);
+  if (!hint || !hint.followUp || !body ||
+      (!hint.followUp.page && !body.toLowerCase().includes(username.toLowerCase()))) return null;
+  const extra = extractWith(hint.followUp, site, username, body, contentType, pageUrl, true, requestUrl);
   if (!extra) return null;
   const merged = { ...(profile || {}) };
   const fields = {};
@@ -798,7 +798,7 @@ function mergeFollowUpWithProvenance(site, username, profile, body, contentType,
   return Object.keys(ordered).length ? { profile: ordered, fields } : null;
 }
 
-function extractWith(hint, site, username, body, contentType, pageUrl, withProvenance = false) {
+function extractWith(hint, site, username, body, contentType, pageUrl, withProvenance = false, requestUrl = pageUrl) {
   if (!hint || !hint.fields || !Object.keys(hint.fields).length || !body) return null;
   if (hint.accountObject) {
     try { validateAccountObjectRule(hint.accountObject); } catch (_) { return null; }
@@ -807,6 +807,7 @@ function extractWith(hint, site, username, body, contentType, pageUrl, withProve
     try { validatePageRule(hint.page); } catch (_) { return null; }
   }
   const source = hint.headOnly ? headSlice(body) : body;
+  const resolvedPageUrl = pageUrl || site.url.replace(/\{\}/g, encodeURIComponent(username));
   let schemas;
   try {
     if (hint.accountObject) {
@@ -816,11 +817,11 @@ function extractWith(hint, site, username, body, contentType, pageUrl, withProve
     } else {
       schemas = extractAll(source, contentType || '', username, hostOf(site)).schemas;
     }
-    if (hint.page) schemas.page_dom = extractPage(source, username, hint.page);
+    if (hint.page) schemas.page_dom = extractPage(source, username, hint.page, resolvedPageUrl, requestUrl || resolvedPageUrl);
   } catch (_) {
     return null;
   }
-  const ctx = { site, username, hint, pageUrl: pageUrl || site.url.replace(/\{\}/g, encodeURIComponent(username)) };
+  const ctx = { site, username, hint, pageUrl: resolvedPageUrl };
   const profile = {};
   const fields = {};
   for (const field of FIELDS) {
@@ -1055,7 +1056,7 @@ function validatePageRule(rule) {
     (spec.present === undefined || (spec.present === true && field === 'verified')) &&
     (spec.all === undefined || (spec.all === true && field === 'links'));
   if (!rule || typeof rule !== 'object' || !specOk(rule.identity) ||
-      (rule.identity.match !== undefined && !['equals', 'contains'].includes(rule.identity.match)) ||
+      (rule.identity.match !== undefined && !['equals', 'contains', 'roblox-account-id'].includes(rule.identity.match)) ||
       !rule.fields || typeof rule.fields !== 'object' || Array.isArray(rule.fields) ||
       Object.entries(rule.fields).some(([field, spec]) => !FIELDS.includes(field) || !specOk(spec, field))) {
     throw new TypeError('Invalid page metadata rule.');
@@ -1079,13 +1080,30 @@ function pageValue($, spec, all = false, exact = false) {
   return read(nodes.first());
 }
 
-function extractPage(body, username, rule) {
+function extractPage(body, username, rule, pageUrl, requestUrl) {
   const $ = loadCheerio().load(body);
   const identity = pageValue($, rule.identity);
   if (!identity) return {};
-  const shown = identity.toLowerCase().replace(/^@/, '');
-  const target = username.toLowerCase();
-  if (rule.identity.match === 'contains' ? !shown.includes(target) : shown !== target) return {};
+  if (rule.identity.match === 'roblox-account-id') {
+    if (!/^[1-9]\d{0,19}$/.test(identity)) return {};
+    let responseUrl, sourceUrl;
+    try {
+      responseUrl = new URL(pageUrl);
+      sourceUrl = new URL(requestUrl);
+    } catch (_) { return {}; }
+    const validRobloxUrl = url => url.protocol === 'https:' && url.hostname === 'www.roblox.com' &&
+      !url.username && !url.password && !url.port && !url.hash;
+    const isUsernameLookup = url => validRobloxUrl(url) && url.pathname === '/user.aspx' &&
+      url.searchParams.getAll('username').length === 1 &&
+      url.searchParams.get('username').toLowerCase() === username.toLowerCase();
+    if (!validRobloxUrl(responseUrl) || !isUsernameLookup(sourceUrl)) return {};
+    const canonicalProfile = /^\/users\/([1-9]\d{0,19})\/profile\/?$/.exec(responseUrl.pathname);
+    if (canonicalProfile ? canonicalProfile[1] !== identity : !isUsernameLookup(responseUrl)) return {};
+  } else {
+    const shown = identity.toLowerCase().replace(/^@/, '');
+    const target = username.toLowerCase();
+    if (rule.identity.match === 'contains' ? !shown.includes(target) : shown !== target) return {};
+  }
   const fields = {};
   for (const [field, spec] of Object.entries(rule.fields)) {
     if (field === 'verified') { if ($(spec.selector).length) fields.verified = { value: 'true' }; continue; }

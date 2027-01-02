@@ -310,12 +310,12 @@
           <span class="stat-num" id="statNotFound">0</span>
           <span class="stat-label">not found</span>
         </button>
-        <button class="stat-item stat-pill stat-error" data-status-filter="error" title="Filter: errors and timeouts">
+        <button class="stat-item stat-pill stat-error" data-status-filter="error" title="Filter: errors and timeouts" hidden>
           <span class="dot dot-error">●</span>
           <span class="stat-num" id="statError">0</span>
           <span class="stat-label">error / timeout</span>
         </button>
-        <button class="stat-item stat-pill stat-skipped" data-status-filter="skipped" title="Filter: incompatible usernames skipped without a request">
+        <button class="stat-item stat-pill stat-skipped" data-status-filter="skipped" title="Filter: incompatible usernames skipped without a request" hidden>
           <span class="dot dot-skipped" aria-hidden="true">●</span>
           <span class="stat-num" id="statSkipped">0</span>
           <span class="stat-label">skipped</span>
@@ -325,19 +325,20 @@
           <span class="stat-label">unknown</span>
         </button>
         <span class="stat-item"><span class="stat-num" id="statAutomatic">0</span><span class="stat-label">automatic results so far</span></span>
-        <button class="stat-item stat-pill stat-manual" data-status-filter="manual" title="Filter: manual sources, including public attempts">
+        <button class="stat-item stat-pill" data-status-filter="manual" title="Filter: manual sources, including public attempts">
           <span class="stat-num" id="statManual">0</span>
           <span class="stat-label">manual sources</span>
         </button>
-        <button class="stat-item stat-pill" data-status-filter="auth_required" title="Filter: login required">
+        <button class="stat-item stat-pill" data-status-filter="auth_required" title="Filter: login required" hidden>
           <span class="stat-num" id="statAuthRequired">0</span>
           <span class="stat-label">login required</span>
         </button>
-        <button class="stat-item stat-pill" data-status-filter="other" title="Filter: other statuses, including deleted and link">
+        <button class="stat-item stat-pill" data-status-filter="other" title="Filter: other statuses, including deleted and link" hidden>
           <span class="stat-num" id="statOther">0</span>
           <span class="stat-label">other statuses</span>
         </button>
       </div>
+      <p class="stat-label" id="manualCountSummary" hidden></p>
     </div>
   </div>
 
@@ -347,6 +348,10 @@
 
       <!-- Filter bar -->
       <div class="filter-bar">
+        <label class="toggle-label">
+          <input type="checkbox" id="foundOnlyToggle" checked>
+          <span>Found only</span>
+        </label>
         <div class="filter-categories" id="filterCategories">
           <button class="filter-pill active" data-cat="all">All</button>
           <button class="filter-pill" data-cat="social">Social</button>
@@ -358,10 +363,6 @@
           <button class="filter-pill" data-cat="shopping">Shopping</button>
           <button class="filter-pill" data-cat="misc">Misc</button>
         </div>
-        <label class="toggle-label">
-          <input type="checkbox" id="foundOnlyToggle" checked>
-          <span>Found only</span>
-        </label>
       </div>
 
       <!-- Results grid -->
@@ -544,6 +545,7 @@
           <input class="np-url-input" id="npUrlInput" type="url" placeholder="+ paste URL to pin" autocomplete="off" aria-label="URL to pin">
           <button class="np-url-btn" id="npAddUrl" title="Add" aria-label="Add pinned URL">↵</button>
         </div>
+        <p class="np-analyst-note">Paste a direct profile URL for X, Instagram, GitHub, Hacker News, Reddit, Stack Overflow or a supported Discourse forum to use its evidence tools. User-added profiles are not scan-verified.</p>
         <button class="np-capture-dl" id="npClearSaved" style="display:none">Clear saved items, page copies &amp; notes (pins, captures, analyst work)</button>
         <p class="np-storage-note" role="note">Your notes and saved items (analyst work) are saved in this browser. Screenshots are limited to about 2 megabytes (MiB) each. The oldest screenshots may be removed toward a soft 25-megabyte (MiB) target; profile details (metadata) can exceed it. Browser storage failures show a visible warning; export the case bundle for metadata and notes, and download screenshots separately.</p>
       </div>
@@ -571,17 +573,18 @@
               <div id="npIndexedStatus" aria-live="polite"></div>
               <button type="button" id="npIndexedLookup">Search public pages found by search engines (indexed public activity) · 8 requests maximum</button>
               <div id="npIndexedList"></div>
-              <p class="np-analyst-note">Search one permitted search API for a Found X or Instagram profile, when configured. Snippets are index-only, incomplete clues, not first-party activity or proof of authorship. Results are unscored Tier B, with unknown total; they stay with the local pin. A security check is required.</p>
-              <label for="npSelectedIndexedPin">Found X or Instagram pin</label>
+              <p class="np-analyst-note">Search one permitted search API for a saved X or Instagram profile, when configured. Snippets are index-only, incomplete clues, not first-party activity or proof of authorship. Results are unscored Tier B, with unknown total; they stay with the local pin. A security check is required.</p>
+              <label for="npSelectedIndexedPin">Saved X or Instagram profile</label>
               <select id="npSelectedIndexedPin"></select>
               <button type="button" id="npSelectedIndexedLookup">Search one indexed page</button>
               <p id="npSelectedIndexedStatus" aria-live="polite">Indexed lookup not checked; a configured search API is required.</p>
+              <div id="npSelectedIndexedResults"></div>
             </details>
           </section>
           <section class="np-analyst-section">
             <details id="npAuthoredActivity" hidden>
               <summary>Public posts by this account (authored-activity clues)</summary>
-              <p class="np-analyst-note">Fetches recent public posts from the site itself, for one saved Found profile at a time. They are clues, not proof of identity, and never change a verdict.</p>
+              <p class="np-analyst-note">Fetches recent public posts from the site itself, for one saved profile at a time, including user-added URLs that are not scan-verified. They are clues, not proof of identity, and never change a verdict.</p>
               <ul class="np-platform-list" aria-label="Where public posts can be fetched">
                 <li><b>Works on:</b> GitHub, Hacker News, Stack Overflow, Discourse forums</li>
                 <li><b>Often blocked by the site:</b> Reddit</li>
@@ -651,6 +654,6 @@
     </div>
   </div>
 
-  <script src="script.min.js?v=91" defer></script>
+  <script src="script.min.js?v=93" defer></script>
 </body>
 </html>
