@@ -196,7 +196,7 @@ test('widened profile fields are sanitised and round-trip with matching provenan
   const support = [
     profileModel, functionSlice('stripControls'), functionSlice('safeUrl'),
     functionSlice('safeCaseUrl'), functionSlice('httpsUrl'), functionSlice('localId'),
-    ...['exportEvidence', 'exportProfile', 'exportProvenance', 'exportResult',
+    ...['exportEvidence', 'exportProfile', 'exportProvenance', 'sanitiseFormerUsernameClues', 'exportResult',
       'validateCaseBundle', 'parseCaseBundle'].map(functionSlice),
   ].join('\n');
   vm.runInContext(support, context);
@@ -239,6 +239,16 @@ test('widened profile fields are sanitised and round-trip with matching provenan
   fields.githubUsername.provenance.tier = 'follow_up';
   const result = context.exportResult({
     name: 'Example', status: 'found', profile: rawProfile,
+    username: 'alice',
+    clues: [{
+      kind: 'former_username',
+      target: { handle: 'alice', sourceId: 'fixture' },
+      payload: { formerHandle: 'old-alice', sourceName: 'Example',
+        fieldPath: 'profile.previousUsername', profileUrl: 'https://example.test/alice',
+        firstSeen: '2024-01-01T00:00:00.000Z' },
+      provenance: { sourceUrl: 'https://example.test/api/alice',
+        observedAt: '2026-12-22T00:00:00.000Z', extractionMethod: 'profile_body:profile.previousUsername' },
+    }],
     enrichment: { schemaVersion: 1, kind: 'profile_enrichment', verdictContribution: 'none',
       observedAt: '2026-12-22T00:00:00Z',
       source: { sourceId: 'fixture', name: 'Fixture', host: 'example.test' }, fields },
@@ -249,10 +259,20 @@ test('widened profile fields are sanitised and round-trip with matching provenan
     pins: [result], captures: [],
   });
   const imported = context.parseCaseBundle(bundle).pins[0];
+  assert.equal(imported.clues[0].payload.formerHandle, 'old-alice');
+  assert.equal(imported.clues[0].payload.sourceName, 'Example');
+  assert.equal(imported.clues[0].payload.fieldPath, 'profile.previousUsername');
+  assert.equal(imported.clues[0].payload.dates.firstSeen, '2024-01-01T00:00:00.000Z');
+  assert.equal(imported.clues[0].payload.dates.superseded, 'unknown');
+  assert.equal(imported.clues[0].provenance.sourceUrl, 'https://example.test/api/alice');
+  assert.match(imported.clues[0].payload.currentHolderWarning, /may now belong to someone else/);
   assert.equal(imported.enrichment.fields.githubUsername.provenance.fetchedUrl, 'https://example.test/api/alice');
   assert.equal(imported.enrichment.fields.githubUsername.provenance.tier, 'follow_up');
   vm.runInContext([functionSlice('csvCell'), functionSlice('buildCsvRows')].join('\n'), context);
   assert.match(context.buildCsvRows([result]), /tier=follow_up:url=https:\/\/example\.test\/api\/alice/);
+  assert.match(context.buildCsvRows([result]), /old-alice; source=Example; field=profile\.previousUsername/);
+  assert.match(context.buildCsvRows([result]), /provenance=https:\/\/example\.test\/api\/alice/);
+  assert.match(context.buildCsvRows([result]), /may now belong to someone else — lead only, not identity proof/);
   for (const field of Object.keys(rawProfile)) {
     assert.deepEqual(JSON.parse(JSON.stringify(imported.profile[field])),
       JSON.parse(JSON.stringify(expectedProfile[field])), field);
@@ -282,6 +302,15 @@ test('case Markdown export treats pinned fields and URLs as untrusted text', asy
         pronouns: 'they/them', timezone: 'UTC', title: 'Community member',
         profileViews: 0, timeRead: 3, isAdmin: false, isModerator: false,
       },
+      clues: [{
+        kind: 'former_username',
+        target: { handle: 'alice', sourceId: 'fixture' },
+        payload: { formerHandle: 'old-alice', sourceName: 'Fixture Source',
+          fieldPath: 'profile.previousUsername', profileUrl: 'https://fixture.example/alice' },
+        provenance: { sourceUrl: 'https://fixture.example/api/alice',
+          observedAt: '2026-12-22T00:00:00.000Z',
+          extractionMethod: 'profile_body:profile.previousUsername' },
+      }],
       reasonCodes: ['# forged'],
       evidence: { checkedAt: '<time>', method: 'http', statusCode: 200 },
     }],
@@ -304,7 +333,8 @@ test('case Markdown export treats pinned fields and URLs as untrusted text', asy
   context.URL.revokeObjectURL = () => {};
   vm.runInContext(profileModel, context);
   vm.runInContext(functionSlice('mdText') + functionSlice('stripControls') + functionSlice('mdUrl') +
-    functionSlice('safeUrl') + functionSlice('safeFilenameSlug') +
+    functionSlice('safeUrl') + functionSlice('safeCaseUrl') + functionSlice('sanitiseFormerUsernameClues') +
+    functionSlice('safeFilenameSlug') +
     between('function markdownText(', '\nfunction exportMarkdown(') +
     between('function httpsUrl(', '\nfunction compactCount(') +
     between('function exportMarkdown(', '\nfunction exportAllImages('), context);
@@ -312,6 +342,11 @@ test('case Markdown export treats pinned fields and URLs as untrusted text', asy
   const text = await blob.text();
   assert.match(text, /follow-up, captured URL https:\/\/dev\.to\/api\/users\?url=alice/);
   assert.match(text, /This export records what a page showed at the time of the check; it does not establish who controlled the account\./);
+  assert.match(text, /Former handle shown by Fixture Source: old\\-alice; field profile\\.previousUsername/);
+  assert.match(text, /first seen unknown; superseded unknown; changed unknown/);
+  assert.ok(text.includes('provenance https://fixture.example/api/alice'));
+  assert.ok(text.includes(context.markdownText('observed 2026-12-22T00:00:00.000Z')));
+  assert.match(text, /may now belong to someone else — lead only, not identity proof/);
   for (const [index, pin] of negativePins.entries()) {
     assert.ok(text.includes(`[${context.markdownText(pin.status.toUpperCase())}]`));
     assert.ok(text.includes(context.markdownText(pin.reasonCodes[0])));
@@ -364,7 +399,8 @@ test('CSV and scan JSON exports qualify page observations and retain negative-re
   });
   vm.runInContext([
     functionSlice('stripControls'), functionSlice('safeCaseUrl'), functionSlice('exportEvidence'),
-    functionSlice('exportProfile'), functionSlice('exportProvenance'), functionSlice('exportResult'), functionSlice('exportScanResult'),
+    functionSlice('exportProfile'), functionSlice('exportProvenance'), functionSlice('sanitiseFormerUsernameClues'),
+    functionSlice('exportResult'), functionSlice('exportScanResult'),
     functionSlice('exportJson'),
   ].join('\n'), jsonContext);
   jsonContext.exportJson();
@@ -423,7 +459,7 @@ test('case bundle builder and parser use the exact v1 shape and preserve closed 
   const slices = [
     'localId', 'stripControls', 'safeUrl', 'safeCaseUrl', 'safeImageMime', 'caseExportFilename',
     'exportEvidence', 'exportProfile', 'exportProvenance', 'safeTraceUrl', 'sanitiseTraceClues',
-    'sanitiseArchiveClues', 'exportResult',
+    'sanitiseArchiveClues', 'sanitiseFormerUsernameClues', 'exportResult',
     'exportMetadata', 'isIsoTimestamp', 'exportCapture', 'ensureCurrentCaseId', 'ensurePinId',
     'sanitizeRichHtml', 'buildCaseBundle', 'validateCaseBundle', 'parseCaseBundle',
   ];
@@ -607,7 +643,7 @@ test('v1 and v2 evidence fixtures round-trip without rehashing pins', () => {
   context.localStorage = { getItem: () => 'case-fixture', setItem() {} };
   context.currentCaseId = 'case-fixture';
   const slices = ['localId', 'stripControls', 'safeUrl', 'safeCaseUrl', 'safeImageMime',
-    'exportEvidence', 'exportProfile', 'exportProvenance', 'exportResult', 'exportMetadata',
+    'exportEvidence', 'exportProfile', 'exportProvenance', 'sanitiseFormerUsernameClues', 'exportResult', 'exportMetadata',
     'isIsoTimestamp', 'exportCapture', 'ensureCurrentCaseId', 'ensurePinId',
     'buildCaseBundle', 'validateCaseBundle', 'parseCaseBundle'];
   vm.runInContext(slices.map(functionSlice).join('\n'), context);
@@ -668,7 +704,7 @@ test('avatar export contains only a valid hash and observation time and redactio
     computePivotLeads: () => ({ leads: [] }),
   });
   vm.runInContext(['stripControls', 'safeUrl', 'safeCaseUrl', 'isIsoTimestamp', 'exportEvidence',
-    'exportProfile', 'exportProvenance', 'exportResult', 'buildRedactedExport'].map(functionSlice).join('\n'), context);
+    'exportProfile', 'exportProvenance', 'sanitiseFormerUsernameClues', 'exportResult', 'buildRedactedExport'].map(functionSlice).join('\n'), context);
   context.contentPictureReference = () => 'cdn.example/avatar.png';
   const avatar = { hash: '0123456789abcdef', observedAt: '2026-12-22T00:00:00Z',
     pictureReference: 'cdn.example/avatar.png', width: 48, height: 48, format: 'png', bytes: 'secret-image' };
@@ -709,7 +745,7 @@ test('oversized case exports warn instead of downloading an unimportable bundle'
   vm.runInContext([
     'localId', 'ensureCurrentCaseId', 'ensurePinId', 'stripControls', 'safeUrl', 'safeCaseUrl',
     'safeImageMime', 'isIsoTimestamp', 'exportEvidence', 'exportProfile', 'exportProvenance',
-    'exportResult', 'exportMetadata', 'exportCapture', 'sanitizeRichHtml', 'buildCaseBundle', 'safeFilenameSlug',
+    'sanitiseFormerUsernameClues', 'exportResult', 'exportMetadata', 'exportCapture', 'sanitizeRichHtml', 'buildCaseBundle', 'safeFilenameSlug',
     'caseExportFilename', 'exportCaseBundle',
   ].map(functionSlice).join('\n'), context);
   assert.equal(context.exportCaseBundle(), null);
@@ -724,7 +760,7 @@ test('bundle import rejects unsupported versions, forbidden keys, limits and uns
   });
   vm.runInContext([
     'localId', 'stripControls', 'safeUrl', 'safeCaseUrl', 'safeImageMime', 'exportEvidence', 'exportProfile',
-    'exportProvenance', 'exportResult', 'exportMetadata', 'isIsoTimestamp', 'exportCapture',
+    'exportProvenance', 'sanitiseFormerUsernameClues', 'exportResult', 'exportMetadata', 'isIsoTimestamp', 'exportCapture',
     'ensureCurrentCaseId', 'ensurePinId', 'sanitizeRichHtml', 'buildCaseBundle',
     'validateCaseBundle', 'parseCaseBundle',
   ].map(functionSlice).join('\n'), context);
@@ -768,7 +804,8 @@ test('JSON export allowlists nested fields and retains evidence and provenance',
     downloadText: (content, filename) => { downloaded = { content, filename }; },
   });
   vm.runInContext(profileModel + '\n' + ['localId', 'ensureCurrentCaseId', 'stripControls', 'safeUrl', 'safeCaseUrl', 'httpsUrl',
-    'safeFilenameSlug', 'exportEvidence', 'exportProfile', 'exportProvenance', 'exportResult', 'exportScanResult', 'exportJson']
+    'safeFilenameSlug', 'exportEvidence', 'exportProfile', 'exportProvenance', 'sanitiseFormerUsernameClues',
+    'exportResult', 'exportScanResult', 'exportJson']
     .map(functionSlice).join('\n'), context);
   context.exportJson();
   const payload = JSON.parse(downloaded.content);
@@ -830,7 +867,8 @@ test('bundle UI import merges locally without fetching and warns on storage fail
     },
   });
   vm.runInContext(['localId', 'ensurePinId', 'stripControls', 'safeUrl', 'safeCaseUrl', 'safeImageMime',
-    'exportEvidence', 'exportProfile', 'exportProvenance', 'exportResult', 'exportMetadata', 'isIsoTimestamp',
+    'exportEvidence', 'exportProfile', 'exportProvenance', 'sanitiseFormerUsernameClues',
+    'exportResult', 'exportMetadata', 'isIsoTimestamp',
     'encodePlainText', 'sanitizeRichHtml', 'saveCaseNotes', 'validateCaseBundle', 'parseCaseBundle', 'importCaseBundle'].map(functionSlice).join('\n') +
     between('function escHtml(', '\nfunction safeUrl('), context);
   const bundle = {
@@ -944,7 +982,7 @@ test('real DOM restores and saves sanitized rich notes and imports plain notes w
     'var showCaseWarning = () => {}, updateNotepad = () => {};',
     'fetch = () => { throw new Error("unexpected network request"); };',
     ...['localId', 'ensurePinId', 'stripControls', 'safeUrl', 'safeCaseUrl', 'safeImageMime',
-      'exportEvidence', 'exportProfile', 'exportProvenance', 'exportResult', 'exportMetadata',
+      'exportEvidence', 'exportProfile', 'exportProvenance', 'sanitiseFormerUsernameClues', 'exportResult', 'exportMetadata',
       'isIsoTimestamp', 'validateCaseBundle', 'parseCaseBundle', 'importCaseBundle',
     ].map(functionSlice),
   ].join('\n') });

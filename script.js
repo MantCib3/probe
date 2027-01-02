@@ -1777,6 +1777,8 @@ function togglePin(r, btn, scanUsername = '') {
       calibration: r.calibration,
       enrichment: r.enrichment || null,
       profileProvenance: r.profileProvenance || null,
+      clues: Array.isArray(r.clues)
+        ? r.clues.filter(clue => clue?.kind === 'former_username').slice(0, 100) : [],
       reasonCodes: r.reasonCodes, statusCode: r.statusCode, detectionMethod: r.detectionMethod,
       displayName: r.displayName, resolvedBy: r.resolvedBy, verificationLabel: r.verificationLabel,
       scanMetadata,
@@ -4290,6 +4292,14 @@ function exportMarkdown(mode = null) {
       const screenshotMime = capture ? safeImageMime(capture.mimeType) : null;
       const hasScreenshot = Boolean(capture?.screenshot && screenshotMime && validBase64(capture.screenshot));
       lines.push(`- **[${markdownText(String(p.status || 'unknown').toUpperCase())}]** ${markdownText(p.name)}: ${mdUrl(p.url)}`);
+      const formerHandleClues = typeof sanitiseFormerUsernameClues === 'function'
+        ? sanitiseFormerUsernameClues(p.clues, p) : [];
+      for (const clue of formerHandleClues) {
+        const payload = clue.payload;
+        const dates = payload.dates;
+        const profileUrl = payload.profileUrl === 'unknown' ? 'unknown' : mdUrl(payload.profileUrl);
+        lines.push(`  - Former handle shown by ${markdownText(payload.sourceName)}: ${markdownText(payload.formerHandle)}; field ${markdownText(payload.fieldPath)}; first seen ${markdownText(dates.firstSeen)}; superseded ${markdownText(dates.superseded)}; changed ${markdownText(dates.changedAt)}; profile ${profileUrl}; provenance ${mdUrl(clue.provenance.sourceUrl)}; observed ${markdownText(clue.provenance.observedAt)}. ${markdownText(payload.currentHolderWarning)}`);
+      }
       const captureHonesty = captureHonestyText(p);
       if (captureHonesty) lines.push(`  - ${markdownText(captureHonesty)}`);
       if (typeof ANALYST_DISPOSITIONS !== 'undefined' && ANALYST_DISPOSITIONS.includes(p.analystDisposition)
@@ -5845,13 +5855,17 @@ function formerHandleCluesHtml(result) {
     const p = clue?.payload;
     const firstSeen = p?.firstSeen || clue?.provenance?.validFrom;
     const superseded = p?.superseded || clue?.provenance?.validTo;
+    const changedAt = p?.changedAt;
     if (clue?.kind !== 'former_username' || !p ||
         typeof p.formerHandle !== 'string' || !/^[A-Za-z0-9._-]{1,50}$/.test(p.formerHandle)) return [];
-    const dateRange = typeof firstSeen === 'string' && typeof superseded === 'string' &&
-      /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$/.test(firstSeen) &&
-      /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$/.test(superseded) && firstSeen <= superseded
-      ? ` (${escHtml(firstSeen.slice(0, 10))}–${escHtml(superseded.slice(0, 10))})` : '';
-    return [`<span>Former handle: ${escHtml(p.formerHandle)}${dateRange}</span>`];
+    const validDate = value => typeof value === 'string' && /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$/.test(value);
+    const dateNote = validDate(firstSeen) && validDate(superseded) && firstSeen <= superseded
+      ? ` (${escHtml(firstSeen.slice(0, 10))}–${escHtml(superseded.slice(0, 10))})`
+      : validDate(changedAt) ? ` (changed ${escHtml(changedAt.slice(0, 10))})`
+        : validDate(firstSeen) ? ` (first shown ${escHtml(firstSeen.slice(0, 10))})`
+          : validDate(superseded) ? ` (superseded ${escHtml(superseded.slice(0, 10))})` : ' (undated)';
+    const source = p.sourceName || clue?.target?.sourceId || 'Source';
+    return [`<span>Former handle shown by ${escHtml(source)}: ${escHtml(p.formerHandle)}${dateNote}. The source records this account previously used this name; it may now belong to someone else — lead only, not identity proof.</span>`];
   });
   return clues.join('');
 }
@@ -6742,7 +6756,7 @@ function csvCell(value, maxLength = 1000) {
 function buildCsvRows(subset) {
   const includeCaptureHonesty = typeof captureHonestyFields === 'function' &&
     subset.some(r => captureHonestyFields(r).archiveTrace);
-  const header = 'Name,Category,Status,Status evidence,Evidence strength,Reasons,URL,Profile name,Bio,Picture,Location,Joined,Followers,Links,Format rule,Method,Following,Posts,Verified,Last active,Public email,Linked accounts,Evidence hash,Classifier version,Catalogue hash,Checked at,Enrichment fetched,Field provenance,Last posted,Trust level,Badge count,Groups,Pronouns,Timezone,Title,Profile views,Time read,Admin,Moderator,Twitter username,GitHub username,Mastodon profile fields,Evidence strength reason,Calibration (nightly controls),Signal,Lane,Attempted,Attempted at,HTTP status,Final URL,Outcome,Attempt reason,Returned page title,Returned page description,Returned page OG title' +
+  const header = 'Name,Category,Status,Status evidence,Evidence strength,Reasons,URL,Profile name,Bio,Picture,Location,Joined,Followers,Links,Format rule,Method,Following,Posts,Verified,Last active,Public email,Linked accounts,Evidence hash,Classifier version,Catalogue hash,Checked at,Enrichment fetched,Field provenance,Last posted,Trust level,Badge count,Groups,Pronouns,Timezone,Title,Profile views,Time read,Admin,Moderator,Twitter username,GitHub username,Mastodon profile fields,Evidence strength reason,Calibration (nightly controls),Signal,Lane,Attempted,Attempted at,HTTP status,Final URL,Outcome,Attempt reason,Returned page title,Returned page description,Returned page OG title,Former handle clues' +
     (includeCaptureHonesty ? ',Capture empty reason code,Capture empty reason message,Archive traces (JSON)' : '');
   const rows = subset.map(r => {
     const honestyFields = includeCaptureHonesty ? captureHonestyFields(r) : null;
@@ -6762,6 +6776,11 @@ function buildCsvRows(subset) {
           (entry.provenance.visibilityVerification ? ':visibility=' + entry.provenance.visibilityVerification : '') +
           (entry.provenance.fetchedUrl ? ':url=' + entry.provenance.fetchedUrl : '')).join('|')
       : '';
+    const formerHandleClues = typeof exportResult === 'function' ? exportResult(r)?.clues || [] : [];
+    const formerHandleSummary = formerHandleClues.map(clue => {
+      const p = clue.payload, dates = p.dates;
+      return `${p.formerHandle}; source=${p.sourceName}; field=${p.fieldPath}; firstSeen=${dates.firstSeen}; superseded=${dates.superseded}; changedAt=${dates.changedAt}; profile=${p.profileUrl}; provenance=${clue.provenance.sourceUrl}; observedAt=${clue.provenance.observedAt}; ${p.currentHolderWarning}`;
+    }).join(' | ');
     return [r.name, r.category, r.status,
      typeof r.confidence === 'number' || r.evidenceStrengthBucket ? statusEvidenceStrength(r) : '',
      r.evidenceStrengthBucket || '',
@@ -6789,6 +6808,7 @@ function buildCsvRows(subset) {
      isManualLane(r) && r.attempted === true ? r.captureMetadata?.title || '' : '',
      isManualLane(r) && r.attempted === true ? r.captureMetadata?.description || '' : '',
      isManualLane(r) && r.attempted === true ? r.captureMetadata?.ogTitle || '' : '',
+     formerHandleSummary,
      ...(includeCaptureHonesty ? [
        honestyFields.captureEmptyReason?.code || '',
        honestyFields.captureEmptyReason?.message || '',

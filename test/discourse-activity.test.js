@@ -276,6 +276,7 @@ test('browser-local authored clues survive case export sanitisation and reject m
   vm.runInContext([
     functionSlice(analystCore, 'safeCaseUrl'),
     functionSlice(analystCore, 'sanitiseAuthoredActivity'),
+    functionSlice(analystCore, 'sanitiseFormerUsernameClues'),
     functionSlice(analystCore, 'exportResult'),
   ].join('\n'), context);
   const exported = context.exportResult({

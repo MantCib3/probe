@@ -348,7 +348,7 @@ test('JSON and case bundle exports retain only safely normalised enrichment prov
   vm.runInContext([
     between('function safeCaseUrl(', '\nfunction caseExportFilename(', analystCore),
     ...['stripControls', 'exportEvidence', 'exportProfile', 'exportProvenance',
-      'exportResult', 'isIsoTimestamp', 'exportMetadata', 'localId',
+      'sanitiseFormerUsernameClues', 'exportResult', 'isIsoTimestamp', 'exportMetadata', 'localId',
       'validateCaseBundle', 'parseCaseBundle']
       .map(functionSlice),
   ].join('\n'), context);
@@ -410,7 +410,7 @@ test('CSV retains evidence and field provenance alongside format rules', () => {
   assert.deepEqual(columns.slice(widenedStart, widenedStart + widenedColumns.length), widenedColumns);
   assert.deepEqual(columns.slice(widenedStart + widenedColumns.length), [
     'Signal', 'Lane', 'Attempted', 'Attempted at', 'HTTP status', 'Final URL', 'Outcome',
-    'Attempt reason', 'Returned page title', 'Returned page description', 'Returned page OG title',
+    'Attempt reason', 'Returned page title', 'Returned page description', 'Returned page OG title', 'Former handle clues',
   ]);
   assert.equal(header.split(',').length, row.split(',').length);
   assert.equal(row.split(',').slice(widenedStart, widenedStart + widenedColumns.length).join(','),

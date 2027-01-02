@@ -45,8 +45,9 @@ test('historical capture cards keep archive provenance while former handles stay
   assert.equal(originNotice([null, 'not a URL']), '');
   assert.match(originNotice(['https://archive.example/a', 'https://archive.example/b']), /Single origin/);
   const former = between(script, 'function formerHandleCluesHtml(', '\nfunction stableIdRecheckHtml');
-  assert.match(former, /Former handle:/);
-  assert.doesNotMatch(former, /Historical former-handle clue|May now belong to someone else|Source record/);
+  assert.match(former, /Former handle shown by/);
+  assert.match(former, /may now belong to someone else — lead only, not identity proof/);
+  assert.doesNotMatch(former, /same person|likelihood|score/i);
   assert.match(script, /deleted\s*:\s*'SOURCE REPORTED DELETED\/SUSPENDED'/);
   assert.match(script, /not proof of deletion/);
   const markdown = between(script, 'function exportMarkdown(', '\nfunction exportAllImages(');

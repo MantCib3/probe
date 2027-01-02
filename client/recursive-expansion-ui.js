@@ -46,7 +46,7 @@ function recursiveClueProvenance(source, sourceUrl, clueUrl, observedAt, details
   if (typeof observedAt === 'string' && observedAt.length <= 100) provenance.observedAt = observedAt;
   if (details && typeof details === 'object') {
     const formerUse = {};
-    for (const key of ['did', 'formerHandle', 'firstSeen', 'superseded']) {
+    for (const key of ['did', 'formerHandle', 'firstSeen', 'superseded', 'changedAt']) {
       if (typeof details[key] === 'string' && details[key].length <= 300) formerUse[key] = details[key];
     }
     if (Object.keys(formerUse).length) provenance.formerUse = formerUse;
@@ -55,11 +55,44 @@ function recursiveClueProvenance(source, sourceUrl, clueUrl, observedAt, details
 }
 
 function recursiveFormerHandleClues(result) {
-  if (!result || result.name !== 'Bluesky' || result.status !== 'found' || !Array.isArray(result.clues)) return [];
+  if (!result || result.status !== 'found' || !Array.isArray(result.clues)) return [];
   return result.clues.flatMap(clue => {
     const payload = clue?.payload;
     const provenance = clue?.provenance;
     const sourceUrl = recursiveHttpUrl(provenance?.sourceUrl);
+    if (clue?.kind === 'former_username' &&
+        typeof provenance?.extractionMethod === 'string' &&
+        provenance.extractionMethod.startsWith('profile_body:') &&
+        sourceUrl && typeof payload?.sourceName === 'string' &&
+        typeof payload.fieldPath === 'string' && /^[A-Za-z0-9_$.-]{1,200}$/.test(payload.fieldPath) &&
+        recursiveValidHandle(payload.formerHandle)) {
+      const sourceProfile = recursiveHttpUrl(payload.profileUrl || result.url) || 'unknown';
+      const dates = {
+        formerHandle: payload.formerHandle,
+        ...(typeof payload.firstSeen === 'string' ? { firstSeen: payload.firstSeen } : {}),
+        ...(typeof payload.superseded === 'string' ? { superseded: payload.superseded } : {}),
+        ...(typeof payload.changedAt === 'string' ? { changedAt: payload.changedAt } : {}),
+      };
+      const label = `Former handle shown by ${payload.sourceName} for @${clue.target?.handle || 'account'}`;
+      return [{
+        value: payload.formerHandle,
+        label,
+        discoveryKind: 'former_username',
+        sourcePlatform: payload.sourceName,
+        sourceProfile,
+        reason: `Former handle captured from ${payload.fieldPath}; current holder is unknown`,
+        provenance: {
+          ...recursiveClueProvenance(
+            label,
+            sourceProfile,
+            sourceUrl,
+            provenance.observedAt,
+            dates,
+          ),
+          fieldPath: payload.fieldPath,
+        },
+      }];
+    }
     if (clue?.kind !== 'former_username' || provenance?.extractionMethod !== 'plc_audit_log' ||
         !payload || typeof payload.did !== 'string' || !/^did:plc:[a-z2-7]{24}$/.test(payload.did) ||
         !/^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(payload.formerHandle || '') ||

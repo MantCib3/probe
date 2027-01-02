@@ -24,6 +24,11 @@ const DATE_FIELDS = new Set(['joined', 'lastActive', 'lastPosted']);
 const HEAD_SCHEMAS = new Set(['open_graph', 'twitter_card', 'meta', 'html_title']);
 const MAX_EXTENDED_BYTES = 524288;
 const MAX_LINKS = 12;
+const MAX_FORMER_HANDLES = 10;
+const FORMER_HANDLE_FIELDS = new Set([
+  'formerhandle', 'formerusername', 'oldhandle', 'oldusername', 'previoushandle',
+  'previoususername', 'handlehistory', 'usernamehistory',
+]);
 const LIMITS = Object.fromEntries(['name', 'bio', 'location'].map(field => [field, FIELD_REGISTRY[field].maxLength]));
 const DEFAULT_IMAGE_PATTERN = /(^|[\/_.-])(logo|default|placeholder|favicon|apple-touch|no[-_]?avatar|blank|missing|og[-_]?image|og[-_]?default|share[-_]?image|social[-_]?(card|image|share))([\/_.-]|$)/i;
 
@@ -135,6 +140,69 @@ function findUserObject(root, username) {
   };
   walk(root, 0, []);
   return best;
+}
+
+function extractFormerHandles(site, username, body) {
+  if (typeof body !== 'string' || !body.trim()) return [];
+  let json;
+  try { json = JSON.parse(body); } catch (_) { return []; }
+  const hint = hintFor(site);
+  let account;
+  let accountPath;
+  if (hint?.accountObject && !hint.accountObject.source) {
+    try {
+      validateAccountObjectRule(hint.accountObject);
+      const selected = selectAccountObject(json, username, hint.accountObject, true);
+      account = selected?.object;
+      accountPath = selected?.path;
+    } catch (_) { return []; }
+  } else {
+    const selected = findUserObject(json, username);
+    account = selected?.object;
+    accountPath = selected?.path;
+  }
+  if (!account || Array.isArray(account)) return [];
+
+  const found = [];
+  const seen = new Set([username.toLowerCase()]);
+  const add = (value, fieldPath, dates = {}) => {
+    if (typeof value !== 'string') return;
+    const handle = value.trim();
+    if (!/^[A-Za-z0-9._-]{1,50}$/.test(handle) || seen.has(handle.toLowerCase())) return;
+    seen.add(handle.toLowerCase());
+    const validDate = date => typeof date === 'string' && validIso(date) ? validIso(date) : null;
+    found.push({
+      formerHandle: handle,
+      fieldPath,
+      ...(validDate(dates.firstSeen) ? { firstSeen: validDate(dates.firstSeen) } : {}),
+      ...(validDate(dates.superseded) ? { superseded: validDate(dates.superseded) } : {}),
+      ...(validDate(dates.changedAt) ? { changedAt: validDate(dates.changedAt) } : {}),
+    });
+  };
+  const path = [...(accountPath || [])];
+  for (const [key, raw] of Object.entries(account)) {
+    if (!FORMER_HANDLE_FIELDS.has(normKey(key))) continue;
+    const fieldPath = fullFieldPath([...path, key]);
+    if (!fieldPath) continue;
+    const items = Array.isArray(raw) ? raw.slice(0, MAX_FORMER_HANDLES * 4) : [raw];
+    for (const item of items) {
+      if (typeof item === 'string') {
+        add(item, fieldPath);
+        continue;
+      }
+      if (!item || typeof item !== 'object' || Array.isArray(item)) continue;
+      const valueKey = Object.keys(item).find(candidate =>
+        ['handle', 'username', 'formerhandle', 'formerusername', 'oldhandle', 'oldusername',
+          'previoushandle', 'previoususername'].includes(normKey(candidate)));
+      if (!valueKey || typeof item[valueKey] !== 'string') continue;
+      add(item[valueKey], fieldPath, {
+        firstSeen: item.firstSeen || item.first_seen,
+        superseded: item.superseded || item.supersededAt || item.superseded_at,
+        changedAt: item.changedAt || item.changed_at || item.renamedAt || item.renamed_at,
+      });
+    }
+  }
+  return found.slice(0, MAX_FORMER_HANDLES);
 }
 
 function parseLossless(text) {
@@ -1147,6 +1215,7 @@ module.exports = {
   extractEngineProfile,
   cleanDisplayName,
   extractProfileWithProvenance,
+  extractFormerHandles,
   extractWith,
   findUserObject,
   followUpPlan,

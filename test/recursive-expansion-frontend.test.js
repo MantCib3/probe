@@ -69,6 +69,20 @@ const originalResult = {
       sourceUrl: `https://plc.directory/${plcDid}/log/audit`,
       observedAt: '2026-03-05T12:00:00.000Z',
     },
+  }, {
+    kind: 'former_username',
+    target: { handle: 'alice', sourceId: 'bluesky' },
+    payload: {
+      formerHandle: 'body-former',
+      sourceName: 'Fixture Source',
+      fieldPath: 'profile.previousUsername',
+      profileUrl: 'https://fixture.example/alice',
+    },
+    provenance: {
+      extractionMethod: 'profile_body:profile.previousUsername',
+      sourceUrl: 'https://fixture.example/api/profile/alice',
+      observedAt: '2026-03-05T12:00:00.000Z',
+    },
   }],
 };
 
@@ -446,6 +460,7 @@ test('offline UI uses only explicit, confirmed recursive seeds and preserves iso
   const candidates = await page.locator('#recursiveExpansionCandidates').innerText();
   assert.match(candidates, /@bob/);
   assert.match(candidates, /former-name\.example/);
+  assert.match(candidates, /body-former/);
   assert.match(candidates, /@captured_x/);
   assert.match(candidates, /@captured-gh/);
   assert.match(candidates, /captured twitterUsername from Bluesky/);
@@ -462,6 +477,10 @@ test('offline UI uses only explicit, confirmed recursive seeds and preserves iso
   assert.match(await formerLead.innerText(), /may now belong to someone else/);
   await formerLead.locator('button').click();
   assert.equal(fixture.requests.recursive.length, 0, 'dismissing a former-handle confirmation makes no request');
+  const bodyFormerLead = page.locator('#recursiveExpansionCandidates .recursive-seed').filter({ hasText: 'body-former' });
+  assert.match(await bodyFormerLead.innerText(), /Former handle shown by Fixture Source for @alice/);
+  await bodyFormerLead.locator('button').click();
+  assert.equal(fixture.requests.recursive.length, 0, 'dismissing a fetched-body former handle makes no request');
   await page.locator('#recursiveExpansionManual').fill('manual-confirmed');
   const manualLead = page.locator('#recursiveExpansionCandidates .recursive-seed').filter({ hasText: 'manual-confirmed' });
   assert.equal(await manualLead.locator('button').innerText(), 'Check this lead');

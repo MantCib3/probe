@@ -141,7 +141,7 @@ for (const filename of ['script.js', 'script.min.js']) {
           links: ['https://first.example/alice', 'https://second.example/alice', 'https://third.example/alice'] },
         clues: [{
           kind: 'former_username',
-          payload: { formerHandle: 'old.alice', firstSeen: '2024-01-01T00:00:00.000Z',
+          payload: { formerHandle: 'old.alice', sourceName: 'Example', firstSeen: '2024-01-01T00:00:00.000Z',
             superseded: '2024-01-02T00:00:00.000Z', firstCid: 'cid1', supersededCid: 'cid2' },
           provenance: { sourceUrl: 'https://example.com/history' }
         }]
@@ -152,7 +152,7 @@ for (const filename of ['script.js', 'script.min.js']) {
       assert.doesNotMatch(html, /Why this result|Full profile fields and audit|class="profile-provenance"|where this came from/i);
       assert.match(html, /Trust level 2/);
       assert.match(html, /Account ID: 12345/);
-      assert.ok(html.includes('Former handle: old.alice'));
+      assert.ok(html.includes('Former handle shown by Example: old.alice'));
       assert.match(html, /https:\/\/third\.example\/alice/);
       assert.equal((html.match(/<details\b/g) || []).length, 1);
       assert.doesNotMatch(html, /<(?:details)[^>]* open(?:[ =>])/);
@@ -244,21 +244,22 @@ for (const filename of ['script.js', 'script.min.js']) {
   test(`${filename}: former handles appear as concise account notes`, () => {
     const did = `did:plc:${'a'.repeat(24)}`;
     const clue = { kind: 'former_username',
-      payload: { did, formerHandle: 'former.example', firstSeen: '2024-01-01T00:00:00.000Z',
+      target: { handle: 'current.example', sourceId: 'bluesky' },
+      payload: { did, sourceName: 'Bluesky', formerHandle: 'former.example', firstSeen: '2024-01-01T00:00:00.000Z',
         superseded: '2024-01-02T00:00:00.000Z', firstCid: 'cid1', supersededCid: 'cid2' },
       provenance: { extractionMethod: 'plc_audit_log', sourceUrl: `https://plc.directory/${did}/log/audit` } };
     const render = value => vm.runInContext(`makeCard(${JSON.stringify(value)}).innerHTML`, context);
     const result = { name: 'Bluesky', category: 'social', status: 'found', clues: [clue] };
     const html = render(result);
-    assert.match(html, /Former handle: former\.example/);
+    assert.match(html, /Former handle shown by Bluesky: former\.example/);
     assert.match(html, /2024-01-01–2024-01-02/);
-    assert.doesNotMatch(html, /May now belong to someone else|Old username \(former handle\)|where this came from/);
-    assert.doesNotMatch(render({ ...result, status: 'unknown' }), /Former handle: former\.example/);
-    assert.match(render({ ...result, name: 'Other' }), /Former handle: former\.example/);
+    assert.match(html, /may now belong to someone else — lead only, not identity proof/);
+    assert.doesNotMatch(render({ ...result, status: 'unknown' }), /Former handle shown by/);
+    assert.match(render({ ...result, name: 'Other' }), /Former handle shown by Bluesky/);
     assert.doesNotMatch(render({ ...result, clues: [{ ...clue, payload: { ...clue.payload, formerHandle: '<script>' } }] }), /<script>/i);
-    const escapedCaveat = render({ ...result, clues: [{ ...clue, payload: { ...clue.payload, caveat: '<script>' } }] });
-    assert.ok(escapedCaveat.includes('&lt;script&gt;'));
-    assert.equal(escapedCaveat.includes('&amp;lt;script&amp;gt;'), false);
+    const undated = render({ ...result, clues: [{ ...clue, payload: { ...clue.payload,
+      firstSeen: undefined, superseded: undefined } }] });
+    assert.match(undated, /\(undated\)/);
   });
 
   test(`${filename}: categories use short labels without losing full accessible names`, () => {
