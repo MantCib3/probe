@@ -84,6 +84,21 @@ test('documented candidate blockers remain not wired without inventing verificat
   }
 });
 
+test('every held service has an explicit review outcome', () => {
+  const held = registry.filter(item => item.status === 'not_wired');
+  assert.equal(held.length, 31);
+  for (const item of held) {
+    assert.notEqual(item.reason, 'Documentation and terms have not been reviewed.', item.service);
+    assert.ok(item.reason.length > 50, item.service);
+    assert.equal(item.canaryState, 'untested', item.service);
+  }
+  for (const service of ['LinkedIn', 'Quora', 'Codecademy', 'Plex', 'Pandora',
+    'VSCO', 'Amazon', 'Walmart', 'DoorDash', 'Duolingo', 'Quizlet']) {
+    assert.equal(registry.find(item => item.service === service).reason,
+      'documentation/terms unverified — vendor docs inaccessible, no official mirror found');
+  }
+});
+
 test('public-profile candidates cannot be promoted from synthetic association or shared hashes', () => {
   const github = registry.find(item => item.service === 'GitHub');
   assert.match(github.fixtureState, /public association tested; registration unverified/);
@@ -93,7 +108,7 @@ test('public-profile candidates cannot be promoted from synthetic association or
   assert.match(registry.find(item => item.service === 'GitLab').reason, /requires a username/);
   assert.match(registry.find(item => item.service === 'WordPress').reason, /not WordPress registration/);
   assert.match(registry.find(item => item.service === 'Patreon').reason, /OAuth/);
-  assert.match(registry.find(item => item.service === 'Quizlet').reason, /usernames/);
+  assert.match(registry.find(item => item.service === 'Quizlet').reason, /documentation\/terms unverified/);
   assert.deepEqual(registryCoverage([{ status: 'public_association' }, { status: 'not_wired' },
     { status: 'registration_verified' }]), { registered: 3, associationEnabled: 1,
     registrationVerified: 1, notWired: 1 });
