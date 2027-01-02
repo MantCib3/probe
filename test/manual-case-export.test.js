@@ -14,6 +14,7 @@ test('case result allowlist retains manual attempts and applies the existing URL
     stripControls: value => value.replace(/[\u0000-\u001f]/g, ''),
     safeCaseUrl: value => value.startsWith('https://') ? value : '#',
     exportProfile: () => null, exportEvidence: () => null, exportProvenance: () => null,
+    captureHonestyFields: () => ({}),
   });
   vm.runInContext(source.slice(start, end), context);
   const result = context.exportResult({

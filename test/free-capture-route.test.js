@@ -46,5 +46,9 @@ test('POST /api/capture/free reaches the handler through server dispatch', async
   const rejected = await post('{"name":"No such source","username":"codinghorror"}');
   assert.equal(rejected.statusCode, 400);
   assert.equal(rejected.headers['Content-Type'], 'application/json');
-  assert.deepEqual(JSON.parse(rejected.body), { ok: false, error: 'free_capture_automatic_sources_only' });
+  assert.deepEqual(JSON.parse(rejected.body), {
+    ok: false, error: 'free_capture_automatic_sources_only',
+    captureEmptyReason: require('../lib/capture-honesty').sanitizeCaptureEmptyReason({ code: 'request_rejected' }),
+    archiveTrace: { items: [], checks: [], message: 'archive traces not checked' },
+  });
 });
