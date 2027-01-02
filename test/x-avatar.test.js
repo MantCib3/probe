@@ -7,6 +7,10 @@ const test = require('node:test');
 const vm = require('node:vm');
 const metadata = require('../profile-metadata');
 
+const util = fs.readFileSync(path.join(__dirname, '..', 'client', 'util.js'), 'utf8');
+const analystCore = fs.readFileSync(path.join(__dirname, '..', 'client', 'analyst-core.js'), 'utf8');
+const captureHonesty = fs.readFileSync(path.join(__dirname, '..', 'lib', 'capture-honesty.js'), 'utf8');
+const tracePresentation = fs.readFileSync(path.join(__dirname, '..', 'lib', 'trace-presentation.js'), 'utf8');
 const source = fs.readFileSync(path.join(__dirname, '..', 'script.js'), 'utf8');
 const start = source.indexOf('function attachProfileAvatar(');
 const end = source.indexOf('\n/* ── Card creation', start);
@@ -44,6 +48,7 @@ test('found X cards show an unavailable notice when no picture was captured', ()
   assert.ok(makeCardStart >= 0 && makeCardEnd > makeCardStart);
   assert.ok(identityStart >= 0 && identityEnd > identityStart);
   const context = vm.createContext({
+    URL,
     document: { createElement: () => ({ dataset: {}, style: {} }) },
     safeUrl: value => value, escHtml: value => String(value),
     profileView: () => null,
@@ -51,6 +56,12 @@ test('found X cards show an unavailable notice when no picture was captured', ()
     formerHandleCluesHtml: () => '',
     pinnedItems: [],
   });
+  const traceStart = analystCore.indexOf('function safeTraceUrl(');
+  const traceEnd = analystCore.indexOf('\nfunction exportResult(', traceStart);
+  assert.ok(traceStart >= 0 && traceEnd > traceStart);
+  vm.runInContext(util + '\n' + captureHonesty + '\n' + tracePresentation + '\n' +
+    analystCore.slice(analystCore.indexOf('function safeCaseUrl('), traceEnd) + '\n' +
+    source.slice(source.indexOf('function traceItemHtml('), source.indexOf('\nfunction recordTraceCheck(')), context);
   vm.runInContext(source.slice(source.indexOf('const REASON_LABEL'), source.indexOf('\nlet results')) +
     source.slice(source.indexOf('function humanizeReasons('), source.indexOf('\nfunction pushCaseEvent(')) +
     source.slice(start, end) + source.slice(identityStart, identityEnd) +

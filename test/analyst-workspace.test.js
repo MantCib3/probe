@@ -9,6 +9,8 @@ const vm = require('node:vm');
 const profileFields = fs.readFileSync(path.join(__dirname, '..', 'client', 'profile-fields.js'), 'utf8');
 const profileModel = fs.readFileSync(path.join(__dirname, '..', 'client', 'profile-model.js'), 'utf8');
 const analystCore = fs.readFileSync(path.join(__dirname, '..', 'client', 'analyst-core.js'), 'utf8');
+const captureHonesty = fs.readFileSync(path.join(__dirname, '..', 'lib', 'capture-honesty.js'), 'utf8');
+const tracePresentation = fs.readFileSync(path.join(__dirname, '..', 'lib', 'trace-presentation.js'), 'utf8');
 const script = fs.readFileSync(path.join(__dirname, '..', 'client', 'util.js'), 'utf8') + '\n' +
   profileFields + '\n' + profileModel + '\n' +
   '\n' + fs.readFileSync(path.join(__dirname, '..', 'script.js'), 'utf8');
@@ -73,6 +75,7 @@ function analystContext(extra = {}) {
       ? { profile: resultOrPin.profile, enrichment: null } : null,
     ...extra,
   });
+  vm.runInContext(captureHonesty + '\n' + tracePresentation, context);
   vm.runInContext(profileFields, context);
   vm.runInContext(between('const REASON_LABEL', '\nlet results') +
     between('function humanizeReasons(', '\nfunction pushCaseEvent('), context);
@@ -92,6 +95,7 @@ function analystContext(extra = {}) {
   const analystEnd = analystCore.indexOf('\nfunction mergeDatedRecordLists(', analystStart);
   assert.ok(analystStart >= 0 && analystEnd > analystStart);
   vm.runInContext(analystCore.slice(analystStart, analystEnd), context);
+  vm.runInContext(functionSlice('captureHonestyText'), context);
   vm.runInContext([
     'mergeDatedRecordLists', 'mergeHandlingPairs', 'prepareSlice3Import',
   ].map(functionSlice).join('\n'), context);

@@ -54,7 +54,7 @@ test('indexed results save only selected clues to their original eligible pin', 
   let stored;
   const browser = vm.createContext({ URL, JSON, pinnedItems: [pin], $: id => elements[id],
     sanitiseTraceClues: value => value, escHtml: String, pinStore: { putPin: async value => { stored = JSON.parse(JSON.stringify(value)); } },
-    renderArchiveClues() {} });
+    renderArchiveClues() {}, updateNotepad() {} });
   vm.runInContext('let pendingIndexedResults = null;', browser);
   vm.runInContext(section('function indexedPinTarget(', '\nasync function lookupSelectedIndexedTraces('), browser);
   browser.clues = clues;

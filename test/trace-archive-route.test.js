@@ -38,10 +38,9 @@ test('archive route suppresses sensitive hosts and caps guarded upstream request
       res.destroy = () => {};
       callback(res);
       const original = new URL(url.href).searchParams.get('url');
-      res.emit('data', Buffer.from(JSON.stringify([
-        ['timestamp', 'original', 'statuscode'],
-        ['20200102030405', original, '200'],
-      ])));
+      const rows = [['timestamp', 'original', 'statuscode']];
+      if (!original.endsWith('/empty')) rows.push(['20200102030405', original, '200']);
+      res.emit('data', Buffer.from(JSON.stringify(rows)));
       res.emit('end');
     });
 
@@ -58,12 +57,30 @@ test('archive route suppresses sensitive hosts and caps guarded upstream request
   assert.equal(result.body.requestCap, 1);
   assert.equal(result.body.clues[0].verdictContribution, 'none');
   assert.match(result.body.clues[0].payload.label, /session-only sensitive-host override: forum\.breastcancernow\.org/);
+  const check = result.body.archiveTrace.checks[0];
+  assert.equal(check.source, 'Wayback CDX');
+  assert.equal(check.status, 'complete');
+  assert.equal(check.queryDate, result.body.clues[0].provenance.observedAt);
+  assert.deepEqual(result.body.archiveTrace.items, [result.body.clues[0].payload.presentation]);
+  assert.equal(result.body.archiveTrace.message, `Checked Wayback CDX on ${check.queryDate}.`);
   assert.equal((await request({ ...body, overrideHost: 'forum.breastcancernow.org' }, 'fixture-4')).statusCode, 429);
   assert.equal(calls.length, 1);
+  const now = Date.now();
+  t.mock.method(Date, 'now', () => now + 2000);
+  const empty = await request({ ...body, profileUrl: 'https://forum.breastcancernow.org/empty',
+    overrideHost: 'forum.breastcancernow.org' }, 'fixture-5');
+  assert.equal(empty.statusCode, 200);
+  assert.deepEqual(empty.body.clues, []);
+  assert.deepEqual(empty.body.archiveTrace.items, []);
+  assert.equal(empty.body.archiveTrace.checks[0].source, 'Wayback CDX');
+  assert.equal(empty.body.archiveTrace.checks[0].status, 'complete');
+  assert.match(empty.body.archiveTrace.checks[0].queryDate, /^\d{4}-\d\d-\d\dT/);
+  assert.match(empty.body.archiveTrace.message, /No archived\/indexed trace found.*not proof/);
+  assert.equal(calls.length, 2);
 });
 
 test('archive route distinguishes empty and respects upstream Retry-After cooldown', async t => {
-  let clock = Date.now() + 2000;
+  let clock = Date.now() + 4000;
   t.mock.method(Date, 'now', () => clock);
   let calls = 0;
   let mode = 'empty';
