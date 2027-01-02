@@ -883,7 +883,20 @@ Blocked, never Not found. Synthetic fixtures are not live verification.
 | WordPress | Not wired | A Gravatar profile does not establish WordPress registration; no separate silent email mapping is wired. |
 | Patreon | Not wired | The available API is OAuth identity/campaign scoped; no reviewed public email-to-profile mapping is wired. |
 | Quizlet | Not wired | Existing profile routes use usernames; no documented silent email mapping is wired. |
-| Remaining 27 | Not wired | No reviewed silent email-to-profile method is wired for the respective service. |
+| Tumblr | Not wired | Its documented [follow by email](https://github.com/tumblr/docs/blob/708be10978b23e29eb4bc97109dd11f30be3e12b/api.md#L2810-L2827) requires OAuth and follows the blog, so it is not a silent lookup. |
+| Flickr | Not wired | [findByEmail](https://github.com/flickr/flickr-sdk/blob/4342fde249222c2c2f7ae7d10b783cab961266c1/src/services/rest/flickr.people.findByEmail.ts#L1-L12) describes email-to-NSID without user permissions, but the [official SDK requires an API key](https://github.com/flickr/flickr-sdk/blob/4342fde249222c2c2f7ae7d10b783cab961266c1/README.md#L1-L25). Current availability and terms remain unverified. |
+| Etsy | Not wired | [Open API v3](https://github.com/etsy/open-api/blob/main/README.md) requires an active application and API key; no credential-free email mapping was verified. |
+| Google | Not wired | The [People API](https://github.com/googleapis/google-api-go-client/blob/main/people/v1/people-api.json) searches authenticated contacts or an authorized domain directory, not an anonymous public directory. |
+| Microsoft, Microsoft Teams | Not wired | [Microsoft Graph user listing](https://github.com/microsoftgraph/microsoft-graph-docs-contrib/blob/main/api-reference/v1.0/api/user-list.md) requires authentication and directory permissions. No separate anonymous Teams mapping was verified. |
+| Dropbox | Not wired | The [account-info API](https://github.com/dropbox/dropbox-sdk-python/blob/main/dropbox/base.py) uses an account ID and `sharing.read`; no anonymous email mapping was verified. |
+| Firefox | Not wired | [Mozilla account documentation](https://github.com/mozilla/fxa/blob/main/packages/fxa-auth-server/docs/swagger/account-api.ts) requires OAuth or session authentication for profile access; account status is rate limited and is not a reviewed public profile mapping. |
+| Spotify | Not wired | The inspected [older API specification](https://github.com/spotify/web-api/blob/master/specifications/raml/api.raml) addresses user profiles by ID. Current terms and anonymous email mapping remain unverified. |
+| Remaining 18 | Not wired | LinkedIn, X, TikTok, Pinterest, Quora, OK.ru, Replit, Codecademy, Adobe, Proton Mail, Zoho, Plex, Pandora, VSCO, Amazon, Walmart, DoorDash, Duolingo: a specific documented silent email mapping and applicable terms were not verified in this limited review. This is not proof none exists. |
+
+Direct vendor sites were inaccessible during this review; the linked vendor-owned
+GitHub sources were accessible. No provider account lookup was performed and no
+additional module was enabled. The unresolved services still require individual
+primary-documentation and terms review; generic holds are not completed reviews.
 
 GitLab's offline candidate classifier has two invented positive/unused pairs,
 blocked/rate-limited, timeout, malformed, omitted-email and ambiguous-response

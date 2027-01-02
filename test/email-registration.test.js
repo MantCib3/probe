@@ -65,6 +65,25 @@ for (const service of ['GitLab', 'WordPress', 'Patreon', 'Quizlet']) {
   });
 }
 
+test('documented candidate blockers remain not wired without inventing verification', () => {
+  for (const [service, blocker] of [
+    ['Tumblr', /OAuth.*follows a blog/],
+    ['Google', /authenticated contacts.*domain directory/],
+    ['Microsoft', /authentication and directory permissions/],
+    ['Microsoft Teams', /authentication and directory permissions/],
+    ['Dropbox', /account ID.*sharing\.read/],
+    ['Firefox', /OAuth or session authentication/],
+    ['Spotify', /user ID/],
+    ['Flickr', /API key.*terms remain unverified/],
+    ['Etsy', /application and API key/],
+  ]) {
+    const module = registry.find(item => item.service === service);
+    assert.equal(module.status, 'not_wired', service);
+    assert.equal(module.canaryState, 'untested', service);
+    assert.match(module.reason, blocker, service);
+  }
+});
+
 test('public-profile candidates cannot be promoted from synthetic association or shared hashes', () => {
   const github = registry.find(item => item.service === 'GitHub');
   assert.match(github.fixtureState, /public association tested; registration unverified/);
