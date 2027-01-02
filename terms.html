@@ -24,7 +24,7 @@
     "isPartOf": { "@type": "WebSite", "name": "PROBE", "url": "https://usernameprobe.com/" }
   }
   </script>
-  <link rel="stylesheet" href="/styles.min.css?v=36">
+  <link rel="stylesheet" href="/styles.min.css?v=42">
 </head>
 <body>
   <nav class="navbar">
@@ -32,20 +32,23 @@
   </nav>
   <main class="policy-page container">
     <h1>Terms &amp; Refunds</h1>
-    <p class="policy-effective-date">Effective date: 18 December 2026</p>
+    <p class="policy-effective-date">Draft revision: 1 January 2027. Not in effect pending operator and legal approval.</p>
     <p><strong>Operator:</strong> PROBE (usernameprobe.com).</p>
 
     <h2>What PROBE provides</h2>
     <p>PROBE results are leads, not proof of identity, account ownership, or wrongdoing. Results use the statuses Found, Not found, Unknown, and Blocked. Verify information independently before acting on it.</p>
 
     <h2>Acceptable use</h2>
-    <p>As a condition of use, you agree that you are at least 18 years old. PROBE does not technically verify age or customer country. Use PROBE for lawful research only. Do not use it for harassment, stalking, doxxing, unauthorised access, bulk collection of personal data, or evading suppression or rate limits. Respect privacy, access controls, platform terms, and applicable law.</p>
+    <p>As a condition of use, you agree that you are at least 18 years old. PROBE does not technically verify age or physical location; payment processing may check billing details. Use PROBE for lawful research only. Do not use it for harassment, stalking, doxxing, unauthorised access, bulk collection of personal data, or evading suppression or rate limits. Respect privacy, access controls, platform terms, and applicable law.</p>
 
     <h2>Prepaid credits and usage</h2>
     <p>Paid actions are disabled by default unless the operator explicitly enables them. Any future production availability is an invite-only beta, not a public offer. An invite is bound to one guest when claimed. Staging tests may be run without an invite. A pack does not grant elite access, which requires a separate application, or change the verdict standard.</p>
     <p>Staging uses Stripe test mode: no real payment is made and test credits are not a production entitlement. A future production paid deployment would require live mode; paid is not being offered here as live. Checkout sessions are checked against the deployment and Stripe mode before reuse.</p>
     <p>When enabled, a USD 5 pack provides 100 credits after verified payment. A regular capture costs 1 credit, a hard capture 2 credits, and a screenshot 2 credits. The held balance including reserved credits is capped at USD 12. Checkout starts are limited to 1–5 per guest and per starting IP in a rolling 24 hours, as configured by the operator. Production beta limits are configured from 1–5 pack starts per guest and 1–200 in total; other limits may pause access sooner.</p>
     <p>Credits are tied to a billing session; save your recovery code and optionally set up recovery email. If you lose the session and both recovery methods, access may be lost. Credits have no programmed expiry.</p>
+    <h3>Country availability</h3>
+    <p>Paid packs require a billing address in Australia, New Zealand or the United States (50 states and DC). If your billing details don't match your selection, no credits are added and we attempt a refund. “Other” cannot start checkout or a charge. The selected country is stored with the purchase and compared with the billing country you enter at Stripe checkout. For US purchases the customer-entered billing state is retained for transaction records and monitoring. Selection does not guarantee eligibility or enable paid service.</p>
+    <p>Any future expansion to additional countries or a broader production offering is subject to operator checks, applicable law and consumer rules, payment and tax setup, sanctions and fraud controls, and changes to risk or supply arrangements. No expansion is promised or live merely because a country may be discussed or added to a roadmap.</p>
     <p>If a capture fails before it is recorded as delivered, reserved credits are released or refunded; if that operation fails, contact support. Captures that classify as Not found or Blocked are rejected rather than delivered. A capture recorded as delivered is charged. If the response is interrupted after delivery was recorded, it is retained for operator reconciliation rather than automatically refunded. An action rejected by a disabled gate is not delivered or charged.</p>
     <p>Checkout normally blocks a purchase above the balance cap. If payment is received but credits cannot be granted, the purchase is parked and an automatic refund is attempted; a failed refund requires operator attention. There is no automatic refund or extension just because a switch is off. Contact us about unused or partly used packs or service problems; no automated change-of-mind refund window is implemented. Refunds or disputes remove matching credits, subject to reconciliation. Nothing here limits rights that cannot be excluded under the Australian Consumer Law.</p>
     <h3>When paid controls are off</h3>
@@ -56,7 +59,7 @@
       <li><strong>Capture off:</strong> no credits can be spent on captures; eligible guests may still buy if checkout and admission permit.</li>
       <li><strong>Hard-source service off:</strong> hard captures and screenshots are unavailable; regular captures and eligible purchases may still be available.</li>
     </ul>
-    <p>Pins and captures are stored on your device only and expire after 90 days. Anyone with access to your device and browser profile may see them; you can clear them at any time.</p>
+    <p>Pins and captures are stored on your device and are removed on a page load after they reach 90 days; they can remain until a later load or manual clear. Anyone with access to your device and browser profile may see them; you can clear them at any time.</p>
     <p>Stripe may retain identity and payment records; PROBE stores pseudonymous references, consent and a credit ledger. If you provide a recovery email, we store it only to restore access to your balance.</p>
 
     <h2>Consumer guarantees and liability</h2>

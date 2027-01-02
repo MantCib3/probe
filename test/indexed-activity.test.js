@@ -133,3 +133,25 @@ test('deduplicates and caps results, rejects oversized batches and omits arbitra
   assert.doesNotMatch(JSON.stringify(result), /private|script/);
   assert.throws(() => parse(target, Array(251).fill(indexed())), /Unavailable/);
 });
+
+test('deduplicates equivalent permalinks and rejects normalized or ambiguous URLs', () => {
+  const rows = [
+    indexed({ permalink: 'https://www.instagram.com/p/ABC/' }),
+    indexed({ permalink: 'https://www.instagram.com/p/ABC' }),
+    indexed({ permalink: 'https://www.instagram.com/other/../p/DEF/' }),
+    indexed({ permalink: 'https://www.instagram.com/p/DEF/?' }),
+    indexed({ permalink: 'https://www.instagram.com:443/p/DEF/' }),
+    indexed({ permalink: 'https://www.instagram.com/p/%44EF/' }),
+    indexed({ kind: 'comment', permalink: 'https://www.instagram.com/p/ABC/?comment_id=%31' }),
+    indexed({ kind: 'comment', permalink: 'https://www.instagram.com/p/ABC/?comment_id=1' }),
+  ];
+  const result = parse(target, rows);
+  assert.equal(result.items.length, 2);
+  assert.equal(result.coverage.returned, 2);
+  assert.equal(result.coverage.denominator, 'unknown');
+  const x = { optIn: true, platform: 'x', sourceId: 'X (Twitter)', username: 'Alice',
+    profileUrl: 'https://x.com/Alice', observedAt: target.observedAt };
+  const post = indexed({ attribution: { relationship: 'author', handle: 'Alice', profileUrl: x.profileUrl },
+    permalink: 'https://x.com/Alice/status/123/' });
+  assert.equal(parse(x, [post, { ...post, permalink: 'https://x.com/alice/status/123' }]).items.length, 1);
+});

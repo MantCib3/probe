@@ -43,9 +43,9 @@ test('Codecademy remains manual and never requests or classifies a shell', async
   const fixture = { ...site, checkUrl: `http://127.0.0.1:${upstream.address().port}/{}` };
   for (const username of ['alice', 'madeup_handle_123']) {
     const result = await probeWithDeadline(fixture, username, 3000).promise;
-    assert.equal(result.status, 'unknown');
+    assert.equal(result.status, 'manual');
     assert.equal(result.statusCode, 0);
-    assert.deepEqual(result.reasonCodes, ['inconclusive_result']);
+    assert.deepEqual(result.reasonCodes, ['manual_check_required']);
     assert.equal(result.url, `https://www.codecademy.com/profiles/${username}`);
   }
   assert.equal(requests, 0);

@@ -29,6 +29,9 @@ scheduler.reserveScanSlot = () => { reservations++; return true; };
 scheduler.verifyTurnstile = async () => true;
 scheduler.acquireScanCapacity = () => ({ ready: Promise.resolve(true), cancel() {} });
 scheduler.releaseScanCapacity = () => {};
+scheduler.sourceCooldownResult = site => site.undetectable ? {
+  name: site.name, status: 'blocked', statusCode: 0, reasonCodes: ['source_cooldown'],
+} : null;
 const engine = require('../lib/probe-engine');
 engine.probeWithDeadline = site => {
   probes++;
@@ -91,6 +94,29 @@ test('source suppression skips only the selected source', async () => {
   assert.equal(results[1].status, 'not_found');
   assert.equal(results[1].sourceId, null);
   assert.equal(probes, 1);
+});
+test('source suppression takes precedence over manual-only status', async () => {
+  sites[0].undetectable = true;
+  const before = probes;
+  try {
+    const events = await scan(scoped);
+    const result = events.find(event => event.type === 'result' && event.name === sites[0].name);
+    assert.equal(result.status, 'skipped');
+    assert.deepEqual(result.reasonCodes, ['suppressed_by_request']);
+    assert.equal(result.url, null);
+    assert.equal(probes, before + 1, 'only the other automatic source is probed');
+  } finally { delete sites[0].undetectable; }
+});
+test('manual-only status takes precedence over source cooldown', async () => {
+  sites[0].undetectable = true;
+  const before = probes;
+  try {
+    const events = await scan('fixture-user');
+    const result = events.find(event => event.type === 'result' && event.name === sites[0].name);
+    assert.equal(result.status, 'manual');
+    assert.deepEqual(result.reasonCodes, ['manual_check_required']);
+    assert.equal(probes, before + 1, 'only the other automatic source is probed');
+  } finally { delete sites[0].undetectable; }
 });
 test('normal scan results carry the catalogue source ID when present', async () => {
   const results = (await scan('fixture-user')).filter(event => event.type === 'result');

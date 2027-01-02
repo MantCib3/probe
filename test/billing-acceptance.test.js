@@ -114,37 +114,22 @@ test('sandbox payment webhooks require exact synthetic collection, customer, met
   }
 });
 
-test('payment acceptance reuses durable collection and simulates unknown response without retrying a new key', async () => {
+test('payment acceptance reports existing collections without creating payments', async () => {
   for (const scenario of ['success', 'decline', 'authentication', 'unknown']) {
     const id = randomUUID();
-    const guest = { currency: 'usd', id, state: 'active', debt_micros: '0', paid_micros: '0',
-      customer_id: scenario === 'success' ? 'cus_fixture' : null,
-      payment_method_id: scenario === 'success' ? 'pm_fixture' : null, cap_micros: '0' };
-    let collection;
-    let ledger = 0;
-    let creates = 0;
-    let frozen = 0;
-    const client = { async query(sql, values) {
+    const guest = { currency: 'usd', id, state: 'action_required', debt_micros: '1000000', paid_micros: '0',
+      customer_id: 'cus_fixture', payment_method_id: 'pm_fixture' };
+    const queries = [];
+    const collection = { id, guest_id: id, amount_cents: '100', state: 'uncertain', payment_intent_id: 'pi_fixture' };
+    const client = { async query(sql) {
+      queries.push(sql);
       if (sql.includes('pg_try_advisory_lock')) return { rows: [{ locked: true }] };
-      if (sql.includes('FROM probe_billing.setups')) return { rows: scenario === 'success' ? [{ state: 'confirmed' }] : [], rowCount: scenario === 'success' ? 1 : 0 };
       if (sql.includes('FROM probe_billing.jobs')) return { rows: [{ rate: { scenario, synthetic: true } }] };
-      if (sql.includes('SELECT guest_id FROM probe_billing.collections')) return { rows: [{ guest_id: id }] };
       if (sql.includes('FROM probe_billing.guests')) return { rows: [guest] };
-      if (sql.includes('SELECT * FROM probe_billing.collections')) return { rows: collection ? [collection] : [] };
-      if (sql.includes('INSERT INTO probe_billing.collections')) collection = {
-        currency: 'usd', id, guest_id: id, amount_cents: '100', state: 'claimed', created_at: new Date() };
-      if (sql.includes('SET debt_micros=1000000')) guest.debt_micros = '1000000';
-      if (sql.includes('SET customer_id=$2')) guest.customer_id = values[1];
-      if (sql.includes('SET payment_method_id=$2')) guest.payment_method_id = values[1];
-      if (sql.includes('INSERT INTO probe_billing.ledger')) ledger++;
-      if (sql.includes('debt_micros=debt_micros-$2')) { guest.debt_micros = '0'; guest.paid_micros = '1000000'; }
-      if (sql.includes("SET state='succeeded'")) { collection.state = 'succeeded'; collection.payment_intent_id = values[1]; }
-      if (sql.includes("SET state='failed'")) { collection.state = 'failed'; collection.payment_intent_id = values[1]; }
-      if (sql.includes("SET state='uncertain'")) collection.state = 'uncertain';
-      if (sql.includes("ELSE 'action_required'")) { guest.state = 'action_required'; frozen++; }
-      if (sql.includes('FROM probe_billing.ledger')) return { rows: [{ n: ledger }] };
+      if (sql.includes('FROM probe_billing.collections')) return { rows: [collection] };
+      if (sql.includes('FROM probe_billing.ledger')) return { rows: [{ n: 0 }] };
       if (sql.includes('FROM probe_billing.payment_events')) return { rows: [{ n: 0 }] };
-      return { rows: [], rowCount: 1 };
+      return { rows: [] };
     }, release() {} };
     const pool = { connect: async () => client, query: (sql, values) => client.query(sql, values) };
     const intent = { id: 'pi_fixture', livemode: false, amount: 100, amount_received: 100,
@@ -155,73 +140,29 @@ test('payment acceptance reuses durable collection and simulates unknown respons
       intent.payment_method = null;
       intent.last_payment_error = { code: 'card_declined', payment_method: { id: 'pm_fixture' } };
     }
-    const stripe = { accounts: { retrieve: async () => ({ country: 'AU', default_currency: 'aud' }) },
-      customers: { async create(params, options) {
-        assert.equal(options.idempotencyKey, `probe-acceptance-customer-${id}`);
-        return { id: 'cus_fixture' };
-      } },
-      paymentMethods: { async attach(method, params, options) {
-        assert.equal(method, scenario === 'decline' ? 'pm_card_chargeCustomerFail' :
-          scenario === 'authentication' ? 'pm_card_authenticationRequired' : 'pm_card_visa');
-        assert.equal(params.customer, 'cus_fixture');
-        assert.match(options.idempotencyKey, /probe-acceptance-method-/);
-        return { id: 'pm_fixture', type: 'card', livemode: false, customer: 'cus_fixture' };
-      } },
-      paymentMethodConfigurations: { async list() { return { has_more: false, data: [{
-        id: 'pmc_fixture', name: 'PROBE sandbox card-only setup v1', active: true, livemode: false,
-        card: { available: true, display_preference: { value: 'on' } },
-      }] }; } },
-      paymentIntents: { async create(params, options) {
-        creates++;
-        assert.equal(params.amount, 100);
-        assert.equal(params.payment_method_configuration, 'pmc_fixture');
-        assert.equal(Object.hasOwn(params, 'payment_method_types'), false);
-        assert.equal(options.idempotencyKey, `probe-collection-${id}`);
-        return intent;
-      }, retrieve: async () => intent } };
-    const input = { guestId: id, action: 'pay', scenario, confirmation: 'stripe-test-payments-v1' };
-    const first = await runSetupAcceptance(pool, stripe, input);
-    if (scenario === 'unknown') {
-      assert.equal(first.collectionState, 'uncertain');
-      assert.equal(first.guestState, 'action_required');
-      assert.equal(ledger, 0);
-    }
-    const second = await runSetupAcceptance(pool, stripe, input);
-    assert.equal(second.collectionState, ['success', 'unknown'].includes(scenario) ? 'succeeded' : 'failed');
-    assert.equal(ledger, ['success', 'unknown'].includes(scenario) ? 1 : 0);
-    assert.equal(creates, scenario === 'unknown' ? 2 : 1);
-    if (!['success', 'unknown'].includes(scenario)) assert.ok(frozen > 0);
-    const third = await runSetupAcceptance(pool, stripe, input);
-    assert.equal(third.paymentLedgerEntries, ledger);
-    assert.equal(creates, scenario === 'unknown' ? 2 : 1);
+    const stripe = { paymentIntents: { retrieve: async () => intent } };
+    const input = { guestId: id, action: 'payment-status', scenario, confirmation: 'stripe-test-payments-v1' };
+    const result = await runSetupAcceptance(pool, stripe, input);
+    assert.equal(result.collectionState, 'uncertain');
+    assert.equal(result.stripeStatus, intent.status);
+    assert.equal(result.stripeOwnership.methodMatches, true);
+    assert.equal(result.paymentLedgerEntries, 0);
+    assert.equal(result.simulatedResponseLoss, scenario === 'unknown');
+    assert.equal(queries.some(sql => /\b(?:INSERT|UPDATE|DELETE)\b/i.test(sql)), false);
   }
 });
 
 test('sandbox payment acceptance refuses concurrent runs and arbitrary scenarios', async () => {
-  const input = { guestId: randomUUID(), action: 'pay', scenario: 'success', confirmation: 'stripe-test-payments-v1' };
+  const input = { guestId: randomUUID(), action: 'payment-status', scenario: 'success', confirmation: 'stripe-test-payments-v1' };
   const pool = { connect: async () => ({ query: async () => ({ rows: [{ locked: false }] }), release() {} }) };
   await assert.rejects(runPaymentAcceptance(pool, {}, input), /acceptance_in_progress/);
   await assert.rejects(runPaymentAcceptance(pool, {}, { ...input, scenario: 'custom' }), /invalid_acceptance_confirmation/);
 });
 
-test('rejected-request repair refuses an existing Stripe payment or incomplete lookup', async () => {
-  for (const page of [{ has_more: true, data: [] }, { has_more: false, data: [{ metadata: {} }] }]) {
-    const id = randomUUID();
-    if (page.data.length) page.data[0].metadata.probe_collection = id;
-    let writes = 0;
-    const client = { async query(sql) {
-      if (sql.includes('pg_try_advisory_lock')) return { rows: [{ locked: true }] };
-      if (sql.includes('FROM probe_billing.guests')) return { rows: [{ currency: 'usd', id, customer_id: 'cus_fixture', paid_micros: '0' }] };
-      if (sql.includes('FROM probe_billing.jobs')) return { rows: [{ rate: {
-        scenario: 'success', rejectedRequest: { type: 'StripeIdempotencyError' } } }] };
-      if (sql.includes('FROM probe_billing.collections')) return { rows: [{ state: 'uncertain', payment_intent_id: null }] };
-      if (sql.includes('UPDATE')) writes++;
-      return { rows: [] };
-    }, release() {} };
-    const pool = { connect: async () => client, query: sql => client.query(sql) };
-    await assert.rejects(runSetupAcceptance(pool, { paymentIntents: { list: async () => page } },
-      { action: 'repair-rejected', guestId: id, scenario: 'success', confirmation: 'stripe-test-payments-v1' }),
-    /payment_exists_or_lookup_incomplete/);
-    assert.equal(writes, 0);
-  }
+test('rejected-request repair is disabled before any database or Stripe access', async () => {
+  const pool = new Proxy({}, { get() { throw new Error('unexpected database access'); } });
+  const stripe = { paymentIntents: new Proxy({}, { get() { throw new Error('unexpected Stripe access'); } }) };
+  await assert.rejects(runSetupAcceptance(pool, stripe,
+    { action: 'repair-rejected', guestId: randomUUID(), scenario: 'success', confirmation: 'stripe-test-payments-v1' }),
+  { publicCode: 'postpaid_disabled', status: 503 });
 });

@@ -22,7 +22,7 @@ function fixture(kind, identity) {
   const guestId = 'guest_fixture';
   const record = {
     id: ids[kind], guest_id: guestId, state: 'ready', checkout_id: 'cs_fixture', checkout_url: url,
-    credits: 100, customer_id: 'cus_fixture', collection_id: ids.collection, terms_hash: 'terms_fixture',
+    credits: 100, selected_country: 'AU', customer_id: 'cus_fixture', collection_id: ids.collection, terms_hash: 'terms_fixture',
   };
   const metadata = kind === 'setup'
     ? { probe_setup: record.id, probe_guest: guestId, probe_terms: 'terms_fixture' }
@@ -32,7 +32,7 @@ function fixture(kind, identity) {
         probe_guest: guestId, probe_terms: record.terms_hash };
   const checkout = {
     id: 'cs_fixture', livemode: identity.expectedLivemode, mode: kind === 'setup' ? 'setup' : 'payment',
-    status: 'open', url, customer: 'cus_fixture', metadata,
+    status: 'open', url, customer: 'cus_fixture', metadata, billing_address_collection: 'required',
   };
   const calls = [];
   const store = {
@@ -47,13 +47,13 @@ function fixture(kind, identity) {
   const invoke = () => kind === 'setup'
     ? startSetup(store, stripe, guestId, { identity, termsHash: 'terms_fixture' })
     : kind === 'pack'
-      ? startPackPurchase(store, stripe, guestId, { identity })
+      ? startPackPurchase(store, stripe, guestId, { identity }, null, { country: 'AU' })
       : startRecovery(store, stripe, guestId, { identity, termsHash: 'terms_fixture' });
   return { record, checkout, calls, invoke, stripe };
 }
 
 for (const identity of modes) {
-  for (const kind of ['setup', 'pack', 'recovery']) {
+  for (const kind of ['pack', 'recovery']) {
     test(`${identity.stripeMode} ${kind} reuse retrieves and verifies the stored checkout`, async () => {
       const f = fixture(kind, identity);
       assert.equal(await f.invoke(), url);
@@ -104,3 +104,24 @@ for (const identity of modes) {
     });
   }
 }
+
+test('legacy postpaid setup cannot create or reuse checkout in any environment', async () => {
+  for (const identity of modes) {
+    for (const replacement of [false, true]) {
+      let prepared = false;
+      await assert.rejects(startSetup({ prepareSetup: async () => { prepared = true; } },
+        {}, 'guest_fixture', { identity }, replacement), { publicCode: 'postpaid_setup_unavailable', status: 503 });
+      assert.equal(prepared, false);
+    }
+  }
+});
+
+test('old pack checkout without required address collection is not reused', async () => {
+  const f = fixture('pack', modes[0]);
+  for (const value of [undefined, 'auto']) {
+    f.checkout.billing_address_collection = value;
+    await assert.rejects(f.invoke(), { publicCode: 'pack_checkout_legacy_address', status: 409 });
+  }
+  f.checkout.metadata = {};
+  await assert.rejects(f.invoke(), { publicCode: 'invalid_hosted_checkout', status: 502 });
+});
