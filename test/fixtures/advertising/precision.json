@@ -1,0 +1,38 @@
+{
+  "description": "Synthetic, hand-labelled examples; not a representative population or an independent validation set.",
+  "observations": [
+    {"domain":"alpha.example","kind":"ads.txt","source":"alpha ads","content":"exchange.example, pooled, DIRECT"},
+    {"domain":"beta.example","kind":"ads.txt","source":"beta ads","content":""},
+    {"domain":"gamma.example","kind":"ads.txt","source":"gamma ads","content":"exchange.example, pooled, RESELLER\nbroken record"},
+    {"domain":"delta.example","kind":"ads.txt","source":"delta ads","content":"not,a,valid,record,extra"},
+    {"domain":"epsilon.example","kind":"ads.txt","source":"epsilon ads","content":"exchange.example, pooled, RESELLER"},
+    {"domain":"alpha.example","kind":"trackers","source":"alpha page","content":"<script>gtag('config','G-SHARED1')</script>"},
+    {"domain":"beta.example","kind":"trackers","source":"beta page","content":"<script>gtag('config','G-SHARED1')</script>"},
+    {"domain":"gamma.example","kind":"trackers","source":"gamma page","content":"<script>gtag('config','G-SHARED1')</script>"},
+    {"domain":"delta.example","kind":"trackers","source":"delta page","content":"<html></html>"},
+    {"domain":"epsilon.example","kind":"trackers","source":"epsilon page","content":"<html></html>"},
+    {"domain":"exchange.example","kind":"sellers.json","source":"exchange sellers","content":"{\"sellers\":[{\"seller_id\":\"pooled\",\"seller_type\":\"INTERMEDIARY\",\"name\":\"Shared exchange\"}]}"}
+  ],
+  "strongSignals": [
+    {"domains":["alpha.example","beta.example"],"type":"corporate-registry","source":"synthetic registry"},
+    {"domains":["alpha.example","beta.example"],"type":"audited-acquisition","source":"synthetic audited filing"}
+  ],
+  "baselineStub": [
+    {"type":"dns","domains":["alpha.example","epsilon.example"]},
+    {"type":"whois","domains":["gamma.example","delta.example"]},
+    {"type":"certificate","domains":["alpha.example","gamma.example"]},
+    {"type":"content","domains":["beta.example","gamma.example"]}
+  ],
+  "truth": [
+    {"domains":["alpha.example","beta.example"],"sameOwner":true},
+    {"domains":["alpha.example","gamma.example"],"sameOwner":false},
+    {"domains":["alpha.example","delta.example"],"sameOwner":false},
+    {"domains":["alpha.example","epsilon.example"],"sameOwner":false},
+    {"domains":["beta.example","gamma.example"],"sameOwner":false},
+    {"domains":["beta.example","delta.example"],"sameOwner":false},
+    {"domains":["beta.example","epsilon.example"],"sameOwner":false},
+    {"domains":["gamma.example","delta.example"],"sameOwner":true},
+    {"domains":["gamma.example","epsilon.example"],"sameOwner":false},
+    {"domains":["delta.example","epsilon.example"],"sameOwner":false}
+  ]
+}
