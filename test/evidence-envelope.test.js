@@ -11,6 +11,35 @@ const {
 const context = { catalogueHash: 'a'.repeat(64), sourceId: 'fixture-source' };
 const checkedAt = '2026-10-02T00:00:00.000Z';
 const source = { name: 'Example', category: 'social', positiveMsg: 'Profile owner' };
+
+test('legacy v2 hash verifies unchanged with additive bridge fields and detects tampering', () => {
+  const { presentResult } = require('../lib/evidence-grade');
+  const inputs = { status: 'not_found', confidence: 0.98, reasonCodes: ['http_404'],
+    method: 'http', statusCode: 404, bodyHash: null, sourceId: 'fixture-source',
+    handle: null, classifierVersion: '1.0.0', catalogueHash: 'a'.repeat(64) };
+  const legacyHash = 'a21d95d8e8a03634aac0f5e653f070f9f79c524c16518e36c7247ecf0dc08f03';
+  assert.equal(evidenceHashFor(inputs), legacyHash);
+  const result = normalizeResult({ name: 'Example', status: inputs.status, confidence: inputs.confidence,
+    reasonCodes: inputs.reasonCodes, evidence: { method: inputs.method, statusCode: inputs.statusCode, bodyHash: null } }, context);
+  const bridged = presentResult(result);
+  assert.equal(bridged.provenance.evidenceHash, legacyHash);
+  assert.equal(evidenceHashFor({ ...inputs, ...bridged.provenance.decision }), legacyHash);
+  assert.notEqual(evidenceHashFor({ ...inputs, confidence: 0.9 }), legacyHash);
+  assert.notEqual(evidenceHashFor({ ...inputs, reasonCodes: ['http_410'] }), legacyHash);
+});
+
+test('bridge preserves verdicts and ordering for numeric ranking branches', () => {
+  const { presentResult } = require('../lib/evidence-grade');
+  const results = [[0.9, 'site_positive_message'], [0.72, 'site_redirect_found'], [0.68, 'site_status_code_200']]
+    .map(([confidence, reason]) => normalizeResult({ status: 'found', confidence, reasonCodes: [reason],
+      evidence: { method: 'http', statusCode: 200 } }, context));
+  const before = results.map(({ status, confidence, reasonCodes, evidence }) => ({ status, confidence, reasonCodes, evidence }));
+  const bridged = results.map(presentResult);
+  assert.deepEqual(bridged.map(({ status, confidence, reasonCodes, evidence }) =>
+    ({ status, confidence, reasonCodes, evidence })), before);
+  assert.deepEqual(bridged.slice().sort((a, b) => b.confidence - a.confidence).map(r => r.reasonCodes[0]),
+    results.slice().sort((a, b) => b.confidence - a.confidence).map(r => r.reasonCodes[0]));
+});
 function assertNumericConfidenceIsLabeled(value, path = '$') {
   if (Array.isArray(value)) {
     value.forEach((item, index) => assertNumericConfidenceIsLabeled(item, `${path}[${index}]`));

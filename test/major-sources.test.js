@@ -127,7 +127,7 @@ test('StackOverflow: several exact names list candidates and truncated lists abs
   }
 });
 
-test('StackOverflow: evidence grades describe display-name results without numeric confidence', () => {
+test('StackOverflow: evidence grades accompany labeled v2 confidence', () => {
   for (const [result, bucket, reason] of [
     [check(reply([user('alice', 1)])), 'weak', /display name.*not unique/],
     [check(reply([])), 'weak', /no exact display-name match/],
@@ -136,7 +136,9 @@ test('StackOverflow: evidence grades describe display-name results without numer
     const presented = presentResult(result);
     assert.equal(presented.evidenceStrengthBucket, bucket);
     assert.match(presented.evidenceStrengthReason, reason);
-    assert.equal(Object.hasOwn(presented, 'confidence'), false);
+    assert.equal(presented.confidence, result.confidence);
+    assert.equal(presented.confidenceKind, 'uncalibrated_evidence_strength_bucket');
+    assert.equal(presented.calibrationState, 'uncalibrated');
     assert.equal(presented.status, result.status);
   }
 });

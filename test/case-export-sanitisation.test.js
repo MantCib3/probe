@@ -57,6 +57,9 @@ function makeContext(extra = {}) {
     ...extra,
   });
   vm.runInContext(profileFields, context);
+  vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'client', 'evidence-grade.js'), 'utf8'), context);
+  vm.runInContext(functionSlice('stripControls') + functionSlice('exportEvidenceBridge') +
+    functionSlice('exportCalibration'), context);
   vm.runInContext(between('const REASON_LABEL', '\nlet results') +
     between('function humanizeReasons(', '\nfunction pushCaseEvent('), context);
   return context;
@@ -461,8 +464,9 @@ test('case bundle builder and parser use the exact v1 shape and preserve closed 
   assert.equal(parsed.pins[0].evidence.schemaVersion, 1);
   assert.equal(parsed.pins[0].evidence.classifierVersion, '1.0.0');
   assert.equal(parsed.pins[0].evidence.statusCode, 200);
-  assert.equal('confidence' in parsed.pins[0], false);
-  assert.equal('confidenceKind' in parsed.pins[0], false);
+  assert.equal(parsed.pins[0].confidenceKind, 'uncalibrated_evidence_strength_bucket');
+  assert.equal(parsed.pins[0].calibrationState, 'uncalibrated');
+  assert.ok(parsed.pins[0].evidenceStrengthReason);
   assert.equal(parsed.pins[1].status, 'not_found');
   assert.deepEqual(Array.from(parsed.pins[1].reasonCodes), ['fixture_not_found']);
   assert.equal(parsed.pins[1].evidence.checkedAt, '2026-12-25T08:05:00.000Z');
@@ -605,7 +609,9 @@ test('v1 and v2 evidence fixtures round-trip without rehashing pins', () => {
   assert.equal(parsed.evidenceSchemaVersion, 1);
   const labeledProvenance = { ...provenance,
     decision: { status: provenance.decision.status, confidence: provenance.decision.confidence,
-      confidenceKind: 'uncalibrated_evidence_strength_bucket', reasonCodes: provenance.decision.reasonCodes } };
+      confidenceKind: 'uncalibrated_evidence_strength_bucket',
+      evidenceStrengthBucket: 'weak', evidenceStrengthReason: 'The deciding signal has no specific description',
+      calibrationState: 'uncalibrated', reasonCodes: provenance.decision.reasonCodes } };
   assert.equal(JSON.stringify(parsed.pins[0].provenance), JSON.stringify(labeledProvenance));
   context.pinnedItems = parsed.pins;
   const exported = context.buildCaseBundle();
@@ -632,6 +638,8 @@ test('v1 and v2 evidence fixtures round-trip without rehashing pins', () => {
       status: withSourceUrl.pins[0].provenance.decision.status,
       confidence: withSourceUrl.pins[0].provenance.decision.confidence,
       confidenceKind: 'uncalibrated_evidence_strength_bucket',
+      evidenceStrengthBucket: 'weak', evidenceStrengthReason: 'The deciding signal has no specific description',
+      calibrationState: 'uncalibrated',
       reasonCodes: withSourceUrl.pins[0].provenance.decision.reasonCodes,
     } };
   assert.equal(JSON.stringify(parsedUrl.pins[0].provenance),

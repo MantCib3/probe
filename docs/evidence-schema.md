@@ -24,7 +24,9 @@ reason rewrites. It does not interpret clues or change a verdict.
 | `provenance.source.url` | First valid http(s) URL from context (`sourceUrl`/`profileUrl`/`url`), result (`url`/`profileUrl`), else prior provenance, credentials stripped, else `null`; always `null` for suppressed results |
 | `provenance.source.host` | Hostname of `provenance.source.url`, else context/result/prior host, else `null` |
 | `confidenceKind` | `uncalibrated_evidence_strength_bucket` beside every numeric result confidence |
-| `provenance.decision` | Snapshot of `status`, status-only `confidence`, its `confidenceKind`, and copied `reasonCodes` array |
+| `evidenceStrengthBucket` / `evidenceStrengthReason` | Reason-code grade (`strong`, `moderate`, `weak`, `none`) and plain explanation, beside numeric confidence |
+| `calibrationState` | `uncalibrated`, or `measured` when a gated nightly-control snapshot applies |
+| `provenance.decision` | Snapshot of `status`, status-only `confidence`, its label, grade, calibration state and copied `reasonCodes` array |
 
 Numeric `confidence` values are uncalibrated fixed evidence-strength buckets,
 not measured probabilities. `confidenceKind` appears at the same object level
@@ -50,15 +52,37 @@ replay; ordinary normalization uses the exported current version.
 
 ## Response-time grade and calibration
 
-Result events, pins and exports omit the top-level `confidence`. They carry
+Result events, pins and raw JSON exports retain the top-level `confidence`
+and its label for v2 compatibility. They carry
 `evidenceStrengthBucket` (`strong`, `moderate`, `weak` or `none`),
 `evidenceStrengthReason` and, only for a measured Found or Not found, a
 `calibration` object with `value`, `intervalLow`, `intervalHigh`, `correct`,
 `n`, `scope`, `windowStart`, `windowEnd`, `expiresAt`, `classifierVersion`,
-`basis` and `sentence`. These sit at result level, outside `evidence` and
-`provenance`, and are not hash inputs. The frozen
-`provenance.decision.confidence` is still transmitted and exported unchanged
-(cards do not display it) until a schema decision replaces it.
+`basis` and `sentence`. The grade, reason and state also accompany numeric
+`provenance.decision.confidence`; the calibration object remains at result
+level. A different legacy decision is never marked measured using the outer
+result's calibration. These additive fields are outside the v2 hash inputs.
+Cards and human-readable exports display grade and reason, not the numeric
+bucket. Legacy local pins without a recorded grade use the same reason-code
+mapping, never the number, with a conservative fallback if it is unavailable.
+For a different historical decision, only its recorded source and signal are
+used; when source-specific evidence is missing, its grade is explicitly marked
+unavailable rather than borrowing a later observation's signal.
+Later v3 is planned to remove the numeric field with versioned hashes and
+dual-read support for v2, not in this bridge.
+
+The existing first-reason-code mapping in `client/evidence-grade.js` is shared by
+scan, lab, recursive, intel and paid result boundaries:
+
+| Branch | Grade | Examples |
+|---|---|---|
+| Explicit account identity or missing-account response | strong | `engine_json_identity_match`, `http_404`, `site_error_message` |
+| Redirect, generic body or title evidence | moderate | `site_redirect_found`, `body_guard_username_match`, `body_not_found_pattern` |
+| Status-only or non-unique display-name evidence | weak | `site_status_code_200`, `site_expected_status`, `stackexchange_exact_display_name` |
+| Undecided / blocked / manual | none | `stackexchange_multiple_exact_matches`, blocked, skipped |
+
+The Threads profile-marker exception is strong; unknown decided reason codes
+fall back to weak. The numeric value does not select the grade.
 
 Calibration is read from `lib/calibration-snapshot.json` (schema version 1,
 aggregate counts only). `lib/calibration.js` tries `source_reason`, then
