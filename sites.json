@@ -1216,9 +1216,7 @@
     "urlMain": "https://en.wikipedia.org",
     "category": "misc",
     "checkMethod": "message",
-    "apiUrl": "https://en.wikipedia.org/w/api.php?action=query&list=users&ususers={}&format=json&formatversion=2",
-    "errorMsg": "\"missing\":true",
-    "skipBodyCheck": true,
+    "apiUrl": "https://en.wikipedia.org/w/api.php?action=query&list=users&ususers={}&usprop=centralids%7Cregistration%7Ceditcount&format=json&formatversion=2",
     "cors": true
   },
   {
@@ -5133,8 +5131,7 @@
     "urlMain": "https://meta.wikimedia.org",
     "category": "content",
     "checkMethod": "message",
-    "errorMsg": "There is no global account for",
-    "expectedStatus": 200
+    "apiUrl": "https://meta.wikimedia.org/w/api.php?action=query&meta=globaluserinfo&guiuser={}&guiprop=editcount&format=json&formatversion=2"
   },
   {
     "name": "Metacritic",

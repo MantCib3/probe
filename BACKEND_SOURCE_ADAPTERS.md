@@ -97,6 +97,24 @@ serialised into results. Without the variable, the source behaves exactly as
 its unkeyed definition. GitHub uses `GITHUB_TOKEN`; Last.fm uses
 `LASTFM_API_KEY` with `user.getInfo`.
 
+## Wikimedia account scope
+
+Wikipedia uses the read-only `list=users` API for an English Wikipedia local
+account. Meta-Wiki uses `meta=globaluserinfo` for a Wikimedia global account.
+Both require the exact normalized name and a positive numeric account ID;
+neither result establishes that a user page exists. Their scope-specific
+missing results reflect what the API exposes, not proof that no account ever
+existed: CentralAuth deliberately reports suppressed accounts as missing.
+Errors, warnings and ambiguous or incomplete responses abstain.
+Both URLs request `formatversion=2`, which preserves boolean `missing: true`.
+The legacy formatversion-1 empty-string representation is not accepted as
+decisive absence.
+
+Response shapes are based on MediaWiki's
+[ApiQueryUsers](https://github.com/wikimedia/mediawiki/blob/master/includes/Api/ApiQueryUsers.php)
+and CentralAuth's
+[ApiQueryGlobalUserInfo](https://github.com/wikimedia/mediawiki-extensions-CentralAuth/blob/master/includes/Api/ApiQueryGlobalUserInfo.php).
+
 ## Platform terms before automation
 
 Before making a source automatic, check its terms of use, API terms and

@@ -14,6 +14,8 @@ const DECIDED = {
     stackexchange_exact_display_name: ['weak', 'One API user matches the display name; display names are not unique handles'],
     bluesky_exact_handle_match: ['strong', "Bluesky's public profile API returned this exact handle"],
     instagram_profile_identity_match: ['strong', "Instagram's public profile response contained an identity marker matching the requested handle"],
+    wikipedia_local_account_match: ['strong', 'The API returned the matching English Wikipedia local account; this does not establish a user page'],
+    wikimedia_global_account_match: ['strong', 'The API returned the matching Wikimedia global account; this does not establish a user page'],
     engine_json_identity_match: ['strong', "The site's data feed returned an account matching the username"],
     adapter_json_positive: ['strong', "The site's data feed showed the account exists"],
     engine_exact_member_link: ['strong', 'The page linked to this exact member profile'],
@@ -30,6 +32,8 @@ const DECIDED = {
   },
   not_found: {
     stackexchange_no_exact_display_name: ['weak', 'The complete API result contained no exact display-name match'],
+    wikipedia_local_account_missing: ['strong', 'The API reported no English Wikipedia local account'],
+    wikimedia_global_account_missing: ['strong', 'The API reported no Wikimedia global account'],
     http_404: ['strong', 'The site returned profile not found (HTTP 404)'],
     http_410: ['strong', 'The site returned profile gone (HTTP 410)'],
     site_specific_not_found_status: ['strong', 'The site returned its known not-found status'],
