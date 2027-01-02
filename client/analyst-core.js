@@ -3046,7 +3046,8 @@ function exportResult(result) {
   if (archiveClues.length) out.archiveClues = archiveClues;
   const traceClues = typeof sanitiseTraceClues === 'function' ? sanitiseTraceClues(result.traceClues, out.url) : [];
   if (traceClues.length) out.traceClues = traceClues;
-  const formerUsernameClues = sanitiseFormerUsernameClues(result.clues, result);
+  const formerUsernameClues = typeof sanitiseFormerUsernameClues === 'function'
+    ? sanitiseFormerUsernameClues(result.clues, result) : [];
   if (formerUsernameClues.length) out.clues = formerUsernameClues;
   if (typeof result.indexedHandle === 'string' && /^[A-Za-z0-9._-]{1,50}$/.test(result.indexedHandle)) out.indexedHandle = result.indexedHandle;
   out.profile = exportProfile(result.profile);
