@@ -149,7 +149,8 @@ test('status pills and filters account for every result without calling unknown 
     'statUnknown', 'statManual', 'statAuthRequired', 'statOther'];
   const elements = Object.fromEntries([...ids, 'statChecked', 'statTotal', 'statAutomatic'].map(id => [id, { textContent: '' }]));
   const context = vm.createContext({ ...elements, results: statuses.map(status => ({ status })),
-    activeStatusFilter: null, foundOnly: false, scanPlannedTotal: 0, progressBarFill: { style: {} } });
+    activeStatusFilter: null, foundOnly: false, scanPlannedTotal: 0, progressBarFill: { style: {} },
+    document: { getElementById: () => null } });
   vm.runInContext(between(script, 'function isManualLane(', '\nfunction statusEvidenceStrength('), context);
   vm.runInContext(between(script, 'function statusBucket(', '\n/* ── Main scan'), context);
   context.updateStats(statuses.length, 20);

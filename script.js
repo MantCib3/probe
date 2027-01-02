@@ -761,6 +761,7 @@ const REASON_LABEL = {
   stackexchange_quota_exceeded: 'Stack Exchange API quota or rate limit reached',
   stackexchange_api_error: 'Stack Exchange API did not give a usable answer',
   stackexchange_response_invalid: 'Stack Exchange API reply was incomplete or invalid',
+  instagram_profile_identity_unconfirmed: 'Instagram did not confirm that this page belongs to the requested username.',
   invalid_source_request: 'Source request configuration could not be used',
   site_expected_status: 'Expected status matched; no missing or blocked pattern was reported',
   site_status_code_200: 'HTTP 200 matched; no missing or blocked pattern was reported',
@@ -1391,6 +1392,8 @@ const STATUS_BUCKET_NOTE = 'Numeric confidence values are uncalibrated evidence-
 function signalDescription(result) {
   const reason = typeof result.evidenceStrengthReason === 'string' ? result.evidenceStrengthReason : '';
   const codes = Array.isArray(result.reasonCodes) ? result.reasonCodes : [];
+  if (result.status === 'unknown' && codes.includes('instagram_profile_identity_unconfirmed'))
+    return REASON_LABEL.instagram_profile_identity_unconfirmed;
   const weakFound = result.status === 'found' && result.evidenceStrengthBucket !== 'strong' && codes.some(code =>
     ['site_expected_status', 'site_status_code_200', 'skip_body_check_enabled', 'adapter_head_expected_status',
       'site_error_message_absent', 'site_not_found_marker_absent'].includes(code));
@@ -1431,6 +1434,14 @@ function manualSummary(items, planned = null) {
     + (c.deadline ? ` · not attempted (deadline) ${c.deadline}` : '')
     + (c.robotsUnverified ? ` · not attempted (robots unverified) ${c.robotsUnverified}` : '')
     + (c.notAttempted ? ` · not attempted (other) ${c.notAttempted}` : '');
+}
+
+function compactManualSummary(items, planned = null) {
+  const c = manualCounts(items);
+  return `Manual attempted ${c.attempted}/${planned ?? c.total} · ${c.found} found · ${c.blocked} blocked · ${c.unknown} unknown · ${c.prohibited} prohibited`
+    + (c.deadline ? ` · ${c.deadline} deadline` : '')
+    + (c.robotsUnverified ? ` · ${c.robotsUnverified} robots unverified` : '')
+    + (c.notAttempted ? ` · ${c.notAttempted} not attempted (other)` : '');
 }
 
 function automaticSummary(items, planned = null) {
@@ -2025,6 +2036,7 @@ function historicalOriginNotice(origins) {
 }
 
 function historicalPinState(pin) {
+  if (pin.pinOrigin === 'user_added') return 'User-added URL; not scan-verified by PROBE.';
   if (pin.status === 'manual') return 'Pinned manual source: not checked by PROBE.';
   return pin.status ? `Pinned profile status at check: ${pin.status}; checked at ${pin.evidence?.checkedAt || pin.provenance?.observedAt || 'unknown'}.` : '';
 }
@@ -2153,9 +2165,56 @@ async function lookupIndexedTraces() {
 }
 
 let indexedSearchConfigured = null;
+let pendingIndexedResults = null;
+
+function directProfilePin(value) {
+  if (typeof value !== 'string' || value.length > 2048 || /[\u0000-\u0020\u007f\\#]/.test(value)) return null;
+  const raw = /^https:\/\/([^/?#]+)([^?#]*)(\?[^#]*)?$/i.exec(value);
+  if (!raw || raw[2].includes('%')) return null;
+  try {
+    const url = new URL(value);
+    if (url.username || url.password || url.port || raw[1].toLowerCase() !== url.hostname ||
+        (raw[2] || '/') !== url.pathname) return null;
+    let sourceId, username, canonical;
+    const host = url.hostname;
+    let match;
+    if (host === 'news.ycombinator.com' && /^\/user$/.test(url.pathname) &&
+        /^\?id=[A-Za-z0-9._-]{1,50}$/.test(raw[3] || '')) {
+      sourceId = 'Hacker News'; username = url.searchParams.get('id'); canonical = value;
+    } else if (!raw[3] && (match = /^\/users\/([1-9]\d*)(?:\/[A-Za-z0-9_-]+)?\/?$/.exec(url.pathname)) && host === 'stackoverflow.com') {
+      sourceId = 'StackOverflow'; username = match[1]; canonical = value;
+    } else if ((match = /^\/([A-Za-z0-9._-]{1,50})\/?$/.exec(url.pathname))) {
+      username = match[1];
+      if (['x.com', 'www.x.com'].includes(host) && /^[A-Za-z0-9_]{1,15}$/.test(username)) {
+        sourceId = 'X (Twitter)'; canonical = `https://x.com/${username}`;
+      } else if (['instagram.com', 'www.instagram.com'].includes(host) && /^[A-Za-z0-9._]{1,30}$/.test(username)) {
+        sourceId = 'Instagram'; canonical = `https://www.instagram.com/${username}`;
+      } else if (!raw[3] && host === 'github.com') {
+        sourceId = 'GitHub'; canonical = `https://github.com/${username}`;
+      }
+    } else if (!raw[3] && (match = /^\/user\/([A-Za-z0-9._-]{1,50})\/?$/.exec(url.pathname)) &&
+        ['www.reddit.com', 'reddit.com'].includes(host)) {
+      sourceId = 'Reddit'; username = match[1]; canonical = `https://www.reddit.com/user/${username}`;
+    } else if (!raw[3] && (match = /^\/u\/([A-Za-z0-9._-]{1,50})\/?$/.exec(url.pathname))) {
+      const discourse = {
+        'meta.discourse.org': 'Discourse',
+        'discourse.stashapp.cc': 'discourse.stashapp.cc forum',
+        'discourse.mcneel.com': 'discourse.mcneel.com forum',
+        'discourse.nixos.org': 'discourse.nixos.org forum',
+        'discourse.threejs.org': 'discourse.threejs.org forum',
+        'discourse.ubuntu.com': 'discourse.ubuntu.com forum',
+        'discourse.llvm.org': 'discourse.llvm.org forum',
+        'discourse.shapr3d.com': 'discourse.shapr3d.com forum',
+      };
+      sourceId = discourse[host]; username = match[1]; canonical = `https://${host}/u/${username}`;
+    }
+    return sourceId ? { name: sourceId, sourceId, username, url: canonical, status: 'manual', pinOrigin: 'user_added',
+      category: 'manual', profile: null, evidence: null, provenance: null } : null;
+  } catch (_) { return null; }
+}
 
 function indexedPinTarget(pin) {
-  if (!pin || pin.status !== 'found' || ['excluded', 'rejected'].includes(pin.analystDisposition) ||
+  if (!pin || !(pin.status === 'found' || (pin.status === 'manual' && pin.pinOrigin === 'user_added')) || ['excluded', 'rejected'].includes(pin.analystDisposition) ||
       typeof pin.username !== 'string') return null;
   const sourceId = pin.sourceId || pin.name;
   const spec = sourceId === 'X (Twitter)' ? { site: 'x.com', host: 'x.com', re: /^[A-Za-z0-9_]{1,15}$/ }
@@ -2166,7 +2225,7 @@ function indexedPinTarget(pin) {
     if (url.protocol !== 'https:' || ![spec.host, `www.${spec.host}`].includes(url.hostname) || url.username || url.password || url.port ||
         /[?#]/.test(pin.url) || ![`/${pin.username}`.toLowerCase(), `/${pin.username}/`.toLowerCase()].includes(url.pathname.toLowerCase())) return null;
     url.hostname = sourceId === 'Instagram' ? 'www.instagram.com' : 'x.com';
-    return { target: pin.username, sourceId, profileUrl: url.href, site: spec.site, pinStatus: 'found' };
+    return { target: pin.username, sourceId, profileUrl: url.href, site: spec.site, pinStatus: pin.status };
   } catch (_) { return null; }
 }
 
@@ -2179,6 +2238,43 @@ function renderSelectedIndexedPins() {
   if (previous && [...select.options].some(option => option.value === previous)) select.value = previous;
 }
 
+function renderPendingIndexedResults() {
+  const list = $('npSelectedIndexedResults');
+  if (!list) return;
+  const pending = pendingIndexedResults;
+  if (!pending || !pinnedItems.includes(pending.pin) ||
+      JSON.stringify(indexedPinTarget(pending.pin)) !== JSON.stringify(pending.target)) {
+    pendingIndexedResults = null;
+    list.innerHTML = '';
+    return;
+  }
+  list.innerHTML = pending.clues.length ? `<p>Select index-only clues to save with ${escHtml(pending.pin.name)}. Selection does not verify authorship.</p>
+    ${pending.clues.map((clue, index) => `<label><input type="checkbox" data-indexed-clue="${index}" checked> ${escHtml(clue.payload.excerpt || clue.payload.url)} · ${escHtml(clue.payload.url)}</label>`).join('')}
+    <button type="button" id="npSaveIndexedClues">Save selected indexed clues</button>` : '';
+  $('npSaveIndexedClues')?.addEventListener('click', saveSelectedIndexedClues);
+}
+
+async function saveSelectedIndexedClues() {
+  const pending = pendingIndexedResults;
+  const status = $('npSelectedIndexedStatus');
+  const list = $('npSelectedIndexedResults');
+  if (!pending || !status || !list || !pinnedItems.includes(pending.pin) ||
+      JSON.stringify(indexedPinTarget(pending.pin)) !== JSON.stringify(pending.target)) {
+    renderPendingIndexedResults();
+    return;
+  }
+  const chosen = [...list.querySelectorAll('[data-indexed-clue]:checked')]
+    .map(input => pending.clues[Number(input.dataset.indexedClue)]).filter(Boolean);
+  if (!chosen.length) { status.textContent = 'Select at least one indexed clue to save.'; return; }
+  pending.pin.traceClues = sanitiseTraceClues((pending.pin.traceClues || []).concat(chosen));
+  pending.pin.indexedHandle = pending.target.target;
+  await pinStore.putPin(pending.pin);
+  pendingIndexedResults = null;
+  status.textContent = `Saved ${chosen.length} selected index-only clues; these do not prove authorship.`;
+  renderPendingIndexedResults();
+  renderArchiveClues();
+}
+
 async function lookupSelectedIndexedTraces() {
   const button = $('npSelectedIndexedLookup');
   const status = $('npSelectedIndexedStatus');
@@ -2186,10 +2282,12 @@ async function lookupSelectedIndexedTraces() {
   if (!button || !status || button.disabled) return;
   const target = indexedPinTarget(pin);
   if (!target) {
-    status.textContent = 'Select a Found X or Instagram pin with its exact matching profile and username.';
+    status.textContent = 'Select a saved X or Instagram profile with its exact matching username.';
     return;
   }
   button.disabled = true;
+  pendingIndexedResults = null;
+  renderPendingIndexedResults();
   status.textContent = 'Complete the security check for one permitted indexed search API request.';
   let search = null;
   try {
@@ -2204,14 +2302,12 @@ async function lookupSelectedIndexedTraces() {
     search = data.search;
     if (!response.ok || !data.ok) throw new Error(data.error || 'Indexed lookup unavailable.');
     if (data.site !== target.site || !Array.isArray(data.clues)) throw new Error('Indexed lookup unavailable.');
-    if (!pinnedItems.includes(pin) || JSON.stringify(indexedPinTarget(pin)) !== JSON.stringify(target)) return;
-    pin.traceClues = typeof sanitiseTraceClues === 'function'
-      ? sanitiseTraceClues((pin.traceClues || []).concat(data.clues)) : [];
-    pin.indexedHandle = target.target;
-    await pinStore.putPin(pin);
+    if (!pinnedItems.includes(pin) || $('npSelectedIndexedPin')?.value !== pin.localId ||
+        JSON.stringify(indexedPinTarget(pin)) !== JSON.stringify(target)) return;
+    pendingIndexedResults = { pin, target, clues: sanitiseTraceClues(data.clues) };
     const counts = search ? ` ${search.engine || 'Search'} requests: attempted ${search.attempted}, completed ${search.completed}, failed ${search.failed}.` : '';
-    status.textContent = `${data.clues.length} index-only clues returned; incomplete, activity denominator unknown.${counts} These are not first-party activity or proof of authorship.`;
-    renderArchiveClues();
+    status.textContent = `${pendingIndexedResults.clues.length} index-only clues returned; incomplete, activity denominator unknown.${counts} Select clues to save. These are not first-party activity or proof of authorship.`;
+    renderPendingIndexedResults();
   } catch (error) {
     const counts = search ? ` Requests: attempted ${search.attempted}, completed ${search.completed}, failed ${search.failed}.` : '';
     status.textContent = `${error.message || 'Indexed lookup unavailable.'}${counts} Unavailable does not mean no activity.`;
@@ -2255,7 +2351,8 @@ async function resolvePivotLinks() {
 }
 
 function isPinnedDiscourseProfile(pin) {
-  if (!pin || pin.status !== 'found' || typeof pin.username !== 'string') return false;
+  if (!pin || !(pin.status === 'found' || (pin.status === 'manual' && pin.pinOrigin === 'user_added')) ||
+      ['excluded', 'rejected'].includes(pin.analystDisposition) || typeof pin.username !== 'string') return false;
   const url = httpsUrl(pin.url);
   if (!url) return false;
   try {
@@ -2277,8 +2374,9 @@ function isPinnedDiscourseProfile(pin) {
         parsed.pathname === `/${encodeURIComponent(pin.username)}`;
     }
     if (/discourse/i.test(pin.name || '')) {
-      return typeof (pin.sourceId || pin.name) === 'string' &&
-        parsed.pathname === `/u/${encodeURIComponent(pin.username)}`;
+      const target = typeof directProfilePin === 'function' ? directProfilePin(pin.url) : null;
+      return target && target.sourceId === (pin.sourceId || pin.name) &&
+        target.username === pin.username && parsed.pathname === `/u/${encodeURIComponent(pin.username)}`;
     }
     return (pin.sourceId || pin.name) === 'Reddit' && parsed.origin === 'https://www.reddit.com' &&
       parsed.pathname === `/user/${encodeURIComponent(pin.username)}`;
@@ -2666,7 +2764,7 @@ function hasAnalystStateEntries() {
 }
 
 function pinEvidenceActionsHtml(pin, index) {
-  if (pin.status !== 'found') return '';
+  if (!(pin.status === 'found' || (pin.status === 'manual' && pin.pinOrigin === 'user_added'))) return '';
   const validHandle = /^[A-Za-z0-9._-]{1,50}$/.test(pin.username || '');
   const excluded = ['excluded', 'rejected'].includes(pin.analystDisposition);
   const archiveAvailable = !excluded && $('npArchiveSection')?.hidden === false && pin.url && safeCaseUrl(pin.url) !== '#' && validHandle;
@@ -2691,7 +2789,8 @@ function pinEvidenceActionsHtml(pin, index) {
 }
 
 function openPinEvidenceAction(pin, action) {
-  if (!pin || pin.status !== 'found' || ['excluded', 'rejected'].includes(pin.analystDisposition) || !pinnedItems.includes(pin)) return;
+  if (!pin || !(pin.status === 'found' || (pin.status === 'manual' && pin.pinOrigin === 'user_added')) ||
+      ['excluded', 'rejected'].includes(pin.analystDisposition) || !pinnedItems.includes(pin)) return;
   const available = {
     activity: $('npAuthoredActivity')?.hidden === false && isPinnedDiscourseProfile(pin),
     archive: $('npArchiveSection')?.hidden === false && pin.url && safeCaseUrl(pin.url) !== '#' && /^[A-Za-z0-9._-]{1,50}$/.test(pin.username || ''),
@@ -2796,6 +2895,7 @@ function updateNotepad() {
         ${linkHtml}
         <button class="np-unpin" data-unpin-idx="${i}" title="Remove">✕</button>
       </div>
+      ${p.pinOrigin === 'user_added' ? '<div class="np-analyst-note">User-added URL; not scan-verified. This does not establish that the account exists or belongs to anyone.</div>' : ''}
       ${profile ? profileBlockHtml(profile, p.profileProvenance || {}, enrichment, Object.prototype.hasOwnProperty.call(p, 'enrichment')) : ''}
       ${pinEvidenceActionsHtml(p, i)}
       ${typeof p.confidence === 'number' || p.evidenceStrengthBucket ? `<div class="np-pin-meta"><strong>Status evidence:</strong> ${escHtml(statusEvidenceStrength(p))}. ${escHtml(STATUS_EVIDENCE_NOTE)}</div>` : ''}
@@ -5233,8 +5333,9 @@ function initSidePanel() {
     try { new URL(t); } catch (_) { return false; }
     if (pinnedItems.some(p => p.url === t)) return false;
     const label = t.replace(/^https?:\/\//, '').replace(/\/$/, '').substring(0, 55);
-    const pin = { name: label, url: t, status: 'found', category: source || 'manual',
-      sourceId: null, profile: null, evidence: null, provenance: null };
+    const pin = (typeof directProfilePin === 'function' && directProfilePin(t)) ||
+      { name: label, url: t, status: 'manual', pinOrigin: 'user_added', category: source || 'manual',
+        sourceId: null, profile: null, evidence: null, provenance: null };
     if (typeof ensurePinId === 'function') ensurePinId(pin);
     else if (!pin.localId) pin.localId = `pin-${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
     pinnedItems.push(pin);
@@ -5566,6 +5667,8 @@ function attachProfileAvatar(card, picture) {
   img.addEventListener('error', () => {
     img.remove();
     block.classList.remove('has-avatar');
+    const notice = card.querySelector('.x-avatar-notice');
+    if (notice) notice.hidden = false;
   }, { once: true });
   img.src = picture;
   block.prepend(img);
@@ -5690,7 +5793,7 @@ function makeCard(r, animDelay = 0) {
     : '';
   const formerHandlesHtml = formerHandles ? `<div class="profile-facts">${formerHandles}</div>` : '';
   const manualDetails = isManualLane(r) ? `<div class="card-evidence-line">
-    Attempted: ${r.attempted === true ? 'yes' : r.attempted === false ? 'no' : 'unknown'} ·
+    Manual source · Attempted: ${r.attempted === true ? 'yes' : r.attempted === false ? 'no' : 'unknown'} ·
     Attempted at: ${escHtml(r.attemptedAt || 'n/a')} ·
     HTTP status: ${Number.isInteger(r.statusCode) && r.statusCode > 0 ? r.statusCode : 'n/a'} ·
     Final URL: ${r.finalUrl ? escHtml(r.finalUrl) : 'n/a'} ·
@@ -5725,6 +5828,8 @@ function makeCard(r, animDelay = 0) {
     </div>
     ${displayNameHtml}
     ${profileHtml}
+    ${r.name === 'X (Twitter)' && r.status === 'found'
+      ? `<div class="card-evidence-line x-avatar-notice"${profile?.picture ? ' hidden' : ''}>X avatar unavailable.</div>` : ''}
     ${capturedMetadataHtml}
     ${formerHandlesHtml}
     ${evidenceLine}
@@ -5917,7 +6022,7 @@ function statusFilterMatch(cardStatus, lane = 'automatic') {
     return activeStatusFilter === 'manual' ? lane === 'manual'
       : lane !== 'manual' && statusBucket(cardStatus) === activeStatusFilter;
   }
-  return !foundOnly || lane === 'manual' || cardStatus === 'found';
+  return !foundOnly || cardStatus === 'found';
 }
 
 function applyFilters() {
@@ -5926,7 +6031,8 @@ function applyFilters() {
     if (card.classList.contains('name-card')) return; // name cards always visible
     const catMatch = activeFilter === 'all' || card.dataset.category === activeFilter;
     const stMatch  = statusFilterMatch(card.dataset.status, card.dataset.lane);
-    card.classList.toggle('hidden', !(catMatch && stMatch));
+    card.hidden = !(catMatch && stMatch);
+    card.classList.toggle('hidden', card.hidden);
   });
 }
 
@@ -5948,24 +6054,22 @@ function updateStats(done, total) {
   statAutomatic.textContent = results.length - counts.manual;
   statAuthRequired.textContent = counts.auth_required;
   statOther.textContent    = counts.other;
-  if (statAutomatic.parentElement) {
-    let detail = statAutomatic.parentElement.querySelector('.automatic-count-detail');
-    if (!detail) {
-      detail = document.createElement('span');
-      detail.className = 'stat-label automatic-count-detail';
-      statAutomatic.parentElement.appendChild(detail);
+  for (const [element, count] of [[statError, counts.error], [statSkipped, counts.skipped],
+    [statAuthRequired, counts.auth_required], [statOther, counts.other]]) {
+    const pill = element.parentElement;
+    if (pill) {
+      pill.hidden = count === 0;
+      if (pill.hidden && activeStatusFilter === pill.dataset.statusFilter) {
+        activeStatusFilter = null;
+        pill.classList.remove('active');
+        applyFilters();
+      }
     }
-    detail.textContent = automaticSummary(results,
-      plannedManualTotal !== null && scanPlannedTotal ? Math.max(0, scanPlannedTotal - plannedManualTotal) : null);
   }
-  if (statManual.parentElement) {
-    let detail = statManual.parentElement.querySelector('.manual-count-detail');
-    if (!detail) {
-      detail = document.createElement('span');
-      detail.className = 'stat-label manual-count-detail';
-      statManual.parentElement.appendChild(detail);
-    }
-    detail.textContent = manualSummary(results, plannedManualTotal);
+  const manualCountSummary = document.getElementById('manualCountSummary');
+  if (manualCountSummary) {
+    manualCountSummary.hidden = counts.manual === 0 && !plannedManualTotal;
+    manualCountSummary.textContent = compactManualSummary(results, plannedManualTotal);
   }
   if (done !== undefined && total !== undefined) {
     progressBarFill.style.width = total ? `${(done / total) * 100}%` : '0%';
@@ -6800,6 +6904,8 @@ function initEvents() {
   // Found-only toggle
   foundOnlyToggle.addEventListener('change', () => {
     foundOnly = foundOnlyToggle.checked;
+    activeStatusFilter = null;
+    document.querySelectorAll('.stat-pill.active').forEach(p => p.classList.remove('active'));
     applyFilters();
   });
 
@@ -7081,6 +7187,10 @@ document.addEventListener('DOMContentLoaded', () => {
   $('npArchiveLookup')?.addEventListener('click', lookupArchiveClues);
   $('npIndexedLookup')?.addEventListener('click', lookupIndexedTraces);
   $('npSelectedIndexedLookup')?.addEventListener('click', lookupSelectedIndexedTraces);
+  $('npSelectedIndexedPin')?.addEventListener('change', () => {
+    pendingIndexedResults = null;
+    renderPendingIndexedResults();
+  });
   $('npArchivePin')?.addEventListener('change', () => {
     const pin = pinnedItems.find(item => item.localId === $('npArchivePin').value);
     if ($('npArchiveHandle')) $('npArchiveHandle').value = pin?.username || '';

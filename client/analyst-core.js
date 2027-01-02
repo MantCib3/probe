@@ -1010,7 +1010,7 @@ function computeContentClues(pins) {
     'was', 'not', 'all', 'can', 'has', 'have', 'its', 'it', 'in', 'on', 'of', 'to', 'a', 'an',
     'i', 'me', 'my', 'we', 'our', 'is', 'at', 'by', 'or', 'be', 'do', 'if', 'so', 'no', 'up']);
   const unsafeText = /[\u0000-\u001f\u007f-\u009f\u200e\u200f\u202a-\u202e\u2066-\u2069]/u;
-  const defaultPicture = /(default|placeholder|blank|no[-_]?avatar|avatar[-_]?default|profile[-_]?default|missing|silhouette|gravatar\.com\/avatar\/0{32})/i;
+  const defaultPicture = /(default|placeholder|blank|no[-_]?avatar|avatar[-_]?default|profile[-_]?default|missing|silhouette|letter[_-]?avatar|gravatar\.com\/avatar\/0{32})/i;
   const eligible = [];
   for (const [index, pin] of (Array.isArray(pins) ? pins : []).entries()) {
     if (!pin || pin.status !== 'found' || pin.analystDisposition === 'excluded'
@@ -1074,13 +1074,23 @@ function computeContentClues(pins) {
   };
   const pictureInfo = entry => {
     const reference = contentPictureReference(entry.profile.picture);
-    return reference ? { reference, detail: reference.slice(0, 200), isDefault: defaultPicture.test(reference) } : null;
+    if (!reference) return null;
+    let url;
+    try { url = new URL(httpsUrl(entry.profile.picture)); }
+    catch (_) { return null; }
+    const isFallback = /fallback/i.test(`${url.pathname}?${url.search}`);
+    return {
+      reference,
+      detail: reference.slice(0, 200),
+      isDefault: defaultPicture.test(reference),
+      isFallback,
+    };
   };
   const hashed = considered.filter(entry => {
     const avatar = entry.pin.avatarHash;
-    const reference = contentPictureReference(entry.profile.picture);
-    return reference && avatar && (!avatar.status || avatar.status === 'ok')
-      && /^[0-9a-f]{16}$/.test(avatar.hash) && avatar.pictureReference === reference;
+    const picture = pictureInfo(entry);
+    return picture && !picture.isFallback && !picture.isDefault && avatar && (!avatar.status || avatar.status === 'ok')
+      && /^[0-9a-f]{16}$/.test(avatar.hash) && avatar.pictureReference === picture.reference;
   });
   const visited = new Set();
   for (const first of hashed) {
@@ -1121,7 +1131,7 @@ function computeContentClues(pins) {
   const pictures = new Map();
   for (const entry of considered) {
     const picture = pictureInfo(entry);
-    if (!picture) continue;
+    if (!picture || picture.isFallback) continue;
     if (!pictures.has(picture.reference)) pictures.set(picture.reference, { picture, entries: [] });
     pictures.get(picture.reference).entries.push(entry);
   }
@@ -2860,7 +2870,7 @@ function exportCalibration(value, status, now = Date.now()) {
 function exportResult(result) {
   if (!result || typeof result !== 'object' || Array.isArray(result)) return null;
   const out = {};
-  for (const key of ['name', 'category', 'sourceId', 'status', 'statusCode',
+  for (const key of ['name', 'category', 'sourceId', 'status', 'statusCode', 'pinOrigin',
     'evidenceStrengthBucket', 'evidenceStrengthReason', 'reasonCodes', 'username', 'detectionMethod', 'localId', 'captureId',
     'lane', 'outcome', 'attempted', 'attemptedAt', 'reason', 'sourceNeedsFix', 'marker', 'identityMarker', 'evidenceSignal']) {
     if (!Object.prototype.hasOwnProperty.call(result, key)) continue;

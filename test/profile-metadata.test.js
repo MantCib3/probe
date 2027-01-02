@@ -258,6 +258,22 @@ test('pictures must be https, non-default and not rejected', t => {
   assert.equal(pic('data:image/png;base64,AAAA'), null);
 });
 
+test('broken, unsafe or default avatar markup drops only the picture', t => {
+  withHints(t, { Example: { fields: { name: [{ schema: 'open_graph' }], picture: [{ schema: 'open_graph' }] } } });
+  for (const tag of [
+    '<meta property="og:image" content="https://cdn.example.com/alice.jpg',
+    '<meta property="og:image" content>',
+    '<meta property="og:image" content="https://[broken/alice.jpg">',
+    '<meta property="og:image" content="javascript:alert(1)">',
+    '<meta property="og:image" content="https://cdn.example.com/default-avatar.png">',
+    '<img src="https://cdn.example.com/alice.jpg" <img src=',
+  ]) {
+    const page = `<meta property="og:title" content="Alice Smith">${tag}`;
+    assert.deepEqual(metadata.extractProfile(SITE, 'alice', page, 'text/html', SITE.url),
+      { name: 'Alice Smith' }, tag);
+  }
+});
+
 test('rejected control values, numeric and username bios are dropped', t => {
   withHints(t, { Example: { fields: { bio: [{ schema: 'meta' }] }, rejectValues: { bio: ['Join Example today'] } } });
   const bio = text => metadata.extractProfile(SITE, 'alice', ogPage(`<meta name="description" content="${text}">`), 'text/html', SITE.url);
@@ -299,6 +315,74 @@ test('follow-up pages fill gaps but never override or speak for other users', t 
   assert.equal(metadata.mergeFollowUp(SITE, 'alice', null, loginWall, 'text/html', SITE.url), null);
   const generic = ogPage('<meta property="og:image" content="https://example.com/img/generic.jpg">');
   assert.equal(metadata.mergeFollowUp(SITE, 'alice', null, generic, 'text/html', SITE.url), null);
+});
+
+test('Roblox follow-up metadata is bound to the exact requested profile identity', t => {
+  const hints = JSON.parse(require('node:fs').readFileSync(require.resolve('../metadata-hints.json'), 'utf8'));
+  withHints(t, hints.sites);
+  const site = { name: 'Roblox', category: 'gaming', url: 'https://www.roblox.com/user.aspx?username={}' };
+  const page = id => `<meta property="og:title" content="Alice Wonder's Profile">
+    <meta property="og:image" content="https://tr.rbxcdn.com/avatar.jpg">
+    <meta property="og:description" content="on Roblox and explore together! Player bio">
+    <meta property="og:url" content="https://www.roblox.com/users/${id}/profile">`;
+  assert.deepEqual(metadata.mergeFollowUp(site, 'alice', null, page('123'), 'text/html',
+    'https://www.roblox.com/user.aspx?username=alice'), {
+    picture: 'https://tr.rbxcdn.com/avatar.jpg',
+    bio: 'Player bio',
+    accountId: '123',
+  });
+  assert.equal(metadata.mergeFollowUp(site, 'alice', null, page('123'), 'text/html',
+    'https://www.roblox.com/user.aspx?username=bob'), null);
+  assert.equal(metadata.mergeFollowUp(site, 'alice', null, page('123'), 'text/html',
+    'https://www.roblox.com/users/123/profile'), null, 'canonical URL alone does not bind the handle');
+  assert.deepEqual(metadata.mergeFollowUp(site, 'alice', null, page('123'), 'text/html',
+    'https://www.roblox.com/users/123/profile', 'https://www.roblox.com/user.aspx?username=alice'), {
+    picture: 'https://tr.rbxcdn.com/avatar.jpg',
+    bio: 'Player bio',
+    accountId: '123',
+  });
+  assert.equal(metadata.mergeFollowUp(site, 'alice', null, page('123'), 'text/html',
+    'https://www.roblox.com/users/456/profile', 'https://www.roblox.com/user.aspx?username=alice'), null);
+  assert.equal(metadata.mergeFollowUp(site, 'alice', null, page('123'), 'text/html',
+    'https://www.roblox.com/users/123/profile', 'https://www.roblox.com/user.aspx?username=bob'), null);
+  assert.equal(metadata.mergeFollowUp(site, 'alice', null, page('not-an-id'), 'text/html',
+    'https://www.roblox.com/user.aspx?username=alice'), null);
+});
+
+test('follow-up byte limits count UTF-8 bytes and head-only capture stops across chunks', async t => {
+  const https = require('node:https');
+  const { fetchFollowUpPage } = require('../lib/probe-engine');
+  const originalRequest = https.request;
+  t.after(() => { https.request = originalRequest; });
+
+  const run = async (plan, chunks) => {
+    https.request = (_options, onResponse) => {
+      const request = new (require('node:events').EventEmitter)();
+      request.end = () => {
+        const response = new (require('node:events').EventEmitter)();
+        response.statusCode = 200;
+        response.headers = { 'content-type': 'text/html' };
+        response.destroy = () => response.emit('close');
+        onResponse(response);
+        for (const chunk of chunks) {
+          if (response.destroyed) break;
+          response.emit('data', Buffer.from(chunk));
+        }
+        if (!response.destroyed) response.emit('close');
+      };
+      request.destroy = () => {};
+      return request;
+    };
+    return fetchFollowUpPage({ engineId: null }, { url: 'https://example.com/profile', ...plan }, null);
+  };
+
+  const capped = await run({ maxBytes: 4, headOnly: false }, ['ééé']);
+  assert.equal(capped.body, 'éé');
+  const head = await run({ maxBytes: 100, headOnly: true }, [
+    '<html><head><title>Alice</title></he',
+    'ad><body>must not be captured</body></html>',
+  ]);
+  assert.equal(head.body, '<html><head><title>Alice</title></head>');
 });
 
 async function serve(t, handler) {

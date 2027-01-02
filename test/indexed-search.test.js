@@ -33,9 +33,10 @@ function harness({ rows, suppress = () => false, response, now = () => 1000 } = 
   return { search, calls };
 }
 
-test('only exact X and Instagram Found profiles are valid targets', () => {
+test('only exact X and Instagram Found or user-added profiles are valid targets', () => {
   assert.ok(target(xParams));
   assert.ok(target(igParams));
+  assert.ok(target({ ...xParams, pinStatus: 'manual' }));
   for (const change of [{ pinStatus: 'unknown' }, { sourceId: 'Instagram' },
     { profileUrl: 'https://x.com/Alice2' }, { profileUrl: 'https://x.com/Alice?x=1' },
     { profileUrl: 'https://x.com.evil.example/Alice' }, { profileUrl: 'http://x.com/Alice' },
@@ -400,6 +401,6 @@ test('UI requires a matching Found pin, one request, and retains only local pin 
   pin.url = xParams.profileUrl;
   await vm.runInContext('lookupSelectedIndexedTraces()', context);
   assert.equal(calls, 1);
-  assert.equal(stored, 1);
+  assert.equal(stored, 0);
   assert.match(elements.npSelectedIndexedStatus.textContent, /not first-party/);
 });

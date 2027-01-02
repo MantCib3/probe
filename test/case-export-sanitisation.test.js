@@ -483,6 +483,8 @@ test('case bundle builder and parser use the exact v1 shape and preserve closed 
   assert.equal(parsed.notes, 'Screenshots are omitted from case bundles.');
 
   vm.runInContext(`pinnedItems[0].url = 'https://example.test/alice';
+    pinnedItems[0].status = 'manual';
+    pinnedItems[0].pinOrigin = 'user_added';
     pinnedItems[0].archiveClues = [{
       schemaVersion: 1, id: '${'a'.repeat(64)}', kind: 'archived_snapshot', epistemicState: 'observed',
       verdictContribution: 'none', target: { handle: 'alice', sourceId: 'fixture' },
@@ -547,6 +549,8 @@ test('case bundle builder and parser use the exact v1 shape and preserve closed 
   context.sanitiseTraceClues = originalTraceSanitiser;
   context.sanitiseAuthoredActivity = originalActivitySanitiser;
   const traceRoundTrip = vm.runInContext(`parseCaseBundle(${JSON.stringify(JSON.stringify(traces))})`, context);
+  assert.equal(traceRoundTrip.pins[0].status, 'manual');
+  assert.equal(traceRoundTrip.pins[0].pinOrigin, 'user_added');
   assert.equal(traceRoundTrip.pins[0].archiveClues[0].verdictContribution, 'none');
   assert.equal(traceRoundTrip.pins[0].traceClues[0].payload.url, 'https://x.com/alice/status/123');
   traces.pins[0].traceClues[0].payload.url = 'javascript:alert(1)';
