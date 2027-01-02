@@ -106,6 +106,9 @@ neither result establishes that a user page exists. Their scope-specific
 missing results reflect what the API exposes, not proof that no account ever
 existed: CentralAuth deliberately reports suppressed accounts as missing.
 Errors, warnings and ambiguous or incomplete responses abstain.
+Both URLs request `formatversion=2`, which preserves boolean `missing: true`.
+The legacy formatversion-1 empty-string representation is not accepted as
+decisive absence.
 
 Response shapes are based on MediaWiki's
 [ApiQueryUsers](https://github.com/wikimedia/mediawiki/blob/master/includes/Api/ApiQueryUsers.php)

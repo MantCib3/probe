@@ -59,6 +59,7 @@ test('both Wikimedia APIs abstain on errors, ambiguity and incomplete responses'
       wrap({ name: 'Alice smith', invalid: true }),
       wrap({ name: 'Alice smith', [idKey]: 0 }),
       wrap({ name: 'Alice smith', [idKey]: '7' }),
+      wrap({ name: 'Alice smith', missing: '' }),
       wrap({ name: 'Alice smith' }),
       wrap({ ...row, missing: true }),
       wrap({ ...row, invalid: true }),
@@ -88,6 +89,7 @@ test('Wikimedia request and metadata plans use public read-only API endpoints', 
       assert.equal(parsed.protocol, 'https:');
       assert.equal(parsed.pathname, '/w/api.php');
       assert.equal(parsed.searchParams.get('action'), 'query');
+      assert.equal(parsed.searchParams.get('formatversion'), '2');
       assert.equal(parsed.username, '');
       assert.equal(parsed.password, '');
       assert.ok(![...parsed.searchParams.keys()].some(key => /token|password|create|edit/i.test(key)));
