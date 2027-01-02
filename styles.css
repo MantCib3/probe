@@ -972,6 +972,15 @@ button.stat-item.stat-pill.active .dot { color: #fff !important; }
 
 .result-card.hidden { display: none; }
 
+.capture-honesty {
+  font-size: 0.75rem;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.capture-honesty h4 { margin: 0.5rem 0 0; }
+.capture-honesty p { margin: 0.35rem 0; }
+
 .card-top {
   display: grid;
   grid-template-columns: minmax(0, 1fr);

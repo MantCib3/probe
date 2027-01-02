@@ -221,13 +221,16 @@ for (const filename of ['script.js', 'script.min.js']) {
     assert.match(download.statusConfidenceNote, /Evidence concerns this source's status only/);
     assert.match(download.statusConfidenceNote, /uncalibrated evidence-strength buckets, not probabilities/);
     assert.deepEqual(download.results.map(({ status, confidence, confidenceKind, reasonCodes, evidence }) =>
-      ({ status, confidence, confidenceKind, reasonCodes, evidence })), fixtures.map(({ status, reasonCodes, evidence }) =>
-      ({ status, confidence: undefined, confidenceKind: undefined, reasonCodes, evidence })));
+      ({ status, confidence, confidenceKind, reasonCodes, evidence })), fixtures.map(({ status, confidence, reasonCodes, evidence }) =>
+      ({ status, confidence, confidenceKind: 'uncalibrated_evidence_strength_bucket', reasonCodes, evidence })));
     function assertNumericConfidenceIsLabeled(value, path = '$') {
       if (Array.isArray(value)) value.forEach((item, index) => assertNumericConfidenceIsLabeled(item, `${path}[${index}]`));
       else if (value && typeof value === 'object') {
         if (typeof value.confidence === 'number') {
           assert.equal(value.confidenceKind, 'uncalibrated_evidence_strength_bucket', `${path}.confidenceKind`);
+          assert.ok(['strong', 'moderate', 'weak', 'none'].includes(value.evidenceStrengthBucket), path);
+          assert.ok(value.evidenceStrengthReason, path);
+          assert.equal(value.calibrationState, 'uncalibrated', path);
         }
         for (const [key, item] of Object.entries(value)) assertNumericConfidenceIsLabeled(item, `${path}.${key}`);
       }

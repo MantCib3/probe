@@ -11,7 +11,10 @@ const { load } = require('../lib/html-query');
 const profileFields = fs.readFileSync(path.join(__dirname, '..', 'client', 'profile-fields.js'), 'utf8');
 const profileModel = fs.readFileSync(path.join(__dirname, '..', 'client', 'profile-model.js'), 'utf8');
 const analystCore = fs.readFileSync(path.join(__dirname, '..', 'client', 'analyst-core.js'), 'utf8');
-const script = fs.readFileSync(path.join(__dirname, '..', 'client', 'util.js'), 'utf8') + '\n' +
+const util = fs.readFileSync(path.join(__dirname, '..', 'client', 'util.js'), 'utf8');
+const captureHonesty = fs.readFileSync(path.join(__dirname, '..', 'lib', 'capture-honesty.js'), 'utf8');
+const tracePresentation = fs.readFileSync(path.join(__dirname, '..', 'lib', 'trace-presentation.js'), 'utf8');
+const script = util + '\n' +
   profileFields + '\n' + profileModel + '\n' +
   '\n' + fs.readFileSync(path.join(__dirname, '..', 'script.js'), 'utf8');
 
@@ -56,9 +59,20 @@ function makeContext(extra = {}) {
     scanPlannedTotal: 0, plannedManualTotal: null,
     ...extra,
   });
+  vm.runInContext(util + '\n' + captureHonesty + '\n' + tracePresentation, context);
   vm.runInContext(profileFields, context);
+  vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'client', 'evidence-grade.js'), 'utf8'), context);
+  vm.runInContext(functionSlice('stripControls') + functionSlice('exportEvidenceBridge') +
+    functionSlice('exportCalibration'), context);
   vm.runInContext(between('const REASON_LABEL', '\nlet results') +
     between('function humanizeReasons(', '\nfunction pushCaseEvent('), context);
+  const traceStart = analystCore.indexOf('function safeTraceUrl(');
+  const traceEnd = analystCore.indexOf('\nfunction exportResult(', traceStart);
+  assert.ok(traceStart >= 0 && traceEnd > traceStart);
+  vm.runInContext(functionSlice('safeCaseUrl') + '\n' +
+    analystCore.slice(traceStart, traceEnd) + '\n' +
+    functionSlice('traceItemHtml') + '\n' +
+    functionSlice('captureHonestyHtml') + '\n' + functionSlice('captureHonestyText'), context);
   return context;
 }
 
@@ -461,8 +475,9 @@ test('case bundle builder and parser use the exact v1 shape and preserve closed 
   assert.equal(parsed.pins[0].evidence.schemaVersion, 1);
   assert.equal(parsed.pins[0].evidence.classifierVersion, '1.0.0');
   assert.equal(parsed.pins[0].evidence.statusCode, 200);
-  assert.equal('confidence' in parsed.pins[0], false);
-  assert.equal('confidenceKind' in parsed.pins[0], false);
+  assert.equal(parsed.pins[0].confidenceKind, 'uncalibrated_evidence_strength_bucket');
+  assert.equal(parsed.pins[0].calibrationState, 'uncalibrated');
+  assert.ok(parsed.pins[0].evidenceStrengthReason);
   assert.equal(parsed.pins[1].status, 'not_found');
   assert.deepEqual(Array.from(parsed.pins[1].reasonCodes), ['fixture_not_found']);
   assert.equal(parsed.pins[1].evidence.checkedAt, '2026-12-25T08:05:00.000Z');
@@ -534,6 +549,8 @@ test('case bundle builder and parser use the exact v1 shape and preserve closed 
     coverage: { returned: 1 },
     items: [{ clue: { provenance: null }, provenance: null }],
   });
+  const originalCaptureHonestyFields = context.captureHonestyFields;
+  context.captureHonestyFields = () => ({});
   const missingProvenance = context.exportResult({
     archiveClues: [{}], traceClues: [{}], authoredActivity: {},
   });
@@ -545,6 +562,7 @@ test('case bundle builder and parser use the exact v1 shape and preserve closed 
   const malformedBundle = vm.runInContext('buildCaseBundle()', context);
   assert.doesNotMatch(malformedBundle.notes, /single-origin returned items/,
     'unknown provenance is not treated as a shared origin');
+  context.captureHonestyFields = originalCaptureHonestyFields;
   context.sanitiseArchiveClues = originalArchiveSanitiser;
   context.sanitiseTraceClues = originalTraceSanitiser;
   context.sanitiseAuthoredActivity = originalActivitySanitiser;
@@ -605,7 +623,9 @@ test('v1 and v2 evidence fixtures round-trip without rehashing pins', () => {
   assert.equal(parsed.evidenceSchemaVersion, 1);
   const labeledProvenance = { ...provenance,
     decision: { status: provenance.decision.status, confidence: provenance.decision.confidence,
-      confidenceKind: 'uncalibrated_evidence_strength_bucket', reasonCodes: provenance.decision.reasonCodes } };
+      confidenceKind: 'uncalibrated_evidence_strength_bucket',
+      evidenceStrengthBucket: 'weak', evidenceStrengthReason: 'The deciding signal has no specific description',
+      calibrationState: 'uncalibrated', reasonCodes: provenance.decision.reasonCodes } };
   assert.equal(JSON.stringify(parsed.pins[0].provenance), JSON.stringify(labeledProvenance));
   context.pinnedItems = parsed.pins;
   const exported = context.buildCaseBundle();
@@ -632,6 +652,8 @@ test('v1 and v2 evidence fixtures round-trip without rehashing pins', () => {
       status: withSourceUrl.pins[0].provenance.decision.status,
       confidence: withSourceUrl.pins[0].provenance.decision.confidence,
       confidenceKind: 'uncalibrated_evidence_strength_bucket',
+      evidenceStrengthBucket: 'weak', evidenceStrengthReason: 'The deciding signal has no specific description',
+      calibrationState: 'uncalibrated',
       reasonCodes: withSourceUrl.pins[0].provenance.decision.reasonCodes,
     } };
   assert.equal(JSON.stringify(parsedUrl.pins[0].provenance),

@@ -260,7 +260,7 @@ test('HTML includes the opt-in comparison and cache-busted script', () => {
   assert.match(html, /Similar text or pictures are observations, not identity claims/);
   assert.doesNotMatch(html, /<details id="npContentClues">/);
   assert.match(html, /id="npCompareAvatarsStatus" aria-live="polite"/);
-  assert.match(html, /script\.min\.js\?v=93/);
+  assert.match(html, /script\.min\.js\?v=95/);
 });
 
 test('notepad scrolls and the picture comparison control remains inside the panel and wired', () => {

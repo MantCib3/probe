@@ -410,8 +410,10 @@ test('captured Keybase claims stay separate from the unchanged verdict without a
   }) });
   const response = await fixture.request({ body: '{"site":"Keybase","username":"alice","captureRichClues":true}' });
   assert.equal(response.status, 200);
-  const { clues, ...verdict } = response.payload.result;
+  const { clues, captureEmptyReason, archiveTrace, ...verdict } = response.payload.result;
   assert.deepEqual(verdict, result);
+  assert.equal(captureEmptyReason.code, 'not_attempted');
+  assert.deepEqual(archiveTrace, { items: [], checks: [], message: 'archive traces not checked' });
   assert.equal(clues[0].provenance.extractionMethod, 'keybase_proofs_summary');
   assert.equal(clues[0].payload.assertion, 'self_asserted');
 });

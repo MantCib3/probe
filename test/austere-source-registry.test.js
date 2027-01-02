@@ -123,9 +123,12 @@ test('dummy catalog IDs propagate through scan provenance and gate capture by re
       body: JSON.stringify({ sourceId, username: 'alice' }),
     });
     assert.equal(rejected.status, 400, `unregistered source ID ${sourceId} must be refused`);
-    assert.deepEqual(await rejected.json(), {
-      ok: false, error: 'free_capture_automatic_sources_only',
-    });
+    const body = await rejected.json();
+    assert.equal(body.ok, false);
+    assert.equal(body.error, 'free_capture_automatic_sources_only');
+    assert.equal(body.captureEmptyReason.code, 'request_rejected');
+    assert.match(body.captureEmptyReason.message, /rejected before fetching/);
+    assert.equal(body.archiveTrace.message, 'archive traces not checked');
   }
   assert.deepEqual(fixture.requests, requestsBeforeUnknownIds,
     'rejected IDs must not trigger an outbound request');

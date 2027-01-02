@@ -6,7 +6,7 @@ const { FIELD_REGISTRY } = require('./lib/enrichment');
 
 const root = __dirname;
 const ASSETS = [
-  { inputs: ['node_modules/libphonenumber-js/bundle/libphonenumber-max.js', 'client/util.js', 'client/profile-fields.js', 'client/profile-model.js', 'client/analyst-core.js', 'client/recursive-expansion.js', 'client/recursive-expansion-ui.js', 'script.js'], output: 'script.min.js', type: 'js' },
+  { inputs: ['node_modules/libphonenumber-js/bundle/libphonenumber-max.js', 'client/util.js', 'client/profile-fields.js', 'client/profile-model.js', 'client/evidence-grade.js', 'lib/capture-honesty.js', 'lib/trace-presentation.js', 'client/analyst-core.js', 'client/recursive-expansion.js', 'client/recursive-expansion-ui.js', 'script.js'], output: 'script.min.js', type: 'js' },
   { input: 'roadmap.js', output: 'roadmap.min.js', type: 'js' },
   { input: 'recover.js', output: 'recover.min.js', type: 'js' },
   { input: 'styles.css', output: 'styles.min.css', type: 'css' },
