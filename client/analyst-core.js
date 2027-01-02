@@ -2648,7 +2648,32 @@ function exportProfile(profile) {
   return out;
 }
 
-function exportProvenance(provenance) {
+// Legacy records are graded by the same reason-code mapping as new results.
+function exportEvidenceBridge(value, fallback, measured = false, historicalContext = null) {
+  const source = value && value.evidenceStrengthBucket ? value : fallback || value || {};
+  const status = value?.status || fallback?.status;
+  const codes = value?.reasonCodes || fallback?.reasonCodes || [];
+  const valid = ['strong', 'moderate', 'weak', 'none'].includes(source.evidenceStrengthBucket) &&
+    typeof source.evidenceStrengthReason === 'string' && source.evidenceStrengthReason.trim();
+  const historical = historicalContext && globalThis.ProbeEvidenceGrade
+    ? globalThis.ProbeEvidenceGrade.evidenceGradeForDecision(historicalContext, value) : null;
+  const inferred = !valid && !historicalContext && globalThis.ProbeEvidenceGrade
+    ? globalThis.ProbeEvidenceGrade.evidenceGrade({ ...fallback, ...value, status, reasonCodes: codes }) : null;
+  if (historicalContext) return {
+    ...(historical || { evidenceStrengthBucket: ['found', 'not_found'].includes(status) ? 'weak' : 'none',
+      evidenceStrengthReason: 'Historical decision: source-specific evidence unavailable; specific grade unavailable' }),
+    calibrationState: 'uncalibrated',
+  };
+  return {
+    evidenceStrengthBucket: valid ? source.evidenceStrengthBucket
+      : inferred?.evidenceStrengthBucket || (['found', 'not_found'].includes(status) ? 'weak' : 'none'),
+    evidenceStrengthReason: valid ? stripControls(source.evidenceStrengthReason, 1000)
+      : inferred?.evidenceStrengthReason || `Legacy record: ${codes[0] ? stripControls(String(codes[0]).replace(/_/g, ' '), 500) : 'deciding evidence unavailable'}; specific grade unavailable`,
+    calibrationState: measured ? 'measured' : 'uncalibrated',
+  };
+}
+
+function exportProvenance(provenance, result, measured = false) {
   if (!provenance || typeof provenance !== 'object' || Array.isArray(provenance)) return null;
   const out = {};
   for (const key of ['schemaVersion', 'classifierVersion', 'catalogueHash', 'evidenceHash', 'observedAt', 'captureId', 'caseId', 'handle', 'metadataHintsHash']) {
@@ -2673,6 +2698,10 @@ function exportProvenance(provenance) {
     if (typeof provenance.decision.confidence === 'number') {
       out.decision.confidence = provenance.decision.confidence;
       out.decision.confidenceKind = 'uncalibrated_evidence_strength_bucket';
+      const sameDecision = provenance.decision.status === result?.status &&
+        provenance.decision.reasonCodes?.[0] === result?.reasonCodes?.[0];
+      Object.assign(out.decision, exportEvidenceBridge(provenance.decision, sameDecision ? result : null,
+        measured && sameDecision, sameDecision ? null : { ...result, provenance }));
     }
     if (Array.isArray(provenance.decision.reasonCodes)) {
       out.decision.reasonCodes = provenance.decision.reasonCodes.filter(v => typeof v === 'string').slice(0, 200).map(v => stripControls(v, 500));
@@ -2951,6 +2980,13 @@ function exportResult(result) {
   const calibration = typeof exportCalibration === 'function'
     ? exportCalibration(result.calibration, result.status) : null;
   if (calibration) out.calibration = calibration;
+  if (typeof result.confidence === 'number') {
+    out.confidence = result.confidence;
+    out.confidenceKind = 'uncalibrated_evidence_strength_bucket';
+  }
+  if (typeof result.confidence === 'number' || result.evidenceStrengthBucket) {
+    Object.assign(out, exportEvidenceBridge(result, null, Boolean(calibration)));
+  }
   out.url = typeof result.url === 'string' && safeCaseUrl(result.url) !== '#' ? stripControls(result.url, 2048) : null;
   if (Object.prototype.hasOwnProperty.call(result, 'finalUrl')) {
     out.finalUrl = typeof result.finalUrl === 'string' && safeCaseUrl(result.finalUrl) !== '#'
@@ -2995,7 +3031,7 @@ function exportResult(result) {
     ? profileView({ profile: out.profile, enrichment: result.enrichment }) : null;
   const profile = view?.profile || result.profile;
   out.evidence = exportEvidence(result.evidence);
-  out.provenance = exportProvenance(result.provenance);
+  out.provenance = exportProvenance(result.provenance, result, Boolean(calibration));
   if (result.avatarHash && (!result.avatarHash.status || result.avatarHash.status === 'ok')
       && /^[0-9a-f]{16}$/.test(result.avatarHash.hash)
       && isIsoTimestamp(result.avatarHash.observedAt)

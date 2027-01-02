@@ -1044,9 +1044,14 @@ async function restorePins() {
       pin.legacyKey = legacyKey;
       if (typeof pin.confidence === 'number') {
         pin.confidenceKind = 'uncalibrated_evidence_strength_bucket';
+        Object.assign(pin, exportEvidenceBridge(pin, null, Boolean(exportCalibration(pin.calibration, pin.status))));
       }
       if (typeof pin.provenance?.decision?.confidence === 'number') {
         pin.provenance.decision.confidenceKind = 'uncalibrated_evidence_strength_bucket';
+        const sameDecision = pin.provenance.decision.status === pin.status &&
+          pin.provenance.decision.reasonCodes?.[0] === pin.reasonCodes?.[0];
+        Object.assign(pin.provenance.decision, exportEvidenceBridge(pin.provenance.decision, sameDecision ? pin : null,
+          sameDecision && Boolean(exportCalibration(pin.calibration, pin.status)), sameDecision ? null : pin));
       }
       if (typeof ensurePinId === 'function') ensurePinId(pin);
       else if (!pin.localId) pin.localId = `pin-${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
@@ -1454,6 +1459,9 @@ function automaticSummary(items, planned = null) {
 }
 
 function statusEvidenceStrength(result) {
+  if (['strong', 'moderate', 'weak', 'none'].includes(result.evidenceStrengthBucket) && result.evidenceStrengthReason) {
+    return `${result.evidenceStrengthBucket} — ${result.evidenceStrengthReason}`;
+  }
   const reasons = Array.isArray(result.reasonCodes) ? result.reasonCodes : [];
   if (result.status === 'unknown' || result.status === 'skipped' || result.status === 'error') return 'Cannot decide';
   if (reasons.some(code => ['site_auth_redirect_found', 'site_auth_redirect_not_found', 'site_redirect_found'].includes(code))) return 'Redirect signal';
@@ -1763,6 +1771,17 @@ function togglePin(r, btn, scanUsername = '') {
       archiveClues: r.archiveClues, traceClues: r.traceClues, indexedHandle: r.indexedHandle,
       username: r.username || scanUsername || lastScannedTarget || (usernameInput ? usernameInput.value.trim() : ''),
       analystCluster: null, analystHandling: null, analystHandlingNote: '' };
+    if (typeof r.confidence === 'number') {
+      pin.confidence = r.confidence;
+      pin.confidenceKind = 'uncalibrated_evidence_strength_bucket';
+      Object.assign(pin, exportEvidenceBridge(r, null, Boolean(exportCalibration(r.calibration, r.status))));
+    }
+    if (typeof pinProvenance?.decision?.confidence === 'number') {
+      const sameDecision = pinProvenance.decision.status === r.status &&
+        pinProvenance.decision.reasonCodes?.[0] === r.reasonCodes?.[0];
+      Object.assign(pinProvenance.decision, exportEvidenceBridge(pinProvenance.decision, sameDecision ? r : null,
+        sameDecision && Boolean(exportCalibration(r.calibration, r.status)), sameDecision ? null : r));
+    }
     if (typeof ensurePinId === 'function') ensurePinId(pin);
     else if (!pin.localId) pin.localId = `pin-${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
     pinnedItems.push(pin);
@@ -5916,7 +5935,9 @@ function makeCard(r, animDelay = 0) {
     cap_reached: 'The control check limit was reached',
   };
   const reason = controlReasons[r.controlProbe?.outcome] || humanizeReasons(evidenceReasons, r.status)[0] || '';
-  const signal = signalDescription(r) || reason;
+  const signal = r.evidenceStrengthBucket
+    ? `${r.evidenceStrengthBucket} — ${signalDescription(r) || reason}`
+    : (signalDescription(r) || reason);
   const control = controlReasons[r.controlProbe?.outcome];
   const evidenceLine = [signal, control && control !== signal ? control : ''].filter(Boolean)
     .map(line => `<div class="card-evidence-line">${escHtml(line)}</div>`).join('');
@@ -5937,14 +5958,18 @@ function makeCard(r, animDelay = 0) {
     ? `<div class="card-evidence-line">${escHtml(r.calibration.sentence)}</div>` : '';
   let responseJson = '{}';
   try {
-    // The frozen evidence-v2 bucket stays in stored provenance but is not displayed.
-    const { confidence: _confidence, confidenceKind: _kind, ...shown } = { ...r, ...honestyFields };
+    const shown = { ...r, ...honestyFields };
     if (honestyFields.archiveTrace && !honestyFields.captureEmptyReason) delete shown.captureEmptyReason;
-    if (shown.provenance?.decision) {
-      const { confidence: _decided, confidenceKind: _decidedKind, ...decision } = shown.provenance.decision;
-      shown.provenance = { ...shown.provenance, decision };
-    }
-    responseJson = JSON.stringify(shown, null, 2) || '{}';
+    const ancestors = [];
+    responseJson = JSON.stringify(shown, function (key, value) {
+      if ((/confidence/i.test(key) && typeof value === 'number') || key === 'confidenceKind') return undefined;
+      if (value && typeof value === 'object') {
+        while (ancestors.length && ancestors[ancestors.length - 1] !== this) ancestors.pop();
+        if (ancestors.includes(value)) return '[Circular]';
+        ancestors.push(value);
+      }
+      return value;
+    }, 2) || '{}';
   } catch (_) {}
   const responseJsonHtml = `<details class="result-details"><summary>Response JSON</summary><pre><code>${escHtml(responseJson)}</code></pre></details>`;
 
@@ -6270,8 +6295,10 @@ function scanResultFromMessage(msg) {
     candidates  : Array.isArray(msg.candidates) ? msg.candidates : [],
     formatReason: msg.formatReason || null,
     detectionMethod: msg.detectionMethod || null,
+    ...(typeof msg.confidence === 'number' ? { confidence: msg.confidence,
+      confidenceKind: 'uncalibrated_evidence_strength_bucket' } : {}),
     ...(msg.evidenceStrengthBucket ? { evidenceStrengthBucket: msg.evidenceStrengthBucket,
-      evidenceStrengthReason: msg.evidenceStrengthReason || '' } : {}),
+      evidenceStrengthReason: msg.evidenceStrengthReason || '', calibrationState: msg.calibrationState || 'uncalibrated' } : {}),
     ...(typeof msg.evidenceSignal === 'string' ? { evidenceSignal: msg.evidenceSignal } : {}),
     ...(msg.calibration ? { calibration: msg.calibration } : {}),
     evidence    : msg.evidence || null,

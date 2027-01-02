@@ -21,7 +21,7 @@ function context() {
       createElement: () => ({ dataset: {}, style: {}, classList: { toggle() {} } }),
     },
   });
-  for (const file of ['client/util.js', 'client/profile-fields.js', 'client/profile-model.js',
+  for (const file of ['client/util.js', 'client/profile-fields.js', 'client/profile-model.js', 'client/evidence-grade.js',
     'lib/capture-honesty.js', 'lib/trace-presentation.js', 'client/analyst-core.js', 'script.js']) {
     vm.runInContext(fs.readFileSync(path.join(root, file), 'utf8'), sandbox, { filename: file });
   }
@@ -78,6 +78,25 @@ test('nonempty capture clears stale reason from card response and all exports', 
   const parsed = sandbox.parseCaseBundle(JSON.stringify(bundle));
   assert.equal(parsed.captures[0].captureEmptyReason, undefined);
   assert.equal(sandbox.exportCapture(parsed.captures[0], originalUrl).captureEmptyReason, undefined);
+});
+
+test('evidence grade and capture trace coexist in card response and case export', () => {
+  const sandbox = context();
+  const [archive] = parseCdx([['timestamp', 'original', 'statuscode'],
+    ['20200102030405', originalUrl, '200']], { profileUrl: originalUrl, handle: 'alice', sourceId: 'X', observedAt: queryDate });
+  const result = fixture({ confidence: 90, confidenceKind: 'uncalibrated_evidence_strength_bucket',
+    evidenceStrengthBucket: 'strong', evidenceStrengthReason: 'Profile evidence', archiveClues: [archive],
+    provenance: { decision: { confidence: 90, confidenceKind: 'uncalibrated_evidence_strength_bucket' } },
+    extra: { numericConfidence: 80 } });
+  result.extra.loop = result.extra;
+  const rendered = surfaces(sandbox, result);
+  assert.equal(rendered.exported.evidenceStrengthBucket, 'strong');
+  assert.equal(rendered.exported.archiveTrace.items.length, 1);
+  assert.match(rendered.card, /&quot;evidenceStrengthBucket&quot;: &quot;strong&quot;/);
+  assert.match(rendered.card, /&quot;captureEmptyReason&quot;/);
+  assert.match(rendered.card, /&quot;archiveTrace&quot;/);
+  assert.match(rendered.card, /\[Circular\]/);
+  assert.doesNotMatch(rendered.card, /&quot;(?:confidence|confidenceKind|numericConfidence)&quot;/);
 });
 
 test('configured index engines and manual-attempt reasons survive card and exports', () => {

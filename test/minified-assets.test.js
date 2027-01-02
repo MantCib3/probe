@@ -33,7 +33,7 @@ test('script bundle loads helpers before the application', async () => {
   const asset = ASSETS.find(({ output }) => output === 'script.min.js');
   assert.deepEqual(asset.inputs, ['node_modules/libphonenumber-js/bundle/libphonenumber-max.js',
     'client/util.js', 'client/profile-fields.js', 'client/profile-model.js',
-    'lib/capture-honesty.js', 'lib/trace-presentation.js', 'client/analyst-core.js',
+    'client/evidence-grade.js', 'lib/capture-honesty.js', 'lib/trace-presentation.js', 'client/analyst-core.js',
     'client/recursive-expansion.js', 'client/recursive-expansion-ui.js', 'script.js']);
   const util = await Promise.all(asset.inputs.slice(1, 4).map(file => fs.readFile(path.join(root, file), 'utf8')));
   const context = vm.createContext({ URL });
