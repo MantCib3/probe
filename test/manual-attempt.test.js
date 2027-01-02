@@ -5,7 +5,7 @@ const http = require('node:http');
 const { test } = require('node:test');
 const sites = require('../sites.json');
 const { probeManualAttempt, probeWithDeadline, manualDeadlineResult } = require('../lib/probe-engine');
-const { manualIdentityMarker, manualIdentityMarkerType, termsProhibitAutomation } = require('../lib/manual-attempt');
+const { manualIdentityMarker, manualIdentityMarkerType, inspectManualResponse, termsProhibitAutomation } = require('../lib/manual-attempt');
 const { setTestHostAllowlist } = require('../lib/net-guard');
 
 function enableStaging(t) {
@@ -236,8 +236,7 @@ test('manual identity requires exact account-bound metadata or JSON and rejects 
   const ogProfile = '<meta property="og:type" content="profile">' +
     '<meta property="og:url" content="https://www.instagram.com/alice/">' +
     '<meta property="og:title" content="Alice (@alice) • Instagram photos and videos">';
-  assert.equal(manualIdentityMarkerType(instagram, 'alice', ogProfile, 'text/html'),
-    'instagram_og_profile_exact_handle');
+  assert.equal(manualIdentityMarkerType(instagram, 'alice', ogProfile, 'text/html'), null);
   assert.equal(manualIdentityMarker(instagram, 'alice',
     ogProfile.replace('instagram.com/alice/', 'instagram.com/malice/'), 'text/html'), false);
   assert.equal(manualIdentityMarker(instagram, 'alice',
@@ -246,4 +245,26 @@ test('manual identity requires exact account-bound metadata or JSON and rejects 
   assert.equal(manualIdentityMarkerType(site, 'alice',
     '<script>window.__data = {"user":{"username":"alice","id":"u1","name":"Alice"}};</script>',
     'text/html'), 'embedded_json_exact_handle');
+});
+
+test('Instagram manual attempts abstain on unreviewed metadata, JSON and scripts', () => {
+  const site = { name: 'Instagram', url: 'https://www.instagram.com/{}/', positiveMsg: 'username:{}' };
+  const profile = 'https://www.instagram.com/alice/';
+  const json = JSON.stringify({ user: { username: 'alice', id: '123', url: profile } });
+  const ld = JSON.stringify({ '@type': 'Person', alternateName: '@alice', url: profile });
+  for (const [body, contentType] of [
+    ['<meta name="profile:username" content="alice">', 'text/html'],
+    [`<meta property="og:type" content="profile"><meta property="og:url" content="${profile}">` +
+      '<meta property="og:title" content="Alice (@alice)">', 'text/html'],
+    [json, 'application/json'],
+    [`<script type="application/json">${json}</script>`, 'text/html'],
+    [`<script type="application/ld+json">${ld}</script>`, 'text/html'],
+    [`<script>window.data = ${json}; // username:alice</script>`, 'text/html'],
+    [`<script type="application/json">{"text":"<meta name='profile:username' content='alice'>"}</script>`, 'text/html'],
+  ]) {
+    assert.equal(manualIdentityMarkerType(site, 'alice', body, contentType), null, body);
+    assert.equal(inspectManualResponse(site, 'alice', {
+      statusCode: 200, body, contentType, url: profile, complete: true, headers: {},
+    }).outcome, 'unknown', body);
+  }
 });
