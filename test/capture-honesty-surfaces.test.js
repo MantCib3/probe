@@ -18,7 +18,7 @@ function context() {
     document: {
       getElementById: () => null,
       addEventListener() {},
-      createElement: () => ({ dataset: {}, style: {} }),
+      createElement: () => ({ dataset: {}, style: {}, classList: { toggle() {} } }),
     },
   });
   for (const file of ['client/util.js', 'client/profile-fields.js', 'client/profile-model.js',
@@ -78,6 +78,60 @@ test('nonempty capture clears stale reason from card response and all exports', 
   const parsed = sandbox.parseCaseBundle(JSON.stringify(bundle));
   assert.equal(parsed.captures[0].captureEmptyReason, undefined);
   assert.equal(sandbox.exportCapture(parsed.captures[0], originalUrl).captureEmptyReason, undefined);
+});
+
+test('configured index engines and manual-attempt reasons survive card and exports', () => {
+  const sandbox = context();
+  for (const [engine, label] of [['brave', 'Brave'], ['exa', 'Exa']]) {
+    const [clue] = parseIndexedResults([{ url: 'https://x.com/alice/status/123', snippet: 'Posted by @alice' }],
+      { handle: 'alice', sourceId: 'X', observedAt: queryDate, source: 'X',
+        engine, sourceUrl: `https://${engine === 'brave' ? 'api.search.brave.com' : 'api.exa.ai'}/search`,
+        profileUrl: originalUrl });
+    const rendered = surfaces(sandbox, fixture({ lane: 'manual', attempted: false,
+      outcome: 'not_attempted_prohibited', status: 'manual', traceClues: [clue], indexedHandle: 'alice' }));
+    for (const key of ['payload', 'exported', 'roundtrip', 'card', 'csv', 'markdown']) {
+      const text = typeof rendered[key] === 'string' ? rendered[key] : JSON.stringify(rendered[key]);
+      assert.ok(text.includes(label), `${key}: ${label}`);
+      assert.ok(text.includes(REASON_MESSAGES.manual_prohibited), `${key}: manual reason`);
+      assert.ok(text.includes(originalUrl), `${key}: original URL`);
+    }
+    assert.equal(rendered.exported.status, 'manual');
+  }
+});
+
+test('only matching indexed profiles appear as card traces, including validated host aliases', () => {
+  const sandbox = context();
+  const options = { handle: 'alice', sourceId: 'Instagram', observedAt: queryDate, source: 'Instagram',
+    engine: 'brave', sourceUrl: 'https://api.search.brave.com/search', profileUrl: 'https://www.instagram.com/alice' };
+  const [matching] = parseIndexedResults([{ url: 'https://www.instagram.com/p/123', snippet: 'Posted by @alice' }], options);
+  const [other] = parseIndexedResults([{ url: 'https://x.com/alice/status/123', snippet: 'Posted by @alice' }],
+    { ...options, source: 'X', profileUrl: undefined });
+  const alias = fixture({ sourceId: 'Instagram', url: 'https://instagram.com/alice', traceClues: [matching, other] });
+  const rendered = surfaces(sandbox, alias);
+  assert.equal(rendered.payload.archiveTrace.items.length, 1);
+  assert.equal(rendered.payload.archiveTrace.items[0].originalUrl, 'https://www.instagram.com/alice');
+  assert.equal(rendered.payload.archiveTrace.items[0].traceUrl, matching.payload.url);
+  assert.equal(rendered.exported.traceClues.find(clue => clue.id === other.id).payload.presentation, undefined);
+  const wrongHandle = surfaces(sandbox, { ...alias, url: 'https://instagram.com/bob' });
+  assert.equal(wrongHandle.payload.archiveTrace.items.length, 0);
+});
+
+test('refreshing a traced card preserves bulk identity and filter visibility', () => {
+  const sandbox = context();
+  let hiddenClass = false;
+  const oldCard = { dataset: { resultIndex: '0', scanUsername: 'alice' }, style: { display: 'none' },
+    hidden: true, classList: { contains: () => true },
+    replaceWith(card) { sandbox.replacement = card; } };
+  sandbox.document.createElement = () => ({ dataset: {}, style: {},
+    classList: { toggle: (name, value) => { if (name === 'hidden') hiddenClass = value; } } });
+  sandbox.document.querySelectorAll = () => [oldCard];
+  sandbox.fixture = fixture();
+  vm.runInContext('results.push(fixture); recordTraceCheck(fixture, "Wayback CDX", "complete", "2026-12-29T14:00:00.000Z")', sandbox);
+  assert.equal(sandbox.replacement.dataset.resultIndex, '0');
+  assert.equal(sandbox.replacement.dataset.scanUsername, 'alice');
+  assert.equal(sandbox.replacement.style.display, 'none');
+  assert.equal(sandbox.replacement.hidden, true);
+  assert.equal(hiddenClass, true);
 });
 
 test('archive/index fields survive every surface, with exact links and dates, independently of verdict', () => {
@@ -155,19 +209,29 @@ test('full archive and index lanes survive case-file parsing without dropping ei
 test('free-capture UI persists actual network failures and metadata-only reasons', async () => {
   const sandbox = context();
   sandbox.fixture = fixture({ captureEmptyReason: { code: 'no_fields_matched' } });
-  vm.runInContext(`pinnedItems.push(fixture);
+  vm.runInContext(`pinnedItems.push(fixture); results.push({ ...fixture });
     pinStore.putPin = async () => ({ ok: true });
     pinStore.putCapture = async () => ({ ok: true });
     updateNotepad = () => {};`, sandbox);
+  sandbox.document.querySelectorAll = () => [];
   sandbox.fetch = async () => { throw new Error('network unavailable'); };
   await sandbox.captureFreePin(0, { disabled: false });
   assert.equal(vm.runInContext('pinnedItems[0].captureEmptyReason.code', sandbox), 'fetch_error');
+  assert.equal(vm.runInContext('results[0].captureEmptyReason.code', sandbox), 'fetch_error');
   sandbox.fetch = async () => ({ ok: true, json: async () => ({
     ok: true, metadata: { title: 'Page metadata' }, captureEmptyReason: { code: 'metadata_only' },
   }) });
   await sandbox.captureFreePin(0, { disabled: false });
   assert.equal(vm.runInContext('pinnedItems[0].captureEmptyReason.code', sandbox), 'metadata_only');
   assert.equal(vm.runInContext('captures[fixture.url].captureEmptyReason.code', sandbox), 'metadata_only');
+  assert.equal(vm.runInContext('results[0].captureEmptyReason.code', sandbox), 'metadata_only');
+  sandbox.fixture.status = 'not_found';
+  const rendered = surfaces(sandbox, sandbox.fixture);
+  for (const key of ['payload', 'exported', 'roundtrip', 'card', 'csv', 'markdown']) {
+    const text = typeof rendered[key] === 'string' ? rendered[key] : JSON.stringify(rendered[key]);
+    assert.ok(text.includes(REASON_MESSAGES.metadata_only), key);
+  }
+  assert.equal(rendered.exported.status, 'not_found');
 });
 
 test('new presentation copy has no identity-ranking language; production stays unchanged', () => {

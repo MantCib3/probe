@@ -44,6 +44,12 @@ test('empty reasons distinguish actual status and attempt states', () => {
     [{ status: 'unknown', reasonCodes: ['request_error'] }, 'fetch_error'],
     [{ status: 'unknown', reasonCodes: ['site_absence_unconfirmed_read_ceiling'] }, 'body_truncated'],
     [{ status: 'unknown', captureAttempt: { attempted: true, rulesAvailable: false } }, 'no_extraction_rules'],
+    [{ lane: 'manual', status: 'manual', outcome: 'not_attempted_prohibited' }, 'manual_prohibited'],
+    [{ lane: 'manual', status: 'manual', outcome: 'not_attempted_deadline' }, 'manual_deadline'],
+    [{ lane: 'manual', status: 'manual', outcome: 'not_attempted_robots_unverified' }, 'manual_robots_unverified'],
+    [{ lane: 'manual', status: 'manual', outcome: 'not_attempted_error' }, 'manual_start_error'],
+    [{ lane: 'manual', status: 'manual', outcome: 'not_attempted_suppressed' }, 'suppressed'],
+    [{ lane: 'manual', status: 'found', attempted: true }, 'manual_metadata_only'],
   ];
   for (const [result, code] of cases) {
     const reason = honesty.captureEmptyReason(result);

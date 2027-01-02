@@ -60,7 +60,7 @@ test('static routes expose only required frontend bundles, not source scripts or
   const config = await fetch(`${origin}/api/public-config`);
   assert.equal(config.headers.get('cache-control'), 'no-store');
   assert.deepEqual(await config.json(), { turnstileSitekey: 'fixture-sitekey',
-    recursiveExpansionEnabled: false, authoredActivityEnabled: false });
+    recursiveExpansionEnabled: false, authoredActivityEnabled: false, indexedSearchConfigured: false });
   for (const route of ['/api/name-check?q=Jane%20Doe&city=Example&state=CA&ageMin=18&ageMax=99', '/name-sites.json']) {
     const response = await fetch(`${origin}${route}`);
     assert.equal(response.status, 404, route);
@@ -80,7 +80,7 @@ test('static routes expose only required frontend bundles, not source scripts or
   assert.equal(quick.status, 200);
   const payload = await quick.json();
   assert.ok(payload.results.length > 0);
-  assert.ok(payload.results.every(item => ['link', 'skipped'].includes(item.status)));
+  assert.ok(payload.results.every(item => ['link', 'skipped', 'manual'].includes(item.status)));
 
   const started = once(child, 'message');
   const controller = new AbortController();

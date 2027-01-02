@@ -43,6 +43,7 @@ test('archive route suppresses sensitive hosts and caps guarded upstream request
       res.emit('data', Buffer.from(JSON.stringify(rows)));
       res.emit('end');
     });
+
     return req;
   });
   const body = { profileUrl: 'https://forum.breastcancernow.org/u/alice', handle: 'alice', sourceId: 'site', cfToken: 'fixture' };
@@ -76,4 +77,42 @@ test('archive route suppresses sensitive hosts and caps guarded upstream request
   assert.match(empty.body.archiveTrace.checks[0].queryDate, /^\d{4}-\d\d-\d\dT/);
   assert.match(empty.body.archiveTrace.message, /No archived\/indexed trace found.*not proof/);
   assert.equal(calls.length, 2);
+});
+
+test('archive route distinguishes empty and respects upstream Retry-After cooldown', async t => {
+  let clock = Date.now() + 4000;
+  t.mock.method(Date, 'now', () => clock);
+  let calls = 0;
+  let mode = 'empty';
+  t.mock.method(https, 'get', (url, options, callback) => {
+    calls++;
+    const req = new EventEmitter();
+    req.destroy = () => {};
+    queueMicrotask(() => {
+      const res = new EventEmitter();
+      Object.assign(res, { statusCode: mode === 'empty' ? 200 : 429, headers: { 'retry-after': '5' },
+        complete: true, destroy() {} });
+      callback(res);
+      if (mode === 'empty') res.emit('end');
+    });
+    return req;
+  });
+  const body = { profileUrl: 'https://example.com/alice', handle: 'alice', sourceId: 'site', cfToken: 'fixture' };
+  const empty = await request(body, 'empty-fixture');
+  assert.equal(empty.statusCode, 200);
+  assert.equal(empty.body.reason, 'checked_empty');
+  assert.deepEqual(empty.body.clues, []);
+  clock += 1000;
+  mode = 'limited';
+  const limited = await request(body, 'limited-fixture');
+  assert.equal(limited.statusCode, 429);
+  assert.equal(limited.body.reason, 'rate_limited');
+  clock += 1000;
+  const cooling = await request(body, 'cooldown-fixture');
+  assert.equal(cooling.body.reason, 'rate_limited');
+  assert.equal(calls, 2);
+  clock += 4000;
+  mode = 'empty';
+  assert.equal((await request(body, 'after-cooldown-fixture')).body.reason, 'checked_empty');
+  assert.equal(calls, 3);
 });

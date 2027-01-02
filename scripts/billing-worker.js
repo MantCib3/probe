@@ -16,7 +16,7 @@ async function tick(store, stripe, config, executeJob) {
   if (typeof store.releaseStaleReservations === 'function') {
     await store.releaseStaleReservations(15, 60);
   }
-  if (!config.enabled) return;
+  if (config.enabled !== true) return;
   await store.recover();
   for (const collection of await store.openCollections()) await collect(store, stripe, collection);
   const collection = await store.claimCollection(config);

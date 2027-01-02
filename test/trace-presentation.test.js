@@ -107,17 +107,18 @@ test('check messages distinguish absent, unavailable, empty and stored traces', 
     `Checked Wayback CDX on ${observedAt}. Archive/index lookup unavailable — Bing, query date ${observedAt}. Unavailable does not mean no trace exists.`);
 });
 
-test('selected indexed search carries the validated profile and Bing engine into its clues', async () => {
+test('selected indexed search carries the validated profile and configured engine into its clues', async () => {
   const target = indexedTarget(new URLSearchParams({ target: 'Alice', sourceId: 'X (Twitter)',
     site: 'x.com', profileUrl, pinStatus: 'found' }));
-  const search = createIndexedSearch({ now: () => Date.parse(observedAt), suppression: () => false,
-    failureBody: () => false,
-    extract: () => [{ url: 'https://x.com/Alice/status/123', snippet: 'Posted by @Alice' }],
-    request: async url => url.endsWith('/robots.txt')
-      ? { status: 200, contentType: 'text/plain', body: 'User-agent: *\nAllow: /search' }
-      : { status: 200, contentType: 'text/html', body: 'results' } });
-  const [clue] = await search(target);
-  assert.equal(clue.payload.presentation.originalUrl, profileUrl);
-  assert.equal(clue.payload.presentation.source, 'Bing');
-  assert.equal(clue.verdictContribution, 'none');
+  for (const provider of ['brave', 'exa']) {
+    const item = { url: 'https://x.com/Alice/status/123', description: 'Posted by @Alice', highlights: ['Posted by @Alice'] };
+    const search = createIndexedSearch({ now: () => Date.parse(observedAt), suppression: () => false,
+      config: () => ({ enabled: true, provider, braveKey: 'fixture', exaKey: 'fixture' }),
+      request: async () => ({ status: 200, body: JSON.stringify(provider === 'brave'
+        ? { web: { results: [item] } } : { results: [item] }) }) });
+    const [clue] = await search(target);
+    assert.equal(clue.payload.presentation.originalUrl, profileUrl);
+    assert.equal(clue.payload.presentation.source, provider === 'brave' ? 'Brave' : 'Exa');
+    assert.equal(clue.verdictContribution, 'none');
+  }
 });

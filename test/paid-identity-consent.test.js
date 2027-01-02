@@ -17,7 +17,8 @@ const { randomUUID, createHash } = require('node:crypto');
 const { PGlite } = require('@electric-sql/pglite');
 const { Store } = require('../lib/billing/store');
 const { PREPAID_CONSENT_VERSION, PREPAID_CONSENT_TEXT, CONSENT_VERSION, CONSENT_TEXT,
-  loadPrepaidConfig } = require('../lib/billing/config');
+  loadPrepaidConfig,
+  PREPAID_TERMS_REVISION, PREPAID_TERMS_SHA256 } = require('../lib/billing/config');
 const { createBillingHandler, COOKIE, csrfFor, hash, recoveryHash } =
   require('../lib/routes/billing');
 const { urlSuppressionCandidates } = require('../lib/suppression');
@@ -31,7 +32,8 @@ const TEST_PREPAID_SWITCHES = {
 };
 const prepaid = { enabled: true, identity: TEST_IDENTITY, ...TEST_PREPAID_SWITCHES,
   consentVersion: PREPAID_CONSENT_VERSION,
-  consentText: 'prepaid terms fixture', creditsPerPack: 100,
+  consentText: PREPAID_CONSENT_TEXT,
+  creditsPerPack: 100,
   packPriceCents: 500, capCents: 1200, capMode: 'balance',
   newGuestMaxPacks24h: 2, origin: 'https://staging.example.test' };
 const tick = () => new Promise(resolve => setImmediate(resolve));
@@ -311,9 +313,9 @@ test('new prepaid sessions require a confirmed recovery code; existing codes are
   f.store.preparePackPurchase = async guestId => {
     purchases++;
     const purchase = { id: randomUUID(), guest_id: guestId, state: 'ready',
-      checkout_id: 'cs_fixture', checkout_url: 'https://checkout.stripe.com/fixture', credits: 100 };
+      checkout_id: 'cs_fixture', checkout_url: 'https://checkout.stripe.com/fixture', credits: 100, selected_country: 'AU' };
     f.stripe.checkout.sessions.retrieve = async id => ({ id, livemode: false, mode: 'payment',
-      status: 'open', url: purchase.checkout_url,
+      status: 'open', url: purchase.checkout_url, billing_address_collection: 'required',
       metadata: { probe_pack: purchase.id, probe_guest: guestId, probe_credits: '100' } });
     return purchase;
   };
@@ -325,7 +327,8 @@ test('new prepaid sessions require a confirmed recovery code; existing codes are
   const status = await statusOf(f, guest);
   assert.equal(status.body.recoveryCodeConfigured, false);
   assert.equal(status.body.recoveryCodePending, true);
-  const packBody = { consent: true, consentVersion: PREPAID_CONSENT_VERSION, cfToken: 'fixture' };
+  const packBody = { consent: true, consentVersion: PREPAID_CONSENT_VERSION,
+    termsRevision: PREPAID_TERMS_REVISION, cfToken: 'fixture', country: 'AU' };
   const captureBody = { action: 'metadata', requestKey: randomUUID(), url: 'https://example.com/alice' };
   for (const [endpoint, body] of [['pack', packBody], ['capture', captureBody]]) {
     const result = await f.request(endpoint, { body, token });
@@ -395,9 +398,9 @@ test('Brief G pack route: explicit consent and fresh Turnstile before checkout',
     async preparePackPurchase(guestId) {
       purchases++;
       const purchase = { id: randomUUID(), guest_id: guestId, state: 'ready',
-        checkout_id: 'cs_fixture', checkout_url: 'https://checkout.stripe.com/fixture', credits: 100 };
+        checkout_id: 'cs_fixture', checkout_url: 'https://checkout.stripe.com/fixture', credits: 100, selected_country: 'AU' };
       stripe.checkout.sessions.retrieve = async id => ({ id, livemode: false, mode: 'payment',
-        status: 'open', url: purchase.checkout_url,
+        status: 'open', url: purchase.checkout_url, billing_address_collection: 'required',
         metadata: { probe_pack: purchase.id, probe_guest: guestId, probe_credits: '100' } });
       return purchase;
     },
@@ -426,10 +429,17 @@ test('Brief G pack route: explicit consent and fresh Turnstile before checkout',
     req.on('error', reject);
     req.end(JSON.stringify(body));
   });
-  assert.equal((await call({ cfToken: 'fixture' })).status, 403);
-  assert.equal((await call({ consent: true, consentVersion: PREPAID_CONSENT_VERSION })).status, 403);
+  assert.equal((await call({ cfToken: 'fixture', country: 'AU' })).status, 403);
+  const consent = { consent: true, consentVersion: PREPAID_CONSENT_VERSION,
+    termsRevision: PREPAID_TERMS_REVISION, country: 'AU' };
+  assert.equal((await call(consent)).status, 403);
+  for (const stale of [{ consentVersion: 'prepaid-credits-v3' }, { termsRevision: '2000-01-01' },
+    { termsRevision: undefined }]) {
+    assert.equal((await call({ ...consent, cfToken: 'fixture', ...stale })).body.error,
+      'explicit_prepaid_consent_required');
+  }
   assert.equal(purchases, 0);
-  const ok = await call({ consent: true, consentVersion: PREPAID_CONSENT_VERSION, cfToken: 'fixture' });
+  const ok = await call({ ...consent, cfToken: 'fixture' });
   assert.equal(ok.status, 200);
   assert.equal(ok.body.url, 'https://checkout.stripe.com/fixture');
   assert.equal(ok.body.creditsPerPack, 100);
@@ -443,11 +453,20 @@ test('Brief G pack UI and prepaid-only terms are wired in the panel', () => {
     assert.ok(index.includes(`id="${id}"`), id);
   }
   assert.match(script, /api\('pack', \{ consent: true,/);
-  assert.match(script, /consentVersion: config\.prepaid\.consentVersion, cfToken/);
+  assert.match(script, /consentVersion: config\.prepaid\.consentVersion,\s+termsRevision: config\.prepaid\.termsRevision, cfToken/);
   assert.match(script, /paidPackTerms'\)\.textContent = config\.prepaid\.consentText/);
   assert.match(script, /element\('paidTerms'\)\.hidden = prepaidOnly/);
   assert.match(script, /element\('paidCheckTermsDetails'\)\.hidden = prepaidOnly/);
   assert.doesNotMatch(script, /redeemRecoveryEmailLink\(\);\s*\n\s*\} catch/);
+});
+
+test('the draft Terms revision is pinned to the Terms content', () => {
+  const terms = fs.readFileSync(path.join(__dirname, '..', 'terms.html'), 'utf8').replace(/\r\n/g, '\n');
+  const body = terms.match(/<main[\s\S]*<\/main>/)[0];
+  assert.equal(createHash('sha256').update(body).digest('hex'), PREPAID_TERMS_SHA256);
+  const revision = new Date(`${body.match(/Draft revision: ([^.]+)\./)[1]} UTC`);
+  assert.equal(revision.toISOString().slice(0, 10), PREPAID_TERMS_REVISION);
+  assert.match(body, /Not in effect pending operator and legal approval/);
 });
 
 test('consent contracts pin their versions and text', () => {

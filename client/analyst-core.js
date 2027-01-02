@@ -563,7 +563,7 @@ function computeNextProbeRecommendations(input = {}) {
   });
   const candidates = new Map();
   const add = (item, manual) => {
-    if (!item || typeof item !== 'object' || !['unknown', 'blocked'].includes(item.status)) return;
+    if (!item || typeof item !== 'object' || !['unknown', 'blocked', 'manual'].includes(item.status)) return;
     const name = typeof item.name === 'string' ? stripControls(item.name, 300).trim() : '';
     const sourceKey = analystSourceKey(item);
     if (!name || !sourceKey || alreadyPinned(item)) return;
@@ -610,9 +610,11 @@ function computeNextProbeRecommendations(input = {}) {
     cells && Object.values(cells).some(Boolean));
   const ranked = candidateList.map(candidate => {
     let points = 30;
-    const reasons = [candidate.status === 'blocked'
-      ? 'Automatic check was blocked. A manual check may resolve it.'
-      : 'Automatic check could not decide (unknown). A manual check may resolve it.'];
+    const reasons = [candidate.status === 'manual'
+      ? 'Manual source was not checked. Open it to check by hand.'
+      : candidate.status === 'blocked'
+        ? 'Automatic check was blocked. A manual check may resolve it.'
+        : 'Automatic check could not decide (unknown). A manual check may resolve it.'];
     if (candidate.extraReason) reasons.push(candidate.extraReason);
     const categoryPins = pins.filter(pin => pin.category === candidate.category);
     const confirmedPins = categoryPins.filter(pin => pin.analystDisposition === 'confirmed');
@@ -1008,7 +1010,7 @@ function computeContentClues(pins) {
     'was', 'not', 'all', 'can', 'has', 'have', 'its', 'it', 'in', 'on', 'of', 'to', 'a', 'an',
     'i', 'me', 'my', 'we', 'our', 'is', 'at', 'by', 'or', 'be', 'do', 'if', 'so', 'no', 'up']);
   const unsafeText = /[\u0000-\u001f\u007f-\u009f\u200e\u200f\u202a-\u202e\u2066-\u2069]/u;
-  const defaultPicture = /(default|placeholder|blank|no[-_]?avatar|avatar[-_]?default|profile[-_]?default|missing|silhouette|gravatar\.com\/avatar\/0{32})/i;
+  const defaultPicture = /(default|placeholder|blank|no[-_]?avatar|avatar[-_]?default|profile[-_]?default|missing|silhouette|letter[_-]?avatar|gravatar\.com\/avatar\/0{32})/i;
   const eligible = [];
   for (const [index, pin] of (Array.isArray(pins) ? pins : []).entries()) {
     if (!pin || pin.status !== 'found' || pin.analystDisposition === 'excluded'
@@ -1072,13 +1074,23 @@ function computeContentClues(pins) {
   };
   const pictureInfo = entry => {
     const reference = contentPictureReference(entry.profile.picture);
-    return reference ? { reference, detail: reference.slice(0, 200), isDefault: defaultPicture.test(reference) } : null;
+    if (!reference) return null;
+    let url;
+    try { url = new URL(httpsUrl(entry.profile.picture)); }
+    catch (_) { return null; }
+    const isFallback = /fallback/i.test(`${url.pathname}?${url.search}`);
+    return {
+      reference,
+      detail: reference.slice(0, 200),
+      isDefault: defaultPicture.test(reference),
+      isFallback,
+    };
   };
   const hashed = considered.filter(entry => {
     const avatar = entry.pin.avatarHash;
-    const reference = contentPictureReference(entry.profile.picture);
-    return reference && avatar && (!avatar.status || avatar.status === 'ok')
-      && /^[0-9a-f]{16}$/.test(avatar.hash) && avatar.pictureReference === reference;
+    const picture = pictureInfo(entry);
+    return picture && !picture.isFallback && !picture.isDefault && avatar && (!avatar.status || avatar.status === 'ok')
+      && /^[0-9a-f]{16}$/.test(avatar.hash) && avatar.pictureReference === picture.reference;
   });
   const visited = new Set();
   for (const first of hashed) {
@@ -1119,7 +1131,7 @@ function computeContentClues(pins) {
   const pictures = new Map();
   for (const entry of considered) {
     const picture = pictureInfo(entry);
-    if (!picture) continue;
+    if (!picture || picture.isFallback) continue;
     if (!pictures.has(picture.reference)) pictures.set(picture.reference, { picture, entries: [] });
     pictures.get(picture.reference).entries.push(entry);
   }
@@ -2266,7 +2278,7 @@ function taskNextProbe(candidate, reason = '') {
   const username = normaliseProbeUsername((typeof lastScannedTarget !== 'undefined' && lastScannedTarget)
     || ($('usernameInput') || {}).value || '');
   const sourceKey = analystSourceKey(candidate);
-  if (!candidate || !username || !sourceKey || !['unknown', 'blocked'].includes(candidate.status)) return false;
+  if (!candidate || !username || !sourceKey || !['unknown', 'blocked', 'manual'].includes(candidate.status)) return false;
   const key = nextProbeKey(username, sourceKey);
   if (analystState.nextProbeTasks.some(task => task.key === key && !task.doneAt)) return false;
   if (analystState.nextProbeTasks.length >= NEXT_PROBE_TASK_LIMIT) {
@@ -2710,7 +2722,9 @@ function sanitiseAuthoredActivity(value, pin = null) {
         !isIsoTimestamp(provenance.observedAt) ||
         !(['discourse_user_actions', 'reddit_public_overview'].includes(provenance.extractionMethod) ||
           (value.sourceId === 'GitHub' && provenance.extractionMethod === 'github_public_events') ||
-          (value.sourceId === 'Hacker News' && provenance.extractionMethod === 'hacker_news_firebase_submitted_item')) ||
+          (value.sourceId === 'Hacker News' && provenance.extractionMethod === 'hacker_news_firebase_submitted_item') ||
+          (['Stack Overflow', 'StackOverflow'].includes(value.sourceId) &&
+            ['stack_exchange_user_posts', 'stack_exchange_user_comments'].includes(provenance.extractionMethod))) ||
         acquisitionClass !== 'first-party' ||
         typeof item.source !== 'string' || !item.source.trim() ||
         !timestamp || !isIsoTimestamp(item.timestamp) || item.timestamp !== timestamp ||
@@ -2730,6 +2744,7 @@ function sanitiseAuthoredActivity(value, pin = null) {
           classifierVersion: null, catalogueHash: null, validFrom: null, validTo: null },
       },
       ...(ACTIVITY_TYPES.includes(item.type) ? { type: item.type } : {}),
+      ...(Number.isSafeInteger(item.score) ? { score: item.score } : {}),
       tier: 'B', source: stripControls(item.source, 120), permalink, acquisitionClass,
       context: typeof item.context === 'string' ? stripControls(item.context, 160) : '',
       excerpt: typeof item.excerpt === 'string' ? stripControls(item.excerpt, 280) : '',
@@ -2741,7 +2756,13 @@ function sanitiseAuthoredActivity(value, pin = null) {
     });
   }
   return { schemaVersion: 1, sourceId: value.sourceId, handle: value.handle,
-    observedAt: value.observedAt, coverage: { ...value.coverage }, items };
+    observedAt: value.observedAt, coverage: { ...value.coverage },
+    ...(['Stack Overflow', 'StackOverflow'].includes(value.sourceId) && value.quota && typeof value.quota === 'object'
+      ? { quota: {
+        remaining: Number.isSafeInteger(value.quota.remaining) && value.quota.remaining >= 0 ? value.quota.remaining : null,
+        state: ['available', 'backoff', 'exhausted', 'unknown'].includes(value.quota.state) ? value.quota.state : 'unknown',
+        backoffUntil: isIsoTimestamp(value.quota.backoffUntil) ? value.quota.backoffUntil : null,
+      } } : {}), items };
 }
 
 function safeTraceUrl(value) {
@@ -2755,6 +2776,25 @@ function safeTraceUrl(value) {
         /^\d{1,3}(?:\.\d{1,3}){3}$/.test(host) || host.includes(':')) return null;
     return url.href;
   } catch (_) { return null; }
+}
+
+function indexedTraceMatchesProfile(clue, profileUrl) {
+  const source = clue?.payload?.source;
+  const handle = clue?.target?.handle;
+  if (!/^[A-Za-z0-9._-]{1,50}$/.test(handle || '') || !safeTraceUrl(profileUrl)) return false;
+  const matches = value => {
+    if (!safeTraceUrl(value)) return false;
+    const url = new URL(value);
+    if (url.search) return false;
+    const host = url.hostname.toLowerCase().replace(/^www\./, '');
+    const path = url.pathname.replace(/\/+$/, '').toLowerCase();
+    const username = handle.toLowerCase();
+    if (source === 'X') return ['x.com', 'twitter.com'].includes(host) && path === `/${username}`;
+    if (source === 'Instagram') return host === 'instagram.com' && path === `/${username}`;
+    if (source === 'Reddit') return host === 'reddit.com' && path === `/user/${username}`;
+    return false;
+  };
+  return matches(profileUrl) && (!clue.payload.originalUrl || matches(clue.payload.originalUrl));
 }
 
 function sanitiseTraceClues(value, pinUrl) {
@@ -2801,7 +2841,8 @@ function sanitiseTraceClues(value, pinUrl) {
       /results returned; (?:index total \d+|denominator unknown); public\/indexed only, never all/.test(p.coverage)
       ? stripControls(p.coverage, 180) : null;
     if (clue.epistemicState !== 'extracted' || !resultUrl || !indexedSource || !validTier ||
-        (p.originalUrl && (safeTraceUrl(p.originalUrl) !== p.originalUrl || pinUrl && p.originalUrl !== pinUrl)) ||
+        (p.originalUrl && (safeTraceUrl(p.originalUrl) !== p.originalUrl ||
+          pinUrl && !indexedTraceMatchesProfile(clue, pinUrl))) ||
         !coverage || cleanProvenance.extractionMethod !== 'public_index' ||
         (p.timestamp != null && !isIsoTimestamp(p.timestamp))) return [];
     return [{
@@ -2809,7 +2850,7 @@ function sanitiseTraceClues(value, pinUrl) {
       vettingState: 'unvetted', verdictContribution: 'none', target,
       ...(hasIndexedTier ? { tier: 'B', acquisitionClass: 'indexed' } : {}),
       payload: { url: resultUrl, source: p.source, tier: p.tier,
-        ...(typeof p.engine === 'string' && ['bing', 'google', 'ddg', 'duckduckgo', 'yandex', 'yahoo', 'brave'].includes(p.engine.toLowerCase()) ? { engine: p.engine.toLowerCase() } : {}),
+        ...(typeof p.engine === 'string' && ['bing', 'google', 'ddg', 'duckduckgo', 'yandex', 'yahoo', 'brave', 'exa'].includes(p.engine.toLowerCase()) ? { engine: p.engine.toLowerCase() } : {}),
         ...(p.originalUrl ? { originalUrl: p.originalUrl } : {}),
         ...(isIsoTimestamp(p.captureDate) ? { captureDate: new Date(p.captureDate).toISOString() } : {}),
         label: `index-only, incomplete — ${p.tier === 'explicit_author' ? 'explicit author attribution' : 'mention'}; excerpt, not full text`,
@@ -2819,7 +2860,8 @@ function sanitiseTraceClues(value, pinUrl) {
         evidenceHash: null, classifierVersion: null, catalogueHash: null, validFrom: null, validTo: null },
     }];
   }).map(clue => {
-    if (typeof TracePresentation !== 'undefined') {
+    if (typeof TracePresentation !== 'undefined' &&
+        (clue.kind === 'archived_snapshot' || indexedTraceMatchesProfile(clue, pinUrl))) {
       clue.payload.presentation = TracePresentation.traceFields(clue, pinUrl);
     }
     return clue;
@@ -2835,9 +2877,9 @@ function captureHonestyFields(result, captureRecord = false) {
       !(typeof captureHonestyEnabled !== 'undefined' && captureHonestyEnabled ||
         result.captureEmptyReason || result.archiveTrace || result.archiveClues?.length || result.traceClues?.length)) return {};
   const storedReason = CaptureHonesty.sanitizeCaptureEmptyReason(result.captureEmptyReason);
-  const reason = captureRecord
-    ? (storedReason ? CaptureHonesty.captureEmptyReason({ profile: result.profile, captureEmptyReason: storedReason }) : undefined)
-    : CaptureHonesty.captureEmptyReason(result);
+  const reason = storedReason
+    ? CaptureHonesty.captureEmptyReason({ profile: result.profile, captureEmptyReason: storedReason })
+    : captureRecord ? undefined : CaptureHonesty.captureEmptyReason(result);
   const rawHandle = result.indexedHandle || result.username || result.archiveTrace?.handle;
   const handle = typeof rawHandle === 'string' ? rawHandle : '';
   const storedClues = Array.isArray(result.archiveTrace?.clues) ? result.archiveTrace.clues.slice(0, 40) : [];
@@ -2848,12 +2890,12 @@ function captureHonestyFields(result, captureRecord = false) {
     ...sanitiseTraceClues(storedClues.slice(20), result.url),
   ].filter(clue => clue.kind === 'archived_snapshot' ||
       (clue.target.handle.toLowerCase() === handle.toLowerCase() &&
-        (!clue.payload.originalUrl || clue.payload.originalUrl === result.url)));
+        indexedTraceMatchesProfile(clue, result.url)));
   const clues = [...new Map(candidates.map(clue => [clue.id, clue])).values()];
   const items = clues.map(clue => TracePresentation.traceFields(clue, result.url));
   const checks = (Array.isArray(result.archiveTrace?.checks) ? result.archiveTrace.checks : [])
     .slice(0, 20).flatMap(check => {
-      if (!['Wayback CDX', 'google', 'bing', 'ddg', 'duckduckgo', 'brave', 'yahoo', 'yandex'].includes(check?.source) ||
+      if (!['Wayback CDX', 'google', 'bing', 'ddg', 'duckduckgo', 'brave', 'exa', 'yahoo', 'yandex'].includes(check?.source) ||
           !['complete', 'unavailable'].includes(check.status) || !isIsoTimestamp(check.queryDate)) return [];
       return [{ source: check.source, status: check.status, queryDate: new Date(check.queryDate).toISOString() }];
     });
@@ -2867,11 +2909,37 @@ function captureHonestyFields(result, captureRecord = false) {
       handle: /^[A-Za-z0-9._-]{1,50}$/.test(handle) ? handle : '' } };
 }
 
+// Only a complete, current, internally consistent calibration object survives
+// pins, exports and imports; anything else leaves the plain grade alone.
+function exportCalibration(value, status, now = Date.now()) {
+  if (!['found', 'not_found'].includes(status) || !value || typeof value !== 'object' ||
+      value.basis !== 'nightly_controls' || !['source_reason', 'reason_pooled'].includes(value.scope)) return null;
+  const [minN, maxWidth] = value.scope === 'source_reason' ? [30, 0.25] : [100, 0.2];
+  const { correct, n, intervalLow, intervalHigh, sentence } = value;
+  const prefix = `This kind of ${status === 'found' ? 'Found' : 'Not found'} was right in ${correct} of ${n} nightly control checks` +
+    `${value.scope === 'reason_pooled' ? ' pooled across sources for this evidence type, not this source' : ''} (95% interval `;
+  if (!Number.isSafeInteger(n) || !Number.isSafeInteger(correct) || n < minN || correct < 0 || correct > n ||
+      ![value.value, intervalLow, intervalHigh].every(Number.isFinite) ||
+      !(Math.abs(value.value - correct / n) <= 0.0001) ||
+      !(intervalLow >= 0 && intervalLow <= value.value && value.value <= intervalHigh && intervalHigh <= 1) ||
+      !(intervalHigh - intervalLow <= maxWidth + 0.0001) ||
+      ![value.windowStart, value.windowEnd, value.expiresAt].every(date => isIsoTimestamp(date)) ||
+      !(now <= Date.parse(value.expiresAt)) || typeof value.classifierVersion !== 'string' ||
+      typeof sentence !== 'string' || !sentence.startsWith(prefix) ||
+      !/^\d{1,3}–\d{1,3}%\), measured to \d{4}-\d{2}-\d{2}\.$/.test(sentence.slice(prefix.length))) return null;
+  return {
+    value: value.value, intervalLow, intervalHigh, correct, n, scope: value.scope,
+    windowStart: value.windowStart, windowEnd: value.windowEnd, expiresAt: value.expiresAt,
+    classifierVersion: stripControls(value.classifierVersion, 100), basis: 'nightly_controls', sentence,
+  };
+}
+
 function exportResult(result) {
   if (!result || typeof result !== 'object' || Array.isArray(result)) return null;
   const out = {};
-  for (const key of ['name', 'category', 'sourceId', 'status', 'statusCode', 'confidence',
-    'reasonCodes', 'username', 'detectionMethod', 'localId', 'captureId']) {
+  for (const key of ['name', 'category', 'sourceId', 'status', 'statusCode', 'pinOrigin',
+    'evidenceStrengthBucket', 'evidenceStrengthReason', 'reasonCodes', 'username', 'detectionMethod', 'localId', 'captureId',
+    'lane', 'outcome', 'attempted', 'attemptedAt', 'reason', 'sourceNeedsFix', 'marker', 'identityMarker', 'evidenceSignal']) {
     if (!Object.prototype.hasOwnProperty.call(result, key)) continue;
     const value = result[key];
     if (typeof value === 'string') out[key] = stripControls(value, key === 'name' ? 300 : 1000);
@@ -2880,10 +2948,14 @@ function exportResult(result) {
       out.reasonCodes = value.filter(v => typeof v === 'string').slice(0, 200).map(v => stripControls(v, 500));
     }
   }
-  if (typeof result.confidence === 'number') {
-    out.confidenceKind = 'uncalibrated_evidence_strength_bucket';
-  }
+  const calibration = typeof exportCalibration === 'function'
+    ? exportCalibration(result.calibration, result.status) : null;
+  if (calibration) out.calibration = calibration;
   out.url = typeof result.url === 'string' && safeCaseUrl(result.url) !== '#' ? stripControls(result.url, 2048) : null;
+  if (Object.prototype.hasOwnProperty.call(result, 'finalUrl')) {
+    out.finalUrl = typeof result.finalUrl === 'string' && safeCaseUrl(result.finalUrl) !== '#'
+      ? stripControls(result.finalUrl, 2000) : null;
+  }
   const archiveClues = typeof sanitiseArchiveClues === 'function' ? sanitiseArchiveClues(result.archiveClues, out.url) : [];
   if (archiveClues.length) out.archiveClues = archiveClues;
   const traceClues = typeof sanitiseTraceClues === 'function' ? sanitiseTraceClues(result.traceClues, out.url) : [];

@@ -5,7 +5,7 @@ const assert = require('node:assert/strict');
 const { EventEmitter } = require('node:events');
 const {
   createScanFollowUp, createHostLimiter, safeTarget, stagingEnabled, configuredFields, sourceKey, fieldKey,
-  verificationFor, publicGravatarEmail, safeProvenanceUrl,
+  verificationFor, publicGravatarEmail, safeProvenanceUrl, MAX_BYTES,
 } = require('../lib/scan-follow-up');
 const { publicLookup, setLookupOverride } = require('../lib/net-guard');
 const { verdictProjection } = require('../lib/evidence-envelope');
@@ -233,6 +233,40 @@ test('all mapped sources reject wrong-account fixture responses without changing
     assert.strictEqual(await mock.collect(original, site, 'alice'), original, name);
     assert.equal(mock.calls.length, 1, name);
   }
+});
+
+test('Roblox binds a differing display name to the requested account ID beyond 64 KiB in the head', async () => {
+  const roblox = catalogSites.find(site => site.name === 'Roblox');
+  const body = `<html><head><meta name="padding" content="${'x'.repeat(65 * 1024)}">
+    <meta property="og:title" content="Alice Wonder's Profile">
+    <meta property="og:image" content="https://tr.rbxcdn.com/avatar.jpg">
+    <meta property="og:description" content="on Roblox and explore together! Player bio">
+    <meta property="og:url" content="https://www.roblox.com/users/123456/profile"></head><body></body></html>`;
+  assert.ok(Buffer.byteLength(body) > MAX_BYTES);
+  const mock = setup([
+    { status: 302, headers: { location: '/users/123456/profile' } },
+    { body, headers: { 'content-type': 'text/html' } },
+  ]);
+  const original = { ...found(), profile: {} };
+  const result = await mock.collect(original, roblox, 'alice');
+  assert.deepEqual(result.profile, {
+    picture: 'https://tr.rbxcdn.com/avatar.jpg',
+    bio: 'Player bio',
+    accountId: '123456',
+  });
+  assert.equal(result.enrichment.fields.accountId.provenance.identityVerification, 'verified-identity');
+  assert.equal(mock.calls.length, 2);
+
+  const mismatched = setup([
+    { status: 302, headers: { location: '/users/999999/profile' } },
+    { body: body.replaceAll('123456', '999999').replace(
+      'https://www.roblox.com/users/999999/profile',
+      'https://www.roblox.com/users/123456/profile'),
+    headers: { 'content-type': 'text/html' } },
+  ]);
+  const unchanged = { ...found(), profile: {} };
+  assert.strictEqual(await mismatched.collect(unchanged, roblox, 'alice'), unchanged,
+    'canonical URL ID must agree with the page identity ID');
 });
 
 test('Gravatar captures only explicitly public contact email from the matching public profile', async () => {

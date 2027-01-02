@@ -24,21 +24,23 @@ test('X oEmbed has no reviewed avatar extraction or configured follow-up', () =>
   assert.equal(metadata.followUpPlan(site, 'alice', null), null);
 });
 
-test('a failed captured avatar load is removed without an unavailable notice', () => {
+test('a failed X avatar load is removed and shows the unavailable notice', () => {
   let handler;
   const image = { addEventListener(_name, callback) { handler = callback; }, remove() { this.removed = true; } };
+  const notice = { hidden: true };
   const block = { classList: { remove(name) { assert.equal(name, 'has-avatar'); } },
     prepend(node) { assert.equal(node, image); } };
   const context = vm.createContext({ document: { createElement(tag) {
     return tag === 'img' ? image : {};
   } } });
   vm.runInContext(source.slice(start, end), context);
-  context.attachProfileAvatar({ querySelector: () => block }, 'https://pbs.twimg.com/a.jpg');
+  context.attachProfileAvatar({ querySelector: selector => selector === '.profile-meta' ? block : notice }, 'https://pbs.twimg.com/a.jpg');
   handler();
   assert.equal(image.removed, true);
+  assert.equal(notice.hidden, false);
 });
 
-test('result cards do not show avatar-unavailable copy when no picture was captured', () => {
+test('found X cards show an unavailable notice when no picture was captured', () => {
   const makeCardStart = source.indexOf('function makeCard(');
   const makeCardEnd = source.indexOf('\nfunction makeIntelCard(', makeCardStart);
   const identityStart = source.indexOf('function pinIdentityKey(');
@@ -49,7 +51,7 @@ test('result cards do not show avatar-unavailable copy when no picture was captu
     URL,
     document: { createElement: () => ({ dataset: {}, style: {} }) },
     safeUrl: value => value, escHtml: value => String(value),
-    profileView: () => null, humanizeReasons: () => [],
+    profileView: () => null,
     cardHeadingHtml: () => '', categoryBadgeHtml: () => '',
     formerHandleCluesHtml: () => '',
     pinnedItems: [],
@@ -60,8 +62,14 @@ test('result cards do not show avatar-unavailable copy when no picture was captu
   vm.runInContext(util + '\n' + captureHonesty + '\n' + tracePresentation + '\n' +
     analystCore.slice(analystCore.indexOf('function safeCaseUrl('), traceEnd) + '\n' +
     source.slice(source.indexOf('function traceItemHtml('), source.indexOf('\nfunction recordTraceCheck(')), context);
-  vm.runInContext(source.slice(start, end) + source.slice(identityStart, identityEnd) +
+  vm.runInContext(source.slice(source.indexOf('const REASON_LABEL'), source.indexOf('\nlet results')) +
+    source.slice(source.indexOf('function humanizeReasons('), source.indexOf('\nfunction pushCaseEvent(')) +
+    source.slice(start, end) + source.slice(identityStart, identityEnd) +
     source.slice(makeCardStart, makeCardEnd), context);
   const card = context.makeCard({ name: 'X (Twitter)', status: 'found', url: 'https://x.com/alice' });
-  assert.doesNotMatch(card.innerHTML, /Avatar unavailable/);
+  assert.match(card.innerHTML, /X avatar unavailable/);
+  const other = context.makeCard({ name: 'Other', status: 'found', url: 'https://example.com/alice' });
+  assert.doesNotMatch(other.innerHTML, /avatar unavailable/);
+  const unknown = context.makeCard({ name: 'X (Twitter)', status: 'unknown', url: 'https://x.com/alice' });
+  assert.doesNotMatch(unknown.innerHTML, /avatar unavailable/);
 });

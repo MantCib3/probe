@@ -58,16 +58,16 @@ test('database diagnostics only expose known messages or strictly sanitized code
   assert.equal(safeDatabaseError(new Error('DATABASE_URL is required.')), 'DATABASE_URL is required.');
 });
 
-test('pool errors log safe database diagnostics', async t => {
+test('pool errors log fixed diagnostics', async t => {
   const logs = [];
   t.mock.method(console, 'error', message => logs.push(message));
   const pool = createPool(env());
   pool.emit('error', { code: '57P03', message: '******private-host/db' });
   await pool.end();
-  assert.deepEqual(logs, [`[billing] database pool error: ${safeDatabaseError({ code: '57P03' })}`]);
+  assert.deepEqual(logs, ['[billing] database pool error; details withheld.']);
 });
 
-test('scheduled scrub logs safe errors and schedules the next pass', async t => {
+test('scheduled scrub logs fixed errors and schedules the next pass', async t => {
   const logs = [];
   const timers = [];
   t.mock.method(console, 'error', message => logs.push(message));
@@ -78,7 +78,7 @@ test('scheduled scrub logs safe errors and schedules the next pass', async t => 
   startScheduledScrub({ ...env(), DATABASE_CA_CERT_PATH: '/private-password/nonexistent' });
   assert.equal(timers[0].delay, 5 * 60 * 1000);
   await timers[0].callback();
-  assert.deepEqual(logs, [`[billing:scrub] scheduled pass failed: ${safeDatabaseError({ code: 'ENOENT' })}`]);
+  assert.deepEqual(logs, ['[billing:scrub] scheduled pass failed; details withheld.']);
   assert.equal(timers[1].delay, 24 * 60 * 60 * 1000);
 });
 
