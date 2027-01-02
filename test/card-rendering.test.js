@@ -440,6 +440,27 @@ for (const filename of ['script.js', 'script.min.js']) {
     context.message = { name: 'Other', status: 'found' };
     assert.equal(vm.runInContext("Object.hasOwn(scanResultFromMessage(message), 'controlProbe')", context), false);
   });
+
+  test(`${filename}: synthetic Wikimedia cards and exports describe account scope`, () => {
+    for (const [name, code, scope] of [
+      ['Wikipedia', 'wikipedia_local_account_match', 'English Wikipedia local account'],
+      ['Meta-Wiki (Wikimedia)', 'wikimedia_global_account_match', 'Wikimedia global account'],
+    ]) {
+      const fixture = { name, category: 'content', status: 'found', reasonCodes: [code],
+        evidenceStrengthBucket: 'strong', evidenceStrengthReason: `The API returned the matching ${scope}; this does not establish a user page`,
+        controlProbe: { eligible: true, outcome: 'control_not_found', demoted: false } };
+      context.message = fixture;
+      const html = vm.runInContext('makeCard(scanResultFromMessage(message)).innerHTML', context);
+      assert.ok(html.includes(scope));
+      assert.match(html, /does not establish a user page/);
+      assert.match(html, /control_not_found/);
+      assert.ok(vm.runInContext('buildCsvRows([message])', context).includes(scope));
+      assert.ok(vm.runInContext('JSON.stringify(exportScanResult(message))', context).includes(scope));
+      context.message = { ...fixture, status: 'unknown', reasonCodes: ['control_probe_also_found', code],
+        evidenceStrengthBucket: 'none', evidenceStrengthReason: 'The check could not decide' };
+      assert.ok(vm.runInContext('makeCard(scanResultFromMessage(message)).innerHTML', context).includes(scope));
+    }
+  });
 }
 
 test('script.js: browser verification updates the matching batch result', () => {

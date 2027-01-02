@@ -58,6 +58,30 @@ test('only absence-based public-source Founds are eligible', () => {
   assert.equal(isControlProbeEligible(site, { status: 'found', reasonCodes: ['site_positive_message', 'site_expected_status'] }), false);
 });
 
+test('Instagram and Wikimedia matches require a conclusive negative control', () => {
+  for (const reason of ['instagram_profile_identity_match', 'wikipedia_local_account_match',
+    'wikimedia_global_account_match']) {
+    const primary = { status: 'found', reasonCodes: [reason, 'site_positive_message'],
+      profile: { displayName: 'Alice' } };
+    assert.equal(isControlProbeEligible({}, primary), true, reason);
+    assert.equal(isControlProbeEligible({ requiresAuth: true }, primary), false, reason);
+    assert.equal(applyControlOutcome(primary, 'not_found').status, 'found', reason);
+    for (const [status, override, outcome] of [
+      ['found', undefined, 'control_found'], ['blocked', undefined, 'control_inconclusive'],
+      [undefined, undefined, 'control_inconclusive'], [undefined, 'cap_reached', 'cap_reached'],
+      [undefined, 'control_unavailable', 'control_unavailable'],
+    ]) {
+      const result = applyControlOutcome(primary, status, override);
+      assert.equal(result.status, 'unknown', `${reason}: ${outcome}`);
+      assert.equal(result.controlProbe.outcome, outcome);
+      assert.equal(result.controlProbe.demoted, true);
+      assert.equal(result.sourceNeedsFix === true, outcome === 'control_found');
+      assert.equal(result.profile, undefined);
+      assert.equal(result.reasonCodes.length, 3);
+    }
+  }
+});
+
 test('control usernames preserve separators, satisfy validation and source rules, and meet the entropy floor', () => {
   const bytes = size => Buffer.alloc(size, 35);
   const name = generateControlUsername({}, 'Jane.Doe_7', bytes);
@@ -107,6 +131,7 @@ test('control Found demotes an absence verdict without mutating it or retaining 
   const demoted = applyControlOutcome(primary, 'found');
   assert.equal(demoted.status, 'unknown');
   assert.equal(demoted.confidence, 0.3);
+  assert.equal(demoted.sourceNeedsFix, true);
   assert.deepEqual(demoted.reasonCodes, ['site_expected_status', 'control_probe_also_found']);
   assert.deepEqual(demoted.evidence.reasons, demoted.reasonCodes);
   assert.deepEqual(demoted.evidence, { ...primary.evidence, reasons: demoted.reasonCodes });
@@ -169,6 +194,23 @@ test('control budget enforces a concurrent cap and keeps exact denominator invar
     .every(([, value]) => Number.isFinite(value)));
 });
 
+test('priority control retains a budget slot and releases it if no control is needed', () => {
+  const budget = createControlProbeBudget({ priorityPending: true });
+  const slots = Array.from({ length: 39 }, () => budget.reserve());
+  assert.ok(slots.every(Boolean));
+  assert.equal(budget.reserve(), null);
+  const priority = budget.reserve(true);
+  assert.ok(priority);
+  for (const slot of slots) { slot.start(); slot.finish('corroborated'); }
+  priority.start();
+  priority.finish('inconclusive', true);
+  assert.deepEqual(budget.summary(), { enabled: true, eligible: 41, attempted: 40,
+    demoted: 1, corroborated: 39, inconclusive: 1, unavailable: 0, capSkipped: 1 });
+  const released = createControlProbeBudget({ priorityPending: true });
+  released.releasePriority();
+  assert.equal(Array.from({ length: 40 }, () => released.reserve()).filter(Boolean).length, 40);
+});
+
 test('handleScan limits controls, discards control data, and includes honest done summaries', async () => {
   const fixtureSite = {
     name: 'Control fixture', sourceId: 'control-fixture', category: 'test',
@@ -210,13 +252,17 @@ test('handleScan limits controls, discards control data, and includes honest don
   let controlStatus = 'found';
   let primaryStatus = 'found';
   let primaryReasons = ['site_expected_status'];
+  let instagramGate = null;
+  let resolveInstagram;
+  let otherPrimaries = 0;
   probeEngine.probeWithDeadline = (site, username, deadline, options) => {
-    calls.push({ username, deadline, options });
+    calls.push({ site: site.name, username, deadline, options });
     const control = username !== 'primary-user';
+    if (instagramGate && !control && site.name !== 'Instagram' && ++otherPrimaries === 40) resolveInstagram();
     return {
       cancel() {},
       controller: new AbortController(),
-      promise: Promise.resolve(control ? {
+      promise: (instagramGate && !control && site.name === 'Instagram' ? instagramGate : Promise.resolve()).then(() => control ? {
         name: 'hidden control result', url: `https://example.test/${username}`,
         status: controlStatus, bodyHash: 'hidden-body-hash',
         profile: { displayName: 'hidden profile' }, clues: [{ clue: 'hidden clue' }],
@@ -224,18 +270,22 @@ test('handleScan limits controls, discards control data, and includes honest don
         name: site.name, category: site.category,
         url: 'https://example.test/primary-user', status: primaryStatus,
         statusCode: 200, bodyHash: 'primary-body-hash', detectionMethod: 'http',
-        reasonCodes: primaryReasons,
+        reasonCodes: concurrent && site.name === 'Instagram'
+          ? ['instagram_profile_identity_match'] : primaryReasons,
       }),
     };
   };
   const scanWaves = require('../lib/scan-waves');
+  const actualRunScanWaves = scanWaves.runScanWaves;
+  let concurrent = false;
   scanWaves.engineWaveRequested = () => false;
   scanWaves.planScanWaves = () => ({
     normal: { total: fixtureSites.length, queue: fixtureSites, skipped: [] },
     engine: { total: 0, queue: [], skipped: [] }, total: fixtureSites.length, scheduled: fixtureSites.length, skipped: 0,
   });
   scanWaves.runScanWaves = async (waves, options) => {
-    for (const [index, site] of fixtureSites.entries()) {
+    if (concurrent) return actualRunScanWaves(waves, options);
+    for (const [index, site] of waves[0].plan.queue.entries()) {
       const result = await options.probe(site);
       options.onResult(result, site, index + 1);
     }
@@ -282,6 +332,7 @@ test('handleScan limits controls, discards control data, and includes honest don
     const done = events.find(event => event.type === 'done');
     assert.equal(result.status, 'unknown');
     assert.equal(result.reasonCodes.includes('control_probe_also_found'), true);
+    assert.equal(result.sourceNeedsFix, true);
     assert.equal(healthCalls.length, 1);
     assert.equal(healthCalls[0][1].status, 'unknown');
     assertTwoBlocksPreserved();
@@ -334,6 +385,53 @@ test('handleScan limits controls, discards control data, and includes honest don
     assert.equal(healthCalls.length, 41);
     assert.equal(healthCalls.at(-1)[2], 'cap_reached');
     assertTwoBlocksPreserved();
+    fixtureSites = [fixtureSite];
+
+    for (const reason of ['instagram_profile_identity_match', 'wikipedia_local_account_match',
+      'wikimedia_global_account_match']) {
+      primaryReasons = [reason];
+      controlStatus = 'blocked';
+      events = await requestScan();
+      assert.equal(events.find(event => event.type === 'result').status, 'unknown');
+      assert.deepEqual(events.find(event => event.type === 'done').controlProbe, {
+        enabled: true, eligible: 1, attempted: 1, demoted: 1, corroborated: 0,
+        inconclusive: 1, unavailable: 0, capSkipped: 0,
+      });
+      unavailable = true;
+      events = await requestScan();
+      assert.equal(events.find(event => event.type === 'result').controlProbe.outcome, 'control_unavailable');
+      assert.equal(events.find(event => event.type === 'result').status, 'unknown');
+      assert.equal(events.find(event => event.type === 'done').controlProbe.demoted, 1);
+      unavailable = false;
+    }
+    primaryReasons = ['wikimedia_global_account_match'];
+    controlStatus = 'not_found';
+    fixtureSites = Array.from({ length: 41 }, (_, index) => ({
+      ...fixtureSite, name: `Wikimedia ${index}`, sourceId: `wikimedia-${index}`,
+    }));
+    events = await requestScan();
+    assert.equal(events.filter(event => event.type === 'result').at(-1).status, 'unknown');
+    assert.deepEqual(events.find(event => event.type === 'done').controlProbe, {
+      enabled: true, eligible: 41, attempted: 40, demoted: 1, corroborated: 40,
+      inconclusive: 0, unavailable: 0, capSkipped: 1,
+    });
+    primaryReasons = ['site_expected_status'];
+    controlStatus = 'found';
+    fixtureSites = Array.from({ length: 40 }, (_, index) => ({
+      ...fixtureSite, name: `Control fixture ${index}`, sourceId: `control-fixture-${index}`,
+    })).concat({ ...fixtureSite, name: 'Instagram', sourceId: 'Instagram' });
+    instagramGate = new Promise(resolve => { resolveInstagram = resolve; });
+    concurrent = true;
+    calls.length = 0;
+    events = await requestScan();
+    assert.equal(calls[0].username, 'primary-user');
+    assert.equal(calls[0].site, 'Instagram');
+    assert.equal(events.find(event => event.name === 'Instagram').controlProbe.outcome, 'control_found');
+    assert.equal(events.find(event => event.name === 'Instagram').sourceNeedsFix, true);
+    assert.equal(events.find(event => event.type === 'done').controlProbe.capSkipped, 1);
+    assert.equal(events.some(event => JSON.stringify(event).includes('safe-control')), false);
+    concurrent = false;
+    instagramGate = null;
     fixtureSites = [fixtureSite];
 
     seedHealth(3);

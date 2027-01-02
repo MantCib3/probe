@@ -762,6 +762,13 @@ const REASON_LABEL = {
   stackexchange_api_error: 'Stack Exchange API did not give a usable answer',
   stackexchange_response_invalid: 'Stack Exchange API reply was incomplete or invalid',
   instagram_profile_identity_unconfirmed: 'Instagram did not confirm that this page belongs to the requested username.',
+  instagram_absence_unconfirmed: 'Instagram did not confirm whether this account is absent.',
+  wikipedia_local_account_match: 'English Wikipedia local account confirmed; this does not establish a user page',
+  wikipedia_local_account_missing: 'No English Wikipedia local account was reported',
+  wikipedia_local_account_inconclusive: 'English Wikipedia local account could not be confirmed',
+  wikimedia_global_account_match: 'Wikimedia global account confirmed; this does not establish a user page',
+  wikimedia_global_account_missing: 'No Wikimedia global account was reported',
+  wikimedia_global_account_inconclusive: 'Wikimedia global account could not be confirmed',
   invalid_source_request: 'Source request configuration could not be used',
   site_expected_status: 'Expected status matched; no missing or blocked pattern was reported',
   site_status_code_200: 'HTTP 200 matched; no missing or blocked pattern was reported',
@@ -1399,6 +1406,12 @@ function signalDescription(result) {
   const codes = Array.isArray(result.reasonCodes) ? result.reasonCodes : [];
   if (result.status === 'unknown' && codes.includes('instagram_profile_identity_unconfirmed'))
     return REASON_LABEL.instagram_profile_identity_unconfirmed;
+  if (result.status === 'unknown' && codes.includes('instagram_absence_unconfirmed'))
+    return REASON_LABEL.instagram_absence_unconfirmed;
+  if (result.status === 'unknown' && result.name === 'Wikipedia')
+    return REASON_LABEL.wikipedia_local_account_inconclusive;
+  if (result.status === 'unknown' && result.name === 'Meta-Wiki (Wikimedia)')
+    return REASON_LABEL.wikimedia_global_account_inconclusive;
   const weakFound = result.status === 'found' && result.evidenceStrengthBucket !== 'strong' && codes.some(code =>
     ['site_expected_status', 'site_status_code_200', 'skip_body_check_enabled', 'adapter_head_expected_status',
       'site_error_message_absent', 'site_not_found_marker_absent'].includes(code));

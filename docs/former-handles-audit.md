@@ -4,6 +4,8 @@
 
 Audit snapshot: 2026-12-29, updated for staging 0b8e4c4683a1b8ed6fa53d020ebd93a536c534b6. The denominator is the 425 sources returned by the staging runtime scan catalogue (getScanSites() in lib/config.js), which applies active/defunct and promoted-engine rules. Staging has 369 automatic and 56 manual sources; the non-staging split is 368 automatic and 57 manual because StackOverflow is staging-automatic. This is a repository-evidence audit, not a live-service survey.
 
+Recounted at staging 937ca450d2077a84501a4c5c4dd7e9eb1fa0dde4: `getScanSites()` still returns 425 active sources, with 369 automatic and 56 manual. All 425 catalogue names match the audit rows; exposure classifications have not been independently re-audited.
+
 The prior snapshot covered 424 sources; Tumblr is newly included as unknown. Other classifications remain those of the original evidence snapshot.
 
 **Verified buckets: 0/425 expose in fetched body, 1/425 expose only via extra fetch, 0/425 do not expose, 424/425 not checked / unknown.** The filed 6/424 figure could not be reproduced: this checkout contains no source-derived captured response fixtures or explicit prior-name field documentation to substantiate six sources. Lack of evidence is reported as unknown, not as does-not-expose.
