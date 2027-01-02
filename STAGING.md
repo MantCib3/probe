@@ -837,3 +837,109 @@ absence candidate becomes Not found only after all four controls separate.
 Even a separated pair remains manual pending evidence and independent review;
 there is no promotion executor. Report actual completed sources as **n/8**,
 including holds and missing controls, rather than claiming Tier 1 completeness.
+
+## Email registration coverage
+
+The staging-only registry has the following split denominator:
+
+| Coverage | Count |
+| --- | --- |
+| Registered | 33/33 |
+| Public-association enabled | 2/33 |
+| Registration-verified | 0/33 |
+| Not wired | 31/33 |
+| Live service/mailbox observations | 0 |
+| Mailbox canaries performed | 0 |
+
+The coverage stream contains no
+email and reports registry availability, not lookup results. An email lookup
+reuses the existing GitHub public-search lane and the existing browser-local
+Gravatar hash lane; it does not duplicate either request. Public associations
+are clues about exposed data, not verified account registration.
+
+For each registry entry, the canary design is currently untested: first select
+and review a permitted candidate method without completing signup, logging in,
+requesting a reset or sending a login code. With operator-controlled mailboxes,
+independently establish a known registered address and an unused control, then
+observe both mailboxes for alerts before, during and after a bounded check.
+Repeat the paired checks and record the method, time window, response
+classification and whether any messages arrived without retaining addresses or
+message contents. Include a no-request baseline and allow for delayed mail.
+Mailbox observation alone cannot prove that no alert was sent or that the
+method will remain silent; review service behavior and terms independently.
+No registration module has completed this process. GitHub and Gravatar are
+public GET/hash lookups, no account form submitted; mailbox canary unperformed.
+Never describe them as verified silent. Ambiguous responses, missing public data,
+timeouts and malformed responses are Unknown; blocks and rate limits are
+Blocked, never Not found. Synthetic fixtures are not live verification.
+
+### First public-profile candidates
+
+| Service | Candidate / reuse | Fixture evidence and hold reason |
+| --- | --- | --- |
+| GitHub | Public association enabled | Existing public user search and exact public-profile email comparison; two invented positive/unused pairs. An unused control is Unknown because private emails and search omissions are possible. |
+| Gravatar | Public association enabled | Existing browser-local hash lane is reused. A public profile or avatar is a clue; absence is Unknown, not a registration-negative verdict. |
+| GitLab | Not wired | Its documented `public_email` filter describes an exact public email search. The [inspected server source](https://github.com/gitlabhq/gitlabhq/blob/d7b9a6176ab4e279465ba3ee09922cde2b74de47/lib/api/users.rb#L233-L255) requires a username for anonymous user-list calls and otherwise forbids them; the [positive API test](https://github.com/gitlabhq/gitlabhq/blob/d7b9a6176ab4e279465ba3ee09922cde2b74de47/spec/requests/api/users_spec.rb#L798-L826) is authenticated. GitLab.com behavior and applicable terms were not independently verified. No credential or bypass was used. |
+| WordPress | Not wired | A Gravatar profile does not establish WordPress registration. [WordPress core guest user search](https://github.com/WordPress/wordpress-develop/blob/1c456c9b5572be43c5774907f517353e2780995e/src/wp-includes/rest-api/endpoints/class-wp-rest-users-controller.php#L340-L361) excludes email; separate WordPress.com mapping and terms remain unverified. |
+| Patreon | Not wired | The [official client](https://github.com/Patreon/patreon-python/blob/80c83f018d6bd93b83c188baff727c5e77e01ce6/README.md#L25-L30) requires OAuth credentials; no public email mapping was verified. |
+| Quizlet | Not wired | Documentation/terms unverified — vendor docs inaccessible, no relevant official mirror found. |
+| Tumblr | Not wired | Its documented [follow by email](https://github.com/tumblr/docs/blob/708be10978b23e29eb4bc97109dd11f30be3e12b/api.md#L2810-L2827) requires OAuth and follows the blog, so it is not a silent lookup. |
+| Flickr | Not wired | [findByEmail](https://github.com/flickr/flickr-sdk/blob/4342fde249222c2c2f7ae7d10b783cab961266c1/src/services/rest/flickr.people.findByEmail.ts#L1-L12) describes email-to-NSID without user permissions, but the [official SDK requires an API key](https://github.com/flickr/flickr-sdk/blob/4342fde249222c2c2f7ae7d10b783cab961266c1/README.md#L1-L25). Current availability and terms remain unverified. |
+| Etsy | Not wired | [Open API v3](https://github.com/etsy/open-api/blob/2ecce66e07627358a074d46188586f0283c9a6cf/README.md#L19-L22) requires an active application and API key; no credential-free email mapping was verified. |
+| Google | Not wired | The People API searches [authenticated contacts](https://github.com/googleapis/google-api-go-client/blob/aac602764c280bd699f664e57ab0f8e1d8612351/people/v1/people-api.json#L878-L879) or an [authenticated domain directory](https://github.com/googleapis/google-api-go-client/blob/aac602764c280bd699f664e57ab0f8e1d8612351/people/v1/people-api.json#L932-L935). |
+| Microsoft | Not wired | [Microsoft Graph user listing](https://github.com/microsoftgraph/microsoft-graph-docs-contrib/blob/79d86eb17cf882c136cee0c7c3152b58f222aa93/api-reference/v1.0/api/user-list.md#L22-L32) requires directory permissions; an anonymous email mapping remains unverified. |
+| Microsoft Teams | Not wired | The same [Graph user listing](https://github.com/microsoftgraph/microsoft-graph-docs-contrib/blob/79d86eb17cf882c136cee0c7c3152b58f222aa93/api-reference/v1.0/api/user-list.md#L22-L32) requires directory permissions; a separate anonymous Teams mapping remains unverified. |
+| Dropbox | Not wired | The account-info API uses an [account ID](https://github.com/dropbox/dropbox-api-spec/blob/c6becae09b3a1ef7ffee71f9fe360550c0f2a591/users.stone#L251-L253) and [user authorization and `sharing.read`](https://github.com/dropbox/dropbox-api-spec/blob/c6becae09b3a1ef7ffee71f9fe360550c0f2a591/users.stone#L329-L335); no anonymous email mapping was verified. |
+| Firefox | Not wired | [Mozilla profile access](https://github.com/mozilla/fxa/blob/34c971e8a4b0a24db79bb394478e4a3f95e7d64b/packages/fxa-auth-server/docs/swagger/account-api.ts#L128-L140) requires OAuth or session authentication; [account status](https://github.com/mozilla/fxa/blob/34c971e8a4b0a24db79bb394478e4a3f95e7d64b/packages/fxa-auth-server/docs/swagger/account-api.ts#L80-L109) is rate limited and is not a reviewed public profile mapping. |
+| Spotify | Not wired | The [official example](https://github.com/spotify/web-api-examples/blob/7c4872d343a6f29838c437cf163012947b4bffb9/authorization/client_credentials/app.js#L10-L22) uses client credentials; the inspected older API specification addresses profiles by ID. Current terms and anonymous email mapping remain unverified. |
+| LinkedIn | Not wired | Documentation/terms unverified — vendor docs inaccessible, no relevant official mirror found. |
+| X | Not wired | Its [official lookup example](https://github.com/xdevplatform/samples/blob/8194fb4f7cb6d24905e8d9ec69010f8e1d2844a2/python/users/get_users_by_usernames.py#L1-L19) takes usernames and requires authentication; anonymous email mapping remains unverified. |
+| TikTok | Not wired | Its research client requires [client credentials](https://github.com/tiktok/tiktok-research-api-wrapper/blob/bc2ce0b326f6c36a0c1255079e463dcc1ba74dea/tiktok-research-api-python/tiktok_research_api/api.py#L17-L39), and the [user query takes a username](https://github.com/tiktok/tiktok-research-api-wrapper/blob/bc2ce0b326f6c36a0c1255079e463dcc1ba74dea/tiktok-research-api-python/tiktok_research_api/query_user_info_request.py#L9-L16); anonymous email mapping remains unverified. |
+| Pinterest | Not wired | The [account endpoint](https://github.com/pinterest/api-description/blob/5c6c1fc9a6dbdee1df537f3f805f09262c496917/v5/openapi.yaml#L21555-L21617) returns the authorized account and requires credentials; anonymous email mapping remains unverified. |
+| Quora | Not wired | Documentation/terms unverified — vendor docs inaccessible, no relevant official mirror found. |
+| OK.ru | Not wired | Its [SDK](https://github.com/odnoklassniki/ok-ios-sdk/blob/68b1b52ba753e6b1184a652e6a4cf6b00f2f9a71/OKSDK.h#L20-L32) uses app initialization and authorization; a permitted anonymous email mapping and terms remain unverified. |
+| Replit | Not wired | The [extension API](https://github.com/replit/extensions/blob/931dce3131bbdfd89d5364a06e522b0054239176/modules/extensions/src/api/data.ts#L15-L39) uses an ID or username; anonymous email mapping and terms remain unverified. |
+| Codecademy | Not wired | Documentation/terms unverified — vendor docs inaccessible, no relevant official account API mirror found. |
+| Adobe | Not wired | The inspected site code retrieves the [current IMS profile](https://github.com/adobe/helix-website/blob/68b691bc8d0c9cb0ce96a551de8ac1725f4ee540/blocks/header/gnav-profile.js#L86-L91); a permitted anonymous email mapping and terms remain unverified. |
+| Proton Mail | Not wired | Its [official client](https://github.com/ProtonMail/WebClients/blob/eda401b23cb2edbc4721c9bff401e7960bb36a5b/packages/shared/lib/api/user.ts#L119-L129) defines an email-availability request, but response, permission and silence are unverified; this is not a reviewed profile mapping. |
+| Zoho | Not wired | Its [CRM email-search example](https://github.com/zoho/zohocrm-nodejs-sdk-7.0/blob/92ca1d0e3db3f5b9ac12c4979bbe5bae60ec893d/samples/record/search_records.js#L4-L37) initializes OAuth credentials and searches CRM records, not an anonymous public profile directory. |
+| Plex | Not wired | Documentation/terms unverified — vendor docs inaccessible, no relevant official mirror found. |
+| Pandora | Not wired | Documentation/terms unverified — vendor docs inaccessible, no relevant official mirror found. |
+| VSCO | Not wired | Documentation/terms unverified — vendor docs inaccessible, no relevant official mirror found. |
+| Amazon | Not wired | Documentation/terms unverified — vendor docs inaccessible, no relevant official mirror found. |
+| Walmart | Not wired | Documentation/terms unverified — vendor docs inaccessible, no relevant official mirror found. |
+| DoorDash | Not wired | Documentation/terms unverified — vendor docs inaccessible, no relevant official mirror found. |
+| Duolingo | Not wired | Documentation/terms unverified — vendor docs inaccessible, no relevant official mirror found. |
+
+Direct vendor sites were inaccessible during this limited review. The linked
+vendor-owned GitHub sources were accessible; an inspected SDK or example does
+not prove that no other method exists. No provider account lookup was performed,
+and no additional module was enabled. Unverified methods and terms require
+further review before an adapter can be enabled.
+
+GitLab's offline candidate classifier has two invented positive/unused pairs,
+blocked/rate-limited, timeout, malformed, omitted-email and ambiguous-response
+fixtures. Found requires a returned exact `public_email` match and a validated
+username; query parameters alone never establish a match. Empty results remain
+Unknown. These fixtures do not establish anonymous endpoint availability and
+do not enable an adapter or make any network calls. No speculative WordPress,
+Patreon or Quizlet response fixtures or local-part account inferences are used.
+
+Each enabled lane's planned canary requires an operator-owned positive mailbox
+with public email/profile set and an unused control, a no-request baseline,
+bounded lookups, delayed-mail observation and repetition; record only counts
+and verdicts, never addresses. No such canary has been performed. A source's
+username adapter is not an email-registration adapter. Synthetic tests cannot
+establish real account existence, terms, or absence of delayed alerts.
+
+GitHub public-association parsing is shared with the existing email lookup;
+it adds no duplicate network calls. Its transport still uses the existing public-DNS
+guards, body/deadline caps and per-host spacing. Search/profile failures stay
+isolated. Usernames already returned by that lane now have explicit
+user-clicked username-sweep leads, including labelled partial matches when a
+different candidate was blocked. No username lookup runs automatically.
+Gravatar hashes locally in the browser and sends only the hash to its endpoint;
+the email lookup's server request continues to disclose the email only to the
+existing named sources. Attempted/completed/blocked totals describe this
+lookup, not the registry; Unknowns are not counted as completed unless a
+definitive public result was returned.
