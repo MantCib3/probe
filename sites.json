@@ -85,14 +85,12 @@
   },
   {
     "name": "Bluesky",
-    "url": "https://bsky.app/profile/{}.bsky.social",
+    "url": "https://bsky.app/profile/{}",
     "urlMain": "https://bsky.app",
     "category": "social",
     "checkMethod": "status_code",
     "cors": true,
-    "checkUrl": "https://public.api.bsky.app/xrpc/app.bsky.actor.getProfile?actor={}.bsky.social",
-    "notFoundStatus": 400,
-    "caveat": "Only detects accounts on the default bsky.social domain, not custom handles"
+    "checkUrl": "https://public.api.bsky.app/xrpc/app.bsky.actor.getProfile?actor={}"
   },
   {
     "name": "Threads",
@@ -534,7 +532,9 @@
     "needsBrowser": true,
     "errorMsg": "n In Ã°Å¸â€¡ÂºÃ°Å¸â€¡Â¸ Account Not Found Sorry, no account with that name was f",
     "expectedStatus": 200,
-    "notFoundStatus": 404
+    "notFoundStatus": 404,
+    "undetectable": true,
+    "caveat": "Manual check: profile requests redirect to login; no public automatic signal has been verified."
   },
   {
     "name": "Newgrounds",
@@ -1358,6 +1358,7 @@
     "category": "social",
     "checkMethod": "message",
     "undetectable": true,
+    "caveat": "Manual check: no paired account-present and account-missing markers have been measured. The last catalogue diagnostic was held because the robots policy disallows the profile path.",
     "positiveMsg": "- Profile | Pinterest",
     "errorMsg": "id=\"home-main-title\"",
     "expectedStatus": 200,
@@ -1497,6 +1498,7 @@
   },
   {
     "name": "Discord (User)",
+    "caveat": "Retired: the unauthenticated username-attempt endpoint is not confirmed as public or documented, its effect on the account holder and its taken, free and invalid replies are unmeasured, and a taken name would not show a reachable profile.",
     "url": "https://discord.com/api/v9/unique-username/username-attempt-unauthed",
     "urlMain": "https://discord.com",
     "category": "social",
@@ -3002,7 +3004,9 @@
       "headers": {
         "User-Agent": "PROBE/1.0 (+https://usernameprobe.com)"
       }
-    }
+    },
+    "undetectable": true,
+    "caveat": "Manual check pending verification: robots.txt disallows the configured API path, and the public profile path has not yet been verified."
   },
   {
     "name": "Carbonmade",
@@ -5338,7 +5342,9 @@
     "checkMethod": "message",
     "errorMsg": "User Not Found",
     "expectedStatus": 200,
-    "notFoundStatus": 404
+    "notFoundStatus": 404,
+    "undetectable": true,
+    "caveat": "Manual check: the community profile endpoint returns 403 and no alternative public signal is verified."
   },
   {
     "name": "MyLot",
@@ -6557,13 +6563,31 @@
     "expectedStatus": 200
   },
   {
+    "name": "Tumblr",
+    "url": "https://www.tumblr.com/{}",
+    "urlMain": "https://www.tumblr.com",
+    "category": "social",
+    "checkMethod": "message",
+    "undetectable": true,
+    "caveat": "Manual check: no paired account-present and account-missing markers have been measured, so no automatic rule is configured."
+  },
+  {
     "name": "StackOverflow",
-    "url": "https://api.stackexchange.com/2.3/users?order=desc&sort=name&inname={}&site=stackoverflow",
-    "urlMain": "https://api.stackexchange.com",
+    "url": "https://stackoverflow.com/users?filter={}",
+    "urlMain": "https://stackoverflow.com",
     "category": "developer",
     "checkMethod": "message",
-    "errorMsg": "\"items\":[]",
+    "apiUrl": "https://api.stackexchange.com/2.3/users?pagesize=100&order=desc&sort=reputation&inname={}&site=stackoverflow",
+    "identityList": "stackexchange-users",
+    "requestAdapter": {
+      "method": "GET",
+      "headers": {
+        "User-Agent": "PROBE/1.0 (+https://usernameprobe.com)"
+      }
+    },
     "undetectable": true,
+    "stagingAutomatic": true,
+    "caveat": "Automatic on staging only until measured live. Matches a whole display name, which is not a unique handle; several exact matches stay Unknown.",
     "expectedStatus": 200
   },
   {
@@ -6658,7 +6682,9 @@
     "checkMethod": "message",
     "errorMsg": "Push Space-key",
     "expectedStatus": 200,
-    "notFoundStatus": 404
+    "notFoundStatus": 404,
+    "undetectable": true,
+    "caveat": "Manual check: the public profile is protected by an AWS WAF challenge."
   },
   {
     "name": "szmer.info",

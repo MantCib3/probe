@@ -38,6 +38,18 @@ test('DiscourseJson maps ambiguous absence to unknown and requires an exact JSON
   assert.equal(classify(site, 'alice', '/u/alice.json', 200, {}, '<html>alice</html>').status, 'unknown');
 });
 
+test('malformed JSON and broken profile markup cannot establish identity', () => {
+  const malformedJson = classify(discourse(), 'alice', '/u/alice.json', 200, {},
+    '{"user":{"username":"alice"}');
+  assert.equal(malformedJson.status, 'unknown');
+  assert.deepEqual(malformedJson.reasonCodes, ['engine_json_invalid']);
+
+  const brokenMarkup = classify(xenforo(), 'alice', '/members/?username=alice', 200, {},
+    '<div class="memberHeader-content"><a href="/members/alice.123/"');
+  assert.equal(brokenMarkup.status, 'unknown');
+  assert.deepEqual(brokenMarkup.reasonCodes, ['engine_identity_unproven']);
+});
+
 test('XenForo login walls and configured errors abstain before status or marker evidence', () => {
   const login = classify(xenforo(), 'alice', '/members/?username=alice', 403, {},
     'You must be logged in to do that.');

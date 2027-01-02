@@ -333,7 +333,8 @@ test('clues and enrichment cannot change verdict projections or evidence bytes',
 
 test('scan path defers general follow-ups and public extractAll shape is unchanged', () => {
   const engineSource = fs.readFileSync(path.join(__dirname, '..', 'lib', 'probe-engine.js'), 'utf8');
-  assert.match(engineSource, /return withBlueskyPlcClues\(result, site, username, controller\.signal, options\.plcFetch\)/);
+  assert.match(engineSource, /result = await withBlueskyPlcClues\(result, site, username, controller\.signal, options\.plcFetch\)/);
+  assert.match(engineSource, /return withArchiveTrace\(reason \? \{ \.\.\.clean, captureEmptyReason: reason \} : clean\)/);
   assert.doesNotMatch(engineSource, /return options\.requestGuard\s*\?\s*result\s*:\s*withFollowUpProfile/);
   assert.doesNotMatch(engineSource, /\.then\(result =>[\s\S]*withFollowUpProfile\(result/);
 
@@ -412,7 +413,7 @@ test('frontend provenance, export, CSV, and hostile Markdown source protections 
     assert.match(source, /captured/);
     assert.match(source, /observedAt/);
   }
-  assert.match(script, /function csvCell\(value\)/);
+  assert.match(script, /function csvCell\(value(?:,\s*maxLength\s*=\s*1000)?\)/);
   assert.ok(script.includes('[=+\\-@]'));
   assert.match(script, /p\.status === 'found' && p\.profile \? profileView\(p\) : null/);
   assert.match(script, /function profileView\(resultOrPin\)/);

@@ -140,6 +140,7 @@ fields are outside this feature. The separate existing email pivots still
 receive the raw email when used; the local-hashing guarantee applies only to
 this panel. Application logging excludes request bodies and query strings for
 this endpoint; external infrastructure logging configuration is separate.
+
 The avatar request is fixed to `gravatar.com`, the canonical host shown in
 [Gravatar's AvatarURLCalculator documentation](https://github.com/Automattic/Gravatar-SDK-iOS/blob/f403855fbafb2cc820e3f92bd19ad71cf8148e3c/Sources/Gravatar/Gravatar.docc/5.%20AvatarURLCalculator.md).
 The existing auxiliary scheduler limits this route to 20 requests per hour
@@ -301,3 +302,30 @@ Deferred: Tier-2 API/oEmbed, Tier-3 generic extraction, other former usernames,
 comment/dork clues,
 entity resolution, avatar proxy, paid/engine enrichment, and production
 promotion.
+
+## Server logging inventory
+
+The runtime review covers `server.js`, its `lib/` and `staging-probe.js`
+handlers, and jobs started by the server. These sites could otherwise log a
+username, source ID, profile URL, or raw upstream/exception detail:
+
+| Site and event | Treatment |
+| --- | --- |
+| `server.js`: `[http]` error response | Status and allowlisted method only; no pathname, query, body or caller-supplied ray header. Paid and recursive routes return before this listener. |
+| `server.js`: `[staging-probe]`, `[lab-view]`, `[aux]` handler failures and `[version]` policy failure | Fixed event; exception fields withheld. |
+| `lib/probe-engine.js`: `[source-request]` invalid configuration, `[engine-egress]` outcome write and engine pause | Fixed event; source name/ID and raw exceptions withheld. |
+| `lib/routes/dork-search.js`: `[dork-search]`; `lib/routes/page-tools.js`: `[snapshot]`; `lib/routes/contact.js`: both `[email]` notification failures | Fixed event; search, browser and mail errors withheld. |
+| `lib/routes/billing.js`: `[billing:capture]` refund failure and refunded-but-billed, `[billing]` handler failure | Fixed event; capture source ID and raw exception withheld. Other capture alerts are fixed events. |
+| `lib/billing/db.js`: pool error; `lib/billing/stripe.js`: automatic refund failure | Raw exception fields withheld. Billing-specific alerts still include operational purchase/refund identifiers, amounts, statuses and actions. |
+| `lib/scan-scheduler.js`: `[turnstile]` validation, HTTP, provider failure, action/hostname mismatch, malformed response and request error | Fixed event and allowlisted expected action; no provider body, returned action/hostname or network error. Timeout and configuration logs are fixed. |
+| `lib/suppression.js`: file reload failure | Fixed event; no exception fields. Configuration and invalid-entry counts contain no list entries. |
+| `staging-probe.js`: `[guarded-campaign]`, `[guarded-controls]` command holds and `[staging-probe]` execution failure | Fixed event; exception fields withheld. Other staging failure logs are fixed events. |
+| `scripts/engine-robots-refresh.js`: failed refreshes, CLI and scheduled failures | Aggregate failure count or fixed event; no instance ID, reason or exception. |
+| `scripts/billing-scrub.js`: scheduled pass failure | Fixed event; all exception fields withheld. The job also logs its configured database host/name and aggregate counts. |
+
+Other runtime sites include fixed lab, source-benchmark and billing alerts;
+`lib/billing/zyte.js` emits a bounded stage/diagnostic code, not the upstream
+error. Billing operation identifiers and configured database identifiers are
+not scan targets. Standalone operator CLI,
+proxy, hosting and provider logs are outside this review. This inventory covers
+logs, not explicit report submissions, response payloads or other storage.

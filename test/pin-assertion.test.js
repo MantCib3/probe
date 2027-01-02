@@ -11,6 +11,8 @@ const util = fs.readFileSync(path.join(__dirname, '..', 'client', 'util.js'), 'u
 const profileFields = fs.readFileSync(path.join(__dirname, '..', 'client', 'profile-fields.js'), 'utf8');
 const profileModel = fs.readFileSync(path.join(__dirname, '..', 'client', 'profile-model.js'), 'utf8');
 const analystCore = fs.readFileSync(path.join(__dirname, '..', 'client', 'analyst-core.js'), 'utf8');
+const captureHonesty = fs.readFileSync(path.join(__dirname, '..', 'lib', 'capture-honesty.js'), 'utf8');
+const tracePresentation = fs.readFileSync(path.join(__dirname, '..', 'lib', 'trace-presentation.js'), 'utf8');
 const script = util + '\n' + profileFields + '\n' + profileModel + '\n' +
   fs.readFileSync(path.join(__dirname, '..', 'script.js'), 'utf8');
 function between(start, end, source = script) {
@@ -66,11 +68,19 @@ function pinContext() {
     fetchPinMeta() {}, renderCaptures() {},
     resultsGrid: { querySelector: () => null }, CSS: { escape: x => x },
   });
-  vm.runInContext(between('const STATUS_EVIDENCE_NOTE', '\nfunction pushCaseEvent('), context);
+  vm.runInContext(functionSlice('stripControls') + functionSlice('exportEvidenceBridge') +
+    functionSlice('exportCalibration'), context);
+  vm.runInContext(between('const REASON_LABEL', '\nlet results') +
+    between('function humanizeReasons(', '\nfunction pushCaseEvent('), context);
   vm.runInContext(util + '\n' + functionSlice('saveCaseNotes'), context);
   vm.runInContext(between('function setPaidRecoveryCodeConfigured(', '\nfunction revealPaidPanelIfEnabled('), context);
   vm.runInContext(between('function httpsUrl(', '\nfunction isPrivateProfileHost('), context);
   vm.runInContext(profileFields + '\n' + profileModel, context);
+  vm.runInContext(captureHonesty + '\n' + tracePresentation + '\n' + functionSlice('safeCaseUrl') +
+    '\n' + analystCore.slice(analystCore.indexOf('function safeTraceUrl('),
+      analystCore.indexOf('\nfunction exportResult(', analystCore.indexOf('function safeTraceUrl('))) +
+    '\n' + functionSlice('traceItemHtml') + '\n' + functionSlice('captureHonestyHtml') +
+    '\n' + functionSlice('captureHonestyText'), context);
   vm.runInContext(between('function isPrivateProfileHost(', '\nfunction compactCount('), context);
   context.buildLinkMatchers([{ name: 'Example', url: 'https://example.test/{}' }]);
   vm.runInContext(between('function pinIdentityKey(', '\nfunction samePinIdentity('), context);
@@ -177,12 +187,14 @@ test('pinning retains the assertion and unpinning deletes it', () => {
   context.result = result;
   context.button = button;
   vm.runInContext('togglePin(result, button)', context);
-  for (const field of ['profile', 'evidence', 'confidence', 'reasonCodes', 'sourceId', 'username',
+  for (const field of ['profile', 'evidence', 'reasonCodes', 'sourceId', 'username',
     'statusCode', 'detectionMethod', 'displayName', 'resolvedBy', 'verificationLabel']) {
     const expected = field === 'profile' ? context.normaliseProfile(result.profile) : result[field];
     assert.deepEqual(saved[0][field], expected, field);
   }
+  assert.equal(saved[0].confidence, result.confidence);
   assert.equal(saved[0].confidenceKind, 'uncalibrated_evidence_strength_bucket');
+  assert.equal(saved[0].calibrationState, 'uncalibrated');
   assert.deepEqual({ ...saved[0].provenance }, { ...result.provenance, caseId: saved[0].caseId });
   assert.ok(saved[0].caseId);
   assert.ok(saved[0].localId);
@@ -391,10 +403,18 @@ test('CSV retains evidence and field provenance alongside format rules', () => {
   assert.match(note, /^# This export records what a page showed at the time of the check;/);
   const widenedColumns = ['Last posted', 'Trust level', 'Badge count', 'Groups', 'Pronouns',
     'Timezone', 'Title', 'Profile views', 'Time read', 'Admin', 'Moderator',
-    'Twitter username', 'GitHub username', 'Mastodon profile fields', 'Former handle clues'];
-  assert.deepEqual(header.split(',').slice(-widenedColumns.length), widenedColumns);
+    'Twitter username', 'GitHub username', 'Mastodon profile fields',
+    'Evidence strength reason', 'Calibration (nightly controls)'];
+  const columns = header.split(',');
+  const widenedStart = columns.indexOf('Last posted');
+  assert.deepEqual(columns.slice(widenedStart, widenedStart + widenedColumns.length), widenedColumns);
+  assert.deepEqual(columns.slice(widenedStart + widenedColumns.length), [
+    'Signal', 'Lane', 'Attempted', 'Attempted at', 'HTTP status', 'Final URL', 'Outcome',
+    'Attempt reason', 'Returned page title', 'Returned page description', 'Returned page OG title', 'Former handle clues',
+  ]);
   assert.equal(header.split(',').length, row.split(',').length);
-  assert.ok(row.endsWith('"2026-01-02","0","2","\'=group|community","they/them","UTC","\'=2+2","0","7","no","yes","","","",""'));
+  assert.equal(row.split(',').slice(widenedStart, widenedStart + widenedColumns.length).join(','),
+    '"2026-01-02","0","2","\'=group|community","they/them","UTC","\'=2+2","0","7","no","yes","","","","",""');
   assert.match(header, /Format rule,Method/);
   assert.match(header, /Evidence hash,Classifier version,Catalogue hash,Checked at,Enrichment fetched,Field provenance/);
   assert.match(row, /"matched format"/);

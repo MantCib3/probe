@@ -472,6 +472,12 @@ function recursiveRenderNode(node, result = null) {
       const state = document.createElement('span');
       state.textContent = `${String(status).slice(0, 100)}${details.statusCode ? ` (HTTP ${String(details.statusCode).slice(0, 10)})` : ''}`;
       item.append(name, state);
+      if (['strong', 'moderate', 'weak', 'none'].includes(details.evidenceStrengthBucket) &&
+          typeof details.evidenceStrengthReason === 'string') {
+        const grade = document.createElement('span');
+        grade.textContent = ` · ${details.evidenceStrengthBucket} — ${details.evidenceStrengthReason}`;
+        item.append(grade);
+      }
       const sourceUrl = recursiveHttpUrl(details.url);
       if (sourceUrl) {
         const link = document.createElement('a');

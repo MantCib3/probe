@@ -92,7 +92,7 @@ function sse(response, payload) {
 
 async function fixtureServer(t) {
   const script = await buildAsset(ASSETS.find(asset => asset.output === 'script.min.js'));
-  const requests = { recursive: [], scan: 0, scanTargets: [], closed: 0, configEnabled: true };
+  const requests = { recursive: [], scan: 0, scanTargets: [], closed: 0, configEnabled: true, bulkFixtures: false };
   const server = http.createServer(async (request, response) => {
     const url = new URL(request.url, 'http://127.0.0.1');
     if (url.pathname === '/') {
@@ -122,6 +122,23 @@ async function fixtureServer(t) {
       requests.scan++;
       requests.scanTargets.push(url.searchParams.get('username'));
       response.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-cache' });
+      if (requests.bulkFixtures) {
+        const username = url.searchParams.get('username');
+        sse(response, { type: 'start', username, total: 2 });
+        sse(response, { ...originalResult, url: `https://bsky.app/profile/${username}`, done: 1, total: 2 });
+        if (requests.holdUsername === username) {
+          await new Promise(resolve => {
+            requests.releaseScan = resolve;
+            response.once('close', resolve);
+          });
+        } else {
+          await new Promise(resolve => setTimeout(resolve, 200));
+        }
+        sse(response, { type: 'result', name: 'Manual Fixture', category: 'social',
+          url: `https://manual.example/${username}`, status: 'manual', done: 2, total: 2 });
+        sse(response, { type: 'done', done: 2, total: 2 });
+        return response.end();
+      }
       sse(response, { type: 'start', username: url.searchParams.get('username'), total: 1 });
       sse(response, { ...originalResult, done: 1, total: 1 });
       sse(response, { type: 'done', done: 1, total: 1 });
@@ -240,16 +257,66 @@ test('main search submits single and comma-separated usernames without truncatin
   assert.deepEqual(fixture.requests.scanTargets, ['Alice']);
   assert.equal(await page.locator('.bulk-result-heading').count(), 0);
 
+  fixture.requests.bulkFixtures = true;
+  fixture.requests.holdUsername = 'bob';
   await input.fill(' alice, bob,, carol, ');
   await page.locator('#scanBtn').click();
+  await page.waitForFunction(() => document.getElementById('statChecked').textContent === '3');
+  assert.equal(await page.locator('#statTotal').innerText(), '6');
+  assert.deepEqual(await page.locator('.bulk-result-heading').allTextContents(), ['@alice', '@bob']);
+  assert.equal(await page.locator('.result-card').count(), 3);
+  assert.doesNotMatch(await page.locator('#progressStatus').innerText(), /complete/i);
+  fixture.requests.holdUsername = null;
+  fixture.requests.releaseScan();
   await page.waitForFunction(() => document.getElementById('bulkScanStatus').textContent.startsWith('Searched 3 usernames'));
   assert.deepEqual(fixture.requests.scanTargets, ['Alice', 'alice', 'bob', 'carol']);
   assert.deepEqual(await page.locator('.bulk-result-heading').allTextContents(), ['@alice', '@bob', '@carol']);
+  assert.equal(await page.locator('.result-card').count(), 6);
+  assert.equal(await page.locator('#statChecked').innerText(), '6');
+  assert.equal(await page.locator('#statTotal').innerText(), '6');
+  assert.equal(await page.locator('#statManual').innerText(), '3');
+  assert.equal(await page.locator('#statUnknown').innerText(), '0');
+  assert.equal(await page.locator('#statAutomatic').innerText(), '3');
+  assert.equal(await page.locator('.bulk-result-summary').count(), 3);
+  assert.equal(await page.locator('.bulk-result-summary').first().innerText(),
+    'Found 1 · Not found 0 · Unknown 0 · Blocked 0 (of 1 automatic) · Manual-attempted 0/1: found 0 · blocked 0 · unknown 0 · not attempted (prohibited) 0 · not attempted (other) 1');
+  await page.locator('[data-status-filter="manual"]').click();
+  assert.equal(await page.locator('.result-card:not(.hidden)').count(), 3);
+  assert.equal(await page.locator('.result-card.manual a.site-url').count(), 3);
+  await page.locator('[data-status-filter="manual"]').click();
+  const exported = await page.evaluate(() => {
+    let payload;
+    const previous = downloadText;
+    downloadText = text => { payload = JSON.parse(text); };
+    try { exportJson(); } finally { downloadText = previous; }
+    return payload;
+  });
+  assert.equal(exported.totals.automatic, 3);
+  assert.equal(exported.totals.manual, 3);
+  assert.equal(exported.totals.unknown, 0);
+  assert.equal(exported.results.filter(result => result.status === 'manual').length, 3);
+  await page.locator('#manualCheckToggle').click();
+  assert.deepEqual(await page.locator('.manual-usernames a').allTextContents(), ['alice', 'bob', 'carol']);
+  assert.deepEqual(await page.locator('.manual-usernames a').evaluateAll(links => links.map(link => link.href)),
+    ['https://manual.example/alice', 'https://manual.example/bob', 'https://manual.example/carol']);
+  await page.setViewportSize({ width: 390, height: 844 });
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
 
   await input.fill('a, b, c, d');
   await input.press('Enter');
   assert.match(await page.locator('#searchError').innerText(), /up to 3 usernames/i);
   assert.equal(fixture.requests.scan, 4);
+
+  fixture.requests.holdUsername = 'bob';
+  await input.fill('alice, bob, carol');
+  await input.press('Enter');
+  await page.waitForFunction(() => document.getElementById('statChecked').textContent === '3');
+  await page.locator('#cancelBtn').click();
+  assert.equal(await page.locator('#statChecked').innerText(), '3');
+  assert.equal(await page.locator('#statTotal').innerText(), '6');
+  assert.equal(await page.locator('.result-card').count(), 3);
+  assert.match(await page.locator('#progressStatus').innerText(), /cancelled/i);
+  assert.deepEqual(await page.locator('.manual-usernames a').allTextContents(), ['alice']);
 });
 
 test('captured cross-references are individual unprobed leads with field provenance', async () => {

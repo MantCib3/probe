@@ -14,6 +14,8 @@ const { handleDiscourseActivity } = require('../lib/routes/discourse-activity');
 const { classify } = require('../lib/classifier');
 const root = path.join(__dirname, '..');
 const analystCore = fs.readFileSync(path.join(root, 'client', 'analyst-core.js'), 'utf8');
+const captureHonesty = fs.readFileSync(path.join(root, 'lib', 'capture-honesty.js'), 'utf8');
+const tracePresentation = fs.readFileSync(path.join(root, 'lib', 'trace-presentation.js'), 'utf8');
 
 function functionSlice(source, name) {
   const match = new RegExp(`(?:async\\s+)?function\\s+${name}\\s*\\(`).exec(source);
@@ -268,6 +270,8 @@ test('browser-local authored clues survive case export sanitisation and reject m
   const context = vm.createContext({
     URL, exportProfile: () => null, exportEvidence: () => null, exportProvenance: () => null,
   });
+  vm.runInContext(captureHonesty + '\n' + tracePresentation + '\n' +
+    functionSlice(analystCore, 'captureHonestyFields'), context);
   vm.runInContext(fs.readFileSync(path.join(root, 'client', 'util.js'), 'utf8'), context);
   vm.runInContext([
     functionSlice(analystCore, 'safeCaseUrl'),

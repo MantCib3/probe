@@ -50,7 +50,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=Outfit:wght@400;500;600;700&family=Bebas+Neue&display=swap">
-  <link rel="stylesheet" href="styles.min.css?v=36">
+  <link rel="stylesheet" href="styles.min.css?v=43">
   <!-- Cloudflare Turnstile — replace data-sitekey with your own key from dash.cloudflare.com -->
   <script src="https://challenges.cloudflare.com/turnstile/v0/api.js" defer></script>
 </head>
@@ -158,6 +158,15 @@
               <summary>Prepaid credit terms (full text)</summary>
               <p id="paidPackTerms"></p>
             </details>
+            <label for="paidCountry">Billing country</label>
+            <select id="paidCountry" aria-describedby="paidCountryStatus">
+              <option value="">Select a country</option>
+              <option value="AU">Australia</option>
+              <option value="NZ">New Zealand</option>
+              <option value="US">United States</option>
+              <option value="OTHER">Other</option>
+            </select>
+            <p id="paidCountryStatus" role="status" aria-live="polite">Paid packs require a billing address in Australia, New Zealand or the United States (50 states and DC). If your billing details don't match your selection, no credits are added and we attempt a refund. Other cannot start checkout or a charge. Expansion requires further checks.</p>
             <label><input type="checkbox" id="paidPackConsent"> <span>I agree to the <a href="/terms" target="_blank" rel="noopener">Terms</a> and <a href="/privacy" target="_blank" rel="noopener">Privacy Policy</a></span></label>
             <div id="paidInviteLabel" hidden>
               <p>Where required, an invite is bound to one guest. Other admission and checkout limits still apply.</p>
@@ -188,6 +197,58 @@
       </details>
       <!-- Turnstile security widget (invisible mode — only shows UI if challenge needed) -->
       <div id="turnstileContainer" style="margin-top:0.25rem;"></div>
+    </div>
+  </section>
+
+  <section id="publicDataSection" class="public-data-section" hidden aria-labelledby="publicDataHeading">
+    <div class="container">
+      <h2 class="section-heading sm" id="publicDataHeading">Public data lookup</h2>
+      <p class="section-intro">Staging-only, limited lookups across public sources. Results are source-specific clues, not identity matches. Domain lookups query DNS and fixed public registration, certificate, and archive services; they do not fetch the submitted domain or contact its website. Email lookups use DNS and public GitHub search; the optional OpenPGP lookup runs only with separate consent. Phone format checks use local numbering metadata; allocation and carrier sources may be unavailable. No form probes, messaging checks, or breach data are used. Request limits apply.</p>
+      <form id="publicDataForm" class="public-data-form">
+        <label for="publicDataType">Lookup type</label>
+        <select id="publicDataType" name="type">
+          <option value="email">Email</option>
+          <option value="phone">Phone</option>
+          <option value="domain">Domain</option>
+        </select>
+        <label for="publicDataValue">Value</label>
+        <input id="publicDataValue" name="value" type="text" maxlength="254" autocomplete="off" spellcheck="false">
+        <div id="publicPhoneControls" class="public-phone-controls" hidden>
+          <label for="publicPhoneCountry">Country or numbering plan</label>
+          <select id="publicPhoneCountry"></select>
+          <p id="publicPhoneHint" class="public-data-privacy">Type the number as written at home; the country calling code is added locally.</p>
+          <p id="publicPhonePreview" class="public-data-meaning" aria-live="polite">Enter a number to preview what will be checked.</p>
+          <p id="publicPhoneError" class="public-data-error" role="alert" hidden></p>
+        </div>
+        <button type="submit" class="btn btn-primary" id="publicDataSubmit">Look up public data</button>
+        <button type="reset" class="btn" id="publicDataClear">Clear</button>
+      </form>
+      <p class="public-data-privacy">For email lookups, this staging service receives the address and sends it only to explicitly named public sources; DNS checks receive only the email domain. Phone lookups send the normalized number and selected country to this service; format parsing is local and allocation is shown only when a fresh enabled data table is available. The country choice is an assumption when a calling code is shared. The separate Gravatar check below hashes its email in this browser and sends only the hash; the raw email is never sent to the Gravatar endpoint.</p>
+      <label id="publicDataEmailConsentRow" class="public-data-consent" hidden>
+        <input type="checkbox" id="publicDataEmailConsent">
+        I understand the staging service receives this email and sends its raw address to GitHub's public user-search API; DNS checks receive only its domain. This is separate from the browser-local Gravatar hash check.
+      </label>
+      <label id="publicDataPgpConsentRow" class="public-data-consent" hidden>
+        <input type="checkbox" id="publicDataPgpConsent">
+        Also check keys.openpgp.org for a verified public key for this exact email address (optional).
+      </label>
+      <div id="publicDataTurnstile" class="public-data-turnstile"></div>
+      <p id="publicDataStatus" class="public-data-status" role="status" aria-live="polite"></p>
+      <div id="publicDataResults" class="public-data-results" aria-live="polite"></div>
+      <details id="publicDataRaw" class="public-data-raw" hidden>
+        <summary>View raw domain JSON</summary>
+        <pre id="publicDataRawJson"></pre>
+      </details>
+      <div class="public-data-gravatar">
+        <h3>Gravatar profile (browser-local hash)</h3>
+        <form id="gravatarForm" class="public-data-form">
+          <label for="gravatarEmail">Email to hash locally</label>
+          <input type="email" id="gravatarEmail" maxlength="254" autocomplete="off" spellcheck="false">
+          <button type="submit" class="btn" id="gravatarSubmit">Check Gravatar</button>
+          <button type="button" class="btn" id="gravatarClear">Clear</button>
+        </form>
+        <div id="gravatarResult" class="public-data-results" role="status" aria-live="polite"></div>
+      </div>
     </div>
   </section>
 
@@ -239,12 +300,12 @@
           <span class="stat-num" id="statNotFound">0</span>
           <span class="stat-label">not found</span>
         </button>
-        <button class="stat-item stat-pill stat-error" data-status-filter="error" title="Filter: errors and timeouts">
+        <button class="stat-item stat-pill stat-error" data-status-filter="error" title="Filter: errors and timeouts" hidden>
           <span class="dot dot-error">●</span>
           <span class="stat-num" id="statError">0</span>
           <span class="stat-label">error / timeout</span>
         </button>
-        <button class="stat-item stat-pill stat-skipped" data-status-filter="skipped" title="Filter: incompatible usernames skipped without a request">
+        <button class="stat-item stat-pill stat-skipped" data-status-filter="skipped" title="Filter: incompatible usernames skipped without a request" hidden>
           <span class="dot dot-skipped" aria-hidden="true">●</span>
           <span class="stat-num" id="statSkipped">0</span>
           <span class="stat-label">skipped</span>
@@ -253,15 +314,21 @@
           <span class="stat-num" id="statUnknown">0</span>
           <span class="stat-label">unknown</span>
         </button>
-        <button class="stat-item stat-pill" data-status-filter="auth_required" title="Filter: login required">
+        <span class="stat-item"><span class="stat-num" id="statAutomatic">0</span><span class="stat-label">automatic results so far</span></span>
+        <button class="stat-item stat-pill" data-status-filter="manual" title="Filter: manual sources, including public attempts">
+          <span class="stat-num" id="statManual">0</span>
+          <span class="stat-label">manual sources</span>
+        </button>
+        <button class="stat-item stat-pill" data-status-filter="auth_required" title="Filter: login required" hidden>
           <span class="stat-num" id="statAuthRequired">0</span>
           <span class="stat-label">login required</span>
         </button>
-        <button class="stat-item stat-pill" data-status-filter="other" title="Filter: other statuses, including deleted, link and manual">
+        <button class="stat-item stat-pill" data-status-filter="other" title="Filter: other statuses, including deleted and link" hidden>
           <span class="stat-num" id="statOther">0</span>
           <span class="stat-label">other statuses</span>
         </button>
       </div>
+      <p class="stat-label" id="manualCountSummary" hidden></p>
     </div>
   </div>
 
@@ -271,6 +338,10 @@
 
       <!-- Filter bar -->
       <div class="filter-bar">
+        <label class="toggle-label">
+          <input type="checkbox" id="foundOnlyToggle" checked>
+          <span>Found only</span>
+        </label>
         <div class="filter-categories" id="filterCategories">
           <button class="filter-pill active" data-cat="all">All</button>
           <button class="filter-pill" data-cat="social">Social</button>
@@ -282,10 +353,6 @@
           <button class="filter-pill" data-cat="shopping">Shopping</button>
           <button class="filter-pill" data-cat="misc">Misc</button>
         </div>
-        <label class="toggle-label">
-          <input type="checkbox" id="foundOnlyToggle" checked>
-          <span>Found only</span>
-        </label>
       </div>
 
       <!-- Results grid -->
@@ -296,10 +363,10 @@
         <div class="manual-check-header" id="manualCheckToggle" role="button" tabindex="0" aria-expanded="false">
           <span class="manual-check-title">
             <span class="manual-check-icon">↗</span>
-            Unknown
+            Check by hand
             <span class="manual-check-count" id="manualCheckCount">0</span>
           </span>
-          <span class="manual-check-hint">Open to check these yourself. Unknown means PROBE could not tell — it does not mean the account is not there.</span>
+          <span class="manual-check-hint">Manual sources remain separate from automatic results, even when attempted. Unknown means PROBE could not tell — it does not mean the account is not there.</span>
           <span class="manual-chevron" id="manualChevron">▼</span>
         </div>
         <div class="manual-check-body" id="manualCheckBody">
@@ -468,6 +535,7 @@
           <input class="np-url-input" id="npUrlInput" type="url" placeholder="+ paste URL to pin" autocomplete="off" aria-label="URL to pin">
           <button class="np-url-btn" id="npAddUrl" title="Add" aria-label="Add pinned URL">↵</button>
         </div>
+        <p class="np-analyst-note">Paste a direct profile URL for X, Instagram, GitHub, Hacker News, Reddit, Stack Overflow or a supported Discourse forum to use its evidence tools. User-added profiles are not scan-verified.</p>
         <button class="np-capture-dl" id="npClearSaved" style="display:none">Clear saved items, page copies &amp; notes (pins, captures, analyst work)</button>
         <p class="np-storage-note" role="note">Your notes and saved items (analyst work) are saved in this browser. Screenshots are limited to about 2 megabytes (MiB) each. The oldest screenshots may be removed toward a soft 25-megabyte (MiB) target; profile details (metadata) can exceed it. Browser storage failures show a visible warning; export the case bundle for metadata and notes, and download screenshots separately.</p>
       </div>
@@ -490,27 +558,29 @@
               <label>Exact username (handle) <input id="npArchiveHandle" maxlength="50" autocomplete="off"></label>
               <label><input type="checkbox" id="npArchiveOverride"> Show this sensitive site anyway, for this session only (explicit override)</label>
               <button type="button" id="npArchiveLookup">Look up old saved copies</button>
-              <p id="npArchiveStatus" aria-live="polite"></p>
+              <p id="npArchiveStatus" aria-live="polite">Archive not checked.</p>
               <div id="npArchiveList"></div>
               <div id="npIndexedStatus" aria-live="polite"></div>
               <button type="button" id="npIndexedLookup">Search public pages found by search engines (indexed public activity) · 8 requests maximum</button>
               <div id="npIndexedList"></div>
-              <p class="np-analyst-note">Search one Bing index page for a Found X or Instagram profile. Snippets are index-only, incomplete clues, not first-party activity or proof of authorship. Results are unscored Tier B, with unknown total; they stay with the local pin. A robots policy check and security check are required.</p>
-              <label for="npSelectedIndexedPin">Found X or Instagram pin</label>
+              <p class="np-analyst-note">Search one permitted search API for a saved X or Instagram profile, when configured. Snippets are index-only, incomplete clues, not first-party activity or proof of authorship. Results are unscored Tier B, with unknown total; they stay with the local pin. A security check is required.</p>
+              <label for="npSelectedIndexedPin">Saved X or Instagram profile</label>
               <select id="npSelectedIndexedPin"></select>
               <button type="button" id="npSelectedIndexedLookup">Search one indexed page</button>
-              <p id="npSelectedIndexedStatus" aria-live="polite"></p>
+              <p id="npSelectedIndexedStatus" aria-live="polite">Indexed lookup not checked; a configured search API is required.</p>
+              <div id="npSelectedIndexedResults"></div>
             </details>
           </section>
           <section class="np-analyst-section">
             <details id="npAuthoredActivity" hidden>
               <summary>Public posts by this account (authored-activity clues)</summary>
-              <p class="np-analyst-note">Fetches recent public posts from the site itself, for one saved Found profile at a time. They are clues, not proof of identity, and never change a verdict.</p>
+              <p class="np-analyst-note">Fetches recent public posts from the site itself, for one saved profile at a time, including user-added URLs that are not scan-verified. They are clues, not proof of identity, and never change a verdict.</p>
               <ul class="np-platform-list" aria-label="Where public posts can be fetched">
-                <li><b>Works on:</b> GitHub, Hacker News, Discourse forums</li>
+                <li><b>Works on:</b> GitHub, Hacker News, Stack Overflow, Discourse forums</li>
                 <li><b>Often blocked by the site:</b> Reddit</li>
                 <li><b>Search-engine snippets only:</b> X, Instagram — use “Old saved copies of pages” above</li>
-                <li><b>Not available:</b> YouTube, Stack Overflow and every other site</li>
+                <li><b>YouTube:</b> authored comments unavailable: no keyless public comments-by-author API. Use old saved copies or indexed public-page clues above when available; absence is not evidence of no activity.</li>
+                <li><b>Other majors:</b> Facebook, TikTok, LinkedIn, Pinterest and Tumblr have no verified keyless public authored-activity adapter here. Public archive or index clues may be available above; no activity cannot be inferred.</li>
               </ul>
               <label for="npDiscoursePinSelect">Saved public profile (pinned)</label>
               <select id="npDiscoursePinSelect"></select>
@@ -564,6 +634,16 @@
     </div>
   </div>
 
-  <script src="script.min.js?v=75" defer></script>
+  <div id="metaPreviewOverlay" style="display:none">
+    <div id="metaPreviewPanel" role="dialog" aria-modal="true" aria-labelledby="metaPreviewDomain">
+      <div id="metaPreviewHeader">
+        <span id="metaPreviewDomain"></span>
+        <button type="button" id="metaPreviewClose" aria-label="Close preview">✕</button>
+      </div>
+      <div id="metaPreviewBody"></div>
+    </div>
+  </div>
+
+  <script src="script.min.js?v=95" defer></script>
 </body>
 </html>

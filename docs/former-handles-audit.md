@@ -2,13 +2,13 @@
 
 **Scope: plumbing only, not a delivered former-handles feature.** No active source has been verified to expose former handles in its already-fetched profile body. The extractor and presentation paths have synthetic test coverage, but do not establish support for any real source. Issue #314 remains open for source verification, source-specific evidence, and delivery of the feature.
 
-Audit snapshot: 2026-12-29. Baseline: staging 2b5dd5a92485004090fd41bc7b661244e8077ff5. The denominator is the 424 sources returned by the runtime scan catalogue (getScanSites() in lib/config.js), which applies active/defunct and promoted-engine rules. This is a repository-evidence audit, not a live-service survey.
+Audit snapshot: 2026-12-29, updated for staging 0b8e4c4683a1b8ed6fa53d020ebd93a536c534b6. The denominator is the 425 sources returned by the staging runtime scan catalogue (getScanSites() in lib/config.js), which applies active/defunct and promoted-engine rules. Staging has 369 automatic and 56 manual sources; the non-staging split is 368 automatic and 57 manual because StackOverflow is staging-automatic. This is a repository-evidence audit, not a live-service survey.
 
-After integrating staging 910b098e076ac374d037610a92da291bcb6e83b0, getScanSites() still returns 424 sources. The classifications below remain those of the original evidence snapshot.
+The prior snapshot covered 424 sources; Tumblr is newly included as unknown. Other classifications remain those of the original evidence snapshot.
 
-**Verified buckets: 0/424 expose in fetched body, 1/424 expose only via extra fetch, 0/424 do not expose, 423/424 not checked / unknown.** The filed 6/424 figure could not be reproduced: this checkout contains no source-derived captured response fixtures or explicit prior-name field documentation to substantiate six sources. Lack of evidence is reported as unknown, not as does-not-expose.
+**Verified buckets: 0/425 expose in fetched body, 1/425 expose only via extra fetch, 0/425 do not expose, 424/425 not checked / unknown.** The filed 6/424 figure could not be reproduced: this checkout contains no source-derived captured response fixtures or explicit prior-name field documentation to substantiate six sources. Lack of evidence is reported as unknown, not as does-not-expose.
 
-The one known extra-fetch case is Bluesky's PLC audit log. It is listed only to make the source boundary explicit; that separate fetch is existing #209 scope and was not changed or expanded here. No new outbound requests were added. For the other 423 rows, the audit does not claim that a source lacks former names; its captured shape was not evidenced here.
+The one known extra-fetch case is Bluesky's PLC audit log. It is listed only to make the source boundary explicit; that separate fetch is existing #209 scope and was not changed or expanded here. No new outbound requests were added. For the other 424 rows, the audit does not claim that a source lacks former names; its captured shape was not evidenced here.
 
 The new extractor is intentionally limited to identity-matched JSON account objects and explicit keys: formerHandle, formerUsername, oldHandle, oldUsername, previousHandle, previousUsername, handleHistory, and usernameHistory. It does not parse display names, bios, redirects, titles, or ambiguous formerName properties. It retains at most 10 values per source. This generic extraction support is not evidence that any particular row exposes those fields.
 
@@ -18,6 +18,7 @@ The new extractor is intentionally limited to identity-matched JSON account obje
 | Instagram | not-checked / unknown | Not established | Catalogue entry only; no usable sanitized response fixture or documented former-name field found in this checkout |
 | Facebook | not-checked / unknown | Not established | Catalogue entry only; no usable sanitized response fixture or documented former-name field found in this checkout |
 | TikTok | not-checked / unknown | Not established | Catalogue entry only; no usable sanitized response fixture or documented former-name field found in this checkout |
+| Tumblr | not-checked / unknown | Not established | Catalogue entry only; no usable sanitized response fixture or documented former-name field found in this checkout |
 | VK | not-checked / unknown | Not established | Catalogue entry only; no usable sanitized response fixture or documented former-name field found in this checkout |
 | Mastodon | not-checked / unknown | Not established | Catalogue entry only; no usable sanitized response fixture or documented former-name field found in this checkout |
 | Bluesky | exposes-only-via-extra-fetch | PLC audit log (separate request; #209, excluded) | Existing Bluesky PLC implementation; out of scope for this change |

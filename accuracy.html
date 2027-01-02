@@ -7,7 +7,7 @@
   <title>Accuracy and coverage | PROBE staging</title>
   <meta name="description" content="Staging accuracy and coverage reporting.">
   <link rel="icon" href="/favicon.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="/styles.min.css?v=36">
+  <link rel="stylesheet" href="/styles.min.css?v=43">
   <link rel="stylesheet" href="/editorial.min.css?v=6">
 </head>
 <body class="editorial-body">
@@ -43,6 +43,29 @@
       <h2>Method and scope</h2>
       <p>Use independently verified known-present and known-absent controls, a consistent classifier and catalogue snapshot, and a recorded observation window. Separate calibration from held-out controls and resolve disputed controls before scoring. Report source mix, exclusions and uncertainty alongside both rates; a snapshot does not describe every future search.</p>
       <p>Accuracy figures may only come from a reproducible harness run; never hand-enter a metric without the run and its retained evidence. Record the harness run ID, control-set version, classifierVersion, catalogueHash, classifierSha256, exact command and manifest before publication. Do not publish private control usernames.</p>
+      <h2>Competitor comparison — draft</h2>
+      <p>Not measured. The comparison is pending the reliable-Found fix, a reviewed control campaign and owner approval. It is not approved for publication or advertising. Calibration is a separate workstream and is not a substitute for this comparison.</p>
+      <p>Each tool will be checked against the same reviewed public-page controls on the same day under recorded network conditions. Default and full-list configurations will be reported separately. Found and Not found are decisions; Unknown, Blocked and other abstentions remain separate. Counts and their reviewed denominators will accompany every rate.</p>
+      <table>
+        <thead><tr><th scope="col">Tool and configuration</th><th scope="col">Results, coverage and run details</th></tr></thead>
+        <tbody>
+          <tr><th scope="row">PROBE</th><td>Not measured — campaign, dates, counts and per-source breakdown pending.</td></tr>
+          <tr><th scope="row">Maigret: default / full list</th><td>Not measured — versions, counts and reviewed denominators pending.</td></tr>
+          <tr><th scope="row">Sherlock: default / full list</th><td>Not measured — versions, counts and reviewed denominators pending.</td></tr>
+          <tr><th scope="row">user-scanner: default / full list</th><td>Not measured — versions, counts and reviewed denominators pending.</td></tr>
+        </tbody>
+      </table>
+      <h2>Data custody — policy disclosures</h2>
+      <p>These disclosures are not an independent audit and do not establish destination-site or infrastructure retention.</p>
+      <table>
+        <thead><tr><th scope="col">Tool</th><th scope="col">Custody, logging and retention</th></tr></thead>
+        <tbody>
+          <tr><th scope="row">PROBE</th><td><a href="/privacy">Privacy policy</a>: “the username is sent to the destination services being checked and may appear in infrastructure logs.” The policy says free searches and results are not stored server-side for reuse; infrastructure log retention is not yet verified.</td></tr>
+          <tr><th scope="row">Maigret, local CLI</th><td><a href="https://github.com/soxoj/maigret/blob/460c8f256c0da8203f57ad11abfe6b3de946311e/docs/source/privacy.rst">Privacy documentation</a>: “The usernames you search for are sent to the websites being checked”. It says reports are local and describes an optional third-party AI feature, excluded here. Destination and infrastructure logging and retention are not specified by that disclosure.</td></tr>
+          <tr><th scope="row">Sherlock, local CLI</th><td>Privacy policy and browser-to-server custody not verified; see <a href="https://github.com/sherlock-project/sherlock">project repository</a>. Logging and retention unverified; no assumption made.</td></tr>
+          <tr><th scope="row">user-scanner, local CLI</th><td>Privacy policy and browser-to-server custody not verified; see <a href="https://github.com/kaifcodec/user-scanner">project repository</a>. Logging and retention unverified; no assumption made.</td></tr>
+        </tbody>
+      </table>
     </article>
   </main>
 </body>

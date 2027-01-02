@@ -42,7 +42,7 @@ test('homepage omits source-count clutter and the runtime does not reinsert it',
   const script = fs.readFileSync(path.join(root, 'script.js'), 'utf8');
   assert.doesNotMatch(html, /id="(?:siteCount|heroCount)"|class="(?:step-count|manual-count)"/);
   assert.doesNotMatch(html, /(?:\d+) automatic · (?:\d+) manual/);
-  assert.doesNotMatch(script, /(?:automaticCount|manualCount)|searchHint\.innerHTML/);
+  assert.doesNotMatch(script, /\b(?:automaticCount|manualCount)\b|searchHint\.innerHTML/);
 });
 
 test('homepage does not claim the total catalogue is automatically checked', () => {

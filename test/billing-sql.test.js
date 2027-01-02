@@ -13,6 +13,7 @@ const { POLICY, saveAllocation } = require('../lib/billing/usage-allocation');
 const { postAllocation } = require('../lib/billing/allocation-posting');
 const { runSupplierAcceptance, CONFIRMATION } = require('../lib/billing/supplier-acceptance');
 const { TERMS_HASH } = require('../lib/billing/acceptance');
+const { normalizeResult } = require('../lib/classifier');
 
 const hash = value => createHash('sha256').update(value).digest('hex');
 const pricing = { mode: 'http', ipType: 'automatic',
@@ -36,7 +37,7 @@ test('embedded PostgreSQL executes migration, legacy freeze and exact allocation
   const migrations = (await fs.readdir(directory)).filter(file => /^\d+.*\.sql$/.test(file)).sort();
   const usdMigration = migrations.findIndex(file => file.startsWith('006-'));
   assert.notEqual(usdMigration, -1);
-  assert.equal(migrations.length, 16);
+  assert.equal(migrations.length, 19);
   for (const file of migrations.slice(0, usdMigration)) await db.exec(await fs.readFile(path.join(directory, file), 'utf8'));
   const legacy = randomUUID();
   const oldJob = randomUUID();
@@ -205,6 +206,22 @@ test('embedded PostgreSQL executes migration, legacy freeze and exact allocation
     await db.query("INSERT INTO probe_billing.attempts(id,job_id,state) VALUES($1,$2,'started')", [randomUUID(), failed.id]);
     await store.finishJob(failed, { state: 'probe_error', result: { status: 'unknown' } });
     await finished(failed.id, 'absorbed');
+    const paid = await jobFor('leased');
+    await db.query("INSERT INTO probe_billing.attempts(id,job_id,state) VALUES($1,$2,'started')", [randomUUID(), paid.id]);
+    const legacyResult = normalizeResult({ status: 'found', confidence: 0.9,
+      reasonCodes: ['site_positive_message'], evidence: { method: 'http', statusCode: 200 } });
+    await store.finishJob(paid, { state: 'response', result: legacyResult });
+    const savedResult = (await db.query('SELECT result FROM probe_billing.jobs WHERE id=$1', [paid.id])).rows[0].result;
+    for (const decision of [savedResult, savedResult.provenance.decision]) {
+      assert.equal(decision.confidence, 0.9);
+      assert.equal(decision.evidenceStrengthBucket, 'strong');
+      assert.equal(decision.calibrationState, 'uncalibrated');
+    }
+    await db.query('UPDATE probe_billing.jobs SET result=$2 WHERE id=$1', [paid.id, JSON.stringify(legacyResult)]);
+    const retrieved = (await store.status(paid.guest_id)).jobs.find(job => job.id === paid.id).result;
+    assert.equal(retrieved.provenance.evidenceHash, legacyResult.provenance.evidenceHash);
+    assert.equal(retrieved.provenance.decision.evidenceStrengthBucket, 'strong');
+    assert.deepEqual((await db.query('SELECT result FROM probe_billing.jobs WHERE id=$1', [paid.id])).rows[0].result, legacyResult);
     const reconciled = await jobFor('reconcile');
     await db.query("INSERT INTO probe_billing.attempts(id,job_id,state) VALUES($1,$2,'probe_error')", [randomUUID(), reconciled.id]);
     const previous = ['PROBE_STAGING', 'PAID_INFRA_ENABLED', 'PAID_WORKER_ENABLED',

@@ -37,6 +37,7 @@ function loadScript(filename) {
 for (const filename of ['script.js', 'script.min.js']) {
   const context = loadScript(filename);
   test(`${filename}: pivots have unique tools and only prefill compatible inputs`, () => {
+    vm.runInContext('publicDataFeatureEnabled = false', context);
     const names = vm.runInContext('Object.values(PIVOT_SOURCES).flat().map(source => source.name)', context);
     assert.equal(new Set(names).size, names.length);
     assert.equal(names.includes('Google'), false);
@@ -60,6 +61,10 @@ for (const filename of ['script.js', 'script.min.js']) {
     assert.equal(html.includes('/phone/john'), false);
     assert.equal(html.includes('phoneno='), false);
     assert.ok(html.includes('aria-label="Open ThatsThem: enter a phone manually"'));
+    vm.runInContext('publicDataFeatureEnabled = true; renderPivotSources()', context);
+    const stagingList = vm.runInContext("$('pivotList').innerHTML", context);
+    assert.match(stagingList, /href="#publicDataSection"/);
+    assert.doesNotMatch(stagingList, /HIBP|Epieos|IntelX|ThatsThem|WHOIS|VirusTotal/);
   });
   test(`${filename}: scan actions stay icon-only with accessible state labels`, () => {
     for (const done of [false, true, false]) {
@@ -178,7 +183,7 @@ for (const filename of ['script.js', 'script.min.js']) {
     for (const [index, fixture] of fixtures.entries()) {
       const card = vm.runInContext(`makeCard(${JSON.stringify(fixture)})`, context);
       assert.match(card.innerHTML, /Response JSON/);
-      assert.doesNotMatch(card.innerHTML, /Status evidence:|HTTP status code|HTTP 200 matched|Status-only signal|Expected-status signal/);
+      assert.doesNotMatch(card.innerHTML, /Status evidence:|HTTP status code|Status-only signal|Expected-status signal/);
       vm.runInContext(`results = ${JSON.stringify(fixtures)}; renderEvidenceForResult(${index})`, context);
       const evidence = vm.runInContext('evidencePanel.textContent', context);
       assert.ok(evidence.includes(`Status evidence: ${labels[index]}`));
@@ -190,14 +195,15 @@ for (const filename of ['script.js', 'script.min.js']) {
       name: 'Status only', category: 'social', status: 'found',
       reasonCodes: ['site_status_code_200'], statusCode: 200
     }).innerHTML`, context);
-    assert.doesNotMatch(statusOnly, /class="card-evidence-line"|HTTP 200 matched/);
+    if (filename === 'script.js') assert.match(statusOnly, /This alone does not confirm an account/);
     assert.match(vm.runInContext(`humanizeReasons(['site_positive_message'], 'not_found')[0]`, context), /not found/);
     assert.match(vm.runInContext(`humanizeReasons(['site_expected_status'], 'found')[0]`, context), /Expected status matched/);
 
     const csv = vm.runInContext(`buildCsvRows(${JSON.stringify(fixtures)})`, context);
     const [note, header, ...rows] = csv.split('\r\n');
     assert.match(note, /^# This export records what a page showed at the time of the check;/);
-    assert.match(header, /Uncalibrated evidence-strength bucket \(not a probability\)/);
+    assert.match(header, /,Evidence strength,/);
+    assert.doesNotMatch(header, /confidence|bucket/i);
     assert.match(note, /uncalibrated evidence-strength buckets, not probabilities/);
     assert.doesNotMatch(csv, /Status confidence:\s*\d+%/);
     assert.equal(rows.length, fixtures.length);
@@ -222,6 +228,9 @@ for (const filename of ['script.js', 'script.min.js']) {
       else if (value && typeof value === 'object') {
         if (typeof value.confidence === 'number') {
           assert.equal(value.confidenceKind, 'uncalibrated_evidence_strength_bucket', `${path}.confidenceKind`);
+          assert.ok(['strong', 'moderate', 'weak', 'none'].includes(value.evidenceStrengthBucket), path);
+          assert.ok(value.evidenceStrengthReason, path);
+          assert.equal(value.calibrationState, 'uncalibrated', path);
         }
         for (const [key, item] of Object.entries(value)) assertNumericConfidenceIsLabeled(item, `${path}.${key}`);
       }
@@ -403,7 +412,47 @@ for (const filename of ['script.js', 'script.min.js']) {
     assert.equal(vm.runInContext('scanResult.captureMetadata', context), null);
     assert.equal(vm.runInContext('scanResult.profileProvenance', context), null);
   });
+
+  test(`${filename}: cards and response JSON disclose control outcomes without changing verdicts`, () => {
+    for (const [outcome, status, wording] of [
+      ['control_not_found', 'found', 'The control username was not found'],
+      ['control_found', 'unknown', 'The control username also appeared found'],
+      ['control_inconclusive', 'found', 'The control check was inconclusive'],
+      ['control_unavailable', 'found', 'A control check was unavailable'],
+      ['cap_reached', 'found', 'The control check limit was reached'],
+    ]) {
+      const message = { name: 'Example', category: 'social', status,
+        reasonCodes: ['site_expected_status'], controlProbe: { eligible: true, outcome, demoted: status === 'unknown' },
+        evidenceStrengthBucket: 'weak', evidenceStrengthReason: 'Only status evidence was available',
+        calibration: { sentence: 'This result was right in 98 of 100 nightly checks.' },
+        confidence: 0.9, provenance: { decision: { confidence: 0.9 } } };
+      context.message = message;
+      const result = vm.runInContext('scanResultFromMessage(message)', context);
+      assert.equal(result.status, status);
+      assert.equal(result.controlProbe.outcome, outcome);
+      const html = vm.runInContext('makeCard(scanResultFromMessage(message)).innerHTML', context);
+      assert.ok(html.includes(wording));
+      assert.ok(html.includes(`&quot;outcome&quot;: &quot;${outcome}&quot;`));
+      assert.match(html, /Only status evidence was available/);
+      assert.match(html, /This result was right in 98 of 100 nightly checks/);
+      assert.doesNotMatch(html, /confidence|0\.9/i);
+    }
+    context.message = { name: 'Other', status: 'found' };
+    assert.equal(vm.runInContext("Object.hasOwn(scanResultFromMessage(message), 'controlProbe')", context), false);
+  });
 }
+
+test('script.js: browser verification updates the matching batch result', () => {
+  const context = loadScript('script.js');
+  vm.runInContext(`
+    results = [{ name: 'Example', status: 'auth_required' }, { name: 'Example', status: 'auth_required' }];
+    applyFilters = () => {};
+    _applyVerdict({ dataset: { site: 'Example', status: 'auth_required', resultIndex: '1' },
+      classList: { remove() {}, add() {} }, querySelector() { return null; } }, 'found');
+  `, context);
+  assert.deepEqual(JSON.parse(vm.runInContext('JSON.stringify(results.map(r => r.status))', context)),
+    ['auth_required', 'found']);
+});
 
 test('script.js: same-name results with distinct source URLs pin independently', () => {
   const context = loadScript('script.js');

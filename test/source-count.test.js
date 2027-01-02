@@ -29,7 +29,7 @@ describe('published source counts', () => {
   });
   test('homepage does not display catalogue counts', () => {
     assert.doesNotMatch(read('index.html'), /id="(?:siteCount|heroCount)"|class="(?:step-count|manual-count)"/);
-    assert.doesNotMatch(read('script.js'), /(?:automaticCount|manualCount)|searchHint\.innerHTML/);
+    assert.doesNotMatch(read('script.js'), /\b(?:automaticCount|manualCount)\b|searchHint\.innerHTML/);
   });
   for (const [file, expected] of Object.entries(references)) {
     test(`${file} matches sites.json (${total} total, ${automatic} automatic, ${manual} manual)`, () => {

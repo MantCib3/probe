@@ -8,7 +8,9 @@ const path = require('node:path');
 const { randomUUID, createHash } = require('node:crypto');
 const { PGlite } = require('@electric-sql/pglite');
 const { Store } = require('../lib/billing/store');
-const { PREPAID_CONSENT_VERSION } = require('../lib/billing/config');
+const { PREPAID_CONSENT_VERSION,
+  PREPAID_CONSENT_TEXT,
+  PREPAID_TERMS_REVISION, prepaidConsentHash } = require('../lib/billing/config');
 const { createBillingHandler, COOKIE, csrfFor, hash } = require('../lib/routes/billing');
 const { chooseCapturePath, DuplicateGuard } = require('../lib/credit-capture');
 
@@ -19,7 +21,7 @@ const TEST_PREPAID_SWITCHES = {
   admissionEnabled: true, checkoutEnabled: true, captureEnabled: true, zyteEnabled: true,
 };
 const prepaid = { enabled: true, identity: TEST_IDENTITY, ...TEST_PREPAID_SWITCHES,
-  consentVersion: PREPAID_CONSENT_VERSION, creditsPerPack: 50,
+  consentVersion: PREPAID_CONSENT_VERSION, consentText: PREPAID_CONSENT_TEXT, creditsPerPack: 50,
   packPriceCents: 500, capCents: 1200, capMode: 'lifetime', newGuestMaxPacks24h: 2,
   origin: 'https://staging.example.test' };
 
@@ -51,14 +53,46 @@ async function fixtureDb(t) {
   return { db, store: new Store(pool) };
 }
 async function grantPack(store, guestId, eventId = `evt_${randomUUID()}`) {
-  const purchase = await store.preparePackPurchase(guestId, prepaid);
+  const purchase = await store.preparePackPurchase(guestId, prepaid, null, { country: 'AU' });
   await store.packReady(purchase.id, { id: `cs_${purchase.id}`, url: 'https://checkout.stripe.com/x' });
-  const checkout = { id: `cs_${purchase.id}`, amount_total: 500,
+  const checkout = { id: `cs_${purchase.id}`, amount_total: 500, customer_details: { address: { country: 'AU' } },
     metadata: { probe_pack: purchase.id, probe_guest: guestId, probe_credits: '50' } };
   const intent = { id: `pi_${purchase.id}`, amount: 500 };
   const result = await store.grantPack({ id: eventId, type: 'checkout.session.completed' }, checkout, intent, prepaid);
   return { purchase, checkout, intent, result };
 }
+
+test('each purchase records server-derived consent evidence that retries never rewrite', async t => {
+  const { db, store } = await fixtureDb(t);
+  const guestId = await store.createGuest(hashOf(randomUUID()), hashOf(randomUUID()));
+  const evidence = async id => (await db.query(`SELECT consent_hash, terms_revision, consented_at
+    FROM probe_billing.credit_purchases WHERE id=$1`, [id])).rows[0];
+
+  const purchase = await store.preparePackPurchase(guestId, { ...prepaid, consentHash: 'client-supplied' },
+    null, { country: 'AU' });
+  const original = await evidence(purchase.id);
+  assert.equal(original.consent_hash, prepaidConsentHash(prepaid));
+  assert.equal(original.terms_revision, PREPAID_TERMS_REVISION);
+  assert.ok(original.consented_at);
+
+  assert.equal((await store.preparePackPurchase(guestId, prepaid, null, { country: 'AU' })).id, purchase.id);
+  await assert.rejects(store.preparePackPurchase(guestId, { ...prepaid, consentText: 'changed' },
+    null, { country: 'AU' }),
+    /pack_purchase_pending_operator_review/);
+  await assert.rejects(store.preparePackPurchase(guestId, { ...prepaid, consentText: undefined },
+    null, { country: 'AU' }),
+    /prepaid_consent_required/);
+  assert.deepEqual(await evidence(purchase.id), original);
+
+  // A row from before the migration is neither backfilled nor reused.
+  await db.query(`UPDATE probe_billing.credit_purchases
+    SET consent_hash=NULL, terms_revision=NULL, consented_at=NULL WHERE id=$1`, [purchase.id]);
+  await assert.rejects(store.preparePackPurchase(guestId, prepaid, null, { country: 'AU' }),
+    /pack_purchase_pending_operator_review/);
+  assert.deepEqual(await evidence(purchase.id), { consent_hash: null, terms_revision: null, consented_at: null });
+  await assert.rejects(db.query('UPDATE probe_billing.credit_purchases SET terms_revision=$2 WHERE id=$1',
+    [purchase.id, PREPAID_TERMS_REVISION]), /credit_purchases_consent_evidence/);
+});
 
 test('prepaid ledger: grant once, reserve/settle/refund, used key, stale release, revoke', async t => {
   const { db, store } = await fixtureDb(t);
@@ -303,8 +337,7 @@ test('failed subdomain capture does not log the username or target hostname', as
     sourceId: subdomain.sourceId, username });
   assert.equal(result.body.error, 'capture_upstream_status');
   assert.equal(state.refunded, 1);
-  assert.match(logged.join('\n'), /refunded_but_billed/);
-  assert.match(logged.join('\n'), /source=subdomain-fixture/);
+  assert.deepEqual(logged, ['[billing:capture] ALERT refunded_but_billed; details withheld.']);
   assert.doesNotMatch(logged.join('\n'), /privatefixture|example\.com/);
 });
 
@@ -327,8 +360,10 @@ test('refund failure does not log the subdomain target', async t => {
   const result = await capture({ action: 'metadata', requestKey: randomUUID(),
     sourceId: subdomain.sourceId, username: 'privatefixture' });
   assert.equal(result.body.error, 'capture_upstream_status');
-  assert.match(logged.join('\n'), /capture_refund_failed source=subdomain-fixture/);
-  assert.match(logged.join('\n'), /refunded_but_billed source=subdomain-fixture/);
+  assert.deepEqual(logged, [
+    '[billing:capture] ALERT capture_refund_failed; details withheld.',
+    '[billing:capture] ALERT refunded_but_billed; details withheld.',
+  ]);
   assert.doesNotMatch(logged.join('\n'), /privatefixture|example\.com/);
 });
 
@@ -461,11 +496,11 @@ test('webhook cap re-check parks, redelivery stays parked, refund closes with 0 
   const { db, store } = await fixtureDb(t);
   const guestId = await store.createGuest(hashOf(randomUUID()), hashOf(randomUUID()));
   const balancePrepaid = { ...prepaid, capMode: 'balance', creditsPerPack: 50 };
-  const purchase = await store.preparePackPurchase(guestId, balancePrepaid);
+  const purchase = await store.preparePackPurchase(guestId, balancePrepaid, null, { country: 'AU' });
   await store.packReady(purchase.id, { id: `cs_${purchase.id}`, url: 'https://checkout.stripe.com/x' });
   // Balance raised between creation and webhook (test-only DB update).
   await db.query('UPDATE probe_billing.credit_accounts SET balance_credits=200 WHERE guest_id=$1', [guestId]);
-  const checkout = { id: `cs_${purchase.id}`, amount_total: 500,
+  const checkout = { id: `cs_${purchase.id}`, amount_total: 500, customer_details: { address: { country: 'AU' } },
     metadata: { probe_pack: purchase.id, probe_guest: guestId, probe_credits: '50' } };
   const intent = { id: `pi_${purchase.id}`, amount: 500 };
   const parked = await store.grantPack({ id: 'evt_cap_1', type: 'checkout.session.completed' },
@@ -473,18 +508,19 @@ test('webhook cap re-check parks, redelivery stays parked, refund closes with 0 
   assert.equal(parked.parked, true);
   assert.equal(parked.newlyParked, true);
   assert.equal((await store.creditStatus(guestId)).balanceCredits, 200);
-  assert.equal((await store.creditStatus(guestId)).packPurchase.reviewReason, 'cap_exceeded');
+  assert.equal((await store.creditStatus(guestId)).packPurchase.reviewReason, 'operator_review');
   const again = await store.grantPack({ id: 'evt_cap_2', type: 'checkout.session.async_payment_succeeded' },
     checkout, intent, balancePrepaid);
   assert.equal(again.parked, true);
   assert.equal(again.newlyParked, false);
-  await assert.rejects(store.preparePackPurchase(guestId, balancePrepaid),
-    /pack_cap_exceeded_operator_review/);
+  await assert.rejects(store.preparePackPurchase(guestId, balancePrepaid, null, { country: 'AU' }),
+    /pack_purchase_pending_operator_review/);
   const closed = await store.revokePackCredits(
     { id: 'evt_refund_1', type: 'charge.refunded' }, intent.id, 'refund');
   assert.equal(closed.removedCredits, 0);
   assert.equal((await store.creditStatus(guestId)).balanceCredits, 200);
-  assert.equal((await store.creditStatus(guestId)).packPurchase, null);
+  assert.equal((await store.creditStatus(guestId)).packPurchase.state, 'refunded');
+  assert.match((await store.creditStatus(guestId)).packPurchase.message, /refund may be pending or completed/i);
 });
 
 test('automatic refund: fail once, redelivery retries same key, exactly one refund', async t => {
@@ -492,11 +528,11 @@ test('automatic refund: fail once, redelivery retries same key, exactly one refu
   const { db, store } = await fixtureDb(t);
   const guestId = await store.createGuest(hashOf(randomUUID()), hashOf(randomUUID()));
   const balancePrepaid = { ...prepaid, capMode: 'balance', creditsPerPack: 50 };
-  const purchase = await store.preparePackPurchase(guestId, balancePrepaid);
+  const purchase = await store.preparePackPurchase(guestId, balancePrepaid, null, { country: 'AU' });
   await store.packReady(purchase.id, { id: `cs_${purchase.id}`, url: 'https://checkout.stripe.com/x' });
   await db.query('UPDATE probe_billing.credit_accounts SET balance_credits=200 WHERE guest_id=$1', [guestId]);
   const checkout = { id: `cs_${purchase.id}`, livemode: false, mode: 'payment', status: 'complete',
-    payment_status: 'paid', currency: 'usd', payment_intent: `pi_${purchase.id}`, amount_total: 500,
+    payment_status: 'paid', currency: 'usd', payment_intent: `pi_${purchase.id}`, amount_total: 500, customer_details: { address: { country: 'AU' } },
     metadata: { probe_pack: purchase.id, probe_guest: guestId, probe_credits: '50' } };
   const intent = { id: `pi_${purchase.id}`, livemode: false, status: 'succeeded', amount: 500,
     amount_received: 500, currency: 'usd',
@@ -527,7 +563,7 @@ test('automatic refund: fail once, redelivery retries same key, exactly one refu
   const closed = await store.revokePackCredits(
     { id: 'evt_auto_refund', type: 'charge.refunded' }, intent.id, 'refund');
   assert.equal(closed.removedCredits, 0);
-  assert.equal((await store.creditStatus(guestId)).packPurchase, null);
+  assert.equal((await store.creditStatus(guestId)).packPurchase.state, 'refunded');
 });
 
 test('automatic refund: already-refunded guard, verification mismatch, config-unavailable park', async t => {
@@ -536,12 +572,12 @@ test('automatic refund: already-refunded guard, verification mismatch, config-un
   async function parkedFixture(t, { balance = 200 } = {}) {
     const { db, store } = await fixtureDb(t);
     const guestId = await store.createGuest(hashOf(randomUUID()), hashOf(randomUUID()));
-    const purchase = await store.preparePackPurchase(guestId, balancePrepaid);
+    const purchase = await store.preparePackPurchase(guestId, balancePrepaid, null, { country: 'AU' });
     await store.packReady(purchase.id, { id: `cs_${purchase.id}`, url: 'https://checkout.stripe.com/x' });
     await db.query('UPDATE probe_billing.credit_accounts SET balance_credits=$2 WHERE guest_id=$1',
       [guestId, balance]);
     const checkout = { id: `cs_${purchase.id}`, livemode: false, mode: 'payment', status: 'complete',
-      payment_status: 'paid', currency: 'usd', payment_intent: `pi_${purchase.id}`, amount_total: 500,
+      payment_status: 'paid', currency: 'usd', payment_intent: `pi_${purchase.id}`, amount_total: 500, customer_details: { address: { country: 'AU' } },
       metadata: { probe_pack: purchase.id, probe_guest: guestId, probe_credits: '50' } };
     const intent = { id: `pi_${purchase.id}`, livemode: false, status: 'succeeded', amount: 500,
       amount_received: 500, currency: 'usd',
@@ -563,7 +599,7 @@ test('automatic refund: already-refunded guard, verification mismatch, config-un
     await processWebhook(f.store, stripe, f.event, balancePrepaid);
     assert.equal(createCalls, 0);
     assert.deepEqual(retrieveOpts, { expand: ['latest_charge'] });
-    assert.equal((await f.store.creditStatus(f.guestId)).packPurchase.reviewReason, 'cap_exceeded');
+    assert.equal((await f.store.creditStatus(f.guestId)).packPurchase.reviewReason, 'operator_review');
   }
   // Verification mismatch (wrong amount): failure, stays parked, no refund recorded.
   {
