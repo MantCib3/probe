@@ -50,10 +50,14 @@ function classified(status, reasonCodes, confidence) {
   }, { sourceId: 'example', handle: 'alice' });
 }
 
-// The only numeric confidence-like values allowed are inside a complete
-// calibration object. `frozenPath` names the unchanged evidence-v2 hash input.
 function assertNoBareConfidence(value, { frozenPath = true } = {}, at = '$') {
   if (!value || typeof value !== 'object') return;
+  if (typeof value.confidence === 'number') {
+    assert.equal(value.confidenceKind, 'uncalibrated_evidence_strength_bucket', at);
+    assert.ok(['strong', 'moderate', 'weak', 'none'].includes(value.evidenceStrengthBucket), at);
+    assert.ok(value.evidenceStrengthReason, at);
+    assert.ok(['measured', 'uncalibrated'].includes(value.calibrationState), at);
+  }
   for (const [key, item] of Object.entries(value)) {
     const where = `${at}.${key}`;
     if (key === 'calibration') {
@@ -61,7 +65,7 @@ function assertNoBareConfidence(value, { frozenPath = true } = {}, at = '$') {
       for (const field of CALIBRATION_FIELDS) assert.ok(item[field] !== null && item[field] !== '', `${where}.${field}`);
       continue;
     }
-    const frozen = frozenPath && where.endsWith('.provenance.decision.confidence');
+    const frozen = frozenPath && key === 'confidence';
     if (typeof item === 'number' && !frozen) {
       assert.doesNotMatch(key, /confidence|probability|certainty|score|interval|calibrat|^value$/i, where);
     }
@@ -103,7 +107,8 @@ test('each gate failing independently yields no calibration', () => {
     assert.equal(lookup(data), null, name);
     const shown = presentResult(classified('found', ['site_positive_message'], 0.92), { snapshot: data, now: NOW });
     assert.equal('calibration' in shown, false, name);
-    assert.equal('confidence' in shown, false, name);
+    assert.equal(shown.confidence, 0.92, name);
+    assert.equal(shown.calibrationState, 'uncalibrated', name);
     assert.equal(shown.evidenceStrengthBucket, 'strong', name);
     assertNoBareConfidence(shown);
   }
@@ -113,6 +118,30 @@ test('Not found is calibrated only from Not found counts', () => {
   const data = snapshot([entry({}, { status: 'not_found' })], []);
   assert.match(lookup(data, { ...QUERY, status: 'not_found' }).sentence, /^This kind of Not found was right/);
   assert.equal(lookup(data), null);
+});
+
+test('a different legacy provenance decision never inherits measured calibration', () => {
+  const result = classified('found', ['site_positive_message'], 0.9);
+  result.provenance.decision = { status: 'not_found', confidence: 0.98, reasonCodes: ['http_404'] };
+  const shown = presentResult(result, { snapshot: snapshot(), now: NOW });
+  assert.equal(shown.calibrationState, 'measured');
+  assert.equal(shown.provenance.decision.calibrationState, 'uncalibrated');
+  assert.equal(shown.provenance.decision.evidenceStrengthBucket, 'strong');
+  assert.match(shown.provenance.decision.evidenceStrengthReason, /404/);
+});
+
+test('historical Threads decisions never inherit a later profile-marker signal', () => {
+  const result = classified('found', ['site_positive_message'], 0.9);
+  result.name = 'Threads';
+  result.evidenceSignal = 'threads_og_type_profile';
+  result.provenance.source.name = 'Threads';
+  result.provenance.decision = { status: 'found', confidence: 0.68, reasonCodes: ['site_expected_status'] };
+  const shown = presentResult(result);
+  assert.equal(shown.provenance.decision.evidenceStrengthBucket, 'weak');
+  assert.match(shown.provenance.decision.evidenceStrengthReason, /source-specific evidence unavailable/);
+  assert.equal(shown.provenance.decision.calibrationState, 'uncalibrated');
+  result.provenance.decision.evidenceSignal = 'threads_og_type_profile';
+  assert.equal(presentResult(result).provenance.decision.evidenceStrengthBucket, 'strong');
 });
 
 test('abstentions are never calibrated and carry grade none plus a reason', () => {
@@ -135,7 +164,11 @@ test('presentation leaves verdicts, evidence, frozen provenance and order byte-i
   const results = [classified('found', ['site_positive_message'], 0.92), classified('not_found', ['http_404'], 0.98),
     classified('unknown', ['rate_limited'], 0.3), classified('blocked', ['blocked_status'], 0.95)];
   const before = JSON.stringify(results);
-  const project = ({ status, reasonCodes, evidence, provenance }) => ({ status, reasonCodes, evidence, provenance });
+  const project = ({ status, confidence, reasonCodes, evidence, provenance }) => ({
+    status, confidence, reasonCodes, evidence, hash: provenance.evidenceHash,
+    decision: { status: provenance.decision.status, confidence: provenance.decision.confidence,
+      reasonCodes: provenance.decision.reasonCodes },
+  });
   for (const data of [snapshot(), snapshot([], [])]) {
     const shown = results.map(result => presentResult(result, { snapshot: data, now: NOW }));
     assert.equal(JSON.stringify(shown.map(project)), JSON.stringify(results.map(project)));
@@ -170,7 +203,7 @@ test('committed snapshot is schema 1, aggregate-only, and rejects unexpected fie
   }
 });
 
-test('intel responses carry no bare numeric confidence', () => {
+test('intel responses carry labeled numeric confidence and bridge fields', () => {
   let body = '';
   handleEmailCheck({}, { writeHead() {}, write: chunk => { body += chunk; }, end() {} },
     new URL('http://localhost/api/email-check?q=alice@example.com'));
@@ -186,12 +219,43 @@ for (const filename of ['script.js', 'script.min.js']) {
       document: { getElementById: () => null, addEventListener() {}, createElement: () => ({ dataset: {}, style: {} }) },
     });
     const sources = filename === 'script.js'
-      ? ['client/util.js', 'client/profile-fields.js', 'client/profile-model.js', 'client/analyst-core.js', filename]
+      ? ['client/util.js', 'client/profile-fields.js', 'client/profile-model.js', 'client/evidence-grade.js', 'client/analyst-core.js', filename]
       : [filename];
     for (const source of sources) {
       vm.runInContext(fs.readFileSync(path.join(__dirname, '..', source), 'utf8'), context);
     }
     const run = (code, value) => { context.input = value; return vm.runInContext(code, context); };
+    const legacy = { name: 'Example', status: 'found', confidence: 0.9,
+      reasonCodes: ['site_status_code_200'], provenance: { decision: {
+        status: 'found', confidence: 0.9, reasonCodes: ['site_status_code_200'],
+      } } };
+    const legacyExport = JSON.parse(run('JSON.stringify(exportResult(input))', legacy));
+    const sharedGrade = presentResult(classified('found', ['site_status_code_200'], 0.9));
+    assert.equal(legacyExport.evidenceStrengthBucket, sharedGrade.evidenceStrengthBucket);
+    assert.equal(legacyExport.evidenceStrengthReason, sharedGrade.evidenceStrengthReason);
+    assert.equal(legacyExport.provenance.decision.evidenceStrengthReason, sharedGrade.evidenceStrengthReason);
+    const historical = { ...legacy, name: 'Threads', evidenceSignal: 'threads_og_type_profile',
+      reasonCodes: ['site_positive_message'], provenance: { source: { name: 'Threads' },
+        decision: { status: 'found', confidence: 0.68, reasonCodes: ['site_expected_status'] } } };
+    const historicalExport = JSON.parse(run('JSON.stringify(exportResult(input))', historical));
+    assert.match(historicalExport.provenance.decision.evidenceStrengthReason, /source-specific evidence unavailable/);
+    assert.equal(historicalExport.provenance.decision.evidenceStrengthBucket, 'weak');
+    const nested = { name: 'Nested', status: 'found', confidence: 0.9,
+      extra: { confidence: 0.72, count: 42, nested: [{ confidence: 0.68, legacyConfidence: 0.7, score: 7 }] } };
+    nested.extra.loop = nested.extra;
+    nested.extra.again = nested.extra.nested[0];
+    const nestedHtml = run('makeCard(input).innerHTML', nested);
+    const nestedJson = nestedHtml.match(/<pre><code>([\s\S]*?)<\/code><\/pre>/)[1]
+      .replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&');
+    const nestedView = JSON.parse(nestedJson);
+    assert.equal('confidence' in nestedView, false);
+    assert.equal('confidence' in nestedView.extra, false);
+    assert.equal('confidence' in nestedView.extra.nested[0], false);
+    assert.equal('legacyConfidence' in nestedView.extra.nested[0], false);
+    assert.equal(nestedView.extra.count, 42);
+    assert.equal(nestedView.extra.nested[0].score, 7);
+    assert.equal(nestedView.extra.loop, '[Circular]');
+    assert.deepEqual(nestedView.extra.again, nestedView.extra.nested[0]);
     const future = '2999-01-01T00:00:00Z';
     for (const [data, calibrated] of [[snapshot([entry({ expiresAt: future })]), true], [snapshot([], []), false]]) {
       const wire = JSON.parse(JSON.stringify(presentResult(
@@ -202,7 +266,7 @@ for (const filename of ['script.js', 'script.min.js']) {
         .replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&');
       const response = JSON.parse(json);
       assertNoBareConfidence(response, { frozenPath: false });
-      assert.match(html, /<div class="card-evidence-line">Profile page returned and the account marker matched in page content<\/div>/);
+      assert.match(html, /<div class="card-evidence-line">strong — Profile page returned and the account marker matched in page content<\/div>/);
       assert.doesNotMatch(html, /Evidence strength: strong/);
       assert.equal(response.evidenceStrengthBucket, 'strong');
       assert.equal(response.evidenceStrengthReason, wire.evidenceStrengthReason);

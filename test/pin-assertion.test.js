@@ -66,6 +66,8 @@ function pinContext() {
     fetchPinMeta() {}, renderCaptures() {},
     resultsGrid: { querySelector: () => null }, CSS: { escape: x => x },
   });
+  vm.runInContext(functionSlice('stripControls') + functionSlice('exportEvidenceBridge') +
+    functionSlice('exportCalibration'), context);
   vm.runInContext(between('const REASON_LABEL', '\nlet results') +
     between('function humanizeReasons(', '\nfunction pushCaseEvent('), context);
   vm.runInContext(util + '\n' + functionSlice('saveCaseNotes'), context);
@@ -183,8 +185,9 @@ test('pinning retains the assertion and unpinning deletes it', () => {
     const expected = field === 'profile' ? context.normaliseProfile(result.profile) : result[field];
     assert.deepEqual(saved[0][field], expected, field);
   }
-  assert.equal('confidence' in saved[0], false);
-  assert.equal('confidenceKind' in saved[0], false);
+  assert.equal(saved[0].confidence, result.confidence);
+  assert.equal(saved[0].confidenceKind, 'uncalibrated_evidence_strength_bucket');
+  assert.equal(saved[0].calibrationState, 'uncalibrated');
   assert.deepEqual({ ...saved[0].provenance }, { ...result.provenance, caseId: saved[0].caseId });
   assert.ok(saved[0].caseId);
   assert.ok(saved[0].localId);
